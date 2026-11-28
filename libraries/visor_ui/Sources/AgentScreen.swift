@@ -135,10 +135,12 @@ struct AgentScreen: View {
         // phone.
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
+                // Titled, as Settings' gear is: the toolbar's overflow
+                // menu names it when the window is too narrow for it.
                 Button { toggleDetails() } label: {
-                    Image(systemName: "info.circle")
+                    Label("Session Details", systemImage: "info.circle")
                 }
-                .accessibilityLabel("Session details")
+                .help("Session Details")
                 .accessibilityIdentifier("session-title")
             }
         }
