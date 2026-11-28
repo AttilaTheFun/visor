@@ -269,7 +269,7 @@ public struct VisorRootView: View {
             sidebar
         } detail: {
             if Compat.paneOnDetailColumn {
-                detailView.adaptiveInspector(isPresented: paneOpen, compact: paneIsSheet) { paneContent.paneSheetOnMac(paneIsSheet) }
+                detailView.adaptiveInspector(isPresented: paneOpen, compact: paneIsSheet) { paneContent.paneOnMac(sheet: paneIsSheet) }
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
             } else {
                 detailView
