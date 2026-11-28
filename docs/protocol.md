@@ -489,8 +489,11 @@ when its row syncs, like any row.
   (`parent_tool_use_id`) are its, not the session's. Codex: `turn/start`'s
   answer or `turn/started` begins a turn, its reply's deltas are
   `responding`. A driven session (agent_protocol's `EphemeralState`): its
-  `busy` going true begins the turn, `thinking` and `tools` as they are;
-  it has no reply's words, so it is never `responding`, and no background.
+  `busy` going true begins the turn, `thinking` and `tools` as they are
+  (a tool from its call's `content_block_start`, its line again once its
+  whole message gives its label), `responding` from its `responding`
+  going true (agent_protocol 0.7.0's, the wrapper reading Claude's
+  `--include-partial-messages`), and no background.
 - **What isn't known:** which of the background tasks the agent waits on
   (every one it lists wakes it when it ends, so every one counts); a
   background task of an agent a launch picked up past what its host kept
