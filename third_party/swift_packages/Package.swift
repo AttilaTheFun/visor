@@ -26,10 +26,8 @@ let package = Package(
         ),
         // agent_protocol: its services' Swift (VisorDriver, the native
         // runner) and agent-wrapper (the Mac app's Helpers), by release.
-        // UNRELEASED: agent_protocol#19's revision (the wrapper reading
-        // Claude's partial messages, EphemeralState.responding) until it
-        // is released as 0.7.0; then `exact: "0.7.0"`, which the pins job
-        // needs before Visor's release. 0.6.0's wrapper takes its token on a descriptor (AGENT_TOKEN_FD,
+        // 0.7.0 (agent_protocol#19): the wrapper reads Claude's partial
+        // messages, and EphemeralState.responding. 0.6.0's wrapper takes its token on a descriptor (AGENT_TOKEN_FD,
         // the Sessions container's standard input) or in a file it deletes,
         // and makes itself undumpable on Linux (agent_protocol#17), on
         // 0.5.0's conversation hand-back (DriverMessage.hand_back,
@@ -38,7 +36,7 @@ let package = Package(
         // and Job.skip_permissions (#9 to #13).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            revision: "c4fd421a1c5380841312f68c73514501306c13b6"
+            exact: "0.7.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
