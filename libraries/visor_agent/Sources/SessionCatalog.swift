@@ -1,6 +1,6 @@
 // The agents' own session stores, for resuming a conversation that began
 // elsewhere: Claude Code keeps one JSONL per session under
-// ~/.claude/projects/<cwd with / and . as ->/, Codex one rollout JSONL per
+// ~/.claude/projects/<cwd, all but letters and digits as ->/, Codex one rollout JSONL per
 // session under ~/.codex/sessions/<y>/<m>/<d>/ (CODEX_HOME moves it). Both
 // are read for the first user prompt (the title) and the time. The openrouter CLI keeps one JSON
 // per session under ~/.openrouter/sessions/ (OPENROUTER_HOME moves it).
