@@ -129,7 +129,9 @@ import Testing
         try #require(answered != nil, "the reply \"\(reply)\" as a row\n\(said)")
         let idle = await eventually { (client.turns[session] ?? []).dropFirst(before).last == "idle" ? true : nil }
         try #require(idle == true, "idle once the turn ended: \(Array((client.turns[session] ?? []).dropFirst(before)))\n\(said)")
-        return Array((client.turns[session] ?? []).dropFirst(before))
+        let seen = Array((client.turns[session] ?? []).dropFirst(before))
+        print("visor-e2e: turn \(turn) (\"\(text)\"): \(seen)")
+        return seen
     }
 
     /// Whether `seen` has thinking, then responding, then the tool waited
