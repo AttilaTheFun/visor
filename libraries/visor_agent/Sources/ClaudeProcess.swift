@@ -399,6 +399,8 @@ public final class ClaudeProcess: AgentProcess, HostableProcess {
             emit.yield(.background(items))
         case .subagentWork:
             emit.yield(.subagents)
+        case .compacted(let before):
+            emit.yield(.compacted(before: before))
         case .controlResponse(let id, let answer, let error):
             guard let waiting = sideAnswers.removeValue(forKey: id) else { return }
             if let answer {
