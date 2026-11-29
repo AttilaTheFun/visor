@@ -1,6 +1,9 @@
 load("@rules_swift//swift:swift.bzl", "swift_test")
 load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 
+# The recordings fake-claude plays (tests/fake_claude/README.md).
+exports_files(glob(["fixtures/*.jsonl"]))
+
 # Visor end to end with no model and no tokens (EndToEndTests.swift): a
 # real server, its client at the socket file, the real agent-wrapper
 # (agent_protocol, by release) and fake-claude (//tests/fake_claude)

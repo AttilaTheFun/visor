@@ -1,0 +1,151 @@
+// fake-claude as Visor and agent-wrapper start it, run as a program: its
+// partial messages only when asked for, its conversation kept where Claude
+// Code keeps it (a folder with a space, a dot and an underscore), resumed
+// from there and only from there, and a recording of a run that plays back
+// as the run did.
+
+import Foundation
+import Testing
+
+/// What a run of fake-claude said.
+private struct Run {
+    var lines: [[String: Any]]
+    var status: Int32
+    var errors: String
+
+    /// The types of what it said, in order: "system", "stream_event", …
+    var types: [String] { lines.compactMap { $0["type"] as? String } }
+    var session: String? { lines.first { $0["type"] as? String == "system" }?["session_id"] as? String }
+    var result: String? { lines.last { $0["type"] as? String == "result" }?["result"] as? String }
+}
+
+@Suite(.serialized) final class FakeClaudeTests {
+    private let root: URL
+    private let config: URL
+    private let fake: String
+    private let fixture: String
+    private static let streamJSON = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+
+    init() throws {
+        root = URL(fileURLWithPath: "/tmp/fake-claude-\(UUID().uuidString.prefix(8).lowercased())", isDirectory: true)
+        config = root.appendingPathComponent("claude", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let environment = ProcessInfo.processInfo.environment
+        let runfiles = try #require(environment["TEST_SRCDIR"], "run under bazel test")
+        fake = runfiles + "/" + (try #require(environment["FAKE_CLAUDE"]))
+        fixture = runfiles + "/" + (try #require(environment["RECORDING"]))
+    }
+
+    deinit { try? FileManager.default.removeItem(at: root) }
+
+    /// fake-claude in `cwd` with `arguments`, sent each of `prompts`.
+    private func run(_ arguments: [String], in cwd: URL, prompts: [String], recording: String? = nil,
+                     extra: [String: String] = [:]) throws -> Run {
+        try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: fake)
+        process.arguments = arguments
+        process.currentDirectoryURL = cwd
+        var environment = ProcessInfo.processInfo.environment
+        environment["CLAUDE_CONFIG_DIR"] = config.path
+        environment["FAKE_CLAUDE_RECORDING"] = recording ?? fixture
+        environment["FAKE_CLAUDE_PACE"] = "0"
+        process.environment = environment.merging(extra) { $1 }
+        let input = Pipe()
+        let output = Pipe()
+        let errors = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = errors
+        try process.run()
+        for prompt in prompts {
+            let line: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": prompt]]]]
+            input.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: line) + Data("\n".utf8))
+        }
+        try input.fileHandleForWriting.close()
+        let said = output.fileHandleForReading.readDataToEndOfFile()
+        let complaints = errors.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        let lines = String(decoding: said, as: UTF8.self).split(separator: "\n").compactMap {
+            (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any]
+        }
+        return Run(lines: lines, status: process.terminationStatus, errors: String(decoding: complaints, as: UTF8.self))
+    }
+
+    @Test func partialMessagesAreSaidOnlyWhenAskedFor() throws {
+        let folder = root.appendingPathComponent("plain")
+        let whole = try run(Self.streamJSON, in: folder, prompts: ["hello"])
+        #expect(whole.status == 0, "\(whole.errors)")
+        #expect(!whole.types.contains("stream_event"))
+        #expect(whole.types.first == "system" && whole.types.last == "result")
+        #expect(whole.types.filter { $0 == "assistant" }.count == 4, "thinking, words, the tool, the reply: \(whole.types)")
+        #expect(whole.result == "Replied to turn 1: hello")
+
+        let partial = try run(Self.streamJSON + ["--include-partial-messages"], in: folder, prompts: ["hello"])
+        #expect(partial.types.contains("stream_event"))
+        #expect(partial.types.filter { $0 != "stream_event" } == whole.types, "the same whole lines besides")
+        let started = partial.lines.compactMap { line -> String? in
+            guard let event = line["event"] as? [String: Any], event["type"] as? String == "content_block_start" else { return nil }
+            return (event["content_block"] as? [String: Any])?["type"] as? String
+        }
+        #expect(started == ["thinking", "text", "tool_use", "text"])
+    }
+
+    @Test func theConversationIsKeptWhereClaudeCodeKeepsItAndResumedFromThere() throws {
+        let folder = root.appendingPathComponent("Application Support/my_project.d", isDirectory: true)
+        let first = try run(Self.streamJSON, in: folder, prompts: ["one", "two"])
+        #expect(first.result == "Replied to turn 2: two")
+        let session = try #require(first.session)
+        // Every character but an ASCII letter or digit as "-", written out
+        // here by hand.
+        let name = root.path.replacingOccurrences(of: "/", with: "-") + "-Application-Support-my-project-d"
+        let file = config.appendingPathComponent("projects/\(name)/\(session).jsonl")
+        let records = try String(contentsOf: file, encoding: .utf8).split(separator: "\n").compactMap {
+            (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any]
+        }
+        #expect(records.map { $0["type"] as? String ?? "" } == Array(repeating: ["user", "assistant", "assistant", "assistant", "user", "assistant"], count: 2).flatMap { $0 })
+        #expect(records.allSatisfy { $0["sessionId"] as? String == session && $0["cwd"] as? String == folder.path })
+        let uuids = records.map { $0["uuid"] as? String ?? "" }
+        #expect(zip(records.dropFirst(), uuids).allSatisfy { $0["parentUuid"] as? String == $1 }, "each the child of the one before")
+
+        let resumed = try run(Self.streamJSON + ["--resume", session], in: folder, prompts: ["three"])
+        #expect(resumed.session == session)
+        #expect(resumed.result == "Replied to turn 3: three", "the turn after the file's two")
+    }
+
+    @Test func aConversationNotWhereClaudeCodeLooksIsNotFound() throws {
+        let folder = root.appendingPathComponent("with space")
+        let first = try run(Self.streamJSON, in: folder, prompts: ["one"])
+        let session = try #require(first.session)
+        // Moved under the name that keeps the space (visor#592's).
+        let projects = config.appendingPathComponent("projects")
+        let right = projects.appendingPathComponent(root.path.replacingOccurrences(of: "/", with: "-") + "-with-space")
+        let wrong = projects.appendingPathComponent(root.path.replacingOccurrences(of: "/", with: "-") + "-with space")
+        try FileManager.default.moveItem(at: right, to: wrong)
+        let resumed = try run(Self.streamJSON + ["--resume", session], in: folder, prompts: ["two"])
+        #expect(resumed.status == 1)
+        #expect(resumed.errors.contains("No conversation found with session ID: \(session)"), "\(resumed.errors)")
+    }
+
+    @Test func aRecordedRunPlaysBackAsItRan() throws {
+        let folder = root.appendingPathComponent("recorded")
+        let recording = root.appendingPathComponent("run.jsonl").path
+        let arguments = Self.streamJSON + ["--include-partial-messages"]
+        // The "real" claude is fake-claude, playing the fixture.
+        let recorded = try run(arguments, in: folder, prompts: ["look"],
+                               extra: ["FAKE_CLAUDE_RECORD": recording, "FAKE_CLAUDE_REAL": fake])
+        #expect(recorded.status == 0, "\(recorded.errors)")
+        #expect(recorded.result == "Replied to turn 1: look", "passed through")
+        let records = try String(contentsOfFile: recording, encoding: .utf8).split(separator: "\n").compactMap {
+            (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any]
+        }
+        #expect(records.filter { $0["in"] != nil }.count == 1)
+        #expect(records.filter { $0["out"] != nil }.count == recorded.lines.count)
+        #expect(FileManager.default.fileExists(atPath: recording + ".conversation.jsonl"), "its conversation beside it")
+
+        let played = try run(arguments, in: root.appendingPathComponent("played"), prompts: ["look"], recording: recording)
+        #expect(played.types == recorded.types)
+        #expect(played.result == recorded.result)
+        #expect(played.session != recorded.session, "a session of its own")
+    }
+}

@@ -11,6 +11,9 @@ struct Replay {
     let recording: Recording
     let conversation: Conversation
     let log: (String) -> Void
+    /// How the recorded delays are taken: 1 as recorded, 0 for none
+    /// (FAKE_CLAUDE_PACE, for fake-claude's own tests).
+    var pace = 1.0
 
     func run() throws(Conversation.Problem) {
         try say(recording.opening, prompt: "")
@@ -40,7 +43,7 @@ struct Replay {
     /// is said (Claude Code writes its file as it goes).
     private func say(_ lines: [Recording.Line], prompt: String) throws(Conversation.Problem) {
         for line in lines where options.partialMessages || !line.partial {
-            if line.delay > 0 { Thread.sleep(forTimeInterval: line.delay) }
+            if line.delay * pace > 0 { Thread.sleep(forTimeInterval: line.delay * pace) }
             guard let out = filled(line.out, prompt: prompt) as? [String: Any] else { continue }
             try conversation.addSaid(out)
             write(out)

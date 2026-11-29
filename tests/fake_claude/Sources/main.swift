@@ -2,7 +2,8 @@
 // (FAKE_CLAUDE_RECORDING; README.md), for the end-to-end tests: no model,
 // no account, no tokens. Or, with FAKE_CLAUDE_RECORD set, the real claude
 // recorded into one (Recorder). FAKE_CLAUDE_LOG, if set, is a file it
-// tells what it does (its turns, and why it ended).
+// tells what it does (its turns, and why it ended). FAKE_CLAUDE_PACE
+// scales the recorded delays (0: none, for its own tests).
 
 import Foundation
 
@@ -47,7 +48,8 @@ do {
     let conversation = try Conversation(resume: options.resume, fork: options.forkSession, cwd: cwd)
     log("\(options.resume.map { "resumed \($0)" } ?? "began \(conversation.sessionID)") in \(cwd), from \(conversation.url.path)"
         + (options.partialMessages ? ", with partial messages" : ", without partial messages"))
-    try Replay(options: options, recording: recording, conversation: conversation, log: log).run()
+    let pace = environment["FAKE_CLAUDE_PACE"].flatMap(Double.init) ?? 1
+    try Replay(options: options, recording: recording, conversation: conversation, log: log, pace: max(0, pace)).run()
     log("stdin ended")
 } catch {
     // Claude Code's words on stderr, and its status: 1.

@@ -33,6 +33,9 @@ final class Recorder: Sendable {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: real)
         process.arguments = arguments
+        // The real claude plays nothing back, and records nothing itself
+        // (a fake-claude as FAKE_CLAUDE_REAL is played, not recorded again).
+        process.environment = ProcessInfo.processInfo.environment.filter { $0.key != "FAKE_CLAUDE_RECORD" }
         let input = Pipe()
         let output = Pipe()
         process.standardInput = input

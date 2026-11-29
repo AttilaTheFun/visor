@@ -17,6 +17,7 @@ test_suite(
     name = "linux",
     tests = [
         "//tests/claude_transcript_tests",
+        "//tests/fake_claude:fake_claude_tests",
         "//tests/message_cache_tests",
         "//tests/visor_client_proto_tests",
         "//tests/visor_agent_proxy_tests",

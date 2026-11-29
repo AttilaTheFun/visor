@@ -1,4 +1,4 @@
-load("@rules_swift//swift:swift.bzl", "swift_binary")
+load("@rules_swift//swift:swift.bzl", "swift_binary", "swift_test")
 load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 
 package(default_visibility = ["//tests:__subpackages__"])
@@ -21,5 +21,22 @@ swift_binary(
     srcs = glob(["Sources/*.swift"]),
     copts = STRICT_SWIFT,
     module_name = "FakeClaude",
+    deps = ["//:foundation"],
+)
+
+# fake-claude run as Visor and agent-wrapper run it: its partial messages,
+# its conversation's file and resume, and a recording played back.
+swift_test(
+    name = "fake_claude_tests",
+    srcs = ["FakeClaudeTests.swift"],
+    copts = STRICT_SWIFT,
+    data = [
+        ":fake-claude",
+        "//tests/visor_e2e_tests:fixtures/thinking_text_tool.jsonl",
+    ],
+    env = {
+        "FAKE_CLAUDE": "$(rlocationpath :fake-claude)",
+        "RECORDING": "$(rlocationpath //tests/visor_e2e_tests:fixtures/thinking_text_tool.jsonl)",
+    },
     deps = ["//:foundation"],
 )
