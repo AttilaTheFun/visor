@@ -209,7 +209,7 @@ extension AnthropicInterceptor {
             retired = upstream
             upstream = nil
             retired?.close(promise: nil)
-            waiting = body.map { .body($0) } + [.end(nil)]
+            waiting = self.body.map { .body($0) } + [.end(nil)]
             send(context, given, credential: next)
             return true
         }
