@@ -12,7 +12,7 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 func log(_ line: String) {
     FileHandle.standardError.write(Data("fake-claude: \(line)\n".utf8))
     guard let path = environment["FAKE_CLAUDE_LOG"], !path.isEmpty else { return }
-    if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+    if !FileManager.default.fileExists(atPath: path) { _ = FileManager.default.createFile(atPath: path, contents: nil) }
     guard let file = FileHandle(forWritingAtPath: path) else { return }
     file.seekToEndOfFile()
     file.write(Data("[\(ProcessInfo.processInfo.processIdentifier)] \(line)\n".utf8))
