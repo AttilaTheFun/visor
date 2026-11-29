@@ -209,7 +209,7 @@ API over a `MessageStorage` — `SQLiteStorage` on every host (swift_sql's
 systems, its amalgamation with FTS5 elsewhere, WebAssembly included), or
 `MemoryStorage` for tests and the fixture. `MessageCache.directory` is
 where a host keeps the file (else Application Support). The SwiftPM build
-(Linux and Windows servers) takes the same package.
+(the Linux server) takes the same package.
 Tables: sources (path, identity=inode and the reading's version — a new
 version reads every file again once, bytes,
 nextSeq), syncs (revision, generation), nodes (the source tree), messages
@@ -519,8 +519,8 @@ admin token" and "Agents' tokens", with what they don't protect against);
 no header names a user. The socket's `login` takes
 `token` or `password`. Each is compared whole (`SecretToken.same`), and
 wrong ones are counted per peer address (`PasswordThrottle`, from the
-stream's `remoteAddress`: `HTTPRequest.peer`, `ClientConnection.peer`;
-none on Windows yet): five in a minute lock the address out for five
+stream's `remoteAddress`: `HTTPRequest.peer`, `ClientConnection.peer`):
+five in a minute lock the address out for five
 minutes (429, `Retry-After`); an IPv6 address by its /64, but a
 tailnet's (fd7a:115c:a1e0::/48, one /64 for all its nodes) whole. From
 loopback, `X-Forwarded-For`'s right-most entry is the address instead
@@ -535,7 +535,7 @@ on a path that is off, `NetworkAddress.Kind` by interface or range),
 plain or TLS (`tlsIdentityPath`,
 Apple only; elsewhere `ListeningError.tlsUnavailable`); and a second on
 the socket file `VisorServer.socketPath` while `sshEnabled`
-(`ListeningOptions.unixPath`; Apple and POSIX, not Windows:
+(`ListeningOptions.unixPath`; Apple and POSIX, else
 `ListeningError.unixUnavailable`), whose connections are trusted —
 `HTTPRequest.trusted`, `ClientConnection.trusted`: no bearer, no
 password at login. The client over SSH tries the file first
@@ -1017,9 +1017,7 @@ default), or `VISOR_DETACH_AGENT_HOST=0` in a server's environment, which
 overrides the setting — every chat agent runs under a host of its own,
 `visor-agent-host`. An agent that is to be detached and cannot be (no host
 program, one that does not run) is not started some other way: it fails,
-saying how to turn detaching off, and the menu says so too. Windows has no
-host, so its agents are the server's own children unless the variable
-says 1. The host is libraries/visor_agent_host (in the bundle at
+saying how to turn detaching off, and the menu says so too. The host is libraries/visor_agent_host (in the bundle at
 `Contents/Helpers`, signed with the app by tools/sign_mac_app.sh). The
 server starts the host as its child — so the agent keeps the app's
 privacy grants (a launchd job would not: a job reading ~/Downloads is
@@ -1114,15 +1112,13 @@ same way. The platforms:
   signals, loopback sockets and daemons, with the calls whose shape
   differs between macOS and Linux in C (`c/visor_posix.c`), so the Swift
   is the same on both;
-- Linux's, Windows's and a headless Mac's (libraries/visor_server_linux,
-  …_windows, …_mac), each a `CommandLineSystem` for `visor-server`
+- Linux's and a headless Mac's (libraries/visor_server_linux, …_mac),
+  each a `CommandLineSystem` for `visor-server`
   (libraries/visor_server_cli: run, start, stop, status, password, code):
-  POSIX and FoundationNetworking;
-  Winsock and the Win32 process calls. Neither sends pushes yet
+  POSIX and FoundationNetworking. Linux's sends no pushes yet
   (`pushSigning` is nil), pictures are measured from their headers
-  (`HeaderImageMeasuring`), files are polled (`PollingFileWatching`), the
-  password is in a file only its user reads (`FileSecrets`), and Windows
-  keeps the message cache in memory (no SQLite there). The Mac's
+  (`HeaderImageMeasuring`), files are polled (`PollingFileWatching`), and
+  the password is in a file only its user reads (`FileSecrets`). The Mac's
   (`//applications/visor_server_mac:visor-server`, no menu bar app) is
   POSIX with the Mac's own fetching, push signing, picture measuring and
   file watching, its data in `$VISOR_DATA_DIR` or
@@ -1131,10 +1127,10 @@ same way. The platforms:
 
 The command-line server keeps its sessions, secrets, pid file
 (`<pid> <port>`) and background log in `$XDG_DATA_HOME/visor`
-(`~/.local/share/visor`) or `%LOCALAPPDATA%\Visor`; `stop` asks the server
+(`~/.local/share/visor`); `stop` asks the server
 through `POST /api/quit`, so it ends its agents first on every system.
 `visor-server network on` opens it to the network, `visor-server ssh
-on|off` serves the socket file for SSH clients (Linux; not Windows),
+on|off` serves the socket file for SSH clients,
 `visor-server address <url>` names a front of your own, `visor-server
 standalone on` keeps it to itself (see the protocol's network of
 computers), `visor-server front <url>…` gives a server in a container its
@@ -1144,9 +1140,7 @@ off` asks clients to keep its sessions' messages in memory only; `run` and
 `start` take the same as options (`--password`, `--auth`, `--lan`, `--vpn`,
 `--ssh`, `--address`, `--standalone`, `--front`, `--keep-messages`), for a
 server set up wholly by its command line; it serves no TLS
-(a proxy does). The Windows server
-is built and tried in CI (a throwaway session over its WebSocket); it has
-not been run against real agents.
+(a proxy does).
 
 **Containers.** Sessions in containers of their own (New Session ›
 Runs › In a Container, Move into / out of a Container, the server's
@@ -1516,8 +1510,8 @@ container agents.
     which verifies it (releases: docs/RELEASE_PROCESS.md in
     AttilaTheFun/reviews).
   - Until the Mac Studio (Logan, 5 Nov 2026: Visor is iOS, macOS and
-    Android for now), the web client is only built. The command-line
-    server on Windows and blue Visor's iPhone snapshots have no CI job
+    Android for now), the web client is only built. Blue Visor's iPhone
+    snapshots have no CI job
     (their Shireworks leases went with Shireworks' runners, 17 Nov 2026).
   - Other workflows: `Site` (pages.yml) and `Proof diff backfill` run on
     `ubuntu-24.04`; `Screenshots` (by hand) pictures the site's images on
@@ -1675,8 +1669,8 @@ accessibility identifier or its label). Two builds can be driven:
   in a release: such an app obeys whoever its launch names. Every client
   takes the launch settings (`VisorLaunchSettings.keys`: `fixture`,
   `fixture.screen`, `fixture.appearance`, `fixture.orientation`,
-  `fixture.go`, `account`, `probe.open`; none secret): the iPhone, Mac,
-  Linux and Windows apps from their environment as `visor.<key>` alone
+  `fixture.go`, `account`, `probe.open`; none secret): the iPhone, Mac
+  and Linux apps from their environment as `visor.<key>` alone
   (`visor.fixture=snapshot`; on a simulator
   `SIMCTL_CHILD_visor.fixture=snapshot`, set with `env`: a shell takes no
   dotted name as an assignment), never a bare `fixture` or `account`,
@@ -2002,7 +1996,7 @@ From the code-quality pass of October 2026, found and left:
   reply interrupted mid-stream is not kept in its session.
 - SSH addresses work on Apple hosts only: the web has no SSH, and
   Android's host does not provide a `VisorSSHService` yet; the
-  Linux and Windows clients, when there are some, can give one over
+  Linux client, when there is one, can give one over
   swift-nio-ssh. The address still needs Visor Server running on the
   computer; a computer with only SSH could be served by starting the
   command-line server there over an exec channel, which is not done.

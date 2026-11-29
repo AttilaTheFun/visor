@@ -1,6 +1,6 @@
 // A server without any agent installed, checked over its own protocol: the REST side and the
 // WebSocket answer, the heartbeat is answered, and a throwaway session is started, followed and
-// ended — nothing is sent to it, so no agent runs. What a Linux or Windows server is first tried
+// ended — nothing is sent to it, so no agent runs. What a Linux server is first tried
 // with; QUIT=1 then stops the server through /api/quit, as `visor-server stop` does.
 //   VISOR_PORT=7633 VISOR_ADMIN_TOKEN=<admin token or password> node tools/probes/server.mjs
 import http from 'node:http';

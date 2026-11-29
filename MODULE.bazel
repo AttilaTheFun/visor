@@ -244,7 +244,7 @@ use_repo(team_id, "visor_team_id")
 shared_sign_in = use_extension("//tools/shared_sign_in:extension.bzl", "shared_sign_in")
 use_repo(shared_sign_in, "visor_shared_sign_in")
 
-# --- Isomer: SwiftUI for the web, Android, Linux and Windows, from the
+# --- Isomer: SwiftUI for the web, Android and Linux, from the
 # --- project's registry. The client's libraries import SwiftUI and
 # --- Foundation through //:swift_ui and //:foundation, isomer's per-platform
 # --- labels: Apple's own on Apple platforms, Isomer's elsewhere.

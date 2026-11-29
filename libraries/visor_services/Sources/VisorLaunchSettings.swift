@@ -1,6 +1,6 @@
 // The settings a launch may give the client for that launch alone: the
 // fixture's and the account's, for screenshot tests and the driver's tests
-// (FEATURE_MAP.md). A native app (the iPhone, the Mac, Linux, Windows)
+// (FEATURE_MAP.md). A native app (the iPhone, the Mac, Linux)
 // takes them from its environment as `visor.<key>` alone, the name its
 // `-visor.<key> <value>` launch arguments give them (Isomer's launchers
 // pass a test's settings as KEY=VALUE, which the iPhone's simulator gets as

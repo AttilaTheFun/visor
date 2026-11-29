@@ -51,7 +51,7 @@ private struct MacOnboardingView: View {
                     Text("This Mac").textCase(nil)
                 }
                 Section {
-                    Text("On another Mac, open Visor there and choose its password. On Linux or Windows, the visor-server command line does the same. Then copy its connection code from its menu, or scan the QR code in its Settings.")
+                    Text("On another Mac, open Visor there and choose its password. On Linux, the visor-server command line does the same. Then copy its connection code from its menu, or scan the QR code in its Settings.")
                     Link("How to run visor-server", destination: Self.readme).font(.footnote)
                     // The same name as the list's row: the probes add a
                     // computer by it, whichever of the two is showing.

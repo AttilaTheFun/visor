@@ -134,7 +134,7 @@ final class AgentHostTests: AppleServerTestCase {
     func testDetachingIsTheSettingUnlessTheEnvironmentSays() {
         var settings = ServerSettings()
         XCTAssertTrue(settings.detachAgents, "on unless turned off")
-        // The tests' platform has no host, as Windows has none: off unless told.
+        // The tests' platform has no host: off unless told.
         XCTAssertFalse(VisorServer.detachesAgents(settings, environment: [:]))
         XCTAssertTrue(VisorServer.detachesAgents(settings, environment: ["VISOR_DETACH_AGENT_HOST": "1"]))
         settings.detachAgents = false

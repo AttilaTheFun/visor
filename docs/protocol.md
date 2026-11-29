@@ -71,8 +71,7 @@ a stranger on the network can't lock out the owner. This computer
 (loopback, so a front on it too, but for a client it names: below) and
 the socket file are never counted; a right password, token or admin
 token forgets an address's wrong ones. A server keeps at most 1,024
-addresses, forgetting the one heard from longest ago. The Windows server
-is given no client's address by its system yet, and counts none. Behind
+addresses, forgetting the one heard from longest ago. Behind
 `tailscale serve`, which reaches the server on loopback, a request (or
 the socket's upgrade) from loopback that carries `X-Forwarded-For` is
 counted by that header's right-most address, the one `tailscale serve`
@@ -367,8 +366,8 @@ session/memory.tgz              Claude's memory for the project: a gzipped
   conversation past them is refused with what would help (carry on in a
   new session, whose transcript starts small).
 - Gzip rather than zstd: the tar on a stock Mac (bsdtar 3.5 without
-  libzstd) and Windows' read zstd only through a `zstd` program, which
-  neither has; every tar Visor runs on reads and writes gzip.
+  libzstd) reads zstd only through a `zstd` program, which it doesn't
+  have; every tar Visor runs on reads and writes gzip.
 
 A CI job writes one with `tar -czf <title>-<date>.visorsession -C <dir>
 session`, its `session` folder as above.
@@ -650,8 +649,8 @@ with the server's signing keys alone, no table of tokens kept.
   `hosts/`; removing it removes the `token` file alone, then its folder
   only if nothing else is in it. A failed write leaves no staged
   `token.*.new` behind. It is re-minted every hour, and the agent is given the path as
-  `VISOR_TOKEN_FILE`; `visor-agent-host mcp` (and the Node script on
-  Windows) reads it on each call, taking `VISOR_TOKEN` (the token as the
+  `VISOR_TOKEN_FILE`; `visor-agent-host mcp` (and the Node script where
+  there is no host) reads it on each call, taking `VISOR_TOKEN` (the token as the
   agent started) only where there is no file. Codex's `-c` overrides carry
   the file's path, never the token. Archiving a session removes its file;
   ending it does too.

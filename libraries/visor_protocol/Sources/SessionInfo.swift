@@ -88,7 +88,7 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// when it ran in one rather than on the computer itself; nil on the
     /// computer, and always from a server of 0.50 or later.
     public var container: SessionContainer?
-    /// The system its agent runs on: "macos", "linux" or "windows"; nil
+    /// The system its agent runs on: "macos" or "linux"; nil
     /// from a server of 0.37 or before.
     public var system: String?
     /// Its agent runs in a container that the server didn't make for it:
