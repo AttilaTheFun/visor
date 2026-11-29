@@ -67,6 +67,8 @@ public struct ClaudeCredentialSheet: View {
                 }
             }
             .insetGroupedForm()
+            // Each time it's shown, the name offered then (a sheet's state may outlive its last showing).
+            .onAppear { if let naming { name = naming } }
             .navigationTitle("Sign In to Claude")
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
@@ -97,6 +99,7 @@ public struct ClaudeCredentialSheet: View {
             do {
                 try await save(named, given)
                 token = ""
+                saving = false
                 dismiss()
             } catch {
                 problem = VisorAgentServer.problem(error)
