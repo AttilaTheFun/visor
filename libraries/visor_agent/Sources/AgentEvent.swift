@@ -27,7 +27,8 @@ public enum AgentEvent: Sendable {
     /// full the agent's context is.
     case context(used: Int, limit: Int?)
     /// The agent compacted its context, from this many tokens (0: it
-    /// didn't say): the last reading is gone, and the next request's is
+    /// didn't say), without saying its size now (one that says is
+    /// `.context`): the last reading is gone, and the next request's is
     /// the context's size.
     case compacted(before: Int)
     /// The agent's own session id, once it has one: where its transcript

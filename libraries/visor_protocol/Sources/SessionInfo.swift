@@ -35,7 +35,8 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// model's window. Both nil until a turn reports them.
     public var contextUsed: Int?
     public var contextLimit: Int?
-    /// The agent compacted its context, and no request since has said its
+    /// The agent compacted its context without saying its size after (one
+    /// that says sets `contextUsed`), and no request since has said its
     /// size (`contextUsed` is nil until one does): the tokens it held
     /// before, 0 when the agent didn't say. Nil otherwise, and always from
     /// a server that doesn't tell of compactions.

@@ -44,8 +44,9 @@ enum ClaudeOutput: Sendable, Equatable {
     /// it works for): not the session's thread, its status or its context.
     case subagentWork(toolUseID: String)
     /// A compaction finished (`compact_boundary`): the context it began
-    /// from, in tokens. Its size after is the next request's.
-    case compacted(before: Int)
+    /// from, and what it holds now when the line says (`post_tokens`), in
+    /// tokens.
+    case compacted(before: Int, after: Int?)
 
     static func parse(_ line: String) -> [ClaudeOutput] {
         guard let object = JSON.object(line), let type = object["type"] as? String else { return [] }
@@ -69,10 +70,10 @@ enum ClaudeOutput: Sendable, Equatable {
                 outputs.append(.began(session: object["session_id"] as? String, model: object["model"] as? String,
                                       keySource: object["apiKeySource"] as? String, mode: object["permissionMode"] as? String))
             }
-            // {"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual"|"auto","pre_tokens":N,…}}
+            // {"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual"|"auto","pre_tokens":N,"post_tokens"?:M,…}}
             if object["subtype"] as? String == "compact_boundary" {
                 let metadata = object["compact_metadata"] as? [String: Any] ?? [:]
-                outputs.append(.compacted(before: metadata["pre_tokens"] as? Int ?? 0))
+                outputs.append(.compacted(before: metadata["pre_tokens"] as? Int ?? 0, after: metadata["post_tokens"] as? Int))
             }
             if object["subtype"] as? String == "usage_limits" { outputs.append(.limits(Self.keyLimits(object))) }
             if object["subtype"] as? String == "background_tasks_changed", let tasks = object["tasks"] as? [[String: Any]] {

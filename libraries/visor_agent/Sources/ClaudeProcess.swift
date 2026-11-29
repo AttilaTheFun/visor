@@ -329,6 +329,14 @@ public final class ClaudeProcess: AgentProcess, HostableProcess {
         }
     }
 
+    /// A compaction's end as the session takes it: the context's size
+    /// at once when Claude says it, else compacted until the next request
+    /// measures it.
+    static func compaction(before: Int, after: Int?) -> AgentEvent {
+        if let after, after > 0 { return .context(used: after, limit: nil) }
+        return .compacted(before: before)
+    }
+
     private func take(_ output: ClaudeOutput) {
         switch output {
         case .commands(let list):
@@ -399,8 +407,8 @@ public final class ClaudeProcess: AgentProcess, HostableProcess {
             emit.yield(.background(items))
         case .subagentWork:
             emit.yield(.subagents)
-        case .compacted(let before):
-            emit.yield(.compacted(before: before))
+        case .compacted(let before, let after):
+            emit.yield(Self.compaction(before: before, after: after))
         case .controlResponse(let id, let answer, let error):
             guard let waiting = sideAnswers.removeValue(forKey: id) else { return }
             if let answer {

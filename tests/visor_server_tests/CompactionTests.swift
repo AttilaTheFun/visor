@@ -1,6 +1,6 @@
-// A compaction's end: the context's last reading is the size it was, so a
-// session says it was compacted, from what, until the next request says
-// what it holds now.
+// A compaction's end: the context's size after it when Claude Code says
+// it; else the last reading is the size it was, so a session says it was
+// compacted, from what, until the next request says what it holds now.
 
 import Foundation
 @testable import VisorAgent
@@ -32,8 +32,8 @@ extension ServerTests {
             switch output {
             case .assistant(_, let tokens, _) where tokens > 0:
                 server.handle(.context(used: tokens, limit: 1_000_000), from: record)
-            case .compacted(let before):
-                server.handle(.compacted(before: before), from: record)
+            case .compacted(let before, let after):
+                server.handle(ClaudeProcess.compaction(before: before, after: after), from: record)
             default:
                 break
             }
@@ -45,14 +45,36 @@ extension ServerTests {
             + #""usage":{"input_tokens":4,"cache_creation_input_tokens":0,"cache_read_input_tokens":\#(tokens - 4)}}}"#
     }
 
-    @Test func testACompactionClearsTheContextUntilTheNextRequestMeasuresIt() throws {
+    private func session(_ id: String) -> SessionRecord {
+        let record = SessionRecord(info: SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: id, created: 0),
+                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+        server.sessions.append(record)
+        return record
+    }
+
+    /// A boundary that says the size after it (Claude Code's post_tokens)
+    /// is the context at once.
+    @Test func testABoundaryWithItsSizeAfterIsTheContextAtOnce() throws {
         let boundary = #"{"type":"system","subtype":"compact_boundary","session_id":"s","uuid":"u","#
             + #""compact_metadata":{"trigger":"manual","pre_tokens":918000,"post_tokens":15784}}"#
-        #expect(ClaudeOutput.parse(boundary) == [.compacted(before: 918_000)])
+        #expect(ClaudeOutput.parse(boundary) == [.compacted(before: 918_000, after: 15_784)])
+        let record = session("P")
+        feed(Self.assistant(tokens: 917_500), to: record)
+        feed(boundary, to: record)
+        #expect(record.info.contextUsed == 15_784)
+        #expect(record.info.contextCompacted == nil)
+        #expect(record.info.contextLimit == 1_000_000, "the window is the model's, compacted or not")
+        #expect((SessionInfo(json: record.info.json)?.contextUsed) == 15_784)
+    }
 
-        let record = SessionRecord(info: SessionInfo(id: "A", agent: .claude, cwd: "/tmp", title: "A", created: 0),
-                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
-        server.sessions = [record]
+    /// One that doesn't: compacted, from what it held, until the next
+    /// request says its size.
+    @Test func testACompactionClearsTheContextUntilTheNextRequestMeasuresIt() throws {
+        let boundary = #"{"type":"system","subtype":"compact_boundary","session_id":"s","uuid":"u","#
+            + #""compact_metadata":{"trigger":"auto","pre_tokens":918000}}"#
+        #expect(ClaudeOutput.parse(boundary) == [.compacted(before: 918_000, after: nil)])
+
+        let record = session("A")
         feed(Self.assistant(tokens: 917_500), to: record)
         #expect(record.info.contextUsed == 917_500)
         #expect(record.info.contextCompacted == nil)
@@ -77,9 +99,7 @@ extension ServerTests {
     /// A boundary that doesn't say its size is compacted from the last
     /// reading.
     @Test func testABoundaryWithoutItsSizeIsCompactedFromTheLastReading() {
-        let record = SessionRecord(info: SessionInfo(id: "B", agent: .claude, cwd: "/tmp", title: "B", created: 0),
-                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
-        server.sessions = [record]
+        let record = session("B")
         feed(Self.assistant(tokens: 400_000), to: record)
         feed(#"{"type":"system","subtype":"compact_boundary"}"#, to: record)
         #expect(record.info.contextUsed == nil)
