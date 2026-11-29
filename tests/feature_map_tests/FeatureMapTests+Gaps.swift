@@ -22,7 +22,7 @@ extension FeatureMapTests {
         func unarchive() {}
 
         @Test("Model sheet → All Models: tap all-models",
-              .disabled("All Models is offered for a long catalog (OpenRouter's, with unlisted models); the fixture's catalogs list every model, so the sheet has no all-models"))
+              .disabled("All Models is offered for a long catalog (one with unlisted models); the fixture's catalogs list every model, so the sheet has no all-models"))
         func allModels() {}
 
         @Test("Session chat ⇢ Approval controls: the agent asks for a tool",

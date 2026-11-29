@@ -16,7 +16,7 @@ public final class AgentHarnesses: Sendable {
 
     public func harness(for kind: AgentKind) -> AgentHarness? { byKind[kind] }
 
-    /// Claude Code, Codex and the openrouter CLI. The set Visor ships with.
+    /// Claude Code and Codex. The set Visor ships with.
     public static let standard = AgentHarnesses([
         ClaudeHarness(kind: .claude, tool: "claude", models: [
             AgentModel(id: "fable", title: "Fable 5.1", subtitle: "The most intelligent model", efforts: ClaudeHarness.efforts),
@@ -25,6 +25,5 @@ public final class AgentHarnesses: Sendable {
             AgentModel(id: "haiku", title: "Haiku 4.5", subtitle: "The quickest, for light work", efforts: ClaudeHarness.efforts),
         ]),
         CodexHarness(),
-        OpenRouterHarness(),
     ])
 }

@@ -68,7 +68,7 @@ struct ModelSheet: View {
                     Text("Approval")
                 }
                 if let catalog, catalog.models.contains(where: { !$0.listed }) {
-                    // A long catalog (OpenRouter): what the session runs,
+                    // A long catalog (with unlisted models): what it runs,
                     // apart; then suggestions; then everything.
                     Section("Current Model") {
                         if let currentModel {

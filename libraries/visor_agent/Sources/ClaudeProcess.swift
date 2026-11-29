@@ -20,7 +20,7 @@ public final class ClaudeProcess: AgentProcess, HostableProcess {
     private let emit: AsyncStream<AgentEvent>.Continuation
 
     private let cwd: String
-    /// "claude", or another CLI speaking the same stream-json protocol ("ori").
+    /// "claude", or another CLI speaking the same stream-json protocol.
     private let tool: String
     public var skipPermissions: Bool
     public var model: String?
@@ -83,8 +83,8 @@ public final class ClaudeProcess: AgentProcess, HostableProcess {
     /// The mode a session's agent is started in: manual accepts edits and
     /// asks for the rest; auto-approving is Claude's auto mode on the
     /// computer itself and bypasses permissions only in a container
-    /// (ClaudeManagedPolicy.autoApproveMode). The OpenRouter CLI, with no
-    /// auto mode, bypasses in a container and asks otherwise.
+    /// (ClaudeManagedPolicy.autoApproveMode). Another CLI, with no auto
+    /// mode, bypasses in a container and asks otherwise.
     static func permissionMode(skip: Bool, tool: String, policy: ClaudeManagedPolicy, contained: Bool) -> String {
         guard skip else { return "acceptEdits" }
         if tool == "claude" { return policy.autoApproveMode(contained: contained) }
@@ -140,7 +140,7 @@ public final class ClaudeProcess: AgentProcess, HostableProcess {
     }
 
     /// Claude Code's own `--fork-session`, with `--resume-session-at` for a
-    /// branch: the OpenRouter CLI takes neither.
+    /// branch: another CLI takes neither.
     public func fork(at message: String?) -> Bool {
         guard tool == "claude" else { return false }
         forking = true
@@ -255,11 +255,11 @@ public final class ClaudeProcess: AgentProcess, HostableProcess {
         // answered from the client. Claude Code offers its questions to the
         // user (AskUserQuestion) only where a prompt can answer them, so
         // Claude has the prompt in either mode: auto-approving, only its
-        // questions come to it; manual, every tool call too. (The
-        // OpenRouter CLI has it only in manual mode, as before.)
+        // questions come to it; manual, every tool call too. (Another CLI
+        // has it only in manual mode.)
         let prompt = !skipPermissions || tool == "claude"
         // Claude Code's MCP servers inherit its environment, where Visor's
-        // variables are (below); the OpenRouter CLI's are given theirs.
+        // variables are (below); another CLI's are given theirs.
         let mcp = VisorMCP.claudeConfig(approvalEnvironment, approvals: prompt, inherits: tool == "claude")
         if let mcp { args += ["--mcp-config", mcp] }
         // Manual: edits are accepted, everything else asks the user.
@@ -273,7 +273,7 @@ public final class ClaudeProcess: AgentProcess, HostableProcess {
         if let resumeID {
             args += ["--resume", resumeID]
             // Claude Code's own option, which the Agent SDK's resumeSessionAt
-            // passes; the OpenRouter CLI does not take it.
+            // passes; another CLI does not take it.
             if let resumeAt, tool == "claude" { args += ["--resume-session-at", resumeAt] }
             // A fork or a branch: the conversation copied, under an id of
             // its own, which the copy says when it begins.

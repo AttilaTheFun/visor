@@ -2,10 +2,10 @@
 
 Remote agent sessions. Visor is Visor.app, on iOS and macOS. On the Mac it
 bundles Visor's server, notarized with it, as a background process: it runs
-Claude Code, Codex and the openrouter CLI as sessions, natively or in the
-containers it manages, whose files are only on the Visor, Sessions and
-Sources volumes, and serves them to your devices over whatever reaches the
-Mac — a LAN, a VPN, a reverse proxy, a tunnel. Visor on the iPhone, iPad
+Claude Code and Codex as sessions, natively or in the containers it
+manages, whose files are only on the Visor, Sessions and Sources volumes,
+and serves them to your devices over whatever reaches the Mac — a LAN, a
+VPN, a reverse proxy, a tunnel. Visor on the iPhone, iPad
 and Mac adds a computer from its connection code, starts sessions, chats
 with them and watches their progress. Visor Disk Utility creates the three
 volumes and checks they're as they should be. (`visor-server` is the same
@@ -76,10 +76,8 @@ server as a command for Linux and Windows.)
   connections, transcripts, the session cache.
 - **libraries/visor_ui** — the views, on AgentUI and NavigationUI.
 - **libraries/visor_server** — the server: sessions, agent processes
-  (Claude, Codex, the openrouter CLI from github.com/AttilaTheFun/
-  open_router_cli, which speaks Claude's stream-json protocol), the
-  archive, the HTTP and WebSocket listeners. Agents are configured
-  outside Visor (`claude`, `codex login`, `openrouter auth login`). It is
+  (Claude, Codex), the archive, the HTTP and WebSocket listeners. Agents
+  are configured outside Visor (`claude`, `codex login`). It is
   the same on every system and asks the system for nothing except
   through the `ServerPlatform` it is given: sockets, process signals,
   secrets, pushes, picture headers, file watching, tool paths.
@@ -122,9 +120,8 @@ at the root; Swift 6.2 or later):
 
 Needs Xcode 27 and Bazelisk. The bundle ids are constants at the top of
 each app's BUILD.bazel; your Apple team id goes in a `.bazelrc.user` you
-keep (`common --repo_env=VISOR_TEAM_ID=<team>`), for signing for a device. The agents are configured on their own — `claude`,
-`codex login`, and [`openrouter`](https://github.com/AttilaTheFun/open_router_cli)
-`auth login`. docs/DEVELOPMENT.md has the full setup, the architecture, and
+keep (`common --repo_env=VISOR_TEAM_ID=<team>`), for signing for a device. The agents are configured on their own — `claude`
+and `codex login`. docs/DEVELOPMENT.md has the full setup, the architecture, and
 the deploy loop.
 
 ## Contributing
@@ -171,7 +168,7 @@ you install it.
 - **Revoking access.** Changing the password stops new logins. Clients
   that are already connected keep their session until you quit and
   reopen Visor Server.
-- **Agents.** Claude Code, Codex and `openrouter` run as your user with
+- **Agents.** Claude Code and Codex run as your user with
   your credentials, configured outside Visor. Visor holds no API keys.
 
 Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).

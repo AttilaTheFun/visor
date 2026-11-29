@@ -46,10 +46,10 @@ enum VisorMCP {
     /// What the script is given: Visor's own variables from the session's
     /// environment (this server's port, the session's token, the session),
     /// and whether it offers `approve`. Nothing else of the session's: this
-    /// goes on the agent's command line (Codex's `-c`, the OpenRouter
-    /// CLI's `--mcp-config`), which any `ps` shows, and the rest is what
-    /// agents/<kind>.env gives the agent itself — its sign-ins among it
-    /// (git's, say).
+    /// goes on the agent's command line (Codex's `-c`, or `--mcp-config`
+    /// for a CLI whose MCP servers do not inherit its environment), which
+    /// any `ps` shows, and the rest is what agents/<kind>.env gives the
+    /// agent itself — its sign-ins among it (git's, say).
     /// With its token file (VISOR_TOKEN_FILE), which the script reads on
     /// each call, the token itself stays off the command line; and the
     /// admin token is never here (AgentEnvironment).

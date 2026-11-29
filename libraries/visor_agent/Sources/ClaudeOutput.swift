@@ -30,8 +30,7 @@ enum ClaudeOutput: Sendable, Equatable {
     /// The turn ended; with what went wrong, if it failed, and the run's
     /// usage so far.
     case result(failure: String?, spent: SessionUsage?)
-    /// The account's windows and budgets: a subscription's rate limits,
-    /// or the openrouter CLI's key and credits.
+    /// The account's windows: a subscription's rate limits.
     case limits([UsageLimit])
     /// What runs in the background, whole, whenever it changes: a command
     /// run in the background, a monitor, an agent — each by its id, kind
@@ -66,7 +65,6 @@ enum ClaudeOutput: Sendable, Equatable {
                 outputs.append(.began(session: object["session_id"] as? String, model: object["model"] as? String,
                                       keySource: object["apiKeySource"] as? String, mode: object["permissionMode"] as? String))
             }
-            if object["subtype"] as? String == "usage_limits" { outputs.append(.limits(Self.keyLimits(object))) }
             if object["subtype"] as? String == "background_tasks_changed", let tasks = object["tasks"] as? [[String: Any]] {
                 outputs.append(.background(tasks.compactMap { task in
                     guard let id = task["task_id"] as? String else { return nil }
@@ -183,38 +181,5 @@ extension ClaudeOutput {
         }
         let words = key.split(separator: "_").joined(separator: " ")
         return words.prefix(1).uppercased() + words.dropFirst()
-    }
-
-    /// The openrouter CLI's key and credits (its `usage_limits` line,
-    /// OpenRouter's own figures, in dollars): the key's limit if it has
-    /// one, and what is left of the credits bought.
-    static func keyLimits(_ line: [String: Any]) -> [UsageLimit] {
-        var limits: [UsageLimit] = []
-        if let key = line["key"] as? [String: Any], let limit = key["limit"] as? Double, limit > 0 {
-            let left = key["limit_remaining"] as? Double ?? max(0, limit - (key["usage"] as? Double ?? 0))
-            limits.append(UsageLimit(name: "Key limit", used: min(1, max(0, (limit - left) / limit)),
-                                     resets: (key["limit_reset"] as? String).flatMap { nextReset($0, after: Date()) },
-                                     left: left, total: limit, unit: .dollars))
-        }
-        if let credits = line["credits"] as? [String: Any], let total = credits["total_credits"] as? Double, total > 0 {
-            let spent = credits["total_usage"] as? Double ?? 0
-            limits.append(UsageLimit(name: "Credits", used: min(1, max(0, spent / total)), left: max(0, total - spent), total: total, unit: .dollars))
-        }
-        return limits
-    }
-
-    /// When an OpenRouter key's limit next starts over: at midnight UTC,
-    /// the week's on a Monday, the month's on the first.
-    static func nextReset(_ period: String, after now: Date) -> Double? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC") ?? calendar.timeZone
-        let next: Date?
-        switch period {
-        case "daily": next = calendar.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0, second: 0), matchingPolicy: .nextTime)
-        case "weekly": next = calendar.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0, second: 0, weekday: 2), matchingPolicy: .nextTime)
-        case "monthly": next = calendar.nextDate(after: now, matching: DateComponents(day: 1, hour: 0, minute: 0, second: 0), matchingPolicy: .nextTime)
-        default: next = nil
-        }
-        return next?.timeIntervalSince1970
     }
 }

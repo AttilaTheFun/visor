@@ -5,10 +5,9 @@
 #   :latest, the image a Visor server of 0.44 to 0.49 made a session's
 #   container from (sessions in containers of their own were removed in
 #   0.50). What an agent works with and nothing to build with: Ubuntu,
-#   Claude Code, Codex and openrouter (OpenRouter's models), Node, git,
-#   ssh, tmux, ripgrep, Python, and Visor's own Linux programs
-#   (visor-server, visor-agent-host, this image's commit's), for anyone
-#   running it on its own.
+#   Claude Code, Codex, Node, git, ssh, tmux, ripgrep, Python, and
+#   Visor's own Linux programs (visor-server, visor-agent-host, this
+#   image's commit's), for anyone running it on its own.
 # - build (the last, so the default): ghcr.io/attilathefun/visor-agent, the
 #   same with the toolchains: Swift 6.4.0 (which Bazel's Swift package rules
 #   ask for on Linux; rules_applecross brings its own, 6.4.2, for the Apple
@@ -27,16 +26,6 @@
 # linked in (--static-swift-stdlib; SwiftPM's native build system, as its
 # newer one leaves CoreFoundation out of that link in 6.4.0), so the runtime
 # image needs no toolchain: only libcurl, which FoundationNetworking opens.
-
-# openrouter (github.com/AttilaTheFun/open_router_cli), built from a tag (or
-# any commit: OPENROUTER_REF) in a stage of its own; only the binary comes
-# over.
-FROM docker.io/library/swift:6.4.0-noble AS openrouter
-ARG OPENROUTER_REF=v0.5.0
-RUN git init -q /src && cd /src \
- && git fetch -q --depth 1 https://github.com/AttilaTheFun/open_router_cli "$OPENROUTER_REF" && git checkout -q FETCH_HEAD \
- && swift build -c release --build-system native --static-swift-stdlib --product openrouter \
- && install -m 755 "$(swift build -c release --build-system native --static-swift-stdlib --show-bin-path)/openrouter" /usr/local/bin/openrouter
 
 # Visor's own server and the agents' host (visor-server, visor-agent-host),
 # for a container that runs a Visor server of its own,
@@ -78,7 +67,6 @@ RUN case "${TARGETARCH:-arm64}" in \
  && tar -xzf /tmp/gh.tar.gz -C /tmp \
  && install -m 755 "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH:-arm64}/bin/gh" /usr/local/bin/gh \
  && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH:-arm64}"
-COPY --from=openrouter /usr/local/bin/openrouter /usr/local/bin/openrouter
 COPY --from=visor /usr/local/bin/visor-server /usr/local/bin/visor-agent-host /usr/local/bin/
 RUN git config --system --add safe.directory '*'
 # Visor's programs (/opt/visor/bin, mounted from the app) and its tools
@@ -160,7 +148,6 @@ RUN case "${TARGETARCH:-arm64}" in \
  && install -m 755 "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH:-arm64}/bin/gh" /usr/local/bin/gh \
  && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH:-arm64}"
 RUN npm install -g @anthropic-ai/claude-code @openai/codex && npm cache clean --force
-COPY --from=openrouter /usr/local/bin/openrouter /usr/local/bin/openrouter
 # The server finds the agents' host beside it.
 COPY --from=visor /usr/local/bin/visor-server /usr/local/bin/visor-agent-host /usr/local/bin/
 # The session's folder belongs to the Mac's user, not root: git works in it.
