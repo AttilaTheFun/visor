@@ -14,6 +14,7 @@ extension SessionInfo {
         if !queued.isEmpty { o["queued"] = .array(queued.map(JSONValue.string)) }
         if !delivered.isEmpty { o["delivered"] = .array(delivered.map(JSONValue.string)) }
         if let contextLimit { o["contextLimit"] = .number(Double(contextLimit)) }
+        if let contextCompacted { o["contextCompacted"] = .number(Double(contextCompacted)) }
         if let usage { o["usage"] = usage.json }
         if let goal { o["goal"] = .string(goal) }
         if let loopWake { o["loopWake"] = .number(loopWake) }
@@ -58,6 +59,7 @@ extension SessionInfo {
         queued = json["queued"].array?.compactMap(\.string) ?? []
         delivered = json["delivered"].array?.compactMap(\.string) ?? []
         contextLimit = json["contextLimit"].int
+        contextCompacted = json["contextCompacted"].int
         usage = SessionUsage(json: json["usage"])
         goal = json["goal"].string
         loopWake = json["loopWake"].double
