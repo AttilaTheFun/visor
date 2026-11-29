@@ -34,6 +34,9 @@ Visor's ClaudeProcess and agent-wrapper start it as they start `claude`:
   side question with an error. A turn is always said whole.
 - **`FAKE_CLAUDE_LOG`:** a file where it notes what it began, resumed and
   answered, for a failing test's message.
+- **`FAKE_CLAUDE_PACE`:** scales the recorded delays (`0`: none). Its own tests
+  (`//tests/fake_claude:fake_claude_tests`) play at 0. The end-to-end test
+  plays at 1, so that each turn state lasts long enough to be told.
 
 ## Recordings
 
