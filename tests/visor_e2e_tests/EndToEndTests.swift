@@ -126,8 +126,8 @@ import Testing
         client.send(.send(session: session, text: text))
         let reply = "Replied to turn \(turn): \(text)"
         let answered = await eventually { client.replies(session, containing: reply).first }
-        try #require(answered != nil, "the reply \"\(reply)\" as a row: turn \(turn) of the conversation, so the turns before "
-            + "it came along with every move, and Claude found them where it looks\n\(said)")
+        let meaning = "turn \(turn) of the conversation, so the turns before it came along with every move, and Claude found them where it looks"
+        try #require(answered != nil, "the reply \"\(reply)\" as a row: \(meaning)\n\(said)")
         let idle = await eventually { (client.turns[session] ?? []).dropFirst(before).last == "idle" ? true : nil }
         try #require(idle == true, "idle once the turn ended: \(Array((client.turns[session] ?? []).dropFirst(before)))\n\(said)")
         let seen = Array((client.turns[session] ?? []).dropFirst(before))
