@@ -1,0 +1,45 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+load("//tools/swift:defs.bzl", "STRICT_SWIFT")
+
+# Visor end to end with no model and no tokens (EndToEndTests.swift): a
+# real server, its client at the socket file, the real agent-wrapper
+# (agent_protocol, by release) and fake-claude (//tests/fake_claude)
+# playing a recorded turn from fixtures/ as every `claude`. One session
+# native, then on a runner under the wrapper, then back: its turn states
+# and replies each time, in a folder with a space. In a process of its
+# own: it sets PATH and CLAUDE_CONFIG_DIR for the agents it starts.
+swift_test(
+    name = "visor_e2e_tests",
+    srcs = glob(["*.swift"]),
+    copts = STRICT_SWIFT,
+    data = [
+        "fixtures/thinking_text_tool.jsonl",
+        "//tests/fake_claude:fake-claude",
+        "@swiftpkg_agent_protocol//:agent-wrapper",
+    ],
+    env = {
+        "AGENT_WRAPPER": "$(rlocationpath @swiftpkg_agent_protocol//:agent-wrapper)",
+        "FAKE_CLAUDE": "$(rlocationpath //tests/fake_claude:fake-claude)",
+        "RECORDING": "$(rlocationpath fixtures/thinking_text_tool.jsonl)",
+    },
+    module_name = "VisorEndToEndTests",
+    # The server's, the driver's and the agents' `package` members.
+    package_name = "visor",
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//:foundation",
+        "//libraries/claude_transcript",
+        "//libraries/visor_agent",
+        "//libraries/visor_driver",
+        "//libraries/visor_protocol",
+        "//libraries/visor_server",
+        "//libraries/visor_server_cli",
+        "//libraries/visor_server_linux",
+        "//libraries/visor_server_posix",
+        "//libraries/visor_socket_file",
+        "//libraries/visor_system",
+        "@swiftpkg_agent_protocol//:AgentProtocol",
+        "@swiftpkg_grpc_swift_2//:GRPCCore",
+        "@swiftpkg_grpc_swift_nio_transport//:GRPCNIOTransportHTTP2",
+    ],
+)

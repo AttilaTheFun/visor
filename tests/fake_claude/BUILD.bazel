@@ -1,0 +1,25 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+load("//tools/swift:defs.bzl", "STRICT_SWIFT")
+
+package(default_visibility = ["//tests:__subpackages__"])
+
+# fake-claude: Claude Code's `claude -p` in stream JSON, played from a
+# recording (README.md): what a session's harness says, line by line with
+# its timings, and the conversation's file under Claude's projects folder,
+# as Claude Code keeps it. No model, no account, no tokens. Visor's server
+# and agent-wrapper run it as their `claude` in the end-to-end test
+# (//tests/visor_e2e_tests).
+#
+# With FAKE_CLAUDE_RECORD set, it records instead: it runs the real claude
+# (FAKE_CLAUDE_REAL, else `claude` on PATH) with its own arguments and
+# writes what went in and came out as a recording:
+#
+#   bazel build //tests/fake_claude:fake-claude
+#   FAKE_CLAUDE_RECORD=/tmp/run.jsonl AGENT_WRAPPER_CLAUDE=$PWD/bazel-bin/tests/fake_claude/fake-claude agent-wrapper …
+swift_binary(
+    name = "fake-claude",
+    srcs = glob(["Sources/*.swift"]),
+    copts = STRICT_SWIFT,
+    module_name = "FakeClaude",
+    deps = ["//:foundation"],
+)
