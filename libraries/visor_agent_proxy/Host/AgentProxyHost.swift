@@ -30,7 +30,11 @@
 //   (and no App): what needs one is refused;
 // - `claude/oauth-token`, the Claude credential the Anthropic interceptor
 //   attaches (Settings › Sessions Container); none: each request to
-//   api.anthropic.com is refused, saying where to sign in;
+//   api.anthropic.com is refused, saying where to sign in. From 0.73, more
+//   than one, each named (`claude/oauth-token/<name>`, the legacy one
+//   `default`), with `claude/accounts` naming them, the active one and
+//   whether to fail over (ClaudeAccountsSource); how they stand is written
+//   to `agent-proxy/claude-accounts.json` for the server (names alone);
 // - `ca.pem` and `ca-key.pem`, the GitHub authority, and `anthropic-ca.pem`
 //   and `anthropic-ca-key.pem`, Anthropic's: each made here the first time,
 //   its certificate written for the containers to trust;
@@ -210,8 +214,8 @@ public enum AgentProxyHost {
         let gateRules = settings.gateRules ?? (FileManager.default.fileExists(atPath: places.gateRules) ? places.gateRules : nil)
         let interceptor = GitHubInterceptor.make(secrets: store, caCertificate: settings.caCertificate ?? places.caCertificate,
                                                  gateRules: gateRules, token: { githubToken.value }, app: app, egress: egress, log: log)
-        let claudeToken = KeptSecret(AgentProxySettings.claudeTokenName, in: secrets)
-        let anthropic = AnthropicInterceptor.make(secrets: store, caCertificate: places.anthropicCertificate, token: { claudeToken.value },
+        let claude = ClaudeAccountsSource(secrets: secrets).pool(report: ClaudeAccountsReport.file(in: places.dataDirectory), log: log)
+        let anthropic = AnthropicInterceptor.make(secrets: store, caCertificate: places.anthropicCertificate, pool: claude,
                                                   egress: egress, log: log)
         var interceptors: [any GitHubIntercepting] = []
         if let interceptor { interceptors.append(interceptor) }

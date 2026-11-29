@@ -4,7 +4,8 @@
 // of the container's requests to api.anthropic.com. Its shape is the
 // server's to check; what it says in refusing is shown, the sheet kept open.
 // Nothing of it is kept on this device, and the computer never gives it
-// back.
+// back. For a computer with several accounts (0.73 and later), it names
+// the one added too, the next free name offered.
 
 import SwiftUI
 import VisorClient
@@ -13,20 +14,41 @@ import VisorClient
 public struct ClaudeCredentialSheet: View {
     /// The computer, as the instructions name it.
     let computer: String
-    let save: (String) async throws -> Void
+    /// The name asked for (nil: none, the computer's single credential).
+    let naming: String?
+    let save: (_ name: String, _ token: String) async throws -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
     @State private var token = ""
     @State private var saving = false
     @State private var problem: String?
 
     public init(computer: String, save: @escaping (String) async throws -> Void) {
         self.computer = computer
+        naming = nil
+        self.save = { _, token in try await save(token) }
+    }
+
+    /// Asking for the account's name too, `suggested` offered.
+    public init(computer: String, naming suggested: String, save: @escaping (_ name: String, _ token: String) async throws -> Void) {
+        self.computer = computer
+        naming = suggested
         self.save = save
+        _name = State(initialValue: suggested)
     }
 
     public var body: some View {
         NavigationStack {
             Form {
+                if naming != nil {
+                    Section {
+                        TextField("Name", text: $name)
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("container-claude-name")
+                    } footer: {
+                        Text("What this account is called here, as Settings lists it, such as the subscription's owner.")
+                    }
+                }
                 Section {
                     Text("Run `claude setup-token` in Terminal on \(computer), then paste the token here.")
                     PasswordField("Token", text: $token)
@@ -57,7 +79,7 @@ public struct ClaudeCredentialSheet: View {
                         ProgressView().controlSize(.small)
                     } else {
                         Button("Save", action: submit)
-                            .disabled(token.trimmed.isEmpty)
+                            .disabled(token.trimmed.isEmpty || (naming != nil && name.trimmed.isEmpty))
                             .accessibilityIdentifier("container-claude-save")
                     }
                 }
@@ -70,9 +92,10 @@ public struct ClaudeCredentialSheet: View {
         saving = true
         problem = nil
         let given = token.trimmed
+        let named = name.trimmed
         Task {
             do {
-                try await save(given)
+                try await save(named, given)
                 token = ""
                 dismiss()
             } catch {

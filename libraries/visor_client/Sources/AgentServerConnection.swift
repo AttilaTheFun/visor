@@ -1563,6 +1563,16 @@ public final class AgentServerConnection: Identifiable {
         container = try await server.setContainerClaudeCredential(token)
     }
 
+    /// The Claude account `name` kept with `token`, or removed with nil.
+    public func setContainerClaudeAccount(_ name: String, token: String?) async throws {
+        container = try await server.setContainerClaudeAccount(name, token: token)
+    }
+
+    /// The account preferred, and whether agent-proxy fails over at a limit.
+    public func chooseContainerClaudeAccount(active: String? = nil, failover: Bool? = nil) async throws {
+        container = try await server.chooseContainerClaudeAccount(active: active, failover: failover)
+    }
+
     /// The conversation went on elsewhere: keep to the branch shown (the
     /// next message carries it on and makes it the newest again), or
     /// continue the newest branch instead.
