@@ -51,7 +51,7 @@ final class E2ERunner {
     /// The job's agent under agent-wrapper.
     func start(_ job: AgentProtocol_V1_Job) throws {
         let tokenFile = log.deletingLastPathComponent().appendingPathComponent("token-\(job.agent.uuid)")
-        FileManager.default.createFile(atPath: tokenFile.path, contents: Data(job.token.utf8), attributes: [.posixPermissions: 0o600])
+        _ = FileManager.default.createFile(atPath: tokenFile.path, contents: Data(job.token.utf8), attributes: [.posixPermissions: 0o600])
         var environment = self.environment
         environment["AGENT_ID"] = "\(job.agent.uuid)@\(job.agent.dispatcherURL)"
         environment["AGENT_JOB"] = Self.json(job)
@@ -62,7 +62,7 @@ final class E2ERunner {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: wrapper)
         process.environment = environment
-        FileManager.default.createFile(atPath: log.path, contents: nil)
+        _ = FileManager.default.createFile(atPath: log.path, contents: nil)
         process.standardError = try FileHandle(forWritingTo: log)
         process.standardOutput = FileHandle.nullDevice
         try process.run()
@@ -74,11 +74,17 @@ final class E2ERunner {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(10))
                 guard !Task.isCancelled else { return }
-                var metadata = Metadata()
-                metadata.addString("Bearer \(token)", forKey: "authorization")
+                let metadata = Self.bearer(token)
                 _ = try? await Self.dispatcher(port) { try await $0.renew(.with { $0.agent = agent }, metadata: metadata) }
             }
         }
+    }
+
+    /// What a call for the job's agent shows: its token.
+    nonisolated static func bearer(_ token: String) -> Metadata {
+        var metadata = Metadata()
+        metadata.addString("Bearer \(token)", forKey: "authorization")
+        return metadata
     }
 
     /// Whether its wrapper has ended, within `seconds`.

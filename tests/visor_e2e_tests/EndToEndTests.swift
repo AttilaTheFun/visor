@@ -21,7 +21,6 @@
 import AgentProtocol
 import ClaudeTranscript
 import Foundation
-@testable import VisorAgent
 @testable import VisorDriver
 import VisorProtocol
 @testable import VisorServer
@@ -55,8 +54,9 @@ import Testing
         setenv("FAKE_CLAUDE_RECORDING", try Self.runfile("RECORDING"), 1)
         setenv("FAKE_CLAUDE_LOG", fakeLog.path, 1)
         ClaudeSessionFiles.home = root.appendingPathComponent("home", isDirectory: true)
-        // Agents as the server's own children: no hosts of their own.
-        AgentChildren.detach = false
+        // Agents as the server's own children: no hosts of their own
+        // (a host is the program beside the server's binary).
+        setenv("VISOR_DETACH_AGENT_HOST", "0", 1)
 
         VisorServer.storeRoot = root.appendingPathComponent("store", isDirectory: true)
         VisorServer.secrets = MemorySecrets()
