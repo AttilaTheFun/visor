@@ -141,6 +141,15 @@ struct ModelSheet: View {
                              : "Codex uses the new setting from its next turn.")
                     }
                 }
+                if let before = session.contextCompacted, session.contextUsed == nil {
+                    Section {
+                        Text(UsageWords.compacted(from: before))
+                    } header: {
+                        Text("Context")
+                    } footer: {
+                        Text("Its size comes with \(session.agent.title)'s next reply.")
+                    }
+                }
                 if let used = session.contextUsed {
                     let limit = session.contextLimit ?? (session.agent == .claude ? 1_000_000 : 272_000)
                     Section {
