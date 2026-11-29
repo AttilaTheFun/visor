@@ -151,6 +151,7 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
         }
         do {
             while let message = try await messages.next() {
+                if DrivenProcess.tracing { VisorServer.log("driver: \(hello.agent.uuid) sent \(DrivenProcess.kind(of: message))") }
                 if case .mcp(let asked) = message.message {
                     await mcp.take(asked)
                 } else if case .sessionID(let conversation) = message.message {

@@ -157,8 +157,16 @@ final class DrivenProcess: HandingBackProcess {
     /// What changed of what it is doing, as a harness's events.
     private func tell(_ state: AgentProtocol_V1_EphemeralState) {
         if state.thinking != last.thinking { continuation.yield(.thinking(state.thinking)) }
-        let had = Set(last.tools.map(\.id))
-        for tool in state.tools where !had.contains(tool.id) {
+        // Words begun (EphemeralState.responding): a native harness's
+        // first streamed piece, which is all the server takes of one
+        // (SessionRecord.apply's `.delta`). Its words come with the row.
+        // Its end is a thinking block's, a tool's call or the turn's,
+        // each told of its own.
+        if state.responding, !last.responding { continuation.yield(.delta(message: "", text: "")) }
+        let had = Dictionary(last.tools.map { ($0.id, $0.label) }, uniquingKeysWith: { $1 })
+        for tool in state.tools where had[tool.id] != tool.label {
+            // A new call, or one whose label came with its whole message
+            // (begun by its name alone): the same call, its line changed.
             continuation.yield(.toolStarted(id: tool.id, name: tool.name, label: tool.label, tasks: nil))
         }
         let has = Set(state.tools.map(\.id))
@@ -177,6 +185,28 @@ final class DrivenProcess: HandingBackProcess {
             if state.busy { continuation.yield(.turnBegan) }
         }
         last = state
+    }
+
+    /// Whether the driver logs what each wrapper sends, by kind alone
+    /// (`VISOR_DRIVER_TRACE=1`): never words, labels or ids.
+    nonisolated static let tracing = ProcessInfo.processInfo.environment["VISOR_DRIVER_TRACE"] == "1"
+
+    /// A wrapper's message in a few words, for the trace: its kind, and for
+    /// a state which of its flags are on and how many tools run.
+    nonisolated static func kind(of message: AgentProtocol_V1_WrapperMessage) -> String {
+        switch message.message {
+        case .hello: return "hello"
+        case .entries(let rows): return "entries (\(rows.entries.count))"
+        case .state(let state):
+            let flags = [state.busy ? "busy" : nil, state.thinking ? "thinking" : nil, state.responding ? "responding" : nil].compactMap { $0 }
+            return "state (" + (flags + ["\(state.tools.count) tools"]).joined(separator: ", ") + ")"
+        case .sessionID: return "session id"
+        case .ended: return "ended"
+        case .approval: return "approval"
+        case .approvalWithdrawn: return "approval withdrawn"
+        case .mcp: return "mcp"
+        case .none: return "nothing"
+        }
     }
 
     /// A row as the wire has it, as Visor's.
