@@ -50,6 +50,12 @@ enum UsageWords {
         return "\(rest) min"
     }
 
+    /// A context compacted and not yet measured again: "Compacted from
+    /// 918k", or "Compacted" when the agent didn't say from what.
+    static func compacted(from tokens: Int) -> String {
+        tokens > 0 ? "Compacted from " + Self.tokens(Int64(tokens)) : "Compacted"
+    }
+
     /// How long ago: "just now", "5 min ago", "2 hr ago", "3 days ago".
     static func ago(_ seconds: Double) -> String {
         seconds < 60 ? "just now" : duration(seconds).split(separator: " ").prefix(2).joined(separator: " ") + " ago"

@@ -14,10 +14,13 @@ struct SessionUsageSection: View {
 
     var body: some View {
         let now = Date().timeIntervalSince1970
-        if session.contextUsed != nil || session.usage != nil {
+        if session.contextUsed != nil || session.contextCompacted != nil || session.usage != nil {
             Section {
                 if let used = session.contextUsed {
                     LabeledContent("Context", value: UsageWords.tokens(Int64(used)) + (session.contextLimit.map { " of " + UsageWords.tokens(Int64($0)) } ?? ""))
+                } else if let before = session.contextCompacted {
+                    // Its size again with the next request.
+                    LabeledContent("Context", value: UsageWords.compacted(from: before))
                 }
                 if let usage = session.usage {
                     LabeledContent("Tokens in", value: UsageWords.tokens(usage.input)
