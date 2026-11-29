@@ -38,7 +38,7 @@ extension VisorServer {
     }
 
     /// Where agent-proxy says how the accounts stand.
-    nonisolated static var claudeReportURL: URL { ClaudeAccountsReport.file(in: settingsURL.deletingLastPathComponent()) }
+    static var claudeReportURL: URL { ClaudeAccountsReport.file(in: settingsURL.deletingLastPathComponent()) }
 
     /// Whether `name`'s token is kept.
     func hasClaudeToken(_ name: String) -> Bool {
