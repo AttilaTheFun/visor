@@ -10,11 +10,14 @@
 # (visor_client_proto_tests), the apps' app groups and shared sign-in
 # (visor_plists_tests: plists, read on Linux as anywhere), and Visor.app's
 # check of a build Shireworks hands over
-# (visor_update_install_tests, with a fake cp, codesign and spctl).
+# (visor_update_install_tests, with a fake cp, codesign and spctl), and
+# Visor end to end with a replayed Claude (visor_e2e_tests: a server, its
+# client, agent-wrapper and fake-claude, no tokens).
 test_suite(
     name = "linux",
     tests = [
         "//tests/claude_transcript_tests",
+        "//tests/fake_claude:fake_claude_tests",
         "//tests/message_cache_tests",
         "//tests/visor_client_proto_tests",
         "//tests/visor_agent_proxy_tests",
@@ -22,6 +25,7 @@ test_suite(
         "//tests/visor_container_tests",
         "//tests/visor_disk_volumes_tests",
         "//tests/visor_driver_tests",
+        "//tests/visor_e2e_tests",
         "//tests/visor_gh_mcp_tests",
         "//tests/visor_launch_agent_tests",
         "//tests/visor_plists_tests",
