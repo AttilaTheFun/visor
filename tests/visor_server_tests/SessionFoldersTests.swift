@@ -125,7 +125,7 @@ extension ServerTests {
         let folders = SessionFolders(sessions: "/Volumes/Sessions/")
         #expect(folders.folder(agent: .claude, id: "abc") == "/Volumes/Sessions/Claude/abc")
         #expect(folders.folder(agent: .codex, id: "abc") == "/Volumes/Sessions/Codex/abc")
-        #expect(folders.folder(agent: .openrouter, id: "..") != "/Volumes/Sessions/OpenRouter/..")
+        #expect(folders.folder(agent: .codex, id: "..") != "/Volumes/Sessions/Codex/..")
     }
 
     @Test func testANewSessionWorksInAFolderOfItsOwnAndAResumedOneKeepsItsFolder() throws {

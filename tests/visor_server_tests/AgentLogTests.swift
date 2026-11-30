@@ -1,6 +1,6 @@
-// Every agent's log reads into the same rows: Codex's rollout and the
-// openrouter CLI's log are read as lines of Claude's shape — a list, each
-// line after the last — and assembled the way Claude's are.
+// Every agent's log reads into the same rows: Codex's rollout is read as
+// lines of Claude's shape — a list, each line after the last — and
+// assembled the way Claude's are.
 
 import ClaudeTranscript
 @testable import VisorAgent
@@ -115,21 +115,6 @@ extension ServerTests {
         #expect(SessionCatalog.codexRollout(id: "t43", in: root) == nil)
         #expect(SessionCatalog.codexRoot(environment: ["CODEX_HOME": "~/elsewhere"]).path == ((NSHomeDirectory() as NSString).appendingPathComponent("elsewhere")))
         #expect(SessionCatalog.codexRoot(environment: [:]).path == SessionCatalog.home.appendingPathComponent(".codex").path)
-    }
-
-    @Test func testOpenRouterLogReadsAsRows() {
-        let data = jsonl([
-            ["id": "u1", "message": ["role": "user", "content": "Add a README"]],
-            ["id": "a1", "message": ["role": "assistant", "content": "",
-                                     "tool_calls": [["id": "c1", "type": "function", "function": ["name": "bash", "arguments": "{\"command\":\"ls\"}"]]]]],
-            ["id": "t1", "message": ["role": "tool", "content": "README.md", "tool_call_id": "c1"]],
-            ["id": "a2", "message": ["role": "assistant", "content": "Done."]],
-        ])
-        let rows = TranscriptAssembler.rows(in: OpenRouterLogParser().lines(in: data).compactMap(\.record))
-        #expect(rows.map(\.role) == [.user, .assistant, .tool, .assistant])
-        #expect((rows[1].activities) == ["bash: ls"])
-        #expect(rows.map(\.id).first == "user-file-u1")
-        #expect((rows[3].text) == "Done.")
     }
 }
 }

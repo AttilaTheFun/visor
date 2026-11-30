@@ -10,8 +10,8 @@ Visor is Visor.app, on iOS and macOS (Logan, 24 Nov 2026: there's no
 separate "client" app). On the Mac, Visor's server runs in Visor.app's own
 process, the menu bar app (0.72.1; Logan, 25 Nov 2026: "The background
 process IS the menu-bar app, so that I can always tell when it's running,
-and its windows are the clients."), which runs coding agents (Claude Code, Codex,
-OpenRouter models) as sessions, natively or in the containers it manages,
+and its windows are the clients."), which runs coding agents (Claude Code,
+Codex) as sessions, natively or in the containers it manages,
 whose files are only on the Visor, Sessions and Sources volumes (Visor
 Disk Utility creates them and checks they're as they should be:
 docs/containers.md). Visor on the iPhone, iPad and Mac (and on Android
@@ -27,7 +27,6 @@ The repos (github.com/AttilaTheFun):
 | --- | --- |
 | `visor` | This repo: server, protocol, client, UI, caches, Apple apps. Bazel module `visor`. |
 | `agent_ui` | SwiftPM package: AgentUI (the chat: transcript, composer, footer), NavigationUI, InboxUI, MessagesUI. Pinned by version in third_party/swift_packages/Package.swift (a revision only on a branch, before its release). |
-| `open_router_cli` | SwiftPM: OpenRouterKit (client, streaming, ORAgent loop, coding tools, sessions, config, Claude's stream-json) and the `openrouter` CLI, which Visor drives. |
 
 Third-party: swift-nio-ssh 0.9 (SSH for the client and the server,
 through libraries/visor_ssh; it parses OpenSSH key lines but writes none,
@@ -53,7 +52,7 @@ fails when the copy differs from what the protos make.
 1. Xcode 27 with the iOS 27 runtime; `xcode-select` to it. Bazelisk
    (`brew install bazelisk`); Bazel version from `.bazelversion`.
 2. Clone this repo; Bazel and SwiftPM fetch agent_ui and the third-party
-   packages themselves. Clone open_router_cli beside it to build the CLI.
+   packages themselves.
 3. A network path from your devices to the Mac. The server has one
    listener, port 7433 (the WebSocket at `/`, the REST side under
    `/api`), and Settings → Network paths switches each path on, showing
@@ -70,11 +69,7 @@ fails when the copy differs from what the protos make.
    trusts nothing about the path.
 4. Agents, each configured on its own — Visor holds no keys: `claude`
    (Claude Code CLI, logged in), `codex` (`codex login`; Visor drives
-   `codex app-server`), `openrouter` (build open_router_cli with
-   `swift build -c release`, copy `.build/release/openrouter` to
-   `~/.local/bin`, `openrouter auth login <key>`; it speaks Claude's
-   stream-json so `ClaudeProcess(tool: "openrouter")` drives it), Node
-   22+ for the probes.
+   `codex app-server`), Node 22+ for the probes.
 5. Build and install the server: `tools/deploy_server.sh` needs a running
    server; the first time, `bazel build //applications/visor_menubar`,
    unzip the bundle from `bazel cquery --output=files`, sign it
@@ -133,19 +128,13 @@ one is never started on a session while the one before is still going
 --output-format stream-json --include-partial-messages`, one process per
 session, `--resume`), `CodexHarness` → `CodexAppServerProcess` (`codex
 app-server`, JSON-RPC over stdio, thread/start|resume, turn/start,
-turn/interrupt), `OpenRouterHarness` → `ClaudeProcess(tool: "openrouter")`
-(the openrouter CLI speaks the same stream-json; its sessions are
-`~/.openrouter/sessions/<id>.json`, read by `SessionCatalog` for
-resumable/transcript). Its catalog is every tool-calling model in the
-CLI's `~/.openrouter/models.json` (priced subtitles, `group` = maker);
-`listed` marks the suggestions — `OpenRouterHarness.coding`, a hand-kept copy
-of the top ten at openrouter.ai/collections/programming (update it from
-the page; the API's `category=programming` order does not match it) — the default (the CLI's config, else gpt-5-nano) is not a suggestion.
-The model sheet, for a catalog with unlisted models, shows Current Model
-(what the session runs), then Suggested, then an All Models sheet
-grouped by maker with search. The server runs `openrouter models
---refresh` at launch when the file is a day old; Visor never calls
-OpenRouter itself). Harnesses are injectable
+turn/interrupt)). A session kept under an agent Visor no longer offers
+(`AgentKind.unavailable`: OpenRouter's, removed in 0.73, or any name
+this build does not know) still loads with its transcript, but its
+process is an `UnavailableAgentProcess`, which starts nothing and says
+why. The model sheet, for a catalog with unlisted models, shows Current
+Model (what the session runs), then Suggested, then an All Models sheet
+grouped by maker with search. Harnesses are injectable
 (`VisorServer.harnesses`) so a different adapter layer can be swapped in.
 
 The **record** is the transcript in memory (`entries`: a window of the
@@ -154,14 +143,13 @@ whole, changes 50 at a time) plus the ephemeral state. Every change bumps `revis
 each row is stamped with the revision it last changed or moved at, and a
 removed row is remembered (a tombstone) with the revision it went at.
 Every agent's transcript is its own log, followed as it is written:
-Claude Code's session JSONL, Codex's rollout
-(`~/.codex/sessions/<y>/<m>/<d>/rollout-*-<thread>.jsonl`) and the openrouter
-CLI's `~/.openrouter/sessions/<id>.jsonl` are each read into lines of Claude's
-shape (`AgentLog.swift` and the parsers beside it) and go through the one indexer, cache and assembler.
+Claude Code's session JSONL and Codex's rollout
+(`~/.codex/sessions/<y>/<m>/<d>/rollout-*-<thread>.jsonl`) are each read
+into lines of Claude's shape (`AgentLog.swift` and the parsers beside it) and go through the one indexer, cache and assembler.
 Rows the agent processes report are not taken. What the user sends is no row
 until the log writes it (the server remembers the words as sent; the
 composer shows them, sending, until then), so rows are never renamed;
-Codex's and OpenRouter's records get the row when it is handed over. Clients
+Codex's records get the row when it is handed over. Clients
 sync over HTTP long-poll
 `GET /api/sessions/<id>/transcript?since=<revision>&generation=<generation>`
 (held ≤25 s, released on change) and are answered with a delta: the rows
@@ -242,9 +230,8 @@ reply, a message being sent — memory only on the server, over the
 socket. `TurnStatus` (server) builds `[StatusItem]` (kind thinking |
 shell | monitor | subagent | tool | tasks; running/done; TodoWrite → a
 tasks item with `[TaskItem]`) from `AgentEvent.thinking/.toolStarted/
-.toolFinished`, which all three processes emit (Claude: tool_use id ↔
-tool_result tool_use_id; Codex: item/started|completed by id; OpenRouter:
-call id). What the agent has in the background between turns — a command
+.toolFinished`, which both processes emit (Claude: tool_use id ↔
+tool_result tool_use_id; Codex: item/started|completed by id). What the agent has in the background between turns — a command
 run in the background, a monitor, an agent of its own — is different:
 Claude Code reports the whole list whenever it changes
 (`system/background_tasks_changed` → `AgentEvent.background`), the
@@ -1539,13 +1526,12 @@ container agents.
 
 ## 5. Probes and diagnostics (tools/probes, Node 22+)
 
-- `node tools/probes/order.mjs [M1] [M2]` (`AGENT=openrouter` for the
-  CLI) — starts a throwaway Claude session, sends two messages, logs socket events (deltas, busy, status
+- `node tools/probes/order.mjs [M1] [M2]` — starts a throwaway Claude session, sends two messages, logs socket events (deltas, busy, status
   items) and every long-poll answer (revision, generation, row order), then
   the final record and the ephemeral snapshot, and ends the session. The
   expected tail: `user | assistant ONE | user | assistant TWO`, streams
   empty. Try a trailing space on a message: that used to freeze the record.
-- `node tools/probes/lifecycle.mjs` (`AGENT=codex|openrouter`, `MCP=1` to
+- `node tools/probes/lifecycle.mjs` (`AGENT=codex`, `MCP=1` to
   also have the agent call Visor's MCP `list_sessions` and, in a second
   session with manual permissions, ask for a tool call's approval and be
   given it) — a throwaway session interrupted mid-turn, carried on, then
@@ -1959,14 +1945,12 @@ to step anyway; a phone away on another network is where it showed.
 Bugs seen and not yet fixed are in docs/KNOWN_ISSUES.md.
 
 - Slash commands are offered for Claude only (its `system/commands_changed`
-  lists them with descriptions); Codex and the openrouter CLI list none.
+  lists them with descriptions); Codex lists none.
   `/remote-control` is not one: headless Claude answers that it "isn't
   available in this environment".
 - The web client's cache is in memory (an IndexedDB `MessageStorage`
   would persist it).
 - Codex plan updates are not mapped to the tasks checklist.
-- The openrouter CLI runs its tools without asking (no manual mode); its
-  `--permission-mode` is accepted, said to do nothing, and ignored.
 - The first "earlier" page after a resume can be short (in-memory rows
   before the window), then 50 a page.
 - After an Xcode update, Bazel fails in rules_swift's `system_sdk`
@@ -2002,8 +1986,6 @@ From the code-quality pass of October 2026, found and left:
 - `VisorServer` and `SessionRecord` are `ObservableObject`s. The server is
   Apple-only and could use Observation; the client cannot until every
   SwiftUI it is built with has it.
-- The openrouter CLI, signalled, leaves the command it was running; a
-  reply interrupted mid-stream is not kept in its session.
 - SSH addresses work on Apple hosts only: the web has no SSH, and
   Android's host does not provide a `VisorSSHService` yet; the
   Linux client, when there is one, can give one over

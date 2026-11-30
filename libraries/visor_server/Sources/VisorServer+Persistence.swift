@@ -35,7 +35,7 @@ extension VisorServer {
                 let read = try JSONDecoder().decode([StoredItem].self, from: data)
                 // Terminal sessions are gone: one kept by an older build is
                 // dropped here, where it would otherwise read as a Claude
-                // session (what an agent's name not known here reads as).
+                // session.
                 for item in read where item.isTerminal {
                     Self.log("dropped the terminal session \(item.session.info.title) (\(item.session.info.id)): Visor no longer has terminal sessions")
                     dropped = true
@@ -177,7 +177,7 @@ extension VisorServer {
         let processes = ServerPlatform.current.processes
         guard pid > 1, processes.isRunning(pid) else { return }
         guard let command = await processes.commandLine(of: pid) else { return }
-        guard command.contains("claude") || command.contains("codex") || command.contains("openrouter") else { return }
+        guard command.contains("claude") || command.contains("codex") else { return }
         if let resume, !resume.isEmpty, !command.contains(resume) { return }
         processes.terminate(pid)
         if await !Command.exited(pid, within: .seconds(2)) { processes.kill(pid) }
@@ -239,8 +239,8 @@ extension VisorServer {
 }
 
 /// A stored session as the file has it, with its agent's name as written:
-/// a name this build does not know reads as Claude in `SessionInfo`, and a
-/// terminal session ("shell", kept by 0.18 to 0.31) must be told apart to
+/// a name this build does not know reads as unavailable in `SessionInfo`
+/// (it opens but can't be started), and a terminal session ("shell", kept by 0.18 to 0.31) must be told apart to
 /// be dropped instead.
 private struct StoredItem: Decodable {
     var session: StoredSession

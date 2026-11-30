@@ -112,8 +112,8 @@ public struct ServerCommand {
                        is none: admin REST takes the password and the socket.
           --sessions-dir <folder>
                        A folder of its own for each session, new or moved
-                       here: <folder>/Claude/<id> (Codex/, OpenRouter/),
-                       whatever folder a client asks for. (--sources-dir is
+                       here: <folder>/Claude/<id> (or Codex/), whatever
+                       folder a client asks for. (--sources-dir is
                        taken and not used since 0.61: a moved session brings
                        no repositories.)
           --proxy <url> --proxy-token-file <file> --mcp <name>,…

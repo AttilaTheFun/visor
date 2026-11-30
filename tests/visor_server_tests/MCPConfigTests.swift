@@ -58,8 +58,8 @@ extension ServerTests {
         #expect(!config.contains("mcp.agent.internal") && !config.contains("headersHelper"))
     }
 
-    /// A CLI that gives its MCP servers only what its config says (the
-    /// OpenRouter CLI) still gets Visor's variables there.
+    /// A CLI that gives its MCP servers only what its config says still
+    /// gets Visor's variables there.
     @Test func testAConfigForACLIThatDoesNotInheritCarriesVisorsVariables() throws {
         let session = ["VISOR_PORT": "7433", "VISOR_TOKEN": "secret-token", "VISOR_SESSION": "s1"]
         let config = try #require(VisorMCP.claudeConfig(session, approvals: false, inherits: false, agentHost: "/bin/sh"))

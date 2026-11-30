@@ -253,8 +253,8 @@ extension ServerTests {
                                            resume: conversation) != nil)
         #expect(SessionCatalog.destination(of: "config.toml", agent: .codex, cwd: cwd, resume: conversation) == nil)
         #expect(SessionCatalog.destination(of: "sessions/../auth-\(conversation).jsonl", agent: .codex, cwd: cwd, resume: conversation) == nil)
-        #expect(SessionCatalog.destination(of: "sessions/\(conversation).json", agent: .openrouter, cwd: cwd, resume: conversation) != nil)
-        #expect(SessionCatalog.destination(of: "config.json", agent: .openrouter, cwd: cwd, resume: conversation) == nil)
+        // An agent no longer offered takes nothing.
+        #expect(SessionCatalog.destination(of: "sessions/\(conversation).json", agent: .unavailable, cwd: cwd, resume: conversation) == nil)
     }
 
     @Test func testTheFinishRefusesAHostilePlaceEvenPastThePlan() async throws {

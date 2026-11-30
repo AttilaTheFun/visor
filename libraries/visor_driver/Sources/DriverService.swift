@@ -348,7 +348,6 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
         // Visor's kinds: echo (a test's harness) shows as Claude Code's.
         let agent: AgentKind = switch hello.spec.harness {
         case "codex": .codex
-        case "openrouter": .openrouter
         default: .claude
         }
         let title = hello.spec.title.isEmpty ? agent.title : hello.spec.title

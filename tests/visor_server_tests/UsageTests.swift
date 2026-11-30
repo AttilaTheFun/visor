@@ -39,7 +39,7 @@ extension ServerTests {
             "claude-opus-5-5":{"inputTokens":5,"outputTokens":12,"cacheReadInputTokens":0,"cacheCreationInputTokens":100,"costUSD":0.0037632}}}
             """
         #expect(ClaudeOutput.parse(result) == [.result(failure: nil, spent: SessionUsage(input: 20 + 35252 + 9889 + 5 + 100, cached: 35252, output: 100, cost: 0.0237632))])
-        // An older openrouter CLI says nothing of it.
+        // A result that says nothing of it.
         #expect(ClaudeOutput.parse(#"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#) == [.result(failure: nil, spent: nil)])
         #expect(ClaudeOutput.parse(#"{"type":"system","subtype":"init","session_id":"s","model":"m","apiKeySource":"none"}"#) == [.began(session: "s", model: "m", keySource: "none", mode: nil)])
     }
@@ -59,26 +59,6 @@ extension ServerTests {
         ])]))
         let older = #"{"type":"rate_limit_event","rate_limit_info":{"status":"allowed","resetsAt":1791102000,"rateLimitType":"five_hour","utilization":0.25}}"#
         #expect(ClaudeOutput.parse(older) == ([.limits([UsageLimit(name: "5-hour", used: 0.25, resets: 1_791_102_000)])]))
-    }
-
-    /// The openrouter CLI's key and credits, in dollars: the key's limit
-    /// when it has one, and the credits left.
-    @Test func testTheOpenRouterKeysLimitAndCredits() throws {
-        let line = """
-            {"type":"system","subtype":"usage_limits","key":{"limit":10,"limit_remaining":8.5,"limit_reset":null,"usage":1.5},\
-            "credits":{"total_credits":20,"total_usage":5}}
-            """
-        #expect(ClaudeOutput.parse(line) == ([.limits([
-            UsageLimit(name: "Key limit", used: 0.15, left: 8.5, total: 10, unit: .dollars),
-            UsageLimit(name: "Credits", used: 0.25, left: 15, total: 20, unit: .dollars),
-        ])]))
-        // A key without a limit is only its credits.
-        let unlimited = #"{"type":"system","subtype":"usage_limits","key":{"limit":null,"usage":1.5},"credits":{"total_credits":20,"total_usage":5}}"#
-        #expect(ClaudeOutput.parse(unlimited).count == 1)
-        // A monthly limit starts over on the first, at midnight UTC.
-        let now = try #require(ISO8601DateFormatter().date(from: "2026-10-04T12:00:00Z"))
-        #expect(ClaudeOutput.nextReset("monthly", after: now) == (ISO8601DateFormatter().date(from: "2026-11-01T00:00:00Z")?.timeIntervalSince1970))
-        #expect(ClaudeOutput.nextReset("weekly", after: now) == (ISO8601DateFormatter().date(from: "2026-10-05T00:00:00Z")?.timeIntervalSince1970))
     }
 
     /// Codex: the last request's tokens are the context, the total is the

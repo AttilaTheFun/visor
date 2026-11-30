@@ -122,6 +122,10 @@ extension VisorServer {
             return
         }
         guard let agent = envelope.agent else { return }
+        guard agent.startable else {
+            client?.send(.error("That agent is no longer available in Visor: start the session with Claude Code or Codex."))
+            return
+        }
         let id = envelope.id ?? UUID().uuidString
         let resumed = !(envelope.resume ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         var cwd = (envelope.cwd?.isEmpty == false ? envelope.cwd! : "~")
