@@ -43,10 +43,6 @@ final class DrivenProcess: HandingBackProcess {
     /// under way (the row of a call comes before the state that labels it):
     /// what a call's line is made from, as the host path makes it.
     private var inputs: [String: (name: String, input: [String: Any])] = [:]
-    /// The harness its wrapper runs (WrapperHello's spec): Claude's calls'
-    /// lines are made here, as the host's are (ClaudeToolLine); another's
-    /// are its wrapper's.
-    var harness = "claude"
     /// The permission prompts shown and not yet answered, by id: what each
     /// asked (an AskUserQuestion's input takes its answers).
     private var asking: [String: AgentProtocol_V1_ApprovalRequest] = [:]
@@ -61,8 +57,10 @@ final class DrivenProcess: HandingBackProcess {
     /// Whether it was asked to hand its session back: its agent's end is
     /// then the hand-back's, not a failure.
     private(set) var handingBack = false
-    /// The harness its wrapper runs ("claude", "codex"), as its hello said.
-    private(set) var harness = ""
+    /// The harness its wrapper runs ("claude", "codex"), as its hello said
+    /// (WrapperHello's spec): Claude's calls' lines are made here, as the
+    /// host's are (ClaudeToolLine); another's are its wrapper's.
+    var harness = ""
     /// Its rows, made as the host path makes them from the harness's file
     /// (DrivenRows), and the pictures coming up for them.
     private var made = DrivenRows()
