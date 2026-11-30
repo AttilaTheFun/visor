@@ -47,9 +47,15 @@ final class CatchUpTests: XCTestCase {
         XCTAssertEqual(t.revision, 9)
     }
 
-    func testALongCatchUpIsToldAtMostOnceAFrame() async {
-        let usual = SessionTranscript.frame
-        defer { SessionTranscript.frame = usual }
+    /// A catch-up longer than its patience (a link too slow for its pages
+    /// to be waited for): what is in so far is told once a frame.
+    func testACatchUpThatOutlastsItsPatienceIsToldAtMostOnceAFrame() async {
+        let usual = SessionTranscript.frame, patience = SessionTranscript.catchUpPatience
+        defer {
+            SessionTranscript.frame = usual
+            SessionTranscript.catchUpPatience = patience
+        }
+        SessionTranscript.catchUpPatience = 200_000_000
         let t = await settled(frame: 200_000_000)
         let start = t.announced
         let began = ContinuousClock.now
@@ -99,5 +105,40 @@ final class CatchUpTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 400_000_000)
         XCTAssertEqual(t.announced, start + 1, "the catch-up was told more than once")
         XCTAssertEqual(t.entries.map(\.id), ["a", "b", "c", "d"])
+        XCTAssertTrue(t.caughtUp, "the catch-up was not told as history")
+    }
+
+    /// Back from the background, the first answer's rows are what the
+    /// thread missed, told as history (one jump to its end); the reply
+    /// after them is a reply again.
+    func testWhatTheFirstSyncBringsAfterTheBackgroundIsHistory() async {
+        let usual = SessionTranscript.frame
+        defer { SessionTranscript.frame = usual }
+        let t = await settled(frame: 200_000_000)
+        let start = t.announced
+
+        t.expectCatchUp()
+        t.sync(page(["b", "c"], revision: 9, later: false))
+        XCTAssertEqual(t.announced, start + 1)
+        XCTAssertTrue(t.caughtUp, "what came while away was not told as history")
+
+        await until { !t.inFrame }
+        let before = t.announced
+        t.sync(page(["d"], revision: 10, later: false))
+        XCTAssertEqual(t.announced, before + 1)
+        XCTAssertFalse(t.caughtUp, "a reply after the catch-up was told as history")
+    }
+
+    /// Back from the background with nothing new: the reply that comes
+    /// later is a reply.
+    func testNothingNewAfterTheBackgroundLeavesTheNextRowsAReply() async {
+        let usual = SessionTranscript.frame
+        defer { SessionTranscript.frame = usual }
+        let t = await settled(frame: 200_000_000)
+
+        t.expectCatchUp()
+        t.upToDate()
+        t.sync(page(["b"], revision: 9, later: false))
+        XCTAssertFalse(t.caughtUp)
     }
 }

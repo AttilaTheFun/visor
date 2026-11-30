@@ -1137,7 +1137,7 @@
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved c5ca5e89e58871232a396b43facfef90f646a07250da7ec0bdc4d63e0b643941"
+          "FILE:@@//third_party/swift_packages/Package.resolved 250b4b0916862164d82be6cbbdc87605348af7351186ed893706da7415b58288"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
@@ -1232,8 +1232,7 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_agent_ui",
-              "commit": "36b7680d87897579f5d4015873f39c5e9ab6a50f",
-              "version": "0.54.0",
+              "commit": "8e0d0668e63b11d9aa92e966db5aba47edc45e55",
               "remote": "https://github.com/AttilaTheFun/agent_ui.git",
               "env": {},
               "env_inherit": [],

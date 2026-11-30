@@ -19,11 +19,11 @@ let package = Package(
         .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.58.1"),
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
-            // 0.54.0: MarkdownPreview (agent_ui#102) for the sidebar's
-            // previews (visor#560), the composer's suggestions in a 320 pt
-            // window (agent_ui#106), and the composer centred in its pane
-            // on a Mac (agent_ui#107).
-            exact: "0.54.0"
+            // UNRELEASED: 0.54.0 and AgentView's catchUp (history caught
+            // up on goes to the thread's end in one jump), on agent_ui's
+            // catch-up-one-jump branch: by version once AgentUI releases
+            // it, before Visor's next release (CI's pins job).
+            revision: "8e0d0668e63b11d9aa92e966db5aba47edc45e55"
         ),
         // agent_protocol: its services' Swift (VisorDriver, the native
         // runner) and agent-wrapper (the Mac app's Helpers), by release.
