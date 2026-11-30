@@ -18,6 +18,9 @@ final class E2EClient {
     private var listening: Task<Void, Never>?
     /// Each session's turn states, in words (TurnStateTests' `said`), as told.
     private(set) var turns: [String: [String]] = [:]
+    /// The same, each with when it came: a turn's `turn` envelopes, and the
+    /// state a subscription begins with (its `ephemeral`).
+    private(set) var timeline: [String: [(at: ContinuousClock.Instant, said: String)]] = [:]
     /// Each session's rows, the latest of each id.
     private(set) var rows: [String: [String: TranscriptEntry]] = [:]
     /// The sessions as the server last listed them (`welcome`, `sessions`).
@@ -80,6 +83,9 @@ final class E2EClient {
         if envelope.type == "sessions", let sessions = envelope.sessions { listed = sessions }
         guard let session = envelope.session else { return }
         if envelope.type == "turn", let turn = envelope.turn { turns[session, default: []].append(Self.said(turn)) }
+        if ["turn", "ephemeral"].contains(envelope.type), let turn = envelope.turn {
+            timeline[session, default: []].append((ContinuousClock.now, Self.said(turn)))
+        }
         for entry in (envelope.entries ?? []) + [envelope.entry].compactMap({ $0 }) { rows[session, default: [:]][entry.id] = entry }
     }
 
