@@ -140,6 +140,8 @@ extension VisorServer {
               record.move?.agent.lowercased() == agent.lowercased(), record.move?.conversation != conversation else { return }
         record.move?.conversation = conversation
         saveArchive()
+        // Its file, by the conversation it now carries on, to page back in.
+        Task { await record.indexForPaging() }
     }
 
     /// A moved session's job given out again without its runner's agent

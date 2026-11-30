@@ -60,6 +60,8 @@ extension VisorServer {
         var expected: Set<String> = []
         for record in sessions where record.driven {
             record.replaceProcess(drivenProcess(record.info))
+            // Its turns from before its wrapper's rows, to page back to.
+            Task { await record.indexForPaging() }
             // A native session's wrapper, which outlived the server: it dials
             // back, and is taken back by its agent's id.
             if isDialIn(record) {

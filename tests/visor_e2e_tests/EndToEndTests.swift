@@ -25,6 +25,12 @@
 // on the host path again. And a native Codex session under the wrapper,
 // fake-codex (//tests/fake_codex) as its `codex`.
 //
+// And paging back in a driven session: a native session with a long
+// conversation in Claude's file (60 turns) dials in under the wrapper,
+// the server restarts, and the client pages back through the file to the
+// first row, the file indexed for paging while its rows come from the
+// wrapper.
+//
 // And an upgrade: a server started on a data folder as 0.73 left it, its
 // sessions in sessions.json and no server.sqlite, imports them, lists them,
 // and resumes one with fake-claude where its conversation was.
@@ -350,6 +356,89 @@ import Testing
         print("visor-e2e: codex turn: \(client.turns[session] ?? [])")
         #expect(record.info.placement == .host && record.info.agent == .codex)
         #expect(record.move?.conversation == "01a22a57-ed69-7960-ab41-03c605280d5b", "Codex's thread, which its next agent resumes")
+
+        server.stopAgent(record)
+        #expect(await gone(wrapper.pid), "Stop Agent ended the wrapper")
+    }
+
+    /// Claude's folder's name for `cwd`, as Claude Code makes it
+    /// (fake-claude's ClaudeProjectFolder): every unit but an ASCII letter
+    /// or digit "-".
+    private static func projectFolder(_ cwd: URL) -> String {
+        String(decoding: cwd.path.utf16.map { unit -> UInt16 in
+            switch unit {
+            case 0x30...0x39, 0x41...0x5A, 0x61...0x7A: unit
+            default: 0x2D
+            }
+        }, as: UTF16.self)
+    }
+
+    /// A driven session pages back through its file after a restart: a
+    /// session whose conversation is 60 turns long in Claude's file dials
+    /// in under the wrapper and takes a turn; the server restarts (keeping
+    /// the last rows it held, and the wrapper's since it started); the
+    /// client is told there is more, and pages back to the conversation's
+    /// first row, each row once. Before, a driven session had no file to
+    /// page in, and the turns before its last rows were out of reach.
+    @Test func aDrivenSessionPagesBackThroughItsFileAfterARestart() async throws {
+        setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
+        defer { unsetenv("VISOR_AGENT_WRAPPER") }
+        let live = UUID().uuidString.lowercased()
+        let conversation = UUID().uuidString.lowercased()
+        let cwd = root.appendingPathComponent("Application Support/Visor/Sessions/Long", isDirectory: true)
+        try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
+        let projects = root.appendingPathComponent("native-claude/projects/\(Self.projectFolder(cwd))", isDirectory: true)
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        var lines: [String] = []
+        var parent: Any = NSNull()
+        for turn in 1...60 {
+            let prompt: [String: Any] = ["type": "user", "uuid": "u-\(turn)", "parentUuid": parent, "sessionId": conversation, "cwd": cwd.path,
+                                         "message": ["role": "user", "content": "Turn \(turn)"]]
+            let reply: [String: Any] = ["type": "assistant", "uuid": "a-\(turn)", "parentUuid": "u-\(turn)", "sessionId": conversation, "cwd": cwd.path,
+                                        "message": ["id": "msg-\(turn)", "role": "assistant",
+                                                    "content": [["type": "text", "text": "Replied to turn \(turn): Turn \(turn)"]]]]
+            lines += try [prompt, reply].map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
+            parent = "a-\(turn)"
+        }
+        try (lines.joined(separator: "\n") + "\n").write(to: projects.appendingPathComponent(conversation + ".jsonl"), atomically: true, encoding: .utf8)
+        let sessionsJSON = """
+            [{"info":{"id":"\(live)","agent":"claude","cwd":"\(cwd.path)","title":"Long","created":1764000100,"skipPermissions":true,
+                      "agentState":"running","placement":"host"},
+              "entries":[],"resumeID":"\(conversation)","shape":2}]
+            """
+        try sessionsJSON.write(to: store.appendingPathComponent("sessions.json"), atomically: true, encoding: .utf8)
+
+        try await start()
+        server.settings.nativeAgentsDialIn = true
+        client.send(.subscribe(session: live))
+        _ = try await turn(live, says: "under the wrapper", turn: 61)
+        let wrapper = try #require(await dialledIn(live), "the wrapper started and dialled the driver\n\(said)")
+
+        try await restartServer()
+        let record = try #require(server.session(live), "the session read back")
+        #expect(record.driven, "read back as driven")
+        let back = try #require(await dialledIn(live), "the wrapper dialled the new server's driver\n\(said)")
+        #expect(back.pid == wrapper.pid)
+        let told = await eventually { server.session(live)?.transcriptEnvelope.more == true ? true : nil }
+        #expect(told == true, "the client is told there are rows before those held")
+
+        var oldest = try #require(record.entries.first?.id, "rows held after the restart")
+        let held = record.entries.count
+        var paged: [TranscriptEntry] = []
+        for _ in 0..<20 {
+            let page = await record.earlier(before: oldest)
+            let rows = page.entries ?? []
+            paged = rows + paged
+            guard page.more == true, let first = rows.first?.id else { break }
+            oldest = first
+        }
+        let all = paged + record.entries
+        print("visor-e2e: \(held) rows held after the restart, \(paged.count) paged back")
+        #expect(all.first?.text == "Turn 1", "paged back to the conversation's first row: \(all.prefix(3).map(\.text))")
+        #expect(all.contains { $0.text == "Replied to turn 30: Turn 30" })
+        #expect(Set(all.map(\.id)).count == all.count, "each row once")
+        #expect(all.filter { $0.text.hasPrefix("Replied to turn 61") }.count == 1, "the wrapper's turn once")
 
         server.stopAgent(record)
         #expect(await gone(wrapper.pid), "Stop Agent ended the wrapper")
