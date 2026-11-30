@@ -48,8 +48,9 @@ public final class SessionTranscript {
     /// but at most once a frame, and the whole of it the moment its last
     /// page is in.
     @ObservationIgnored private var catchingUp = false
-    /// When views were last told.
-    @ObservationIgnored private var lastTold: ContinuousClock.Instant?
+    /// When views were last told (read by tests: what a catch-up's end
+    /// does depends on it).
+    @ObservationIgnored private(set) var lastTold: ContinuousClock.Instant?
 
     /// Every change comes here.
     private func changed() {
