@@ -27,6 +27,11 @@
 // And a native Codex session under the wrapper,
 // fake-codex (//tests/fake_codex) as its `codex`.
 //
+// And a turn's detail both ways: a native Claude session on the host path
+// and another under the wrapper, fake-claude playing the same turn (it
+// thinks, reads a picture, runs Bash and replies): their rows the same,
+// the picture's included (agent_protocol 0.10.0's TranscriptEntry detail).
+//
 // And an upgrade: a server started on a data folder as 0.73 left it, its
 // sessions in sessions.json and no server.sqlite, imports them, lists them,
 // and resumes one with fake-claude where its conversation was.
@@ -411,6 +416,65 @@ import Testing
 
         server.stopAgent(record)
         #expect(await gone(wrapper.pid), "Stop Agent ended the wrapper")
+    }
+
+    /// The rows of `session`'s turn, once its reply has come and its
+    /// picture is among them, user rows aside (theirs are by the message's
+    /// id on one path and the file's line on the other), turn numbers as
+    /// "N".
+    private func detailRows(_ session: String, says text: String) async throws -> [TranscriptEntry] {
+        client.send(.send(session: session, text: text))
+        let rows = await eventually(30) { () -> [TranscriptEntry]? in
+            guard let record = server.session(session), !record.info.busy,
+                  record.entries.contains(where: { $0.text.contains("The picture is red.") }),
+                  record.entries.contains(where: { !$0.images.isEmpty }) else { return nil }
+            return record.entries.filter { $0.role != .user }
+        }
+        return try #require(rows, "the turn's rows, its picture's among them\n\(said)")
+    }
+
+    /// The same turn on the host path and under the wrapper: thinking,
+    /// words, a Read whose result carries a picture, Bash, a reply. The
+    /// rows are the same, ids too (Claude's message ids, and each result
+    /// by its line's uuid), and the picture is one file, measured.
+    @Test func aTurnsDetailIsTheSameOnTheHostPathAndUnderTheWrapper() async throws {
+        setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
+        setenv("FAKE_CLAUDE_RECORDING", try Self.runfile("PICTURE_RECORDING"), 1)
+        defer {
+            unsetenv("VISOR_AGENT_WRAPPER")
+            setenv("FAKE_CLAUDE_RECORDING", (try? Self.runfile("RECORDING")) ?? "", 1)
+        }
+        try await start()
+
+        server.settings.nativeAgentsDialIn = false
+        let hosted = UUID().uuidString.lowercased()
+        client.send(.start(id: hosted, agent: .claude, cwd: "~", title: "Detail on the host", skipPermissions: true))
+        let hostRecord = try #require(await eventually { server.session(hosted) }, "the host session started")
+        client.send(.subscribe(session: hosted))
+        let host = try await detailRows(hosted, says: "show me")
+        #expect(!hostRecord.driven, "the server's own child")
+
+        server.settings.nativeAgentsDialIn = true
+        let wrapped = UUID().uuidString.lowercased()
+        client.send(.start(id: wrapped, agent: .claude, cwd: "~", title: "Detail under the wrapper", skipPermissions: true))
+        _ = try #require(await eventually { server.session(wrapped) }, "the wrapped session started")
+        client.send(.subscribe(session: wrapped))
+        let driven = try await detailRows(wrapped, says: "show me")
+        #expect(server.session(wrapped)?.driven == true, "driven: under the wrapper")
+        print("visor-e2e: host rows \(host)\nvisor-e2e: wrapper rows \(driven)")
+
+        #expect(driven == host, "the same rows both ways\n\(said)")
+        #expect(host.map(\.id) == ["msg_p1_a", "tool-file-pu1-1", "msg_p1_b", "tool-file-pu2-1", "msg_p1_c"])
+        #expect(host.first?.text == "Let me look at the picture.")
+        #expect(host.first?.activities == ["Read: /shots/red.png"])
+        let picture = try #require(host.first { !$0.images.isEmpty })
+        #expect(picture.text == "A picture, 3 by 2.")
+        #expect(picture.toolName == "tool_result")
+        #expect(picture.images.count == 1 && picture.images.first?.hasSuffix("/red.png") == true, "kept under the file's name: \(picture.images)")
+        #expect(picture.imageSizes == [ImageSize(width: 3, height: 2)], "measured: \(picture.imageSizes)")
+        #expect(host.contains { $0.activities == ["Bash: ls | wc -l"] })
+
+        if let record = server.session(wrapped) { server.stopAgent(record) }
     }
 
     /// A data folder of 0.73: sessions.json (a live session, an archived

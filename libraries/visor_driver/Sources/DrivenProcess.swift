@@ -11,10 +11,12 @@
 // HandingBackProcess), which moveBack asks of it.
 
 import AgentProtocol
+import ClaudeTranscript
 import Foundation
 import VisorAgent
 import VisorProtocol
 import VisorServer
+import VisorSystem
 
 @MainActor
 final class DrivenProcess: HandingBackProcess {
@@ -48,6 +50,11 @@ final class DrivenProcess: HandingBackProcess {
     /// Whether it was asked to hand its session back: its agent's end is
     /// then the hand-back's, not a failure.
     private(set) var handingBack = false
+    /// The harness its wrapper runs ("claude", "codex"), as its hello said.
+    private(set) var harness = ""
+    /// Its rows, made as the host path makes them from the harness's file
+    /// (DrivenRows), and the pictures coming up for them.
+    private var made = DrivenRows()
 
     init() {
         (events, continuation) = AsyncStream.makeStream()
@@ -119,7 +126,10 @@ final class DrivenProcess: HandingBackProcess {
     func take(_ message: AgentProtocol_V1_WrapperMessage) {
         switch message.message {
         case .entries(let rows):
-            continuation.yield(.rows(rows.entries.map(Self.row)))
+            let made = self.made.rows(for: rows.entries, harness: harness)
+            if !made.isEmpty { continuation.yield(.rows(made)) }
+        case .image(let part):
+            self.made.take(part)
         case .state(let state):
             tell(state)
         case .ended(let why):
@@ -131,7 +141,9 @@ final class DrivenProcess: HandingBackProcess {
         case .approvalWithdrawn(let id):
             guard asking.removeValue(forKey: id) != nil else { return }
             continuation.yield(.withdrawn(id))
-        case .hello, .sessionID, .mcp, .none:
+        case .hello(let hello):
+            harness = hello.spec.harness
+        case .sessionID, .mcp, .none:
             // The MCP requests are the connection's (DrivenMCP).
             break
         }
@@ -212,12 +224,15 @@ final class DrivenProcess: HandingBackProcess {
         case .approval: return "approval"
         case .approvalWithdrawn: return "approval withdrawn"
         case .mcp: return "mcp"
+        case .image(let part): return "image (\(part.data.count) bytes)"
         case .none: return "nothing"
         }
     }
 
-    /// A row as the wire has it, as Visor's.
-    static func row(_ entry: AgentProtocol_V1_TranscriptEntry) -> TranscriptEntry {
+    /// A row as the wire has it, as Visor's, from a wrapper that says no
+    /// more of it (older than agent_protocol 0.10.0; DrivenRows takes the
+    /// rest).
+    nonisolated static func row(_ entry: AgentProtocol_V1_TranscriptEntry) -> TranscriptEntry {
         let role: TranscriptEntry.Role = switch entry.role {
         case .user: .user
         case .tool: .tool

@@ -12,6 +12,7 @@ swift_test(
     package_name = "visor",
     deps = [
         "//:foundation",
+        "//libraries/claude_transcript",
         "//libraries/visor_agent",
         "//libraries/visor_driver",
         "//libraries/visor_native_runner",
