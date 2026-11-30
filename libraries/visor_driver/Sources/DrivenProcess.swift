@@ -154,8 +154,9 @@ final class DrivenProcess: HandingBackProcess {
         case .approvalWithdrawn(let id):
             guard asking.removeValue(forKey: id) != nil else { return }
             continuation.yield(.withdrawn(id))
-        case .hello, .sessionID, .mcp, .none:
-            // The MCP requests are the connection's (DrivenMCP).
+        case .hello, .sessionID, .mcp, .image, .none:
+            // The MCP requests are the connection's (DrivenMCP); a row's
+            // picture (agent_protocol#22) isn't taken here yet.
             break
         }
     }
@@ -258,6 +259,7 @@ final class DrivenProcess: HandingBackProcess {
         case .approval: return "approval"
         case .approvalWithdrawn: return "approval withdrawn"
         case .mcp: return "mcp"
+        case .image: return "image"
         case .none: return "nothing"
         }
     }
