@@ -36,11 +36,10 @@ let package = Package(
         // ReturnConversation, WrapperHello.protocol 2; #15) and
         // RenewResponse.token (#14), and 0.4.0's Job.token, MCP, approvals
         // and Job.skip_permissions (#9 to #13).
-        // UNRELEASED: 5d4b7ff (agent_protocol#21), the wrapper's codex
-        // harness, by revision until 0.9.0 is published; then exact: "0.9.0".
+        // 0.9.0 (agent_protocol#21): the wrapper's codex harness.
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            revision: "5d4b7ff213a937fe23d25a4baf84d62576104592"
+            exact: "0.9.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
