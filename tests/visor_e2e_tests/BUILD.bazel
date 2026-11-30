@@ -9,13 +9,15 @@ exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
 # (agent_protocol, by release) and fake-claude (//tests/fake_claude)
 # playing a recorded turn from fixtures/ as every `claude`. One session
 # native, then on a runner under the wrapper, then back: its turn states
-# and replies each time, in a folder with a space. In a process of its
-# own: it sets PATH and CLAUDE_CONFIG_DIR for the agents it starts.
-# Then a native session both ways (ServerSettings.nativeAgentsDialIn): on
-# the host path, then under the real agent-wrapper dialling the driver,
-# through a restart of the server that the wrapper survives; and a native
-# Codex session under the wrapper, fake-codex (//tests/fake_codex) playing
-# fixtures/codex_turn.json as its `codex`.
+# and replies each time, in a folder with a space. Then a native session
+# both ways (ServerSettings.nativeAgentsDialIn): on the host path, then
+# under the real agent-wrapper dialling the driver, through a restart of
+# the server that the wrapper survives; and a native Codex session under
+# the wrapper, fake-codex (//tests/fake_codex) playing
+# fixtures/codex_turn.json as its `codex`. And a server started on an
+# older data folder (sessions.json, no server.sqlite): its sessions
+# imported, listed and resumed. In a process of its own: it sets PATH and
+# CLAUDE_CONFIG_DIR for the agents it starts.
 swift_test(
     name = "visor_e2e_tests",
     srcs = glob(["*.swift"]),

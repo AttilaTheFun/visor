@@ -24,6 +24,13 @@
 // server that its wrapper survives and is taken back from, Stop Agent, and
 // on the host path again. And a native Codex session under the wrapper,
 // fake-codex (//tests/fake_codex) as its `codex`.
+//
+// And an upgrade: a server started on a data folder as 0.73 left it, its
+// sessions in sessions.json and no server.sqlite, imports them, lists them,
+// and resumes one with fake-claude where its conversation was.
+//
+// Each test starts the server itself (`start()`), over the data folder as
+// it stands: the upgrade test after writing its old one.
 
 import AgentProtocol
 import ClaudeTranscript
@@ -42,6 +49,8 @@ import Testing
     private var runner: E2ERunner?
     private let fakeLog: URL
     private let key = "visor-e2e-app-key"
+    /// The server's data folder.
+    private var store: URL { root.appendingPathComponent("store", isDirectory: true) }
 
     init() async throws {
         // Under /tmp, so that the folders' names are only the test's own:
@@ -65,15 +74,15 @@ import Testing
         // (a host is the program beside the server's binary).
         setenv("VISOR_DETACH_AGENT_HOST", "0", 1)
 
-        VisorServer.storeRoot = root.appendingPathComponent("store", isDirectory: true)
+        VisorServer.storeRoot = store
         VisorServer.secrets = MemorySecrets()
         VisorServer.socketPathOverride = root.appendingPathComponent("server.sock").path
-        try await bringUp()
     }
 
-    /// The server, its driver on `port` and its client at the socket
-    /// file: made from what the store keeps (a restart's, the second time).
-    private func bringUp() async throws {
+    /// The server started over the data folder as it stands (a restart's,
+    /// the second time), its driver on `port`, and its client logged in at
+    /// the socket file.
+    private func start() async throws {
         let socket = root.appendingPathComponent("server.sock").path
         server = VisorServer(port: Self.freePort())
         server.sessionFolders = SessionFolders(sessions: root.appendingPathComponent("Application Support/Visor/Sessions").path)
@@ -96,13 +105,17 @@ import Testing
 
     /// The server gone as a relaunch leaves it (its agents under hosts and
     /// wrappers left working), its driver's port closed with every stream
-    /// on it, and another made in its place from the store.
+    /// on it, and another made in its place from the store. Its driver's
+    /// port is let go only once the old listener has shut down (stop
+    /// cancels it), so the new one waits for it rather than fail to bind.
     private func restartServer() async throws {
         await server.leaveAgents()
         client.close()
         listening.stop()
         server.stop()
-        try await bringUp()
+        let free = await eventually(10) { FreePort.isFree(UInt16(port)) ? true : nil }
+        try #require(free == true, "the old driver let go of its port \(port)")
+        try await start()
     }
 
     isolated deinit {
@@ -132,7 +145,7 @@ import Testing
     /// wrappers' (a runner's, and the native sessions').
     private var said: String {
         let fake = (try? String(contentsOf: fakeLog, encoding: .utf8)) ?? ""
-        let folder = root.appendingPathComponent("data/wrappers", isDirectory: true)
+        let folder = store.appendingPathComponent("wrappers", isDirectory: true)
         let native = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted().map { name in
             "\(name):\n" + ((try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)) ?? "")
         }.joined(separator: "\n")
@@ -175,6 +188,7 @@ import Testing
     }
 
     @Test func aSessionGoesToARunnerAndBackWithItsTurnStatesAndReplies() async throws {
+        try await start()
         let session = UUID().uuidString.lowercased()
         client.send(.start(id: session, agent: .claude, cwd: "~", title: "End to end", skipPermissions: true))
         let record = try #require(await eventually { server.session(session) }, "the session started")
@@ -257,6 +271,7 @@ import Testing
     @Test func aNativeSessionDialsInUnderTheWrapperAndSurvivesARestart() async throws {
         setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
         defer { unsetenv("VISOR_AGENT_WRAPPER") }
+        try await start()
         server.settings.nativeAgentsDialIn = false
         let session = UUID().uuidString.lowercased()
         client.send(.start(id: session, agent: .claude, cwd: "~", title: "Dial in", skipPermissions: true))
@@ -318,6 +333,7 @@ import Testing
         let body = "#!/bin/sh\nexec '\(try Self.runfile("FAKE_CODEX"))' \"$@\" '\(try Self.runfile("CODEX_RECORDING"))' '\(codexLog)'\n"
         try body.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try await start()
         server.settings.nativeAgentsDialIn = true
         let session = UUID().uuidString.lowercased()
         client.send(.start(id: session, agent: .codex, cwd: "~", title: "Codex dials in", skipPermissions: true))
@@ -337,5 +353,65 @@ import Testing
 
         server.stopAgent(record)
         #expect(await gone(wrapper.pid), "Stop Agent ended the wrapper")
+    }
+
+    /// A data folder of 0.73: sessions.json (a live session, an archived
+    /// one, one under OpenRouter), no server.sqlite, and the live one's
+    /// conversation in Claude's folder, one turn in. Started, the server
+    /// imports them into server.sqlite, lists them as they were, and the
+    /// live one resumes its conversation: a message is answered as turn 2.
+    @Test func anUpgradeFromSessionsJSONListsAndResumesItsSessions() async throws {
+        let live = UUID().uuidString.lowercased()
+        let conversation = UUID().uuidString.lowercased()
+        let cwd = root.appendingPathComponent("Application Support/Visor/Sessions/Upgraded", isDirectory: true)
+        try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
+        // Turn 1 in Claude's file, where fake-claude (and Claude) looks.
+        // Its folder's name as Claude Code makes it (fake-claude's
+        // ClaudeProjectFolder): every unit but an ASCII letter or digit "-".
+        let folder = String(decoding: cwd.path.utf16.map { unit -> UInt16 in
+            switch unit {
+            case 0x30...0x39, 0x41...0x5A, 0x61...0x7A: unit
+            default: 0x2D
+            }
+        }, as: UTF16.self)
+        let projects = root.appendingPathComponent("native-claude/projects/\(folder)", isDirectory: true)
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        let prompt: [String: Any] = ["type": "user", "uuid": "u-1", "parentUuid": NSNull(), "sessionId": conversation, "cwd": cwd.path,
+                                     "message": ["role": "user", "content": "Before the upgrade"]]
+        let reply: [String: Any] = ["type": "assistant", "uuid": "a-1", "parentUuid": "u-1", "sessionId": conversation, "cwd": cwd.path,
+                                    "message": ["role": "assistant", "content": [["type": "text", "text": "Replied to turn 1: Before the upgrade"]]]]
+        let lines = try [prompt, reply].map { String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self) }
+        try (lines.joined(separator: "\n") + "\n").write(to: projects.appendingPathComponent(conversation + ".jsonl"), atomically: true, encoding: .utf8)
+        let sessionsJSON = """
+            [{"info":{"id":"archived-one","agent":"codex","cwd":"/tmp","title":"Put away","archived":true,"created":1764000000,
+                      "agentState":"stopped"},"entries":[],"resumeID":"conv-x","shape":2},
+             {"info":{"id":"\(live)","agent":"claude","cwd":"\(cwd.path)","title":"From 0.73","created":1764000100,"skipPermissions":true,
+                      "contextLimit":200000,"contextCompacted":120000,"agentState":"running","placement":"host"},
+              "entries":[{"id":"u-1","role":"user","text":"Before the upgrade","activities":[]},
+                         {"id":"a-1","role":"assistant","text":"Replied to turn 1: Before the upgrade","activities":[]}],
+              "resumeID":"\(conversation)","shape":2},
+             {"info":{"id":"by-openrouter","agent":"openrouter","cwd":"/tmp","title":"Gone agent","created":1764000200},"entries":[]}]
+            """
+        try sessionsJSON.write(to: store.appendingPathComponent("sessions.json"), atomically: true, encoding: .utf8)
+        #expect(!FileManager.default.fileExists(atPath: store.appendingPathComponent("server.sqlite").path))
+
+        try await start()
+        let listed = await eventually { client.listed.count == 3 ? client.listed : nil }
+        try #require(listed != nil, "the client was listed the three sessions: \(client.listed.map(\.id))\n\(said)")
+        #expect(client.listed.map(\.id) == ["archived-one", live, "by-openrouter"])
+        let upgraded = try #require(client.listed.first { $0.id == live })
+        #expect(upgraded.title == "From 0.73")
+        #expect(upgraded.contextCompacted == 120000)
+        #expect(client.listed.first { $0.id == "archived-one" }?.archived == true)
+        #expect(client.listed.first { $0.id == "by-openrouter" }?.agent == .unavailable)
+        #expect(FileManager.default.fileExists(atPath: store.appendingPathComponent("server.sqlite").path), "imported into server.sqlite")
+        let mode = (try FileManager.default.attributesOfItem(atPath: store.appendingPathComponent("sessions.json").path)[.posixPermissions] as? NSNumber)?.intValue
+        #expect(mode == 0o444, "sessions.json kept, read-only, for a downgrade")
+
+        client.send(.subscribe(session: live))
+        let seen = try await turn(live, says: "after the upgrade", turn: 2)
+        #expect(wentThroughItsStates(seen), "resumed: thinking, responding, the tool, idle: \(seen)")
+        #expect(server.session(live)?.process.resumeID == conversation, "the same conversation, resumed")
     }
 }
