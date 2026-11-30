@@ -1306,7 +1306,9 @@ container agents.
   run as `claude`. One session takes a turn natively, then on a runner
   under the wrapper, then natively again after it's handed back. Each turn
   checks the turn states (thinking, responding, the tool, idle) and the
-  reply's row, in a session folder with a space. About ten seconds once
+  reply's row, in a session folder with a space. A second starts a server
+  on a data folder as 0.73 left it (sessions.json, no server.sqlite): its
+  sessions are imported and listed, and one resumes its conversation. About ten seconds once
   built. tests/fake_claude/README.md has the recording format, and how to
   record a real run into a fixture.
 - Test the client's screens, on Linux: `bazel test --config=headless

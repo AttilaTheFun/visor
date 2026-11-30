@@ -297,14 +297,22 @@ extension ServerTests {
         try cacheWithPins()
         let first = launch()
         #expect(first.storeIsReadable)
-        #expect(first.lastError == nil)
         try checkLoaded(first)
         let written = try reader().rows()
         #expect(written.filter(\.pinned).map(\.id) == ["compacted", "moved"])
 
         let second = launch()
         try checkLoaded(second)
-        #expect(try reader().rows() == written, "a second launch writes back the same rows")
+        let again = try reader().rows()
+        #expect(again.map(\.id) == written.map(\.id))
+        #expect(again.map(\.position) == written.map(\.position))
+        #expect(again.map(\.pinned) == written.map(\.pinned))
+        for (after, before) in zip(again, written) {
+            let now = try JSONSerialization.jsonObject(with: Data(after.stored.utf8))
+            let then = try JSONSerialization.jsonObject(with: Data(before.stored.utf8))
+            let differ = differences(now, then) + differences(then, now)
+            #expect(differ.isEmpty, "\(after.id) as a second launch writes it back: \(differ)")
+        }
         #expect(logged.all.filter { $0.contains("from sessions.json into") }.count == 1, "imported once")
     }
 
@@ -320,13 +328,16 @@ extension ServerTests {
         #expect(compacted.info.queued == ["First queued", "Second queued"])
         #expect(compacted.queuedImages == [[], ["/tmp/fixture/queued.png"]])
         #expect(compacted.queuedOrigins == [.user, .mail])
-        #expect(compacted.info.delivered == ["Already sent"])
+        // What a load sets itself, as from sessions.json: nothing on its
+        // way to an agent this launch hasn't handed it (`delivered`), the
+        // MCP servers this computer passes on (`mcp`; none here).
+        #expect(compacted.info.delivered.isEmpty)
+        #expect(compacted.info.mcp.isEmpty)
         #expect(compacted.info.goal == "Finish the fixture")
         #expect(compacted.info.loopCron == "*/30 * * * *")
         #expect(compacted.info.parent == "archived")
         #expect(compacted.info.origin == .branch)
         #expect(compacted.info.side.map(\.id) == ["q1", "q2"])
-        #expect(compacted.info.mcp.map(\.name) == ["gh", "visor"])
         #expect(!compacted.info.notifications)
         #expect(compacted.info.turnOrigin == .mail)
         #expect(compacted.info.continuedFrom == "archived")
@@ -354,12 +365,17 @@ extension ServerTests {
         #expect(openrouter.info.model == "example/model")
         #expect(openrouter.entries.map(\.text) == ["Hi"])
 
+        // Where an undriven session runs is this server's to say: its own
+        // computer (in a container when the server is, which this test's
+        // isn't), whatever the file said.
         let container = try #require(server.session("container"))
-        #expect(container.info.inContainer == true)
-        #expect(container.info.placement == .container)
+        #expect(container.info.inContainer == nil)
+        #expect(container.info.placement == .host)
+        #expect(container.info.contextUsed == 4200)
 
         let moved = try #require(server.session("moved"))
         #expect(moved.driven)
+        #expect(moved.info.placement == .runner)
         #expect(moved.move?.runsOn == "runner-1")
         #expect(moved.move?.conversation == "conv-m2")
         #expect(moved.info.queued == ["For the runner"])

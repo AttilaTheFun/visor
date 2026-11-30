@@ -20,7 +20,7 @@ final class E2EClient {
     private(set) var turns: [String: [String]] = [:]
     /// Each session's rows, the latest of each id.
     private(set) var rows: [String: [String: TranscriptEntry]] = [:]
-    /// The sessions as the server last listed them (`sessions`).
+    /// The sessions as the server last listed them (`welcome`, `sessions`).
     private(set) var listed: [SessionInfo] = []
     /// Every envelope's type, in order: for a failure's message.
     private(set) var heard: [String] = []
@@ -40,9 +40,10 @@ final class E2EClient {
         guard try await sockets.next(id: id) == "open" else { throw E2EFailure("the channel didn't open") }
         sockets.send(id: id, text: Envelope.login(password: "", client: "visor-e2e").encoded())
         let welcome = try await sockets.next(id: id)
-        guard welcome.hasPrefix("message "), Envelope.decode(String(welcome.dropFirst(8)))?.type == "welcome" else {
+        guard welcome.hasPrefix("message "), let welcomed = Envelope.decode(String(welcome.dropFirst(8))), welcomed.type == "welcome" else {
             throw E2EFailure("not welcomed: \(welcome)")
         }
+        listed = welcomed.sessions ?? []
         let socketID = id
         listening = Task { [weak self] in
             while let self {
