@@ -49,6 +49,8 @@ extension ServerTests {
         VisorServer.secrets = MemorySecrets()
         server = VisorServer(port: ServerTestCase.freePort())
         server.password = "pw"
+        // Each change as it is told: no tool call held (TurnPacerTests).
+        server.toolHeld = .zero
     }
 
     isolated deinit {
