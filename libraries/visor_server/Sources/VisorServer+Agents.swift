@@ -400,10 +400,7 @@ extension VisorServer {
             self.saveArchive()
         }
         record.onInfoChanged = { [weak self] in self?.broadcastSessionsSoon() }
-        record.pagingLog = { [weak self, weak record] in
-            guard let self, let record else { return nil }
-            return self.pagingLog(of: record)
-        }
+        givePagingLog(to: record)
         record.listen { [weak self, weak record] event in
             guard let self, let record else { return }
             self.handle(event, from: record)
