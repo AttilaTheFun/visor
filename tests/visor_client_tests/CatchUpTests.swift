@@ -61,11 +61,18 @@ final class CatchUpTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(ContinuousClock.now - began, .milliseconds(200))
         XCTAssertEqual(t.announced, start + 1)
 
-        // The last page right after: within half a frame of the last
-        // telling, it waits for the frame's end rather than being told
-        // twice in quick succession.
+        // The last page: within half a frame of the last telling, it waits
+        // for the frame's end rather than being told twice in quick
+        // succession; later than that (a slow runner reaching here late),
+        // it is told at once. Either way, told once more.
+        let half = Duration.nanoseconds(Int64(SessionTranscript.frame / 2))
+        let toldAgo = ContinuousClock.now - (t.lastTold ?? began)
         t.sync(page(["c"], revision: 9, later: false))
-        XCTAssertEqual(t.announced, start + 1)
+        if toldAgo < half - .milliseconds(10) {
+            XCTAssertEqual(t.announced, start + 1, "told \(toldAgo) ago: waits for the frame's end")
+        } else if toldAgo >= half + .milliseconds(10) {
+            XCTAssertEqual(t.announced, start + 2, "told \(toldAgo) ago: told at once")
+        }
         await until { t.announced > start + 1 }
         XCTAssertEqual(t.announced, start + 2)
         XCTAssertEqual(t.entries.map(\.id), ["a", "b", "c"])
