@@ -67,7 +67,7 @@ extension VisorServer {
             var clashes: [String] = []
             var merged = Self.merged(ours: ours, theirs: now, base: was, within: ["info"], skipping: Self.queueKeys, conflicts: &clashes)
             let (myQueue, theirQueue, baseQueue) = (Self.queue(of: ours), Self.queue(of: now), Self.queue(of: was))
-            if !Self.same(theirQueue, baseQueue) {
+            if !Self.alike(theirQueue, baseQueue) {
                 if !Self.alike(myQueue, baseQueue), !Self.alike(myQueue, theirQueue) { clashes.append("queued") }
                 Self.takeQueue(of: now, into: &merged)
             }
@@ -191,6 +191,7 @@ extension VisorServer {
     }
 
     /// `ours`, with each key whose value `theirs` changed from `base`'s
+    /// (not alike: written out where the other left it out isn't a change)
     /// taken from `theirs` (a key gone from theirs, gone), but those of
     /// `skipping`, left as ours; those of `within` merged the same way, a
     /// level down. Where ours changed it too, and not alike: those of
@@ -199,7 +200,7 @@ extension VisorServer {
     nonisolated static func merged(ours: [String: Any], theirs: [String: Any], base: [String: Any], within: Set<String> = [],
                                    skipping: Set<String> = [], conflicts: inout [String]) -> [String: Any] {
         var out = ours
-        for key in Set(theirs.keys).union(base.keys).sorted() where !skipping.contains(key) && !same(theirs[key], base[key]) {
+        for key in Set(theirs.keys).union(base.keys).sorted() where !skipping.contains(key) && !alike(theirs[key], base[key]) {
             if within.contains(key), let mine = ours[key] as? [String: Any], let now = theirs[key] as? [String: Any],
                let was = base[key] as? [String: Any] {
                 var inner: [String] = []

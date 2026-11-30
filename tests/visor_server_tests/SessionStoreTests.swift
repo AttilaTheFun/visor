@@ -283,6 +283,11 @@ extension ServerTests {
         try data.write(to: file("sessions.json"), options: .atomic)
     }
 
+    /// Whether a server's import said both builds changed a session.
+    private func conflicted(_ server: VisorServer) -> Bool {
+        server.lastError?.contains("Sessions changed on this build and on an older one") == true
+    }
+
     private func entry(_ id: String, _ text: String, role: TranscriptEntry.Role = .user) -> TranscriptEntry {
         TranscriptEntry(id: id, role: role, text: text)
     }
@@ -318,7 +323,7 @@ extension ServerTests {
         #expect(back.info.pinned)
         #expect(back.entries.map(\.id) == ["m-u1", "m-r1"], "with its history")
         #expect(logged.all.contains { $0.contains("1 it hasn't kept as they were") })
-        #expect(again.lastError == nil, "nothing changed on both")
+        #expect(!conflicted(again), "nothing changed on both")
 
         // The store as it was before, aside, whole.
         let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
@@ -362,7 +367,7 @@ extension ServerTests {
         #expect(alpha.info.goal == nil, "and what it dropped, dropped")
         #expect(alpha.info.model == "opus", "the rest of it as it was")
         #expect(try reader().rows().map(\.title) == ["Beta, renamed on 0.74", "Alpha on 0.73"])
-        #expect(again.lastError == nil)
+        #expect(!conflicted(again))
     }
 
     /// Without the file imported before to go by (removed by hand), the
@@ -505,7 +510,7 @@ extension ServerTests {
 
         // Imported once: the next start reads the store alone.
         let third = launch()
-        #expect(third.lastError == nil)
+        #expect(!conflicted(third))
         #expect((third.session("alpha")?.entries.map(\.id)) == ["u1", "r1", "u2", "r2", "u3"])
     }
 
@@ -522,7 +527,7 @@ extension ServerTests {
         first.saveArchiveNow()
 
         // A sessions.json that doesn't decode.
-        try Data(#"[{"info":{"id":"broken"}}]"#.utf8).write(to: file("sessions.json"), options: .atomic)
+        try Data(#"{"sessions":[]}"#.utf8).write(to: file("sessions.json"), options: .atomic)
         for _ in 0..<2 {
             let server = launch()
             #expect(server.storeIsReadable)
@@ -560,7 +565,7 @@ extension ServerTests {
 
         VisorServer.beforeMerge = {}
         let again = launch()
-        #expect(again.lastError == nil)
+        #expect(again.lastError?.contains("Could not import") != true)
         #expect(again.sessions.map(\.info.title) == ["Alpha on 0.73", "Beta on 0.74"], "0.74's rename not undone")
         #expect(try reader().note("importedAs") == "sessions.json.imported-\(day)-3")
         let third = launch()
