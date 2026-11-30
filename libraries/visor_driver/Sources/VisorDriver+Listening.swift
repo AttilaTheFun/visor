@@ -10,6 +10,7 @@ import AgentProtocol
 import Foundation
 import GRPCCore
 import GRPCNIOTransportHTTP2
+import Synchronization
 import VisorServer
 import VisorSystem
 
@@ -139,12 +140,11 @@ extension VisorDriver {
 
         /// Whether the gRPC server got as far as serving: a failure after
         /// that isn't a port taken, and isn't asked again.
-        final class ServingFlag: @unchecked Sendable {
-            private let lock = NSLock()
-            private var value = false
+        final class ServingFlag: Sendable {
+            private let value = Mutex(false)
             var on: Bool {
-                get { lock.withLock { value } }
-                set { lock.withLock { value = newValue } }
+                get { value.withLock { $0 } }
+                set { value.withLock { $0 = newValue } }
             }
         }
 
