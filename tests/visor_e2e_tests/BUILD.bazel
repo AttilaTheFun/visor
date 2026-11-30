@@ -16,7 +16,9 @@ exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
 # the wrapper, fake-codex (//tests/fake_codex) playing
 # fixtures/codex_turn.json as its `codex`. And a server started on an
 # older data folder (sessions.json, no server.sqlite): its sessions
-# imported, listed and resumed. And a turn's live state on both paths
+# imported, listed and resumed. And a turn with thinking, a picture's
+# result and Bash (fixtures/thinking_tool_image.jsonl) on the host path and
+# under the wrapper: the same rows. And a turn's live state on both paths
 # (TurnStateEndToEndTests.swift): the same states as long on the host and
 # under the wrapper; Agent Simulator's turns
 # (fixtures/agent_simulator_turns.jsonl: a turn Claude begins itself, 22
@@ -32,6 +34,7 @@ swift_test(
         "fixtures/codex_turn.json",
         "fixtures/long_tool.jsonl",
         "fixtures/thinking_text_tool.jsonl",
+        "fixtures/thinking_tool_image.jsonl",
         "//tests/fake_claude:fake-claude",
         "//tests/fake_codex:fake-codex",
         "@swiftpkg_agent_protocol//:agent-wrapper",
@@ -43,6 +46,7 @@ swift_test(
         "FAKE_CLAUDE": "$(rlocationpath //tests/fake_claude:fake-claude)",
         "FAKE_CODEX": "$(rlocationpath //tests/fake_codex:fake-codex)",
         "LONG_TOOL_RECORDING": "$(rlocationpath fixtures/long_tool.jsonl)",
+        "PICTURE_RECORDING": "$(rlocationpath fixtures/thinking_tool_image.jsonl)",
         "RECORDING": "$(rlocationpath fixtures/thinking_text_tool.jsonl)",
     },
     module_name = "VisorEndToEndTests",
