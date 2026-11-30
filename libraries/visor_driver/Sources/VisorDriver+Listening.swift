@@ -101,6 +101,8 @@ extension VisorDriver {
             // The agents Visor starts in its Sessions container run what
             // its jobs do.
             server.containerRunner.harness = harness
+            // Native sessions' wrappers dial it here, when they dial in.
+            server.nativeWrappers.driverURL = url
             server.takeUpDrivenSessions()
             self.server = server
             let waiting = waiters

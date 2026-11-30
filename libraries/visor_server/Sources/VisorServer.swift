@@ -425,6 +425,12 @@ public final class VisorServer {
     @ObservationIgnored package lazy var containerRunner = ContainerRunner(tokens: agentTokens) { [weak self] id in
         self?.session(id).map { !$0.info.archived }
     }
+    /// The wrappers of the native sessions whose agents dial in
+    /// (ServerSettings.nativeAgentsDialIn, VisorServer+NativeDialIn): the
+    /// driver asks it of their tokens.
+    @ObservationIgnored package lazy var nativeWrappers = NativeWrappers(tokens: agentTokens) { [weak self] id in
+        self?.session(id).map { !$0.info.archived }
+    }
 
     /// The sessions' store, written once `archiveSaveDelay` after a change
     /// however many come in it (saveArchive): written whole on each, when

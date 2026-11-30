@@ -377,6 +377,8 @@ public final class SessionRecord {
     /// Sessions container (Visor's own), or a dispatcher's runner.
     static func placement(driven: Bool, move: AgentJobMove?) -> SessionPlacement {
         guard driven else { return .host }
+        // A native session whose agent dials in is this computer's still.
+        if move?.runsOn == NativeWrappers.runsOn { return .host }
         return move?.runsOn == ContainerRunner.runsOn ? .container : .runner
     }
 

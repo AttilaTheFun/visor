@@ -77,7 +77,10 @@ extension VisorServer {
     func archive(_ record: SessionRecord) {
         Self.log("session archived: \(record.info.title)")
         record.process.stop()
-        if record.driven { containerRunner.release(session: record.info.id) }
+        if record.driven {
+            containerRunner.release(session: record.info.id)
+            nativeWrappers.release(session: record.info.id)
+        }
         record.refreshResume()
         record.setArchived(true)
         // Off the top of the list it has left (VisorServer+SessionPins).
@@ -212,8 +215,12 @@ extension VisorServer {
     /// tool is not found) is stopped, and the session says why.
     func launchAgent(_ record: SessionRecord) {
         // Put away meanwhile (archived while it was stopping): no agent.
-        // Nor for a driven session: its agent is its runner's to start.
-        guard !record.info.archived, !record.driven else { return }
+        // Under agent-wrapper, when native agents dial in
+        // (VisorServer+NativeDialIn). Nor for a driven session otherwise:
+        // its agent is its runner's to start.
+        guard !record.info.archived else { return }
+        if startsNativeAgent(record) { return }
+        guard !record.driven else { return }
         setAgentState(record, .starting)
         if !record.isBound { bind(record) }
         do {
@@ -327,6 +334,10 @@ extension VisorServer {
             if clearsGoal, record.info.busy, !record.waits { record.process.interrupt() }
             return
         }
+        // The agent this message starts, under agent-wrapper when native
+        // agents dial in (VisorServer+NativeDialIn): what follows goes to
+        // its process, which holds it until the wrapper dials.
+        _ = startsNativeAgent(record)
         record.appendUser(text, images: images, origin: origin)
         // A command the agent's process takes itself is no turn of its own:
         // the session works only once the agent says a turn began.

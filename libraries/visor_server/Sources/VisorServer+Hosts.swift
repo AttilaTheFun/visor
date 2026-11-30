@@ -65,6 +65,9 @@ extension VisorServer {
         // where each next launch picks up; a moment for what is already
         // on its way to be taken.
         let leaving = sessions.filter { ($0.process as? HostableProcess)?.hostedChild != nil }
+        // The native sessions' wrappers work on, and dial the next launch:
+        // their ends are its to hear.
+        nativeWrappers.stopWatching()
         for record in leaving { (record.process as? HostableProcess)?.hostedChild?.detach() }
         try? await Task.sleep(for: .milliseconds(200))
         for record in sessions where record.info.busy { record.interrupted = true }

@@ -18,9 +18,19 @@
 //    server puts it under Claude's folder for the native folder (with its
 //    space: visor#592) and resumes it there. A message is answered as turn 3.
 //
+// Then a native session both ways (ServerSettings.nativeAgentsDialIn): on
+// the host path, then under the real agent-wrapper dialling the driver
+// (the session driven, still this computer's), through a restart of the
+// server that its wrapper survives and is taken back from, Stop Agent, and
+// on the host path again. And a native Codex session under the wrapper,
+// fake-codex (//tests/fake_codex) as its `codex`.
+//
 // And an upgrade: a server started on a data folder as 0.73 left it, its
 // sessions in sessions.json and no server.sqlite, imports them, lists them,
 // and resumes one with fake-claude where its conversation was.
+//
+// Each test starts the server itself (`start()`), over the data folder as
+// it stands: the upgrade test after writing its old one.
 
 import AgentProtocol
 import ClaudeTranscript
@@ -66,13 +76,14 @@ import Testing
 
         VisorServer.storeRoot = store
         VisorServer.secrets = MemorySecrets()
+        VisorServer.socketPathOverride = root.appendingPathComponent("server.sock").path
     }
 
-    /// The server started over the data folder as it stands, and its
-    /// client logged in.
+    /// The server started over the data folder as it stands (a restart's,
+    /// the second time), its driver on `port`, and its client logged in at
+    /// the socket file.
     private func start() async throws {
         let socket = root.appendingPathComponent("server.sock").path
-        VisorServer.socketPathOverride = socket
         server = VisorServer(port: Self.freePort())
         server.sessionFolders = SessionFolders(sessions: root.appendingPathComponent("Application Support/Visor/Sessions").path)
         listening = VisorDriver.Listening(host: "127.0.0.1", port: port, url: "http://127.0.0.1:\(port)", harness: "claude")
@@ -92,8 +103,25 @@ import Testing
         #expect(connected, "the client logged in at the socket file")
     }
 
+    /// The server gone as a relaunch leaves it (its agents under hosts and
+    /// wrappers left working), its driver's port closed with every stream
+    /// on it, and another made in its place from the store. Its driver's
+    /// port is let go only once the old listener has shut down (stop
+    /// cancels it), so the new one waits for it rather than fail to bind.
+    private func restartServer() async throws {
+        await server.leaveAgents()
+        client.close()
+        listening.stop()
+        server.stop()
+        let free = await eventually(10) { FreePort.isFree(UInt16(port)) ? true : nil }
+        try #require(free == true, "the old driver let go of its port \(port)")
+        try await start()
+    }
+
     isolated deinit {
         runner?.stop()
+        // A native session's wrapper the test left running.
+        for placed in server?.nativeWrappers.agents.values.map({ $0 }) ?? [] where placed.pid > 0 { kill(placed.pid, SIGKILL) }
         client?.close()
         listening?.stop()
         server?.stop()
@@ -114,10 +142,14 @@ import Testing
     private static func freePort() -> UInt16 { FreePort.loopback() }
 
     /// What the run said, for a failure's message: the fake's log and the
-    /// wrapper's.
+    /// wrappers' (a runner's, and the native sessions').
     private var said: String {
         let fake = (try? String(contentsOf: fakeLog, encoding: .utf8)) ?? ""
-        return "fake-claude:\n\(fake)\nagent-wrapper:\n\(runner?.said ?? "")\nheard: \(client.heard.suffix(40))"
+        let folder = store.appendingPathComponent("wrappers", isDirectory: true)
+        let native = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted().map { name in
+            "\(name):\n" + ((try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)) ?? "")
+        }.joined(separator: "\n")
+        return "fake-claude:\n\(fake)\nagent-wrapper:\n\(runner?.said ?? "")\nnative agent-wrappers:\n\(native)\nheard: \(client.heard.suffix(40))"
     }
 
     /// `value` once it is there, within `seconds`.
@@ -205,6 +237,122 @@ import Testing
         let third = try await turn(session, says: "back home", turn: 3)
         #expect(wentThroughItsStates(third), "natively again: \(third)")
         #expect(record.notice?.contains("with its turns on the runner") == true, "handed back: \(record.notice ?? "")")
+    }
+
+    /// The session's wrapper under this server, once its stream is live:
+    /// its agent's id and process id.
+    private func dialledIn(_ session: String, seconds: Double = 30) async -> (agent: String, pid: Int32)? {
+        await eventually(seconds) { () -> (String, Int32)? in
+            guard let record = server.session(session), server.isDialIn(record), record.info.agentState == .running,
+                  (record.process as? DrivenProcess)?.isAttached == true, let move = record.move,
+                  let placed = server.nativeWrappers.agents[move.agent], placed.pid > 0 else { return nil }
+            return (move.agent, placed.pid)
+        }
+    }
+
+    /// Whether `pid` has gone (reaped by the server's watch, or never ours).
+    private func gone(_ pid: Int32, within seconds: Double = 20) async -> Bool {
+        await eventually(seconds) { kill(pid, 0) != 0 ? true : nil } == true
+    }
+
+    /// A native session both ways (ServerSettings.nativeAgentsDialIn):
+    /// 1. setting off, its agent the server's own child (the host path);
+    /// 2. setting on, the agent already running keeps that path;
+    /// 3. Restart Agent starts it under the real agent-wrapper, which dials
+    ///    the driver: its turn states and reply come over the wrapper's
+    ///    stream, the session driven but this computer's;
+    /// 4. the server restarts (as a relaunch leaves it): the same wrapper
+    ///    survives, dials the new server's driver, and is taken back by its
+    ///    agent's id; a turn carries on in it;
+    /// 5. Stop Agent ends the wrapper;
+    /// 6. setting off again, Start Agent carries the conversation on the
+    ///    host path. One conversation throughout: each reply is the turn
+    ///    after the last.
+    @Test func aNativeSessionDialsInUnderTheWrapperAndSurvivesARestart() async throws {
+        setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
+        defer { unsetenv("VISOR_AGENT_WRAPPER") }
+        try await start()
+        server.settings.nativeAgentsDialIn = false
+        let session = UUID().uuidString.lowercased()
+        client.send(.start(id: session, agent: .claude, cwd: "~", title: "Dial in", skipPermissions: true))
+        var record = try #require(await eventually { server.session(session) }, "the session started")
+        client.send(.subscribe(session: session))
+
+        // 1. The host path.
+        let first = try await turn(session, says: "on the host", turn: 1)
+        #expect(wentThroughItsStates(first), "on the host path: \(first)")
+        #expect(!record.driven && record.process.processID != nil, "the server's own child runs it")
+
+        // 2. Set to dial in: the running agent keeps its path.
+        server.settings.nativeAgentsDialIn = true
+        _ = try await turn(session, says: "still on the host", turn: 2)
+        #expect(!record.driven, "an agent running on the host path keeps it until its next start")
+
+        // 3. Its next start is under agent-wrapper.
+        server.restartAgent(record)
+        let wrapper = try #require(await dialledIn(session), "the wrapper started and dialled the driver\n\(said)")
+        #expect(record.info.placement == .host, "a dial-in session is this computer's")
+        #expect(record.move?.wrapperPID == wrapper.pid, "its wrapper's pid kept with the session")
+        let third = try await turn(session, says: "under the wrapper", turn: 3)
+        #expect(wentThroughItsStates(third), "under the wrapper: thinking, responding, the tool, idle: \(third)\n\(said)")
+
+        // 4. A restart of the server: the wrapper works on and dials back.
+        try await restartServer()
+        record = try #require(server.session(session), "the session read back")
+        #expect(record.driven && server.isDialIn(record), "read back as dialling in")
+        let back = try #require(await dialledIn(session), "the wrapper dialled the new server's driver\n\(said)")
+        #expect(back.pid == wrapper.pid && back.agent == wrapper.agent, "the same wrapper, taken back by its agent's id: \(back) \(wrapper)")
+        client.send(.subscribe(session: session))
+        let fourth = try await turn(session, says: "after the restart", turn: 4)
+        #expect(wentThroughItsStates(fourth), "re-attached: \(fourth)\n\(said)")
+
+        // 5. Stop Agent ends the wrapper.
+        server.stopAgent(record)
+        #expect(await gone(wrapper.pid), "Stop Agent ended the wrapper")
+        #expect(record.info.agentState == .stopped)
+
+        // 6. Set otherwise again: Start Agent is on the host path.
+        server.settings.nativeAgentsDialIn = false
+        server.startAgent(record)
+        let home = await eventually { !record.driven ? true : nil }
+        try #require(home == true, "on the host path again\n\(said)")
+        let fifth = try await turn(session, says: "home again", turn: 5)
+        #expect(wentThroughItsStates(fifth), "on the host path again: \(fifth)")
+        #expect(record.process.processID != nil, "the server's own child again")
+    }
+
+    /// A native Codex session under the real agent-wrapper (its codex
+    /// harness, agent_protocol#21), fake-codex as its `codex`: a message's
+    /// reply comes over the wrapper's stream and its turn ends, the
+    /// session carrying Codex's thread on; Stop Agent ends the wrapper.
+    @Test func aNativeCodexSessionDialsInUnderTheWrapper() async throws {
+        setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
+        defer { unsetenv("VISOR_AGENT_WRAPPER") }
+        let codexLog = root.appendingPathComponent("fake-codex.log").path
+        let script = root.appendingPathComponent("bin/codex")
+        let body = "#!/bin/sh\nexec '\(try Self.runfile("FAKE_CODEX"))' \"$@\" '\(try Self.runfile("CODEX_RECORDING"))' '\(codexLog)'\n"
+        try body.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        try await start()
+        server.settings.nativeAgentsDialIn = true
+        let session = UUID().uuidString.lowercased()
+        client.send(.start(id: session, agent: .codex, cwd: "~", title: "Codex dials in", skipPermissions: true))
+        let record = try #require(await eventually { server.session(session) }, "the session started")
+        client.send(.subscribe(session: session))
+        let codexSaid = { (try? String(contentsOfFile: codexLog, encoding: .utf8)) ?? "" }
+
+        client.send(.send(session: session, text: "list the files"))
+        let wrapper = try #require(await dialledIn(session), "the wrapper started and dialled the driver\n\(said)\nfake-codex:\n\(codexSaid())")
+        let reply = await eventually { client.replies(session, containing: "Two files, from Codex.").first }
+        try #require(reply != nil, "Codex's reply as a row\n\(said)\nfake-codex:\n\(codexSaid())")
+        let idle = await eventually { client.turns[session]?.last == "idle" ? true : nil }
+        #expect(idle == true, "idle once its turn ended: \(client.turns[session] ?? [])")
+        print("visor-e2e: codex turn: \(client.turns[session] ?? [])")
+        #expect(record.info.placement == .host && record.info.agent == .codex)
+        #expect(record.move?.conversation == "01a22a57-ed69-7960-ab41-03c605280d5b", "Codex's thread, which its next agent resumes")
+
+        server.stopAgent(record)
+        #expect(await gone(wrapper.pid), "Stop Agent ended the wrapper")
     }
 
     /// A data folder of 0.73: sessions.json (a live session, an archived

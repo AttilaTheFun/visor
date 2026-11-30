@@ -150,6 +150,13 @@ public struct ServerCommand {
                        server, so a restart leaves it working; an agent that
                        cannot be is not started. 0: agents are the server's
                        own children.
+          VISOR_NATIVE_AGENTS_DIAL_IN=0|1
+                       1: each native session's agent, from its next start,
+                       runs under agent-wrapper (beside this program, or
+                       VISOR_AGENT_WRAPPER), which dials the driver
+                       (VISOR_AGENT_PROTOCOL_PORT) as a container's does.
+                       0: under visor-agent-host. Unset: settings.json's
+                       nativeAgentsDialIn (off unless set).
         """
 
     /// Runs the command; what it returns is the process's exit status.

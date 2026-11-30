@@ -399,6 +399,7 @@ extension VisorServer {
     private func performEnd(_ envelope: Envelope) {
         guard let record = session(envelope.session) else { return }
         record.process.stop()
+        if isDialIn(record) { nativeWrappers.release(session: record.info.id) }
         record.markEnded()
         sessions.removeAll { $0 === record }
         forgetAgentToken(of: record.info.id)

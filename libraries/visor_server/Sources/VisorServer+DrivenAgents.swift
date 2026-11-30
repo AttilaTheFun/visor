@@ -23,6 +23,14 @@ extension VisorServer {
         guard record.driven else { return false }
         // In the Sessions container: Visor starts its next agent itself.
         if isInContainer(record) { return resumeInContainer(record, why: why) }
+        // A native session's agent under agent-wrapper: Visor starts it here
+        // (or, set otherwise now, on the host path: launched as a host's).
+        if isDialIn(record) {
+            if resumeNative(record, why: why) { return true }
+            launchAgent(record)
+            release(record)
+            return true
+        }
         guard let jobs else {
             return refuseDriven(record, "Its agent runs on a runner, and this server takes no jobs for runners: nothing was started.")
         }
@@ -68,8 +76,10 @@ extension VisorServer {
         // Told to stop if its wrapper is connected; a stop held for one that
         // isn't goes with this process, not to the next agent's wrapper.
         record.process.stop()
-        // In the Sessions container: ended there if it doesn't by itself.
+        // In the Sessions container: ended there if it doesn't by itself;
+        // under agent-wrapper here, sent TERM, then KILL.
         containerRunner.release(session: record.info.id)
+        nativeWrappers.release(session: record.info.id)
         if let drivenProcess { record.replaceProcess(drivenProcess(record.info)) }
         if record.info.busy {
             broadcast(record.apply(.activity(nil)), session: record)

@@ -54,6 +54,9 @@ extension VisorServer {
             return .failure(AgentJobRefusal(Self.noContainerEngine))
         }
         guard let record = session(id) else { return .failure(AgentJobRefusal("No such session.")) }
+        // Its agent under agent-wrapper here goes first: it moves from the
+        // host path, as a host's agent does.
+        if isDialIn(record) { await leaveDialInWhenEnded(record) }
         if let refusal = containerMoveRefusal(record) { return .failure(refusal) }
         let status = await container.status()
         guard status.takesSessions else { return .failure(AgentJobRefusal(Self.containerRefusal(status))) }

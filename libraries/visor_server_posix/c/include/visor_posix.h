@@ -16,6 +16,19 @@
 /// there, say).
 pid_t visor_spawn_detached(const char *path, char *const argv[], char *const envp[], int log);
 
+/// As visor_spawn_detached, but its standard input is `input` (a pipe's
+/// reading end, say: what the program reads there, such as a token on
+/// AGENT_TOKEN_FD 0), and it starts in `directory` (NULL: this process's).
+/// It is still this process's child until this process ends, so
+/// visor_reap tells when it has. The caller closes `input` after.
+pid_t visor_spawn_session(const char *path, char *const argv[], char *const envp[], const char *directory, int input, int log);
+
+/// Whether a child started by visor_spawn_session has ended, without
+/// waiting: 1 with its exit status (128 + the signal that ended it), 0
+/// while it runs, or -1 with errno set (ECHILD: it isn't this process's
+/// child, such as one an earlier launch of the server started).
+int visor_reap(pid_t pid, int *status);
+
 /// Starts `path` with `argv` and `envp` in `directory` on pipes, as the
 /// leader of a process group of its own (so it and what it runs can be
 /// signalled together): `pipes` gets the end that writes its standard
