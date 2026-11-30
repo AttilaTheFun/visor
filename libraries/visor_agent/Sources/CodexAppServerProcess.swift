@@ -344,6 +344,27 @@ public final class CodexAppServerProcess: AgentProcess, HostableProcess {
         }
     }
 
+    /// The app server's request `id` answered no, as its method takes it:
+    /// a command or a file change declined (`decline`; the older
+    /// protocol's `execCommandApproval` and `applyPatchApproval` take
+    /// `denied`), more permissions granted none, an MCP server's
+    /// elicitation declined. Anything else (a dynamic tool's call, a
+    /// sign-in's refresh) is a JSON-RPC error: there's no no to give it.
+    static func declining(_ id: Int, method: String) -> [String: Any] {
+        switch method {
+        case "item/commandExecution/requestApproval", "item/fileChange/requestApproval":
+            return ["jsonrpc": "2.0", "id": id, "result": ["decision": "decline"]]
+        case "execCommandApproval", "applyPatchApproval":
+            return ["jsonrpc": "2.0", "id": id, "result": ["decision": "denied"]]
+        case "item/permissions/requestApproval":
+            return ["jsonrpc": "2.0", "id": id, "result": ["permissions": [String: Any]()]]
+        case "mcpServer/elicitation/request":
+            return ["jsonrpc": "2.0", "id": id, "result": ["action": "decline"]]
+        default:
+            return ["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Visor doesn't take \(method)"]]
+        }
+    }
+
     /// Asks the app server something and waits for its answer.
     func request(_ method: String, _ params: sending [String: Any], of child: any AgentChild) async -> Reply {
         guard self.child === child else { return Reply(error: "Codex's app server is gone") }
@@ -406,8 +427,8 @@ public final class CodexAppServerProcess: AgentProcess, HostableProcess {
                                                  questions: asked.map(\.question))))
         case .asked(let id, let method):
             // Not expected with prompts off; answered no rather than left
-            // hanging.
-            child.write(["jsonrpc": "2.0", "id": id, "result": ["decision": "denied"]])
+            // hanging, as the request's method takes a no.
+            child.write(Self.declining(id, method: method))
             emit.yield(.activity("Declined: \(method)"))
         case .text(let item, let text):
             say(item: item, text: text, whole: false)
