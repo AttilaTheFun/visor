@@ -81,6 +81,10 @@ extension VisorServer {
         // runs on with nobody at the other end of its pipes. All at once:
         // each has its own few seconds to go.
         let ending = sessions.filter { !$0.driven }.map { record in Task { await record.process.end(within: .seconds(4)) } }
+        // The native sessions' wrappers end too, as their hosts would: told
+        // to stop, then TERM and KILL (VisorServer+NativeDialIn).
+        for record in sessions where isDialIn(record) { record.process.stop() }
+        await nativeWrappers.endAll(within: .seconds(4))
         for task in ending { await task.value }
         agentsEnded = true
     }

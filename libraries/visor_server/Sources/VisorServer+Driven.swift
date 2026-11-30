@@ -21,7 +21,7 @@ extension VisorServer {
             record.driven = true
             // A session moved to a runner: where it works there now, which
             // a later agent of the session works in too (resumeDriven).
-            if info.cwd != "~", !info.cwd.isEmpty {
+            if info.cwd != "~", !info.cwd.isEmpty, !isDialIn(record) {
                 if record.info.cwd != info.cwd { record.info.cwd = info.cwd }
                 record.move?.workingDirectory = info.cwd
             }
@@ -60,6 +60,12 @@ extension VisorServer {
         var expected: Set<String> = []
         for record in sessions where record.driven {
             record.replaceProcess(drivenProcess(record.info))
+            // A native session's wrapper, which outlived the server: it dials
+            // back, and is taken back by its agent's id.
+            if isDialIn(record) {
+                takeUpDialIn(record)
+                continue
+            }
             // In the Sessions container, which went with the server: its
             // agent is started again once the engine is given (Visor starts
             // it; no runner claims it).
@@ -117,6 +123,9 @@ extension VisorServer {
     package func moveToRunner(_ id: String, runsOn: String) async -> Result<Void, AgentJobRefusal> {
         guard let jobs, let drivenProcess else { return .failure(AgentJobRefusal("No runners take jobs here.")) }
         guard let record = session(id) else { return .failure(AgentJobRefusal("No such session.")) }
+        // Its agent under agent-wrapper here goes first: it moves from the
+        // host path, as a host's agent does.
+        if isDialIn(record) { await leaveDialInWhenEnded(record) }
         guard !record.driven else { return .failure(AgentJobRefusal("“\(record.info.title)” runs under a runner already.")) }
         guard record.info.agent == .claude else { return .failure(AgentJobRefusal("Runners carry on Claude Code sessions for now.")) }
         guard !record.info.busy else { return .failure(AgentJobRefusal("“\(record.info.title)” is working: move it once its turn has ended.")) }
@@ -182,7 +191,7 @@ extension VisorServer {
     package func moveBack(_ id: String, resume: String, cwd: String, why: String, loud: Bool = true,
                           handBack: Bool = true) -> Result<Void, AgentJobRefusal> {
         guard let record = session(id) else { return .failure(AgentJobRefusal("No such session.")) }
-        guard record.driven else { return .failure(AgentJobRefusal("“\(record.info.title)” runs on this computer already.")) }
+        guard record.driven, !isDialIn(record) else { return .failure(AgentJobRefusal("“\(record.info.title)” runs on this computer already.")) }
         guard !resume.isEmpty else {
             return .failure(AgentJobRefusal("Which conversation “\(record.info.title)” carries on isn't known here: give it as `resume`."))
         }

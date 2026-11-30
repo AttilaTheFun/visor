@@ -61,6 +61,10 @@ package struct AgentJobMove: Codable, Equatable, Sendable {
     /// as it was when the job was queued): the job's skip_permissions.
     /// False, it asks, and its prompts come here (DrivenProcess).
     package var skipPermissions: Bool = false
+    /// A native session's wrapper (NativeWrappers.runsOn): its process id
+    /// on this computer, kept so the next launch knows whether it still
+    /// runs. 0 for none, and for every runner's agent.
+    package var wrapperPID: Int32 = 0
 
     /// What a later agent of the session resumes: the runner's own
     /// conversation once known, else the one moved.
@@ -99,6 +103,7 @@ package struct AgentJobMove: Codable, Equatable, Sendable {
         workingDirectory = try c.decodeIfPresent(String.self, forKey: .workingDirectory) ?? ""
         conversation = try c.decodeIfPresent(String.self, forKey: .conversation) ?? ""
         skipPermissions = try c.decodeIfPresent(Bool.self, forKey: .skipPermissions) ?? false
+        wrapperPID = try c.decodeIfPresent(Int32.self, forKey: .wrapperPID) ?? 0
     }
 }
 

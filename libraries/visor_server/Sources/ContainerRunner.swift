@@ -119,30 +119,7 @@ package final class ContainerRunner: DrivenAgentDirectory {
     package func access(_ agent: String, bearers: [String], withinGrace: Bool, now: Date) -> DrivenAgentAccess {
         let id = Self.key(agent)
         guard let placed = agents[id] else { return .unknown }
-        let shown = bearers.filter { !$0.isEmpty }
-        guard !shown.isEmpty else { return .refused("The call shows no token (authorization: Bearer <AGENT_TOKEN>).") }
-        var why = "That token isn't this agent's."
-        var expired = false
-        for bearer in shown where JWT.isShaped(bearer) {
-            switch tokens.verify(bearer, as: .runnerAgent, agent: id, scope: .job, now: now) {
-            case .success(let claims):
-                guard claims.sub == placed.session else {
-                    why = "That token is another session's."
-                    continue
-                }
-                if liveSession(claims.sub) != true { return .refused(AgentTokenRefusal.archived.message) }
-                return .granted
-            case .failure(.wrongAgent):
-                why = "That token is another agent's."
-            case .failure(.expired):
-                expired = true
-            case .failure(.malformed), .failure(.badSignature):
-                break
-            case .failure(let refusal):
-                why = refusal.message
-            }
-        }
-        return expired ? .expired : .refused(why)
+        return tokens.access(ofAgent: id, session: placed.session, bearers: bearers, live: liveSession, now: now)
     }
 
     package func session(of agent: String) -> String {

@@ -1,0 +1,192 @@
+// The native sessions' wrappers (ServerSettings.nativeAgentsDialIn): each
+// agent Visor starts itself on this computer under agent_protocol's
+// agent-wrapper, by its id. Nothing claims them: the server makes each one
+// (VisorServer+NativeDialIn) with its own token (a JWT for
+// `visor.runner-agent` naming the session and the agent, as a container
+// agent's), hands it over on the wrapper's standard input, and its wrapper
+// dials the driver with it. The driver asks here whether a call's token is
+// the agent's and which session it carries on (DrivenAgentDirectory). A
+// wrapper outlives the server: the next launch places its agent again from
+// the session's move (its id and process id), and its wrapper dials back.
+// An agent let go (stopped, restarted, archived, ended) is told to stop by
+// its session's process; if it hasn't ended within `releaseGrace` it's sent
+// TERM, then KILL as long again after.
+
+import Foundation
+import VisorSystem
+
+@MainActor
+package final class NativeWrappers: DrivenAgentDirectory {
+    /// A native session whose agent dials in: its move's runner
+    /// (AgentJobMove.runsOn), and its wrappers' AGENT_RUNNER.
+    package static let runsOn = "visor-native"
+    /// How soon after its start an agent that ends is taken for one that
+    /// didn't get going.
+    static let quickEnd: TimeInterval = 60
+    /// How many such ends in a row stop its session (it says why) rather
+    /// than start it again.
+    static let quickEndsAllowed = 3
+    /// How long a wrapper an earlier launch left running has to dial back
+    /// before its session's agent is started again.
+    static let redialGrace: Duration = .seconds(45)
+
+    /// One agent's wrapper.
+    struct Placed {
+        /// The session it carries on.
+        let session: String
+        /// When it was started (or, one an earlier launch started, placed
+        /// again).
+        let started: Date
+        /// Its wrapper's process id, once started.
+        var pid: Int32 = 0
+        /// Wanted no more: its end starts nothing.
+        var released = false
+        /// What watches for its end.
+        var watching: Task<Void, Never>?
+    }
+
+    private(set) var agents: [String: Placed] = [:]
+    /// How many times in a row each session's agent ended soon after it
+    /// started (quickEnd): reset by one that ran longer.
+    var quickEnds: [String: Int] = [:]
+    /// The server's tokens.
+    let tokens: AgentTokens
+    /// Whether a session is live (true), archived (false), or gone (nil).
+    var liveSession: (String) -> Bool?
+    /// The driver's address, as the wrappers dial it (VisorDriver's
+    /// `Listening.url`, on loopback): nil until a driver serves the server,
+    /// and no native session's agent dials in without one.
+    package var driverURL: String?
+    /// agent-wrapper's path: VISOR_AGENT_WRAPPER when set (a test's), else
+    /// beside the agent host (a Mac app's Helpers; visor-server's folder on
+    /// Linux). Nil where the system has neither.
+    package var program: String? {
+        if let set = ProcessInfo.processInfo.environment["VISOR_AGENT_WRAPPER"], !set.isEmpty { return set }
+        return SystemPlatform.current.agentHosts?.wrapperProgram
+    }
+    /// How long an agent let go has to end before it's sent TERM (and, as
+    /// long again after, KILL).
+    package var releaseGrace: Duration = .seconds(10)
+    package var now: () -> Date = { Date() }
+
+    init(tokens: AgentTokens, liveSession: @escaping (String) -> Bool?) {
+        self.tokens = tokens
+        self.liveSession = liveSession
+    }
+
+    /// `agent` known as one of `session`'s, before its wrapper starts (it
+    /// may dial in at once), or again after this server's start.
+    func place(_ agent: String, session: String, pid: Int32 = 0) {
+        agents[Self.key(agent)]?.watching?.cancel()
+        agents[Self.key(agent)] = Placed(session: session, started: now(), pid: pid)
+    }
+
+    /// `agent`'s wrapper started as `pid`, watched by `watching`.
+    func started(_ agent: String, pid: Int32, watching: Task<Void, Never>) {
+        agents[Self.key(agent)]?.pid = pid
+        agents[Self.key(agent)]?.watching = watching
+    }
+
+    /// `agent` gone (its wrapper ended, or didn't start): what was kept.
+    func ended(_ agent: String) -> Placed? {
+        agents.removeValue(forKey: Self.key(agent))
+    }
+
+    /// `agent` wanted no more: its end starts nothing, and if it hasn't
+    /// ended within `after` (the release grace unless given) it's sent
+    /// TERM, then KILL.
+    func release(_ agent: String, after: Duration? = nil) {
+        let id = Self.key(agent)
+        guard agents[id] != nil, agents[id]?.released == false else { return }
+        agents[id]?.released = true
+        let grace = after ?? releaseGrace
+        Task { [weak self] in
+            for signal in [false, true] {
+                try? await Task.sleep(for: grace)
+                guard let pid = self?.agents[id]?.pid, pid > 0 else { return }
+                let processes = SystemPlatform.current.processes
+                if signal { processes.kill(pid) } else { processes.terminate(pid) }
+            }
+        }
+    }
+
+    /// Every agent of `session` let go.
+    func release(session: String, after: Duration? = nil) {
+        for (agent, placed) in agents where placed.session == session { release(agent, after: after) }
+    }
+
+    /// Whether `session` has a wrapper running now (not let go).
+    func runs(session: String) -> Bool {
+        agents.values.contains { $0.session == session && !$0.released }
+    }
+
+    /// The wrappers no longer watched (this launch is going, and leaves
+    /// them working for the next): an end now is the next launch's to hear.
+    func stopWatching() {
+        for placed in agents.values { placed.watching?.cancel() }
+    }
+
+    /// Every wrapper ended, as a quit ends the agents: each was told to stop
+    /// (its session's process); waited for within `deadline`, then TERM,
+    /// then, a second on, KILL.
+    func endAll(within deadline: Duration) async {
+        let pids = agents.values.map(\.pid).filter { $0 > 0 }
+        for id in agents.keys { agents[id]?.released = true }
+        guard !pids.isEmpty, let hosting = SystemPlatform.current.agentHosts else { return }
+        let processes = SystemPlatform.current.processes
+        func waitFor(_ pids: [Int32], _ time: Duration) async -> [Int32] {
+            let until = ContinuousClock.now + time
+            var left = pids
+            while !left.isEmpty, ContinuousClock.now < until {
+                left = left.filter { hosting.wrapperEnded($0) == nil }
+                if !left.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+            }
+            return left
+        }
+        var left = await waitFor(pids, deadline)
+        for pid in left { processes.terminate(pid) }
+        left = await waitFor(left, .seconds(1))
+        for pid in left { processes.kill(pid) }
+    }
+
+    // MARK: - DrivenAgentDirectory
+
+    package func holds(_ agent: String) -> Bool {
+        agents[Self.key(agent)] != nil
+    }
+
+    package func access(_ agent: String, bearers: [String], withinGrace: Bool, now: Date) -> DrivenAgentAccess {
+        let id = Self.key(agent)
+        guard let placed = agents[id] else { return .unknown }
+        return tokens.access(ofAgent: id, session: placed.session, bearers: bearers, live: liveSession, now: now)
+    }
+
+    package func session(of agent: String) -> String {
+        agents[Self.key(agent)]?.session ?? Self.key(agent)
+    }
+
+    /// None: its conversation is on this computer already, where its
+    /// harness looks (the driver's Conversation sends nothing).
+    package func conversation(of agent: String) -> (resume: String, cwd: String)? { nil }
+
+    /// A new token for `agent`: an hour's, as its session.
+    package func token(for agent: String) -> String {
+        let id = Self.key(agent)
+        return tokens.mint(.runnerAgent, session: session(of: id), agent: id)
+    }
+
+    package func expiry(of token: String) -> Date? {
+        tokens.expiry(of: token)
+    }
+
+    package var tokenRefreshLead: TimeInterval { tokens.runnerAgentLifetime / 6 }
+
+    /// Never: its session gets the servers this computer passes on, as a
+    /// native session's agent always has.
+    package func runsInContainer(_ agent: String) -> Bool { false }
+
+    /// An agent's id as it's kept: in lower case.
+    nonisolated static func key(_ agent: String) -> String {
+        agent.lowercased()
+    }
+}

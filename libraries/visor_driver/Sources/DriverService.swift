@@ -17,9 +17,11 @@
 // shown, its runner's claim held, its places held to a move's rules and
 // put under this computer's key for the folder the session comes back to;
 // ReturnedConversationIntake, VisorServer+HandBack).
-// Two hold the agents it drives (DrivenAgentDirectory): the container
+// Three hold the agents it drives (DrivenAgentDirectory): the container
 // runner, for the agents Visor starts itself in its Sessions container
-// (VisorServer+ContainerRunner), and the dispatcher's queue, for a runner's
+// (VisorServer+ContainerRunner), the native wrappers, for a native
+// session's agent under agent-wrapper (VisorServer+NativeDialIn), and the
+// dispatcher's queue, for a runner's
 // that claimed a job (deprecated). Each says whether a token is its agent's,
 // which session the agent carries on, and the conversation it was moved
 // with. The session id its wrapper says (its hello's, and each change) is
@@ -324,11 +326,14 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
     }
 
     /// Who holds `agent`: the container runner, for one Visor started in
-    /// its Sessions container; else the dispatcher's queue.
+    /// its Sessions container; the native wrappers, for a native session's
+    /// under agent-wrapper; else the dispatcher's queue.
     private func directory(for agent: String, _ server: VisorServer) async -> any DrivenAgentDirectory {
         let jobs = self.jobs
         return await MainActor.run { () -> any DrivenAgentDirectory in
-            server.containerRunner.holds(agent) ? server.containerRunner : jobs
+            if server.containerRunner.holds(agent) { return server.containerRunner }
+            if server.nativeWrappers.holds(agent) { return server.nativeWrappers }
+            return jobs
         }
     }
 
