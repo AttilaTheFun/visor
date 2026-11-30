@@ -77,4 +77,27 @@ final class CatchUpTests: XCTestCase {
         XCTAssertEqual(t.announced, start + 2)
         XCTAssertEqual(t.entries.map(\.id), ["a", "b", "c"])
     }
+
+    /// A session come back to from the background, caught up in pages
+    /// each slower than a frame (a phone's link just back): told once,
+    /// with every page in. Each telling of new rows takes a following
+    /// thread to its end, and a catch-up told page by page went there once
+    /// a page, a visible jump each time.
+    func testACatchUpIsToldOnceHoweverSlowItsPages() async {
+        let usual = SessionTranscript.frame
+        defer { SessionTranscript.frame = usual }
+        let t = await settled(frame: 200_000_000)
+        let start = t.announced
+
+        t.sync(page(["b"], revision: 9, later: true))
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        t.sync(page(["c"], revision: 9, later: true))
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(t.announced, start, "the thread was told of the catch-up before its last page")
+        t.sync(page(["d"], revision: 9, later: false))
+        await until { t.announced > start }
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertEqual(t.announced, start + 1, "the catch-up was told more than once")
+        XCTAssertEqual(t.entries.map(\.id), ["a", "b", "c", "d"])
+    }
 }
