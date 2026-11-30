@@ -33,6 +33,8 @@ import Testing
         case .failure(let text): "failure \(text)"
         case .turnBegan: "began"
         case .delta: "words"
+        case .context(let used, let limit): "context \(used) of \(limit.map(String.init) ?? "-")"
+        case .compacted(let before): "compacted from \(before)"
         default: "other"
         }
     }
@@ -75,6 +77,29 @@ import Testing
         ]
         let said = await events(of: process, after: messages, count: 8)
         #expect(said == ["thinking true", "busy true", "began", "thinking false", "words", "tool Bash", "tool Bash", "words"])
+    }
+
+    /// A compaction (agent_protocol 0.8.0): its size after, when Claude
+    /// gave it, is the context at once; without it, compacted from its size
+    /// before, until the next reply's usage.
+    @Test func testACompactionIsTheContextsSizeAfterOrCompactedFromBefore() async {
+        let process = DrivenProcess()
+        func state(_ change: (inout AgentProtocol_V1_EphemeralState) -> Void) -> AgentProtocol_V1_WrapperMessage {
+            var state = AgentProtocol_V1_EphemeralState()
+            state.contextLimit = 1_000_000
+            change(&state)
+            return .with { $0.state = state }
+        }
+        let messages: [AgentProtocol_V1_WrapperMessage] = [
+            state { $0.contextUsed = 918_000 },
+            state { $0.contextCompacted = 918_000 },
+            state { $0.contextUsed = 15_784 },
+            state { $0.contextUsed = 700_000 },
+            state { $0.contextUsed = 15_000 },
+        ]
+        let said = await events(of: process, after: messages, count: 5)
+        #expect(said == ["context 918000 of 1000000", "compacted from 918000", "context 15784 of 1000000",
+                         "context 700000 of 1000000", "context 15000 of 1000000"])
     }
 
     @Test func testWhatIsSentWaitsForAWrapperThenGoesDown() throws {
