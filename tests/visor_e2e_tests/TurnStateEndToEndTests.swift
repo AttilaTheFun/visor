@@ -72,7 +72,8 @@ extension EndToEndTests {
         try #require(idle == true, "idle once the turn ended: \(Self.shown(spans(session, from: start)))\n\(said)")
         // A moment for anything told after its end.
         try await Task.sleep(for: .milliseconds(300))
-        return spans(session, from: start)
+        // From the message on: not the idle a subscription told late.
+        return Array(spans(session, from: start).drop { $0.said == "idle" })
     }
 
     /// The same turn on the host path and under the wrapper: the same
