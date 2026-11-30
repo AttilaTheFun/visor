@@ -22,7 +22,9 @@
 // the host path, then under the real agent-wrapper dialling the driver
 // (the session driven, still this computer's), through a restart of the
 // server that its wrapper survives and is taken back from, Stop Agent, and
-// on the host path again. And a native Codex session under the wrapper,
+// on the host path again. A session's effort as Claude's `--effort` on
+// both paths, and a change of it restarting the agent with the new one.
+// And a native Codex session under the wrapper,
 // fake-codex (//tests/fake_codex) as its `codex`.
 //
 // And an upgrade: a server started on a data folder as 0.73 left it, its
@@ -319,6 +321,62 @@ import Testing
         let fifth = try await turn(session, says: "home again", turn: 5)
         #expect(wentThroughItsStates(fifth), "on the host path again: \(fifth)")
         #expect(record.process.processID != nil, "the server's own child again")
+    }
+
+    /// The effort each fake-claude was started with (`--effort`, or
+    /// "none"), in the order they started: its log's first line of each.
+    private var claudeEfforts: [String] {
+        let log = (try? String(contentsOf: fakeLog, encoding: .utf8)) ?? ""
+        return log.split(separator: "\n").compactMap { line in line.range(of: ", effort ").map { String(line[$0.upperBound...]) } }
+    }
+
+    /// A session's effort reaches Claude as `--effort`, and a change of it
+    /// restarts the agent with the new one, on both paths:
+    /// 1. on the host path (ClaudeProcess), set before a turn: the turn's
+    ///    claude starts with it;
+    /// 2. under the real agent-wrapper (AGENT_JOB's `effort`, which its
+    ///    Claude launch passes on: agent_protocol#23), from the session;
+    /// 3. changed between turns, under the wrapper: a new wrapper, its
+    ///    claude with the new effort, carrying the conversation on.
+    @Test func aSessionsEffortReachesClaudeOnBothPathsAndAChangeRestartsIt() async throws {
+        setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
+        defer { unsetenv("VISOR_AGENT_WRAPPER") }
+        try await start()
+        server.settings.nativeAgentsDialIn = false
+        let session = UUID().uuidString.lowercased()
+        client.send(.start(id: session, agent: .claude, cwd: "~", title: "Effort", skipPermissions: true))
+        let record = try #require(await eventually { server.session(session) }, "the session started")
+        client.send(.subscribe(session: session))
+
+        // 1. The host path.
+        client.send(.settings(session: session, model: nil, effort: "high"))
+        let set = await eventually { record.info.effort == "high" ? true : nil }
+        try #require(set == true, "the session's effort set")
+        _ = try await turn(session, says: "on the host", turn: 1)
+        #expect(!record.driven)
+        #expect(claudeEfforts.last == "high", "the host's claude started with --effort high: \(claudeEfforts)\n\(said)")
+
+        // 2. Under the wrapper.
+        server.settings.nativeAgentsDialIn = true
+        server.restartAgent(record)
+        let wrapper = try #require(await dialledIn(session), "the wrapper started and dialled the driver\n\(said)")
+        _ = try await turn(session, says: "under the wrapper", turn: 2)
+        #expect(record.move?.effort == "high", "AGENT_JOB's effort, from the session")
+        #expect(claudeEfforts.last == "high", "the wrapper's claude started with --effort high: \(claudeEfforts)\n\(said)")
+
+        // 3. Changed between turns: the agent restarted with it.
+        let before = claudeEfforts.count
+        client.send(.settings(session: session, model: nil, effort: "max"))
+        let restarted = await eventually { record.move.map { $0.agent != wrapper.agent } == true ? true : nil }
+        try #require(restarted == true, "a new wrapper's agent for the new effort\n\(said)")
+        let next = try #require(await dialledIn(session), "the new wrapper dialled the driver\n\(said)")
+        #expect(next.pid != wrapper.pid)
+        _ = try await turn(session, says: "with more effort", turn: 3)
+        #expect(record.move?.effort == "max")
+        #expect(claudeEfforts.count > before && claudeEfforts.last == "max",
+                "the new wrapper's claude started with --effort max: \(claudeEfforts)\n\(said)")
+        #expect(await gone(wrapper.pid), "the wrapper before ended")
+        server.stopAgent(record)
     }
 
     /// A native Codex session under the real agent-wrapper (its codex
