@@ -115,6 +115,7 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
         let (process, connection) = await MainActor.run { () -> (DrivenProcess, UUID) in
             let process = (server.session(hello.agent.uuid)?.process as? DrivenProcess) ?? DrivenProcess()
             process.wrapperProtocol = hello.protocol
+            process.harness = hello.spec.harness
             let record = server.takeDriven(Self.info(hello), process: process)
             record.runsInContainer = inContainer
             let connection = process.attach { sending.yield($0) }

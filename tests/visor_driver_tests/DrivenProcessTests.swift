@@ -73,11 +73,68 @@ import Testing
             state { $0.responding = true },
             state { $0.responding = true },
             state { $0.tools = [.with { $0.id = "t1"; $0.name = "Bash"; $0.label = "Bash" }] },
+            // The call's row, with its input: its line from here on is
+            // made from it, as the host path makes it.
+            .with { $0.entries = .with { $0.entries = [.with {
+                $0.id = "t1"; $0.role = .assistant; $0.activities = ["Bash: ls"]
+                $0.toolUse = .with { $0.id = "t1"; $0.name = "Bash"; $0.inputJson = #"{"command":"ls"}"# }
+            }] } },
             state { $0.tools = [.with { $0.id = "t1"; $0.name = "Bash"; $0.label = "Bash: ls" }] },
             state { $0.responding = true },
         ]
-        let said = await events(of: process, after: messages, count: 8)
-        #expect(said == ["thinking true", "busy true", "began", "thinking false", "words", "tool Bash", "tool Bash", "words"])
+        let said = await events(of: process, after: messages, count: 9)
+        #expect(said == ["thinking true", "busy true", "began", "thinking false", "words", "tool Bash", "rows assistant:Bash: ls", "tool Bash",
+                         "words"])
+    }
+
+    /// A wrapper whose connection dropped mid-turn: the session's turn
+    /// ended with it, and the next connection's state (the same tool still
+    /// running) is told whole again, not only what changed.
+    @Test func testAReconnectedWrappersRunningToolIsToldAgain() async {
+        let process = DrivenProcess()
+        var working = AgentProtocol_V1_EphemeralState()
+        working.busy = true
+        working.thinking = true
+        working.tools = [.with { $0.id = "t1"; $0.name = "mcp__nimbus__exec"; $0.label = "mcp__nimbus__exec" }]
+        let first = process.attach { _ in }
+        process.take(.with { $0.state = working })
+        process.detach(first)
+        _ = process.attach { _ in }
+        process.take(.with { $0.state = working })
+        var said: [String] = []
+        var iterator = process.events.makeAsyncIterator()
+        while said.count < 9, let event = await iterator.next() { said.append(Self.describe(event)) }
+        #expect(said == ["thinking true", "tool mcp__nimbus__exec", "busy true", "began", "busy false",
+                         "thinking true", "tool mcp__nimbus__exec", "busy true", "began"], "\(said)")
+    }
+
+    /// A task list's call (TodoWrite) is its list once its row brings its
+    /// input, never a tool waited on, as on the host path.
+    @Test func testATaskListsCallIsItsList() async {
+        let process = DrivenProcess()
+        var working = AgentProtocol_V1_EphemeralState()
+        working.busy = true
+        working.tools = [.with { $0.id = "w1"; $0.name = "TodoWrite"; $0.label = "TodoWrite" }]
+        let row: AgentProtocol_V1_WrapperMessage = .with { $0.entries = .with { $0.entries = [.with {
+            $0.id = "w1"; $0.role = .assistant; $0.activities = ["TodoWrite"]
+            $0.toolUse = .with {
+                $0.id = "w1"; $0.name = "TodoWrite"
+                $0.inputJson = #"{"todos":[{"content":"Build","status":"in_progress","activeForm":"Building"},{"content":"Test","status":"pending"}]}"#
+            }
+        }] } }
+        process.take(.with { $0.state = working })
+        process.take(row)
+        working.tools[0].label = "TodoWrite: Build"
+        process.take(.with { $0.state = working })
+        var tasks: [TaskItem]?
+        var iterator = process.events.makeAsyncIterator()
+        var said: [String] = []
+        while said.count < 4, let event = await iterator.next() {
+            if case .toolStarted(_, _, _, let list) = event { tasks = list }
+            said.append(Self.describe(event))
+        }
+        #expect(said == ["busy true", "began", "rows assistant:TodoWrite", "tool TodoWrite"], "not before its list came: \(said)")
+        #expect(tasks == [TaskItem(title: "Building", state: .active), TaskItem(title: "Test", state: .pending)])
     }
 
     /// A compaction (agent_protocol 0.8.0): its size after, when Claude

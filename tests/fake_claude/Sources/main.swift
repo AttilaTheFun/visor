@@ -47,7 +47,8 @@ do {
     let cwd = FileManager.default.currentDirectoryPath
     let conversation = try Conversation(resume: options.resume, fork: options.forkSession, cwd: cwd)
     log("\(options.resume.map { "resumed \($0)" } ?? "began \(conversation.sessionID)") in \(cwd), from \(conversation.url.path)"
-        + (options.partialMessages ? ", with partial messages" : ", without partial messages"))
+        + (options.partialMessages ? ", with partial messages" : ", without partial messages")
+        + ", effort \(options.effort ?? "none")")
     let pace = environment["FAKE_CLAUDE_PACE"].flatMap(Double.init) ?? 1
     try Replay(options: options, recording: recording, conversation: conversation, log: log, pace: max(0, pace)).run()
     log("stdin ended")

@@ -3,9 +3,10 @@ import Foundation
 /// What fake-claude was asked, as Visor's ClaudeProcess and agent-wrapper's
 /// HarnessLaunch ask `claude`: `-p --input-format stream-json
 /// --output-format stream-json --verbose [--include-partial-messages]
-/// [--model m] [--resume id [--fork-session]] [--permission-mode mode] …`.
-/// The other options they pass (`--mcp-config`, `--permission-prompt-tool`,
-/// `--effort`, `--resume-session-at`) are taken and change nothing here;
+/// [--model m] [--effort e] [--resume id [--fork-session]] [--permission-mode
+/// mode] …`. The effort changes nothing but its log (a test's to check). The
+/// other options they pass (`--mcp-config`, `--permission-prompt-tool`,
+/// `--resume-session-at`) are taken and change nothing here;
 /// an option it doesn't know is taken alone, without a value.
 struct FakeClaudeOptions: Equatable {
     /// `--include-partial-messages`: the recording's `stream_event` lines
@@ -14,6 +15,8 @@ struct FakeClaudeOptions: Equatable {
     var resume: String?
     var forkSession = false
     var model: String?
+    /// `--effort`: said in the log's first line (main.swift), for a test.
+    var effort: String?
     var permissionMode: String?
     var inputFormat: String?
     var outputFormat: String?
@@ -50,6 +53,7 @@ struct FakeClaudeOptions: Equatable {
             case "--fork-session": forkSession = true
             case "--resume": resume = value
             case "--model": model = value
+            case "--effort": effort = value
             case "--permission-mode": permissionMode = value
             case "--input-format": inputFormat = value
             case "--output-format": outputFormat = value

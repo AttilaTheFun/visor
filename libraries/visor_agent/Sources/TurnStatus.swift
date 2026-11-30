@@ -19,8 +19,9 @@ package struct TurnStatus: Equatable {
     package mutating func started(id: String, name: String, label: String, tasks: [TaskItem]?) {
         thinking(false)
         if let tasks {
-            // The list as it stands replaces the last one written.
-            items.removeAll { $0.kind == .tasks }
+            // The list as it stands replaces the last one written (and the
+            // call, should it have shown by its name before its list came).
+            items.removeAll { $0.kind == .tasks || $0.id == id }
             items.append(StatusItem(id: "tasks", kind: .tasks, label: label, running: false, tasks: tasks))
             return
         }
@@ -61,7 +62,7 @@ package struct TurnStatus: Equatable {
 
     /// The task list a tool call writes, for the tools that write one:
     /// Claude Code's TodoWrite carries the whole list each time.
-    static func tasks(named name: String, input: [String: Any]?) -> [TaskItem]? {
+    package static func tasks(named name: String, input: [String: Any]?) -> [TaskItem]? {
         guard name == "TodoWrite", let todos = input?["todos"] as? [[String: Any]] else { return nil }
         return todos.compactMap { todo in
             guard let content = todo["content"] as? String else { return nil }
