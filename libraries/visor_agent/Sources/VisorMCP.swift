@@ -2,8 +2,8 @@
 // (libraries/visor_mcp_bridge), the agents' host program run as an MCP
 // server, that gives a session tools to list, message and read the other
 // sessions on this computer (and, in Claude's manual mode, the `approve`
-// tool the phone answers). Where there is no agent host (Windows), the Node
-// script it replaced (VisorMCPScript). The server side of those tools is
+// tool the phone answers). Where there is no agent host, the Node script it
+// replaced (VisorMCPScript). The server side of those tools is
 // `VisorServer.agentReply`.
 
 import Foundation

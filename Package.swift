@@ -1,5 +1,5 @@
 // swift-tools-version:6.0
-// The command-line Visor server for Linux and Windows, built with SwiftPM
+// The command-line Visor server for Linux, built with SwiftPM
 // from the same libraries Bazel builds the Mac's apps from:
 //
 //   swift build -c release --product visor-server
@@ -7,15 +7,12 @@
 // The server library (libraries/visor_server) is the same everywhere and
 // asks nothing of the system except through what it is given. The system
 // is chosen here, once: the executable built on Linux gives it Linux's
-// (libraries/visor_server_linux), the one built on Windows gives it
-// Windows's (libraries/visor_server_windows). The Mac's apps and the iOS
+// (libraries/visor_server_linux). The Mac's apps and the iOS
 // app are Bazel's (MODULE.bazel); this builds none of them.
 
 import PackageDescription
 
-/// Swift 6, and a warning is an error, as in the Bazel build (STRICT_SWIFT)
-/// — except on Windows, whose SDK module warns about itself ("wchar_t …
-/// broken by a context change") in everything that imports Foundation.
+/// Swift 6, and a warning is an error, as in the Bazel build (STRICT_SWIFT).
 let strict: [SwiftSetting] = [.swiftLanguageMode(.v6), .unsafeFlags(["-warnings-as-errors"], .when(platforms: [.linux]))]
 
 /// The client's host services, built on their own here, on Linux's CI
@@ -61,19 +58,6 @@ let shared: [Target] = [
             path: "libraries/visor_server_cli/Sources", swiftSettings: strict),
 ]
 
-#if os(Windows)
-/// Windows: Winsock, the Win32 process calls.
-let system: [Target] = [
-    .target(name: "VisorServerWindows", dependencies: ["ClaudeTranscript", "VisorServer", "VisorServerCLI", "VisorSystem"],
-            path: "libraries/visor_server_windows/Sources", swiftSettings: strict),
-    .executableTarget(name: "VisorServerMain", dependencies: ["VisorServerCLI", "VisorServerWindows"],
-                      path: "applications/visor_server_windows", swiftSettings: strict),
-]
-let tests: [Target] = []
-let agentHost: [Product] = []
-let runnerPackages: [Package.Dependency] = []
-let proxyPackages: [Package.Dependency] = []
-#else
 #if os(Linux)
 /// relay-client, inside a relayed container (netlink, nftables,
 /// SO_ORIGINAL_DST: Linux alone): visor-server run by that name (a link to
@@ -110,7 +94,7 @@ let system: [Target] = [
             path: "libraries/visor_server_linux/Sources", swiftSettings: strict),
     // agent_protocol's driver and dispatcher (gRPC), and the native runner
     // that pulls from a dispatcher and runs agent-wrapper: on Linux and the
-    // Mac, never Windows (the server library itself has neither).
+    // Mac (the server library itself has neither).
     .target(name: "VisorDriver",
             dependencies: ["VisorServer", "VisorAgent", "VisorMCPBridge", "VisorProtocol", "VisorSystem",
                            .product(name: "AgentProtocol", package: "agent_protocol"),
@@ -184,7 +168,6 @@ let proxyPackages: [Package.Dependency] = [
     .package(url: "https://github.com/apple/swift-certificates.git", from: "1.21.1"),
     .package(url: "https://github.com/apple/swift-asn1.git", from: "1.7.3"),
 ]
-#endif
 
 let package = Package(
     name: "visor",

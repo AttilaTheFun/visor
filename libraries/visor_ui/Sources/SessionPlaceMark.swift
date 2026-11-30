@@ -5,8 +5,8 @@ import VisorProtocol
 /// container (its computer's Sessions container, where it's placed; one a
 /// server of 0.49 or before made for it; or the server's own that its
 /// sessions share), or a runner's, else the
-/// computer's system — Apple's logo, a penguin for Linux, a window for
-/// Windows. Nothing from a server that does not say.
+/// computer's system — Apple's logo, or a penguin for Linux. Nothing from a
+/// server that does not say.
 @MainActor
 struct SessionPlaceMark: View {
     let session: SessionInfo
@@ -14,7 +14,7 @@ struct SessionPlaceMark: View {
     /// Whether there is a mark to show.
     static func shows(_ session: SessionInfo) -> Bool {
         session.placement == .container || session.placement == .runner || session.container != nil || session.inContainer == true
-            || ["macos", "linux", "windows"].contains(session.system ?? "")
+            || ["macos", "linux"].contains(session.system ?? "")
     }
 
     var body: some View {
@@ -28,7 +28,6 @@ struct SessionPlaceMark: View {
             switch session.system {
             case "macos"?: Image(systemName: "applelogo").accessibilityLabel("On macOS")
             case "linux"?: Text("🐧").accessibilityLabel("On Linux")
-            case "windows"?: Image(systemName: "squareshape.split.2x2").accessibilityLabel("On Windows")
             default: EmptyView()
             }
         }

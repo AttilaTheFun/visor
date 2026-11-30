@@ -9,7 +9,7 @@ VPN, a reverse proxy, a tunnel. Visor on the iPhone, iPad
 and Mac adds a computer from its connection code, starts sessions, chats
 with them and watches their progress. Visor Disk Utility creates the three
 volumes and checks they're as they should be. (`visor-server` is the same
-server as a command for Linux and Windows.)
+server as a command for Linux.)
 
 ## Parts
 
@@ -95,10 +95,9 @@ server as a command for Linux and Windows.)
 - **libraries/visor_server_apple**, **…_posix** — the Mac's platform (the
   Network framework, the keychain, CryptoKit, ImageIO) and what macOS and
   Linux share (signals and sockets, through a small C shim).
-- **libraries/visor_server_cli**, **…_linux**, **…_windows**,
-  **applications/visor_server_linux**, **…_windows** — `visor-server`,
-  the command-line server, and each system's platform for it (Linux:
-  POSIX; Windows: Winsock and the Win32 process calls).
+- **libraries/visor_server_cli**, **…_linux**,
+  **applications/visor_server_linux** — `visor-server`, the command-line
+  server, and Linux's platform for it (POSIX).
 
 ## Building
 
@@ -110,7 +109,7 @@ through rules_swift_package_manager from third_party/swift_packages.
     bazel test //tests/...
     bazel run //:xcodeproj     # generates Visor.xcodeproj for Xcode (not committed)
 
-The command-line server for Linux and Windows is SwiftPM's (Package.swift
+The command-line server for Linux is SwiftPM's (Package.swift
 at the root; Swift 6.2 or later):
 
     swift build -c release --product visor-server
@@ -136,8 +135,8 @@ Android.
 
 Blue Visor, the same client on Isomer, is built here too: the web client
 (applications/visor_web, at https://attilathefun.github.io/visor/app/),
-Android (applications/visor_android), Linux and Windows
-(applications/visor_client_linux, …_windows). docs/isomer.md says how.
+Android (applications/visor_android) and Linux
+(applications/visor_client_linux). docs/isomer.md says how.
 
 ## Security
 

@@ -1,5 +1,5 @@
 // The command-line server: `visor-server` and what follows it. A Visor
-// server for a computer without the menu bar app — Linux, Windows — run in
+// server for a computer without the menu bar app — Linux — run in
 // a terminal, where it says what it is doing as it does it, or in the
 // background, where it says it to a log file.
 
@@ -149,7 +149,7 @@ public struct ServerCommand {
                        visor-agent-host, beside this program, apart from the
                        server, so a restart leaves it working; an agent that
                        cannot be is not started. 0: agents are the server's
-                       own children. (Windows has no host: 0 unless set.)
+                       own children.
         """
 
     /// Runs the command; what it returns is the process's exit status.

@@ -552,7 +552,7 @@ extension ServerTests {
 
     // MARK: How much an archive unpacks to
 
-    /// GNU tar's listing (Linux's) and bsdtar's (the Mac's, Windows's):
+    /// GNU tar's listing (Linux's) and bsdtar's (the Mac's):
     /// names with spaces, numbers, dates and arrows in them, a link, a hard
     /// link, a device; anything else not read at all.
     @Test func testBothTarsListingsSizesAreRead() {
