@@ -22,6 +22,30 @@ extension ServerTests {
         #expect(id == "m1")
     }
 
+    /// A request Codex makes is declined as its method takes a no: current
+    /// Codex rejects the older protocol's `denied` for its v2 approvals.
+    @Test func testARequestIsDeclinedInItsOwnWords() {
+        func result(_ method: String) -> [String: Any]? {
+            CodexAppServerProcess.declining(4, method: method)["result"] as? [String: Any]
+        }
+        #expect(result("item/commandExecution/requestApproval")?["decision"] as? String == "decline")
+        #expect(result("item/fileChange/requestApproval")?["decision"] as? String == "decline")
+        #expect(result("execCommandApproval")?["decision"] as? String == "denied")
+        #expect(result("applyPatchApproval")?["decision"] as? String == "denied")
+        #expect((result("item/permissions/requestApproval")?["permissions"] as? [String: Any])?.isEmpty == true)
+        #expect(result("mcpServer/elicitation/request")?["action"] as? String == "decline")
+        let other = CodexAppServerProcess.declining(4, method: "item/tool/call")
+        #expect(other["result"] == nil)
+        #expect((other["error"] as? [String: Any])?["code"] as? Int == -32601)
+        #expect(other["id"] as? Int == 4)
+        // As CodexOutput reads them: each such request is `asked`.
+        let line = #"{"id":4,"method":"item/commandExecution/requestApproval","params":{"threadId":"t","turnId":"u","itemId":"c","startedAtMs":1}}"#
+        guard case .asked(4, "item/commandExecution/requestApproval")? = CodexOutput.parse(line).first else {
+            Issue.record("not asked")
+            return
+        }
+    }
+
     @Test func testAWholeMessageIsShownOnceAndAStreamedOneNotAgain() async {
         let process = CodexAppServerProcess(cwd: "/tmp", skipPermissions: true, resume: nil)
         // Sent only whole: shown as it completes.
