@@ -224,10 +224,22 @@ can't be, an older build's file isn't imported until a start that can
 write it, and a first import's copy is written at a later start.
 With no base to go by (its copy gone, or a session it hasn't), the store's
 whole, said in the log. Each session the file has that the store hasn't is
-added after the rest, and the sessions it hasn't (made on 0.74 since, with
-their history) are kept as they are, so going back and forth loses
-nothing. A session ended on the older build comes back,
-to be ended again. The copy beside sessions.json is
+added after the rest (but one ended on 0.74 since that the older build
+only read and wrote back, beside what every load sets by itself, which
+stays ended), and the sessions it hasn't (made on 0.74 since, with their
+history) are kept as they are, so going back and forth loses nothing. A
+session ended on the older build comes back, to be ended again. Where both
+builds changed the same key of a session, its transcript rows and its
+mail are joined by id (the store's, then what only the file has); any
+other such key is the file's, logged and said in lastError with the copy
+of the store taken before. Once imported, a later import that fails (a
+file that won't decode, a copy or a merge that fails) is logged and said
+in lastError, and the store is loaded as it is; only a first import
+stops the store being read. A store with sessions and no note of an
+import (made by a start that didn't find sessions.json, its volume not
+mounted, and moved beside it since) takes the file in all the same: the
+store's sessions kept, the file's others added, the store copied aside
+first. The copy beside sessions.json is
 `sessions.json.imported-<day>-2` then. From 0.75 sessions.json is no
 longer left for an older build. To read the store by hand: `sqlite3
 /Volumes/Visor/Data/server.sqlite "select position, id, title, archived

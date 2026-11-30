@@ -21,14 +21,27 @@
 // file and the store both have takes from the file only what the older
 // build changed, against the file the store last imported (three ways:
 // VisorServer+SessionReimport), its place and its pin kept; each the file
-// has that the store hasn't is added; and the sessions the file hasn't
-// (made since the import, with all they hold) are left as they are, so
-// going back and forth loses nothing. A session ended on the older build
-// comes back here; it can be ended again.
+// has that the store hasn't is added (but one ended here since, which the
+// older build only read); and the sessions the file hasn't (made since the
+// import, with all they hold) are left as they are, so going back and
+// forth loses nothing. A session ended on the older build comes back
+// here; it can be ended again. Where both builds changed a session, its
+// rows and mail are joined, and any other key both changed is said in
+// lastError.
 //
-// A sessions.json that can't be read is left as it is: nothing is
-// imported, and nothing written (the store isn't readable, as when the
-// file was the store); the next start tries again.
+// A store with sessions and no note of an import, beside a sessions.json,
+// was made by a start that didn't find the file (the volume not mounted:
+// the data folder in the home folder) and moved beside it since
+// (VisorFolderMove): the file is taken in all the same, copied aside first,
+// the store's sessions kept where both have one and the file's others
+// added.
+//
+// A sessions.json that can't be read, at the first import, is left as it
+// is: nothing is imported, and nothing written (the store isn't readable,
+// as when the file was the store); the next start tries again. Into a
+// store that has sessions, an import that fails (the file can't be read,
+// the store can't be copied aside, the merge fails) is logged and said in
+// lastError, and the store is read as it is: tried again at the next start.
 //
 // The pins 0.73 kept in messages.sqlite, the
 // message cache (its `pins` table, #560), are moved in once too, after
@@ -52,11 +65,35 @@ extension VisorServer {
     /// base of the next import's three ways): a test's may fail.
     static var writeImportedCopy: (Data, URL) throws -> Void = { data, url in try data.write(to: url, options: .atomic) }
 
+    /// How a merge is done right before it, so a test can stop an import
+    /// there, as a crash would: after the copies beside sessions.json and of
+    /// the store are written, before the store takes the file in.
+    static var beforeMerge: () throws -> Void = {}
+
+    /// Which import is due.
+    private enum ImportKind {
+        /// The first: no note of one, and the store empty.
+        case first
+        /// Again, after an older build wrote its own file over the one
+        /// imported (VisorServer+SessionReimport).
+        case again
+        /// Sessions in the store and no note of an import, beside a
+        /// sessions.json: a start that didn't find the file (its volume not
+        /// mounted, so the data folder in the home folder) made the store,
+        /// which was moved beside the file since (VisorFolderMove). The
+        /// store's sessions are kept, and the file's it hasn't added.
+        case unnoted
+    }
+
     /// sessions.json (and archive.json, from before every session was kept)
     /// read into the store if it's due: never imported, and the store
-    /// empty; or imported, and written since by an older build. False when
-    /// it was due and couldn't be done: lastError says why, and nothing is
-    /// written until a start that can.
+    /// empty; imported, and written since by an older build; or never
+    /// imported into a store that has sessions of its own. False when a
+    /// first import was due and couldn't be done: lastError says why, and
+    /// nothing is written until a start that can. An import into a store
+    /// that has sessions never stops it being read: what failed is logged
+    /// and said in lastError, and the store's sessions are loaded as they
+    /// are; the next start tries again.
     func importLegacyStore(into store: SessionStore, now: Date = Date()) -> Bool {
         let files = FileManager.default
         let folder = Self.storeURL.deletingLastPathComponent()
@@ -65,16 +102,21 @@ extension VisorServer {
         guard files.fileExists(atPath: json.path) || files.fileExists(atPath: archive.path) else { return true }
         let data = try? Data(contentsOf: json)
         let imported: String?
+        let held: Int
         do {
             imported = try store.note(Self.importedFingerprintNote)
-            if imported == nil, try store.count() > 0 { return true }
+            held = try store.count()
         } catch {
             return refuseStore("Could not read \(Self.storeURL.lastPathComponent): \(error). Sessions are not being saved.")
         }
+        let kind: ImportKind
         if let imported {
             // The copy left for a downgrade, unless an older build has
             // written its own over it since.
             guard let data, Self.fingerprint(data) != imported else {
+                if data == nil, files.fileExists(atPath: json.path) {
+                    Self.log("sessions.json couldn't be read: whether an older build wrote it since is told at a start that can read it")
+                }
                 // Still the one imported: its copy beside it, the next
                 // import's base, written if the import couldn't.
                 if let data, let name = try? store.note("importedAs"), !name.isEmpty {
@@ -85,9 +127,29 @@ extension VisorServer {
                 }
                 return true
             }
+            kind = .again
             Self.log("sessions.json isn't the one imported: a Visor of 0.73 or before ran here since, and its sessions are merged into the database's")
-        } else if data == nil, files.fileExists(atPath: json.path) {
-            return refuseStore("Could not read sessions.json. It is left as it is and nothing was imported from it; sessions are not being saved.")
+        } else if held > 0 {
+            guard data != nil else {
+                // archive.json alone, or a sessions.json that can't be read.
+                if files.fileExists(atPath: json.path) {
+                    return skipReimport("Could not read sessions.json beside \(Self.storeURL.lastPathComponent), which has sessions and never imported it. It is left as it is, and the database's sessions are loaded as they are.")
+                }
+                return true
+            }
+            kind = .unnoted
+            Self.log("\(Self.storeURL.lastPathComponent) has \(held) session\(held == 1 ? "" : "s") and never imported the sessions.json beside it (a start that didn't find it made the database): the file's sessions it hasn't are added, the database's kept")
+        } else {
+            if data == nil, files.fileExists(atPath: json.path) {
+                return refuseStore("Could not read sessions.json. It is left as it is and nothing was imported from it; sessions are not being saved.")
+            }
+            kind = .first
+        }
+        // A first import that fails leaves nothing to read; any other leaves
+        // the store as it was, to be read.
+        let fail = { (why: String) -> Bool in
+            kind == .first ? self.refuseStore(why + "; sessions are not being saved.")
+                : self.skipReimport(why + ", and the database's sessions are loaded as they are.")
         }
         var sessions: [StoredSession] = []
         for (url, read) in [(json, data), (archive, try? Data(contentsOf: archive))] {
@@ -106,14 +168,14 @@ extension VisorServer {
                 // A file we cannot read is not an empty one: this is the
                 // whole record of every session, and a decoding change once
                 // turned it into "[]".
-                return refuseStore("Could not read \(url.lastPathComponent): \(error). It is left as it is and nothing was imported from it; sessions are not being saved.")
+                return fail("Could not read \(url.lastPathComponent): \(error). It is left as it is and nothing was imported from it")
             }
         }
         let day = RetiredFiles.day(now)
         // The base of three ways, read before anything is written beside
         // it (a new copy may take the name of one removed).
         var base: (name: String?, data: Data?) = (nil, nil)
-        if imported != nil {
+        if kind == .again {
             base.name = try? store.note("importedAs")
             base.data = base.name.flatMap { try? Data(contentsOf: folder.appendingPathComponent($0, isDirectory: false)) }
         }
@@ -121,32 +183,43 @@ extension VisorServer {
         // The file copied beside it first: the base the next import goes by,
         // there before the store notes it. Imported again without it, the
         // import waits (the store's notes as they were, so the next start
-        // tries again); the first import goes on, and its copy is written at
-        // a later start, while sessions.json is still the file imported.
+        // tries again); any other goes on, and its copy is written at a
+        // later start, while sessions.json is still the file imported.
         if let data {
             do {
                 try Self.writeImportedCopy(data, folder.appendingPathComponent(importedName, isDirectory: false))
             } catch {
                 Self.log("sessions.json couldn't be copied to \(importedName): \(error.localizedDescription)"
-                    + (imported == nil ? "" : "; it isn't imported again until it can be"))
-                if imported != nil { return true }
+                    + (kind == .again ? "; it isn't imported again until it can be" : ""))
+                if kind == .again { return true }
             }
         }
         // What the store holds, copied aside before it takes another file in.
-        do {
-            if try store.count() > 0 {
-                let aside = folder.appendingPathComponent(Self.unusedName("\(Self.storeURL.lastPathComponent).before-import-\(Self.backupStamp(now))", in: folder))
-                try store.copy(to: aside.path)
-                Self.log("\(Self.storeURL.lastPathComponent) copied to \(aside.lastPathComponent) before sessions.json is imported again")
+        var aside: String?
+        if held > 0 {
+            do {
+                let copy = folder.appendingPathComponent(Self.unusedName("\(Self.storeURL.lastPathComponent).before-import-\(Self.backupStamp(now))", in: folder))
+                try store.copy(to: copy.path)
+                aside = copy.lastPathComponent
+                Self.log("\(Self.storeURL.lastPathComponent) copied to \(copy.lastPathComponent) before sessions.json is imported into it")
+            } catch {
+                return fail("Could not copy \(Self.storeURL.lastPathComponent) aside before importing sessions.json: \(error). Nothing was imported")
             }
-        } catch {
-            return refuseStore("Could not copy \(Self.storeURL.lastPathComponent) aside before importing sessions.json: \(error). It is left as it is; sessions are not being saved.")
         }
         let merged: SessionStore.Merged
+        var rows: [SessionStore.Row] = []
         do {
-            var rows = try sessions.enumerated().map { try SessionStore.Row($1, position: $0) }
+            rows = try sessions.enumerated().map { try SessionStore.Row($1, position: $0) }
+            switch kind {
+            case .first: break
             // Again, after an older build: three ways (VisorServer+SessionReimport).
-            if imported != nil { rows = try reconciled(rows, file: data, base: base, store: store) }
+            case .again: rows = try reconciled(rows, file: data, base: base, store: store, aside: aside)
+            // The store's where both have a session.
+            case .unnoted:
+                let here = Set(try store.rows().map(\.id))
+                rows = rows.filter { !here.contains($0.id) }
+            }
+            try Self.beforeMerge()
             merged = try store.merge(rows, notes: [
                 Self.importedFingerprintNote: data.map(Self.fingerprint) ?? "",
                 "importedAs": importedName,
@@ -154,10 +227,18 @@ extension VisorServer {
                 "importedCount": String(rows.count),
             ])
         } catch {
-            return refuseStore("Could not import sessions.json into \(Self.storeURL.lastPathComponent): \(error). It is left as it is; sessions are not being saved.")
+            return fail("Could not import sessions.json into \(Self.storeURL.lastPathComponent): \(error). It is left as it is")
         }
-        Self.log("imported \(sessions.count) session\(sessions.count == 1 ? "" : "s") from sessions.json into \(Self.storeURL.lastPathComponent)"
-            + (imported == nil ? "" : ": \(merged.updated) brought up to date, \(merged.added) added, \(merged.kept) it hasn't kept as they were"))
+        switch kind {
+        case .first:
+            Self.log("imported \(sessions.count) session\(sessions.count == 1 ? "" : "s") from sessions.json into \(Self.storeURL.lastPathComponent)")
+        case .again:
+            Self.log("imported \(sessions.count) session\(sessions.count == 1 ? "" : "s") from sessions.json into \(Self.storeURL.lastPathComponent)"
+                + ": \(merged.updated) brought up to date, \(merged.added) added, \(merged.kept) it hasn't kept as they were")
+        case .unnoted:
+            Self.log("imported \(sessions.count) session\(sessions.count == 1 ? "" : "s") from sessions.json into \(Self.storeURL.lastPathComponent)"
+                + ", which had \(held) of its own: \(merged.added) added, the \(sessions.count - merged.added) both have kept as the database has them")
+        }
         // sessions.json stays, for an older build, read-only (its copy
         // beside it, above), and the other two renamed. Never deleted.
         if data != nil { try? files.setAttributes([.posixPermissions: 0o444], ofItemAtPath: json.path) }
@@ -194,6 +275,15 @@ extension VisorServer {
         } catch {
             Self.log("the pins messages.sqlite kept weren't moved into \(Self.storeURL.lastPathComponent): \(error)")
         }
+    }
+
+    /// An import into a store that has sessions not done this launch, and
+    /// why, in the log and in lastError: the store is read as it is.
+    @discardableResult
+    func skipReimport(_ why: String) -> Bool {
+        lastError = why
+        Self.log(why)
+        return true
     }
 
     /// The store isn't read or written this launch, and says why.

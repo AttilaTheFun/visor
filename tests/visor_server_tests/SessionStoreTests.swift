@@ -261,6 +261,37 @@ extension ServerTests {
         #expect(!FileManager.default.fileExists(atPath: file("sessions.json.imported-\(day)-3").path))
     }
 
+    // MARK: A server of 0.73
+
+    /// A server of 0.73 over this data folder, as a downgrade runs one: it
+    /// loads sessions.json as 0.73's load does (this build's loadSessions,
+    /// the same but for where it reads from, over a copy of the file in a
+    /// folder apart), `change` acts on its sessions, and it writes
+    /// sessions.json as 0.73's saveArchiveNow did (main's before 0.74):
+    /// every session's StoredSession (SessionRecord.stored) encoded by a
+    /// plain JSONEncoder, written atomically over the file. With no
+    /// sessions.json there, it starts with none.
+    private func olderBuildRuns(_ change: (VisorServer) throws -> Void = { _ in }) throws {
+        let apart = root.appendingPathComponent("older-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: apart, withIntermediateDirectories: true)
+        if let kept = try? Data(contentsOf: file("sessions.json")) { try kept.write(to: apart.appendingPathComponent("sessions.json")) }
+        VisorServer.storeRoot = apart
+        defer { VisorServer.storeRoot = root }
+        let older = launch()
+        try change(older)
+        let data = try JSONEncoder().encode(older.sessions.map(\.stored))
+        try data.write(to: file("sessions.json"), options: .atomic)
+    }
+
+    private func entry(_ id: String, _ text: String, role: TranscriptEntry.Role = .user) -> TranscriptEntry {
+        TranscriptEntry(id: id, role: role, text: text)
+    }
+
+    private func mail(_ id: String, to session: String) -> MailMessage {
+        MailMessage(id: id, from: RelayEndpoint(server: "s1", session: "other"), to: RelayEndpoint(server: "s1", session: session),
+                    text: "Mail \(id)", sent: 1764000000, state: .delivered, changed: 1764000000)
+    }
+
     /// Back to 0.73 and up again: a session made on this build since the
     /// import, with its history, is still there, a pinned one still pinned,
     /// and what 0.73 changed of the sessions it has is taken; the store as
@@ -269,19 +300,14 @@ extension ServerTests {
         try Data(Self.sessionsJSON().utf8).write(to: file("sessions.json"))
         let first = launch()
         let made = record("made", title: "Made on 0.74")
-        made.entries = [TranscriptEntry(id: "m-u1", role: .user, text: "Since the upgrade"),
-                        TranscriptEntry(id: "m-r1", role: .assistant, text: "And its answer")]
+        made.entries = [entry("m-u1", "Since the upgrade"), entry("m-r1", "And its answer", role: .assistant)]
         first.sessions.append(made)
         first.perform(.pin(session: "alpha"), from: nil)
         first.perform(.pin(session: "made"), from: nil)
         #expect(try reader().rows().filter(\.pinned).map(\.id) == ["alpha", "made"])
 
         // 0.73 reads sessions.json, renames alpha and writes it again.
-        var older = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file("sessions.json"))) as? [[String: Any]])
-        var info = try #require(older[1]["info"] as? [String: Any])
-        info["title"] = "Alpha on 0.73"
-        older[1]["info"] = info
-        try JSONSerialization.data(withJSONObject: older).write(to: file("sessions.json"), options: .atomic)
+        try olderBuildRuns { older in older.session("alpha")?.info.title = "Alpha on 0.73" }
 
         let again = launch()
         #expect(again.storeIsReadable)
@@ -292,6 +318,7 @@ extension ServerTests {
         #expect(back.info.pinned)
         #expect(back.entries.map(\.id) == ["m-u1", "m-r1"], "with its history")
         #expect(logged.all.contains { $0.contains("1 it hasn't kept as they were") })
+        #expect(again.lastError == nil, "nothing changed on both")
 
         // The store as it was before, aside, whole.
         let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
@@ -312,17 +339,17 @@ extension ServerTests {
         beta.info.title = "Beta, renamed on 0.74"
         beta.info.model = "sonnet"
         beta.info.queued = ["Waiting on 0.74"]
-        beta.entries = [TranscriptEntry(id: "b-u1", role: .user, text: "Said on 0.74")]
+        beta.queuedImages = [[]]
+        beta.queuedOrigins = [.user]
+        beta.entries = [entry("b-u1", "Said on 0.74")]
         first.saveArchiveNow()
 
-        // 0.73: beta written back as it read it, alpha renamed, and a key
-        // dropped from alpha (its goal met there).
-        var older = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file("sessions.json"))) as? [[String: Any]])
-        var info = try #require(older[1]["info"] as? [String: Any])
-        info["title"] = "Alpha on 0.73"
-        info["goal"] = nil
-        older[1]["info"] = info
-        try JSONSerialization.data(withJSONObject: older).write(to: file("sessions.json"), options: .atomic)
+        // 0.73: beta written back as it read it, alpha renamed and its goal
+        // met (the key dropped).
+        try olderBuildRuns { older in
+            older.session("alpha")?.info.title = "Alpha on 0.73"
+            older.session("alpha")?.info.goal = nil
+        }
 
         let again = launch()
         let kept = try #require(again.session("beta"))
@@ -335,6 +362,7 @@ extension ServerTests {
         #expect(alpha.info.goal == nil, "and what it dropped, dropped")
         #expect(alpha.info.model == "opus", "the rest of it as it was")
         #expect(try reader().rows().map(\.title) == ["Beta, renamed on 0.74", "Alpha on 0.73"])
+        #expect(again.lastError == nil)
     }
 
     /// Without the file imported before to go by (removed by hand), the
@@ -348,13 +376,10 @@ extension ServerTests {
         first.saveArchiveNow()
         try FileManager.default.removeItem(at: file("sessions.json.imported-\(day)"))
 
-        var older = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file("sessions.json"))) as? [[String: Any]])
-        var info = try #require(older[1]["info"] as? [String: Any])
-        info["title"] = "Alpha on 0.73"
-        older[1]["info"] = info
-        let added: [String: Any] = ["id": "older", "agent": "claude", "cwd": "/tmp", "title": "From 0.73", "created": 4.5]
-        older.append(["info": added, "entries": [Any]()])
-        try JSONSerialization.data(withJSONObject: older).write(to: file("sessions.json"), options: .atomic)
+        try olderBuildRuns { older in
+            older.session("alpha")?.info.title = "Alpha on 0.73"
+            older.sessions.append(self.record("older", title: "From 0.73"))
+        }
 
         let again = launch()
         #expect(again.sessions.map(\.info.title) == ["Beta on 0.74", "Alpha", "From 0.73"])
@@ -378,11 +403,7 @@ extension ServerTests {
         #expect(FileManager.default.fileExists(atPath: file("sessions.json.imported-\(day)").path), "written at the next start")
 
         // 0.73 renames alpha; the copy can't be written: nothing imported.
-        var older = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file("sessions.json"))) as? [[String: Any]])
-        var info = try #require(older[1]["info"] as? [String: Any])
-        info["title"] = "Alpha on 0.73"
-        older[1]["info"] = info
-        try JSONSerialization.data(withJSONObject: older).write(to: file("sessions.json"), options: .atomic)
+        try olderBuildRuns { older in older.session("alpha")?.info.title = "Alpha on 0.73" }
         let notes = { (store: SessionStore) in [try store.note(VisorServer.importedFingerprintNote), try store.note("importedAs")] }
         let before = try notes(reader())
         VisorServer.writeImportedCopy = { _, _ in throw CopyFailed() }
@@ -410,31 +431,199 @@ extension ServerTests {
         first.saveArchiveNow()
 
         // 0.73 changed only where the one queued came from.
-        var older = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file("sessions.json"))) as? [[String: Any]])
-        older[1]["queuedOrigins"] = ["system"]
-        try JSONSerialization.data(withJSONObject: older).write(to: file("sessions.json"), options: .atomic)
+        try olderBuildRuns { older in older.session("alpha")?.queuedOrigins = [.system] }
         let again = launch()
         let taken = try #require(again.session("alpha"))
         #expect(taken.info.queued == ["Then this"], "all three the file's")
         #expect(taken.queuedOrigins == [.system])
         #expect(taken.queuedImages.count == 1)
+        #expect(logged.all.contains { $0.contains("alpha changed its queued on both builds") })
 
         // Left alone by 0.73: all three the store's.
         taken.info.queued.append("Once more")
         taken.queuedImages.append([])
         taken.queuedOrigins.append(.user)
         again.saveArchiveNow()
-        var untouched = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: file("sessions.json"))) as? [[String: Any]])
-        var info = try #require(untouched[1]["info"] as? [String: Any])
-        info["title"] = "Alpha, renamed on 0.73"
-        untouched[1]["info"] = info
-        try JSONSerialization.data(withJSONObject: untouched).write(to: file("sessions.json"), options: .atomic)
+        try olderBuildRuns { older in older.session("alpha")?.info.title = "Alpha, renamed on 0.73" }
         let third = launch()
         let kept = try #require(third.session("alpha"))
         #expect(kept.info.title == "Alpha, renamed on 0.73")
         #expect(kept.info.queued == ["Then this", "Once more"])
         #expect(kept.queuedOrigins == [.system, .user])
         #expect(kept.queuedImages.count == 2)
+    }
+
+    // MARK: Both builds used
+
+    /// Upgraded, used, put back to 0.73, used there, upgraded again: the
+    /// session's rows and mail from both are kept, joined by id in order;
+    /// a key both changed otherwise (its title) is the older build's, said
+    /// in the log and in lastError with the copy of the store that has
+    /// this build's.
+    @Test func testChangesOnBothBuildsAreJoined() throws {
+        try olderBuildRuns { older in
+            let alpha = self.record("alpha", title: "Alpha")
+            alpha.entries = [self.entry("u1", "Hello"), self.entry("r1", "Hi", role: .assistant)]
+            alpha.mailbox.inbox = [self.mail("m1", to: "alpha")]
+            older.sessions = [alpha, self.record("beta", title: "Beta")]
+        }
+        let first = launch()
+        #expect(first.sessions.map(\.info.id) == ["alpha", "beta"])
+        let alpha = try #require(first.session("alpha"))
+        alpha.entries += [entry("u2", "On 0.74"), entry("r2", "Its answer on 0.74", role: .assistant)]
+        alpha.mailbox.inbox.append(mail("m2", to: "alpha"))
+        alpha.info.title = "Alpha on 0.74"
+        first.saveArchiveNow()
+
+        try olderBuildRuns { older in
+            let alpha = try #require(older.session("alpha"))
+            #expect(alpha.entries.map(\.id) == ["u1", "r1"], "0.73 reads what it wrote")
+            alpha.entries += [self.entry("u3", "On 0.73")]
+            alpha.mailbox.inbox.append(self.mail("m3", to: "alpha"))
+            alpha.info.title = "Alpha on 0.73"
+        }
+
+        let again = launch()
+        #expect(again.storeIsReadable)
+        let joined = try #require(again.session("alpha"))
+        #expect(joined.entries.map(\.id) == ["u1", "r1", "u2", "r2", "u3"], "this build's rows, then the older's")
+        #expect(joined.mailbox.inbox.map(\.id) == ["m1", "m2", "m3"])
+        #expect(joined.info.unreadMail == 3)
+        #expect(joined.info.title == "Alpha on 0.73", "the older build's, which ran last")
+        #expect((again.session("beta")?.info.title) == "Beta")
+        #expect(logged.all.contains { $0.contains("the session alpha changed its info.title on both builds") })
+        #expect(!logged.all.contains { $0.contains("changed its entries") || $0.contains("changed its mailbox") }, "joined, not a conflict")
+        #expect(!logged.all.contains { $0.contains("the session beta changed") })
+        let error = try #require(again.lastError)
+        #expect(error.contains("alpha's info.title"))
+        #expect(error.contains("server.sqlite.before-import-"))
+        let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
+        let aside = try #require(names.first(where: { $0.hasPrefix("server.sqlite.before-import-") }))
+        #expect(error.contains(aside))
+        let before = try SessionStore(path: root.appendingPathComponent(aside).path)
+        #expect(try before.rows().first?.title == "Alpha on 0.74", "this build's title, aside")
+
+        // Imported once: the next start reads the store alone.
+        let third = launch()
+        #expect(third.lastError == nil)
+        #expect((third.session("alpha")?.entries.map(\.id)) == ["u1", "r1", "u2", "r2", "u3"])
+    }
+
+    // MARK: A store that has sessions
+
+    /// Imported once, a later sessions.json that can't be read, or an
+    /// import that fails, never leaves the server without its sessions:
+    /// the store is loaded as it is, the failure in the log and lastError,
+    /// and it's tried again at the next start.
+    @Test func testAReimportThatFailsLoadsTheStore() throws {
+        try olderBuildRuns { older in older.sessions = [self.record("alpha", title: "Alpha")] }
+        let first = launch()
+        first.sessions.append(record("made", title: "Made on 0.74"))
+        first.saveArchiveNow()
+
+        // A sessions.json that doesn't decode.
+        try Data(#"[{"info":{"id":"broken"}}]"#.utf8).write(to: file("sessions.json"), options: .atomic)
+        for _ in 0..<2 {
+            let server = launch()
+            #expect(server.storeIsReadable)
+            #expect(server.sessions.map(\.info.id) == ["alpha", "made"])
+            #expect(server.lastError?.contains("Could not read sessions.json") == true)
+            #expect(server.lastError?.contains("loaded as they are") == true)
+            // And written as ever.
+            server.session("made")?.info.title = "Renamed on 0.74"
+            server.saveArchiveNow()
+            #expect(try reader().rows().map(\.title) == ["Alpha", "Renamed on 0.74"])
+        }
+    }
+
+    /// A crash after the copy of the new sessions.json (the next base) is
+    /// written and the store copied aside, before the merge (here the merge
+    /// stopped there, which leaves the files as a crash does): the store as
+    /// it was, loaded, and the next start imports the file against the
+    /// base noted before, so what 0.74 did since isn't undone.
+    @Test func testACrashBetweenTheBaseCopyAndTheMergeLosesNothing() throws {
+        struct Crash: Error {}
+        defer { VisorServer.beforeMerge = {} }
+        try olderBuildRuns { older in older.sessions = [self.record("alpha", title: "Alpha"), self.record("beta", title: "Beta")] }
+        let first = launch()
+        first.session("beta")?.info.title = "Beta on 0.74"
+        first.saveArchiveNow()
+        try olderBuildRuns { older in older.session("alpha")?.info.title = "Alpha on 0.73" }
+
+        VisorServer.beforeMerge = { throw Crash() }
+        let crashed = launch()
+        #expect(crashed.storeIsReadable)
+        #expect(crashed.sessions.map(\.info.title) == ["Alpha", "Beta on 0.74"])
+        #expect(crashed.lastError?.contains("Could not import sessions.json") == true)
+        #expect(FileManager.default.fileExists(atPath: file("sessions.json.imported-\(day)-2").path), "the base copy written")
+        #expect(try reader().note("importedAs") == "sessions.json.imported-\(day)", "the base noted as before")
+
+        VisorServer.beforeMerge = {}
+        let again = launch()
+        #expect(again.lastError == nil)
+        #expect(again.sessions.map(\.info.title) == ["Alpha on 0.73", "Beta on 0.74"], "0.74's rename not undone")
+        #expect(try reader().note("importedAs") == "sessions.json.imported-\(day)-3")
+        let third = launch()
+        #expect(third.sessions.map(\.info.title) == ["Alpha on 0.73", "Beta on 0.74"])
+        #expect(!FileManager.default.fileExists(atPath: file("sessions.json.imported-\(day)-4").path), "imported once")
+    }
+
+    /// A start that didn't find sessions.json (its volume not mounted, so
+    /// the data folder in the home folder) made a store with sessions and
+    /// no note of an import, moved beside the file since: the file's
+    /// sessions are taken in, the store's kept where both have one, and the
+    /// store copied aside first.
+    @Test func testAStoreWithoutAnImportTakesInTheSessionsJSONBesideIt() throws {
+        let home = launch()
+        home.sessions = [record("alpha", title: "Alpha at home"), record("home", title: "Made at home")]
+        home.saveArchiveNow()
+        try olderBuildRuns { older in older.sessions = [self.record("alpha", title: "Alpha"), self.record("beta", title: "Beta")] }
+
+        let merged = launch()
+        #expect(merged.storeIsReadable)
+        #expect(merged.sessions.map(\.info.id) == ["alpha", "home", "beta"])
+        #expect(merged.sessions.map(\.info.title) == ["Alpha at home", "Made at home", "Beta"])
+        #expect(logged.all.contains { $0.contains("never imported the sessions.json beside it") })
+        #expect(logged.all.contains { $0.contains("which had 2 of its own: 1 added") })
+        let asides = { try FileManager.default.contentsOfDirectory(atPath: self.root.path).filter { $0.hasPrefix("server.sqlite.before-import-") } }
+        let aside = try #require(try asides().first)
+        #expect(try SessionStore(path: root.appendingPathComponent(aside).path).rows().map(\.id) == ["alpha", "home"])
+        #expect(try reader().note(VisorServer.importedFingerprintNote) != nil)
+
+        let again = launch()
+        #expect(again.sessions.map(\.info.id) == ["alpha", "home", "beta"])
+        #expect(try asides().count == 1, "taken in once")
+    }
+
+    /// A session ended on 0.74 that 0.73, put back, only read and wrote
+    /// back (interrupted there, so it would resume) stays ended; one 0.73
+    /// used comes back.
+    @Test func testASessionEndedHereStaysEndedAfterARoundTrip() throws {
+        try olderBuildRuns { older in
+            let alpha = self.record("alpha", title: "Alpha")
+            alpha.entries = [self.entry("u1", "Hello")]
+            alpha.interrupted = true
+            alpha.mailbox.inbox = [self.mail("m1", to: "alpha")]
+            older.sessions = [alpha, self.record("beta", title: "Beta")]
+        }
+        let first = launch()
+        #expect(first.pendingResumes == ["alpha"])
+        var end = Envelope(type: "end")
+        end.session = "alpha"
+        first.perform(end, from: nil)
+        #expect(try reader().rows().map(\.id) == ["beta"])
+
+        try olderBuildRuns()
+        let again = launch()
+        #expect(again.sessions.map(\.info.id) == ["beta"], "still ended")
+        #expect(again.pendingResumes.isEmpty)
+        #expect(logged.all.contains { $0.contains("ended here since") && $0.contains("alpha") })
+
+        // Used on 0.73: back.
+        try olderBuildRuns { older in older.session("alpha")?.entries.append(self.entry("u2", "Used on 0.73")) }
+        let used = launch()
+        #expect(used.sessions.map(\.info.id) == ["beta", "alpha"])
+        #expect((used.session("alpha")?.entries.map(\.id)) == ["u1", "u2"])
     }
 
     @Test func testAFileThatCantBeReadIsLeftAndNothingIsImported() throws {
