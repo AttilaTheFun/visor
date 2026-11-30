@@ -163,19 +163,50 @@ final class FixtureAgentServer: AgentServer {
     func sessionsContainer() async -> ContainerStatus? {
         VisorFixture.screen == "new-session-no-container"
             ? ContainerStatus(state: .off, enabled: false, canRun: true, cpus: 8, memoryGiB: 16, idleMinutes: 30,
-                              claudeCredential: claudeCredential)
+                              claudeCredential: !claudeAccounts.isEmpty, claudeAccounts: claudeAccountStatuses, claudeFailover: claudeFailover)
             : ContainerStatus(state: .stopped, enabled: true, canRun: true, cpus: 8, memoryGiB: 16, idleMinutes: 30,
-                              claudeCredential: claudeCredential)
+                              claudeCredential: !claudeAccounts.isEmpty, claudeAccounts: claudeAccountStatuses, claudeFailover: claudeFailover)
     }
 
-    /// Whether the container's Claude credential is kept: none at first.
-    private var claudeCredential = false
+    /// The container's Claude accounts kept, by name (their tokens never
+    /// kept here): none at first; the one preferred; failover.
+    private var claudeAccounts: [String] = []
+    private var claudeActive: String?
+    private var claudeFailover = true
+
+    /// The accounts as a server says, the active one (or the first) in use.
+    private var claudeAccountStatuses: [ClaudeAccountStatus] {
+        let active = claudeActive.flatMap { claudeAccounts.contains($0) ? $0 : nil } ?? claudeAccounts.first
+        return claudeAccounts.map { ClaudeAccountStatus(name: $0, active: $0 == active, inUse: $0 == active) }
+    }
+
+    /// Kept (or removed) as `default`, as a server before 0.73 keeps it.
+    func setContainerClaudeCredential(_ token: String?) async throws -> ContainerStatus {
+        try await setContainerClaudeAccount(ClaudeCredential.defaultName, token: token)
+    }
 
     /// Kept (or removed), as a server keeps it: refused, in the server's
-    /// words, when it isn't a setup-token's; never kept or shown here.
-    func setContainerClaudeCredential(_ token: String?) async throws -> ContainerStatus {
-        if let token, let problem = ClaudeCredential.problem(token) { throw AgentServerError.message(problem) }
-        claudeCredential = token != nil
+    /// words, for a name that isn't one or a token that isn't a
+    /// setup-token's; never kept or shown here.
+    func setContainerClaudeAccount(_ name: String, token: String?) async throws -> ContainerStatus {
+        guard ClaudeCredential.isAccountName(name) else { throw AgentServerError.message(ClaudeCredential.nameProblem) }
+        if let token {
+            if let problem = ClaudeCredential.problem(token) { throw AgentServerError.message(problem) }
+            if !claudeAccounts.contains(name) { claudeAccounts.append(name) }
+        } else {
+            claudeAccounts.removeAll { $0 == name }
+            if claudeActive == name { claudeActive = nil }
+        }
+        return await sessionsContainer() ?? ContainerStatus(state: .off)
+    }
+
+    /// The account preferred, and failover, as a server keeps them.
+    func chooseContainerClaudeAccount(active: String?, failover: Bool?) async throws -> ContainerStatus {
+        if let active {
+            guard claudeAccounts.contains(active) else { throw AgentServerError.message("No Claude account is named \(active).") }
+            claudeActive = active
+        }
+        if let failover { claudeFailover = failover }
         return await sessionsContainer() ?? ContainerStatus(state: .off)
     }
 

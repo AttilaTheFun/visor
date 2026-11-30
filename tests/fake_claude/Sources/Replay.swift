@@ -1,0 +1,87 @@
+import Foundation
+
+/// Claude Code played from a recording: each prompt read on stdin is kept
+/// in the conversation's file and answered with its turn's lines, each
+/// after its delay, its `stream_event`s only when partial messages were
+/// asked for. A control request is answered at once between turns (an
+/// interrupt has no turn to end: a turn is said whole). Ends at the end of
+/// stdin, as `claude -p` does.
+struct Replay {
+    let options: FakeClaudeOptions
+    let recording: Recording
+    let conversation: Conversation
+    let log: (String) -> Void
+    /// How the recorded delays are taken: 1 as recorded, 0 for none
+    /// (FAKE_CLAUDE_PACE, for fake-claude's own tests).
+    var pace = 1.0
+
+    func run() throws(Conversation.Problem) {
+        try say(recording.opening, prompt: "")
+        while let line = readLine(strippingNewline: true) {
+            guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { continue }
+            switch object["type"] as? String {
+            case "user":
+                guard let message = object["message"] as? [String: Any] else { continue }
+                try conversation.addPrompt(message)
+                log("turn \(conversation.prompts) of \(conversation.sessionID) in \(conversation.cwd)")
+                try say(recording.turn(answering: conversation.prompts), prompt: Self.words(of: message))
+            case "control_request":
+                let id = object["request_id"] as? String ?? ""
+                let subtype = (object["request"] as? [String: Any])?["subtype"] as? String ?? ""
+                if subtype == "side_question" {
+                    write(["type": "control_response", "response": ["subtype": "error", "request_id": id, "error": "fake-claude answers no side questions"]])
+                } else {
+                    write(["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": [:] as [String: Any]]])
+                }
+            default:
+                continue
+            }
+        }
+    }
+
+    /// The turn's lines, each after its delay, kept in the file before it
+    /// is said (Claude Code writes its file as it goes).
+    private func say(_ lines: [Recording.Line], prompt: String) throws(Conversation.Problem) {
+        for line in lines where options.partialMessages || !line.partial {
+            if line.delay * pace > 0 { Thread.sleep(forTimeInterval: line.delay * pace) }
+            guard let out = filled(line.out, prompt: prompt) as? [String: Any] else { continue }
+            try conversation.addSaid(out)
+            write(out)
+        }
+    }
+
+    /// A recorded value with this run's own in it: `session_id` the
+    /// session's, and in every string `{{session_id}}`, `{{prompt}}` (the
+    /// prompt's words), `{{turn}}` (its number) and `{{cwd}}`.
+    private func filled(_ value: Any, prompt: String) -> Any {
+        switch value {
+        case let object as [String: Any]:
+            var copy: [String: Any] = [:]
+            for (key, inner) in object {
+                copy[key] = key == "session_id" ? conversation.sessionID : filled(inner, prompt: prompt)
+            }
+            return copy
+        case let array as [Any]:
+            return array.map { filled($0, prompt: prompt) }
+        case let text as String:
+            return text.replacingOccurrences(of: "{{session_id}}", with: conversation.sessionID)
+                .replacingOccurrences(of: "{{prompt}}", with: prompt)
+                .replacingOccurrences(of: "{{turn}}", with: String(conversation.prompts))
+                .replacingOccurrences(of: "{{cwd}}", with: conversation.cwd)
+        default:
+            return value
+        }
+    }
+
+    /// A prompt's words: its content, or its text blocks joined.
+    static func words(of message: [String: Any]) -> String {
+        if let text = message["content"] as? String { return text }
+        let parts = message["content"] as? [[String: Any]] ?? []
+        return parts.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
+    }
+
+    private func write(_ line: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: line, options: [.sortedKeys, .withoutEscapingSlashes]) else { return }
+        FileHandle.standardOutput.write(data + Data("\n".utf8))
+    }
+}
