@@ -153,8 +153,9 @@ let agentHost: [Product] = [.executable(name: "visor-agent-host", targets: ["Vis
 /// agent_protocol (its driver, dispatcher and wrapper), by release, and its
 /// gRPC; and the protobuf runtimes of the client link's protos.
 let runnerPackages: [Package.Dependency] = [
-    // As third_party/swift_packages pins it (0.9.0: agent_protocol#21).
-    .package(url: "https://github.com/AttilaTheFun/agent_protocol.git", exact: "0.9.0"),
+    // As third_party/swift_packages pins it (own-turns-busy's revision
+    // until its release).
+    .package(url: "https://github.com/AttilaTheFun/agent_protocol.git", revision: "01b293d4b876f1c2e219c9666774170a60c3ae03"),
     .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
     .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", from: "2.12.0"),
     // The client link's protos: the runtimes of the plugins that make
