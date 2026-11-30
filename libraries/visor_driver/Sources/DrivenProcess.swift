@@ -232,7 +232,7 @@ final class DrivenProcess: HandingBackProcess {
     /// A row as the wire has it, as Visor's, from a wrapper that says no
     /// more of it (older than agent_protocol 0.10.0; DrivenRows takes the
     /// rest).
-    static func row(_ entry: AgentProtocol_V1_TranscriptEntry) -> TranscriptEntry {
+    nonisolated static func row(_ entry: AgentProtocol_V1_TranscriptEntry) -> TranscriptEntry {
         let role: TranscriptEntry.Role = switch entry.role {
         case .user: .user
         case .tool: .tool
