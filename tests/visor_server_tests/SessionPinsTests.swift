@@ -2,7 +2,7 @@
 // session's own, kept in its row of the sessions' store (server.sqlite),
 // never in its JSON, and sent with it, so every client lists the same;
 // kept through a restart. Archiving or ending takes the pin; an archived
-// session isn't pinned. The pins an earlier build of 0.73 kept in
+// session isn't pinned. The pins 0.73 kept in
 // messages.sqlite move into the store once.
 
 import Foundation
@@ -172,7 +172,7 @@ extension ServerTests {
         #expect(try pinnedRows().isEmpty, "gone with the session")
     }
 
-    /// An earlier build of 0.73 kept its pins in messages.sqlite: they move
+    /// 0.73 kept its pins in messages.sqlite: they move
     /// into the store once, the archived and the gone passed over, and the
     /// cache's are never read again (an unpin holds through a restart).
     @Test func testPinsTheCacheKeptMoveInOnce() throws {
@@ -253,11 +253,11 @@ extension ServerTests {
         defer { first.stop() }
         first.perform(.pin(session: "a"), from: nil)
         // The older build's file: the same session, written again.
-        try Data(#"[{"info":{"id":"a","agent":"claude","cwd":"/tmp","title":"Alpha, from 0.72","created":1},"entries":[]}]"#.utf8)
+        try Data(#"[{"info":{"id":"a","agent":"claude","cwd":"/tmp","title":"Alpha, from 0.73","created":1},"entries":[]}]"#.utf8)
             .write(to: json, options: .atomic)
         let second = VisorServer(port: 7951)
         defer { second.stop() }
-        #expect((second.session("a")?.info.title) == "Alpha, from 0.72", "imported again")
+        #expect((second.session("a")?.info.title) == "Alpha, from 0.73", "imported again")
         #expect((second.session("a")?.info.pinned) == true, "still pinned")
         #expect(try pinnedRows() == ["a"])
     }

@@ -6,7 +6,7 @@
 // and when its latest message came. Its pin is the column's alone: the
 // session's JSON never has one (SessionRecord.stored). A write is of the rows that
 // changed, in one transaction; the file is in WAL mode, so a crash in the
-// middle of one leaves the one before. Before 0.73 the store was
+// middle of one leaves the one before. Before 0.74 the store was
 // sessions.json, written whole on every change (VisorServer+SessionImport
 // reads it in, once).
 //
@@ -47,7 +47,7 @@ final class SessionStore: Sendable {
     /// version 1). Only ever added to: a file a build made reads on in every
     /// build after it.
     static let migrations: [String] = [
-        // 1 (0.73): the sessions, and what the store notes of itself (its
+        // 1 (0.74): the sessions, and what the store notes of itself (its
         // imports: sessions.json, and the pins messages.sqlite kept).
         """
         CREATE TABLE "sessions" ("id" TEXT PRIMARY KEY NOT NULL, "position" INTEGER NOT NULL, "title" TEXT NOT NULL,

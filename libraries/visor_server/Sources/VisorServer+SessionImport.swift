@@ -1,10 +1,10 @@
-// sessions.json, the sessions' store before 0.73, read into the server's
+// sessions.json, the sessions' store before 0.74, read into the server's
 // database (server.sqlite, SessionStore) at the first start of a build that
 // has one: every session in one transaction, the count read back before
 // it's committed. Later starts read the database alone.
 //
 // sessions.json itself stays where it is, made read-only, for a build of
-// 0.72 or before should Visor go back to one (Logan did, 27 Nov; and an
+// 0.73 or before should Visor go back to one (Logan did, 27 Nov; and an
 // update that doesn't stay up is rolled back by itself:
 // VisorServer+Rollback): it lists the sessions as they were at the import.
 // A copy is kept beside it, sessions.json.imported-<day>, written before
@@ -30,7 +30,7 @@
 // imported, and nothing written (the store isn't readable, as when the
 // file was the store); the next start tries again.
 //
-// The pins builds of 0.73 before the store kept in messages.sqlite, the
+// The pins 0.73 kept in messages.sqlite, the
 // message cache (its `pins` table, #560), are moved in once too, after
 // sessions.json: each session there and not archived is pinned in its row,
 // and the store notes it, once the table was read from the cache's file.
@@ -85,7 +85,7 @@ extension VisorServer {
                 }
                 return true
             }
-            Self.log("sessions.json isn't the one imported: a Visor of 0.72 or before ran here since, and its sessions are merged into the database's")
+            Self.log("sessions.json isn't the one imported: a Visor of 0.73 or before ran here since, and its sessions are merged into the database's")
         } else if data == nil, files.fileExists(atPath: json.path) {
             return refuseStore("Could not read sessions.json. It is left as it is and nothing was imported from it; sessions are not being saved.")
         }

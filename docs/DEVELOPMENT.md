@@ -170,13 +170,13 @@ The sessions' store, `server.sqlite` in the server's data folder
 keeps the session list and a suffix of rows; the queue is NOT archived
 (ephemeral).
 
-**The sessions' store** (`SessionStore`, from 0.73; swift_sql, WAL). One
+**The sessions' store** (`SessionStore`, from 0.74; swift_sql, WAL). One
 row a session in `sessions`: `id`, `position` (its place in the server's
 list), `title`, `archived`, `pinned` (SessionInfo's `pinned`: the
 session's pin is its row's alone, never in its JSON, and is written at
 once), `updated`, and `stored`, the session as `StoredSession` encodes it
 (JSON, keys sorted); `notes` holds what the store notes of itself (its
-imports). The pins a build of 0.73 before the store kept in messages.sqlite
+imports). The pins 0.73 kept in messages.sqlite
 (a `pins` table, #560) are moved into the rows once, at the start after
 sessions.json's import (`movePinsFromCache`), and noted, but only once the
 cache's file was read: a cache in memory, or a read that failed, moves
@@ -188,9 +188,9 @@ build knows is not opened: the server says so and saves nothing. A save
 (`saveArchive`, 30 s after a change; `saveArchiveNow` at once) writes, in
 one transaction, the rows of the sessions whose JSON changed since they
 were written, the places and pins of those that moved or were pinned, and
-deletes the rows of those gone; it never rewrites the store. Before 0.73
+deletes the rows of those gone; it never rewrites the store. Before 0.74
 the store was `sessions.json`, written whole (`sessions.previous.json` its
-copy of the day before): the first start of 0.73 imports it
+copy of the day before): the first start of 0.74 imports it
 (VisorServer+SessionImport) when the store has never imported one and is
 empty, every session in one transaction with the count read back. It
 leaves `sessions.json` where it is, read-only, so an older build always
@@ -198,12 +198,17 @@ finds it, with a copy beside it, `sessions.json.imported-<day>`, and
 renames `sessions.previous.json` and `archive.json` to
 `<name>.imported-<day>`; nothing is deleted. A sessions.json that doesn't
 decode is left as it is, nothing is imported and nothing saved, and the
-next start tries again. **Going back to 0.72 or before** (Logan did, 27
-Nov): the older build reads sessions.json, so it lists the sessions as they
-were at the import (not what changed since; the transcripts are the
-agents' own files either way), and an update that doesn't stay up and is
-rolled back lands the same way. It writes its own sessions.json, and the
-next start of 0.73 or later sees the file isn't the one it imported (the
+next start tries again. **sessions.json is kept, read-only, for one
+release; removed in 0.75.** **Going back to 0.73 or before** (Logan did, 27
+Nov): the older build reads sessions.json where it always has, so it lists
+the sessions as they were at the import (not what changed since, nor the
+sessions made on 0.74, which stay in server.sqlite; the transcripts are the
+agents' own files either way), with 0.73's pins from messages.sqlite's
+`pins` table, left as it was. An update that doesn't stay up and is rolled
+back lands the same way. Read-only doesn't stop it saving: 0.73 writes
+sessions.json atomically, a new file renamed over the old, so it writes its
+own (SessionsJSONMigrationTests does the same), and the
+next start of 0.74 or later sees the file isn't the one it imported (the
 store notes its SHA-256) and imports it again, merged: the store first
 copied aside whole (`server.sqlite.before-import-<yyyymmdd-hhmmss>`, VACUUM
 INTO); then a session the file and the store both have takes from the
@@ -219,12 +224,12 @@ can't be, an older build's file isn't imported until a start that can
 write it, and a first import's copy is written at a later start.
 With no base to go by (its copy gone, or a session it hasn't), the store's
 whole, said in the log. Each session the file has that the store hasn't is
-added after the rest, and the sessions it hasn't (made on 0.73 since, with
+added after the rest, and the sessions it hasn't (made on 0.74 since, with
 their history) are kept as they are, so going back and forth loses
 nothing. A session ended on the older build comes back,
 to be ended again. The copy beside sessions.json is
-`sessions.json.imported-<day>-2` then. Leaving sessions.json for an older
-build is for one version: a later one stops. To read the store by hand: `sqlite3
+`sessions.json.imported-<day>-2` then. From 0.75 sessions.json is no
+longer left for an older build. To read the store by hand: `sqlite3
 /Volumes/Visor/Data/server.sqlite "select position, id, title, archived
 from sessions order by position"`.
 

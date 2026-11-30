@@ -317,7 +317,7 @@ public final class VisorServer {
         set { HostFolders.dataRoot = newValue }
     }
     /// The sessions' store: server.sqlite in the data directory
-    /// (SessionStore; sessions.json before 0.73, imported once:
+    /// (SessionStore; sessions.json before 0.74, imported once:
     /// VisorServer+SessionImport).
     static var storeURL: URL { HostFolders.dataFolder.appendingPathComponent("server.sqlite", isDirectory: false) }
 
