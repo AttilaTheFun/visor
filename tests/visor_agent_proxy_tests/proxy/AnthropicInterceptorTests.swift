@@ -317,7 +317,8 @@ final class AnthropicInterceptorTests: XCTestCase {
         let secrets = MemoryProxySecrets()
         let path = folder.appendingPathComponent("agent-proxy/anthropic-ca.pem").path
         let lines = Lines()
-        let made = AnthropicInterceptor.make(secrets: secrets, caCertificate: path, token: { nil }, egress: nil, log: { lines.add($0) })
+        let made = AnthropicInterceptor.make(secrets: secrets, caCertificate: path, pool: ClaudeCredentialPool(token: { nil }, log: { _ in }),
+                                             egress: nil, log: { lines.add($0) })
         XCTAssertNotNil(made)
         made?.stop()
         XCTAssertTrue(lines.all.contains { $0.contains("no Claude credential yet") }, "\(lines.all)")

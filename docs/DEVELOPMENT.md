@@ -1239,6 +1239,16 @@ container agents.
   (tools/ci/mac_tests_run.sh) on one of GitHub's own Macs (`xcode-27`),
   which a public repository has for free. A test whose server listens takes
   `ServerTestCase.freePort()`.
+- Test end to end, on Linux (in `//tests:linux`): `bazel test
+  //tests/visor_e2e_tests` runs a real server, its client at the socket
+  file, the real agent-wrapper and `fake-claude`, with no model and no
+  tokens. `fake-claude` (tests/fake_claude) plays a recorded Claude Code
+  run as `claude`. One session takes a turn natively, then on a runner
+  under the wrapper, then natively again after it's handed back. Each turn
+  checks the turn states (thinking, responding, the tool, idle) and the
+  reply's row, in a session folder with a space. About ten seconds once
+  built. tests/fake_claude/README.md has the recording format, and how to
+  record a real run into a fixture.
 - Test the client's screens, on Linux: `bazel test --config=headless
   //tests/feature_map_tests/...` — FEATURE_MAP.md walked through Isomer's
   driver (Swift Testing, `HeadlessApp`) against the client built headless
