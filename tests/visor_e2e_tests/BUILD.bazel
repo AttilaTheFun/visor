@@ -16,8 +16,13 @@ exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
 # the wrapper, fake-codex (//tests/fake_codex) playing
 # fixtures/codex_turn.json as its `codex`. And a server started on an
 # older data folder (sessions.json, no server.sqlite): its sessions
-# imported, listed and resumed. In a process of its own: it sets PATH and
-# CLAUDE_CONFIG_DIR for the agents it starts.
+# imported, listed and resumed. And a turn's live state on both paths
+# (TurnStateEndToEndTests.swift): the same states as long on the host and
+# under the wrapper; Agent Simulator's turns
+# (fixtures/agent_simulator_turns.jsonl: a turn Claude begins itself, 22
+# tool calls) with every tool shown for at least its hold; and a server
+# restarted under a running tool (fixtures/long_tool.jsonl). In a process
+# of its own: it sets PATH and CLAUDE_CONFIG_DIR for the agents it starts.
 swift_test(
     name = "visor_e2e_tests",
     srcs = glob(["*.swift"]),
