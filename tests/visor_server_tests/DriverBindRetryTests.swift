@@ -1,0 +1,80 @@
+// The driver's port not free yet when it starts (a relaunched server's old
+// process still letting it go): asked for again each second, and served
+// once it is free, rather than never.
+
+import Foundation
+@testable import VisorDriver
+@testable import VisorServer
+import Testing
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
+
+@MainActor
+@Suite struct DriverBindRetryTests {
+    /// A socket listening on 127.0.0.1:`port`, as another process holding it.
+    private static func hold(_ port: UInt16) -> Int32 {
+        let socket = TCP.socket()
+        var on: Int32 = 1
+        setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        precondition(bound == 0 && listen(socket, 4) == 0, "the port could be held")
+        return socket
+    }
+
+    /// Whether something accepts a connection on 127.0.0.1:`port` now.
+    private static func answers(_ port: UInt16) -> Bool {
+        let socket = TCP.socket()
+        defer { close(socket) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        return withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        } == 0
+    }
+
+    @Test func aPortNotFreeYetIsServedOnceItIs() async throws {
+        TestPlatform.install()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("visor-bind-retry-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        VisorServer.storeRoot = root
+        VisorServer.secrets = MemorySecrets()
+        let port = ServerTestCase.freePort()
+        let held = Self.hold(port)
+        let listening = VisorDriver.Listening(host: "127.0.0.1", port: Int(port), url: "http://127.0.0.1:\(port)", harness: "echo")
+        listening.listen()
+        defer { listening.stop() }
+        // Its first tries meet the port taken.
+        try await Task.sleep(for: .seconds(2))
+        close(held)
+        // Then it's the driver that answers, within its next tries.
+        var served = false
+        for _ in 0..<100 where !served {
+            try await Task.sleep(for: .milliseconds(100))
+            served = Self.answers(port)
+        }
+        #expect(served, "the driver listened once the port was free")
+    }
+}
+
+/// A TCP socket, on either system.
+private enum TCP {
+    static func socket() -> Int32 {
+        #if canImport(Glibc)
+        Glibc.socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+        #else
+        Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        #endif
+    }
+}

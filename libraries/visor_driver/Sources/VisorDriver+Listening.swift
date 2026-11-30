@@ -10,6 +10,7 @@ import AgentProtocol
 import Foundation
 import GRPCCore
 import GRPCNIOTransportHTTP2
+import Synchronization
 import VisorServer
 import VisorSystem
 
@@ -64,16 +65,36 @@ extension VisorDriver {
                 // between a container's wrapper and here (Shireworks'
                 // agent-proxy) close one that is quiet for ten (13 Nov: a
                 // moved session's wrapper redialled every ten minutes).
-                let transport = HTTP2ServerTransport.Posix(address: .ipv4(host: host, port: port), transportSecurity: .plaintext,
-                                                           config: .defaults { $0.connection.keepalive.time = .seconds(120) })
-                do {
-                    try await withGRPCServer(transport: transport, services: services) { _ in
-                        VisorServer.log("agent_protocol: driver and dispatcher on \(host):\(port), as \(url)"
-                            + (containerURL.map { ", and to containers as \($0)" } ?? ""))
-                        while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+                // A port not free yet (a relaunched server's old process
+                // still letting it go) is asked for again, once a second for
+                // half a minute: a driver that never listens leaves every
+                // wrapper redialling into nothing until the next launch.
+                var tries = 0
+                while !Task.isCancelled {
+                    let serving = ServingFlag()
+                    do {
+                        let transport = HTTP2ServerTransport.Posix(address: .ipv4(host: host, port: port), transportSecurity: .plaintext,
+                                                                   config: .defaults { $0.connection.keepalive.time = .seconds(120) })
+                        try await withGRPCServer(transport: transport, services: services) { grpc in
+                            // Bound: the body runs beside the binding, so it
+                            // waits for the address, which throws for a port
+                            // not had.
+                            _ = try await grpc.listeningAddress
+                            serving.on = true
+                            VisorServer.log("agent_protocol: driver and dispatcher on \(host):\(port), as \(url)"
+                                + (containerURL.map { ", and to containers as \($0)" } ?? ""))
+                            while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+                        }
+                        return
+                    } catch {
+                        tries += 1
+                        guard !serving.on, tries < Self.bindTries, !Task.isCancelled else {
+                            VisorServer.log("agent_protocol: the driver and dispatcher couldn't serve on \(host):\(port): \(error)")
+                            return
+                        }
+                        if tries == 1 { VisorServer.log("agent_protocol: \(host):\(port) isn't free yet (\(error)): asked for again each second") }
+                        try? await Task.sleep(for: .seconds(1))
                     }
-                } catch {
-                    VisorServer.log("agent_protocol: the driver and dispatcher couldn't serve on \(host):\(port): \(error)")
                 }
             }
         }
@@ -115,6 +136,19 @@ extension VisorDriver {
                     try? await Task.sleep(for: .seconds(30))
                     jobs?.releaseLapsed()
                 }
+            }
+        }
+
+        /// How often a port not free yet is asked for, a second apart.
+        nonisolated static let bindTries = 30
+
+        /// Whether the gRPC server got as far as serving: a failure after
+        /// that isn't a port taken, and isn't asked again.
+        final class ServingFlag: Sendable {
+            private let value = Mutex(false)
+            var on: Bool {
+                get { value.withLock { $0 } }
+                set { value.withLock { $0 = newValue } }
             }
         }
 
