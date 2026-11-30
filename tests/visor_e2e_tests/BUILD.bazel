@@ -2,7 +2,7 @@ load("@rules_swift//swift:swift.bzl", "swift_test")
 load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 
 # The recordings fake-claude plays (tests/fake_claude/README.md).
-exports_files(glob(["fixtures/*.jsonl"]))
+exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
 
 # Visor end to end with no model and no tokens (EndToEndTests.swift): a
 # real server, its client at the socket file, the real agent-wrapper
@@ -11,18 +11,27 @@ exports_files(glob(["fixtures/*.jsonl"]))
 # native, then on a runner under the wrapper, then back: its turn states
 # and replies each time, in a folder with a space. In a process of its
 # own: it sets PATH and CLAUDE_CONFIG_DIR for the agents it starts.
+# Then a native session both ways (ServerSettings.nativeAgentsDialIn): on
+# the host path, then under the real agent-wrapper dialling the driver,
+# through a restart of the server that the wrapper survives; and a native
+# Codex session under the wrapper, fake-codex (//tests/fake_codex) playing
+# fixtures/codex_turn.json as its `codex`.
 swift_test(
     name = "visor_e2e_tests",
     srcs = glob(["*.swift"]),
     copts = STRICT_SWIFT,
     data = [
+        "fixtures/codex_turn.json",
         "fixtures/thinking_text_tool.jsonl",
         "//tests/fake_claude:fake-claude",
+        "//tests/fake_codex:fake-codex",
         "@swiftpkg_agent_protocol//:agent-wrapper",
     ],
     env = {
         "AGENT_WRAPPER": "$(rlocationpath @swiftpkg_agent_protocol//:agent-wrapper)",
+        "CODEX_RECORDING": "$(rlocationpath fixtures/codex_turn.json)",
         "FAKE_CLAUDE": "$(rlocationpath //tests/fake_claude:fake-claude)",
+        "FAKE_CODEX": "$(rlocationpath //tests/fake_codex:fake-codex)",
         "RECORDING": "$(rlocationpath fixtures/thinking_text_tool.jsonl)",
     },
     module_name = "VisorEndToEndTests",

@@ -17,6 +17,13 @@
 // 3. **Back:** moved back; the wrapper hands the conversation back, the
 //    server puts it under Claude's folder for the native folder (with its
 //    space: visor#592) and resumes it there. A message is answered as turn 3.
+//
+// Then a native session both ways (ServerSettings.nativeAgentsDialIn): on
+// the host path, then under the real agent-wrapper dialling the driver
+// (the session driven, still this computer's), through a restart of the
+// server that its wrapper survives and is taken back from, Stop Agent, and
+// on the host path again. And a native Codex session under the wrapper,
+// fake-codex (//tests/fake_codex) as its `codex`.
 
 import AgentProtocol
 import ClaudeTranscript
@@ -297,5 +304,38 @@ import Testing
         let fifth = try await turn(session, says: "home again", turn: 5)
         #expect(wentThroughItsStates(fifth), "on the host path again: \(fifth)")
         #expect(record.process.processID != nil, "the server's own child again")
+    }
+
+    /// A native Codex session under the real agent-wrapper (its codex
+    /// harness, agent_protocol#21), fake-codex as its `codex`: a message's
+    /// reply comes over the wrapper's stream and its turn ends, the
+    /// session carrying Codex's thread on; Stop Agent ends the wrapper.
+    @Test func aNativeCodexSessionDialsInUnderTheWrapper() async throws {
+        setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
+        defer { unsetenv("VISOR_AGENT_WRAPPER") }
+        let codexLog = root.appendingPathComponent("fake-codex.log").path
+        let script = root.appendingPathComponent("bin/codex")
+        let body = "#!/bin/sh\nexec '\(try Self.runfile("FAKE_CODEX"))' \"$@\" '\(try Self.runfile("CODEX_RECORDING"))' '\(codexLog)'\n"
+        try body.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        server.settings.nativeAgentsDialIn = true
+        let session = UUID().uuidString.lowercased()
+        client.send(.start(id: session, agent: .codex, cwd: "~", title: "Codex dials in", skipPermissions: true))
+        let record = try #require(await eventually { server.session(session) }, "the session started")
+        client.send(.subscribe(session: session))
+        let codexSaid = { (try? String(contentsOfFile: codexLog, encoding: .utf8)) ?? "" }
+
+        client.send(.send(session: session, text: "list the files"))
+        let wrapper = try #require(await dialledIn(session), "the wrapper started and dialled the driver\n\(said)\nfake-codex:\n\(codexSaid())")
+        let reply = await eventually { client.replies(session, containing: "Two files, from Codex.").first }
+        try #require(reply != nil, "Codex's reply as a row\n\(said)\nfake-codex:\n\(codexSaid())")
+        let idle = await eventually { client.turns[session]?.last == "idle" ? true : nil }
+        #expect(idle == true, "idle once its turn ended: \(client.turns[session] ?? [])")
+        print("visor-e2e: codex turn: \(client.turns[session] ?? [])")
+        #expect(record.info.placement == .host && record.info.agent == .codex)
+        #expect(record.move?.conversation == "01a22a57-ed69-7960-ab41-03c605280d5b", "Codex's thread, which its next agent resumes")
+
+        server.stopAgent(record)
+        #expect(await gone(wrapper.pid), "Stop Agent ended the wrapper")
     }
 }

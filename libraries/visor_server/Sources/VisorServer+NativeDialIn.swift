@@ -78,7 +78,7 @@ extension VisorServer {
             if nativeWrappers.runs(session: record.info.id) { return true }
             return resumeNative(record, why: "starting the agent of")
         }
-        guard dialsInNatively, !record.driven, [.claude, .codex].contains(record.info.agent), record.process.processID == nil,
+        guard dialsInNatively, !record.driven, [AgentKind.claude, .codex].contains(record.info.agent), record.process.processID == nil,
               record.pendingFork == nil else { return false }
         let resume = record.process.resumeID ?? ""
         // Its rows come over the wrapper's stream from now: the file the
