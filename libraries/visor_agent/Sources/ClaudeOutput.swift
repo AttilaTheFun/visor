@@ -23,8 +23,9 @@ enum ClaudeOutput: Sendable, Equatable {
     case text(String)
     /// A block of the message began: thinking, or something else; a
     /// tool's call (`tool`), by its id and name alone: its input, and so
-    /// its label, come with the whole message (`assistant`).
-    case blockStarted(thinking: Bool, tool: Tool? = nil)
+    /// its label, come with the whole message (`assistant`); words
+    /// (`words`), the reply's, which are being written from here.
+    case blockStarted(thinking: Bool, tool: Tool? = nil, words: Bool = false)
     /// A whole assistant message: its model, the tokens its request
     /// carried, the tools it calls.
     case assistant(model: String?, tokens: Int, tools: [Tool])
@@ -101,7 +102,7 @@ enum ClaudeOutput: Sendable, Equatable {
                     let name = block["name"] as? String ?? "tool"
                     return [.blockStarted(thinking: false, tool: Tool(id: id, name: name, label: ClaudeToolLine.begun(name: name), tasks: nil))]
                 }
-                return [.blockStarted(thinking: type == "thinking")]
+                return [.blockStarted(thinking: type == "thinking", words: type == "text")]
             }
             return []
         case "assistant":

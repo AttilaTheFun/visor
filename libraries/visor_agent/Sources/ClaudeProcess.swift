@@ -386,7 +386,7 @@ public final class ClaudeProcess: AgentProcess, HostableProcess {
             streamingMessageID = id ?? "stream-\(streamCounter)"
         case .text(let text):
             emit.yield(.delta(message: streamingMessageID, text: text))
-        case .blockStarted(let thinking, let tool):
+        case .blockStarted(let thinking, let tool, let words):
             // A tool's call shows from its block's start, by its name, its
             // label once its message is whole, as under agent-wrapper
             // (DrivenProcess). A task list's (TodoWrite) is its list, which
@@ -398,6 +398,9 @@ public final class ClaudeProcess: AgentProcess, HostableProcess {
             }
             if thinking { emit.yield(.activity("Thinking…")) }
             emit.yield(.thinking(thinking))
+            // Words begun: responding from here, as under agent-wrapper
+            // (EphemeralState.responding), not from their first piece.
+            if words { emit.yield(.delta(message: streamingMessageID, text: "")) }
         case .assistant(let model, let tokens, let tools):
             if let model = Self.ranModel(model) { emit.yield(.model(model)) }
             if tokens > 0 { emit.yield(.context(used: tokens, limit: Self.contextWindow(for: model))) }

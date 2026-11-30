@@ -248,7 +248,7 @@ extension ServerTests {
         let visorTool = #"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","id":"toolu_2","name":"mcp__visor__nimbus__exec"}}}"#
         #expect(ClaudeOutput.parse(visorTool) == [.blockStarted(thinking: false, tool: .init(id: "toolu_2", name: "mcp__visor__nimbus__exec", label: "nimbus: exec", tasks: nil))])
         let text = #"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text","text":""}}}"#
-        #expect(ClaudeOutput.parse(text) == [.blockStarted(thinking: false)])
+        #expect(ClaudeOutput.parse(text) == [.blockStarted(thinking: false, words: true)], "words begun: responding from here")
     }
 }
 }

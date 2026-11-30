@@ -477,8 +477,7 @@ when its row syncs, like any row.
 - **Where each comes from (Claude Code's stream-json):** `sending` from
   the server's `send` to the agent until `system/init` begins its turn;
   `thinking` from then, and from each `thinking` block, until something
-  else; `responding` from the first `stream_event` text delta of a block
-  until the next block begins (`content_block_start`: thinking, a tool's
+  else; `responding` from a text block's `content_block_start` until the next block begins (`content_block_start`: thinking, a tool's
   call, more words), a tool starts, or the turn ends; `waiting` on a tool
   from its `tool_use` block's `content_block_start` (by its name; its
   label once its whole message brings its input) to its `tool_result` (the
