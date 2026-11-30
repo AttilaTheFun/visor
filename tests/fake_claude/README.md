@@ -20,7 +20,8 @@ Visor's ClaudeProcess and agent-wrapper start it as they start `claude`:
 - **Its file:** it writes the conversation as Claude Code does, to
   `$CLAUDE_CONFIG_DIR` (or `~/.claude`)`/projects/<folder>/<session>.jsonl`.
   That's the prompt, then each `assistant` and tool-result `user` line, chained
-  by `uuid` and `parentUuid`.
+  by `uuid` and `parentUuid`. A line's record keeps the line's own `uuid`, as
+  Claude Code's does (a new one when the line has none, or one the file has).
   - `<folder>` is the real path of its working directory, with every UTF-16
     unit that isn't an ASCII letter or digit as `-`.
   - It works that name out itself (ClaudeProjectFolder.swift), never with

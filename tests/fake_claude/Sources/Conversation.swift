@@ -5,7 +5,8 @@ import Foundation
 /// (ClaudeProjectFolder), each with its `uuid`, its `parentUuid` (the one
 /// before), the session, the folder and the time: the person's prompt,
 /// then each `assistant` and `user` (tool result) line the turn says, in
-/// the order said.
+/// the order said. A said line's record has the line's own `uuid`, as
+/// Claude Code's has (a uuid the file holds already, or none, a new one).
 final class Conversation {
     let sessionID: String
     let cwd: String
@@ -14,6 +15,8 @@ final class Conversation {
     /// after (Recording.turn).
     private(set) var prompts = 0
     private var lastUUID: String?
+    /// The uuids the file holds.
+    private var uuids: Set<String> = []
     private let version = "2.1.0-fake"
 
     enum Problem: Error, CustomStringConvertible {
@@ -45,7 +48,10 @@ final class Conversation {
         url = ClaudeProjectFolder.conversation(sessionID, cwd: cwd)
         for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
             guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { continue }
-            if let uuid = object["uuid"] as? String { lastUUID = uuid }
+            if let uuid = object["uuid"] as? String {
+                lastUUID = uuid
+                uuids.insert(uuid)
+            }
             if Self.isPrompt(object) { prompts += 1 }
         }
         if fork { try write(data) }
@@ -73,12 +79,13 @@ final class Conversation {
         var record: [String: Any] = ["type": type, "message": message]
         if type == "assistant" { record["requestId"] = "req_fake_\(prompts)" }
         if let result = line["tool_use_result"] { record["toolUseResult"] = result }
-        try add(record)
+        try add(record, uuid: line["uuid"] as? String)
     }
 
-    private func add(_ fields: [String: Any]) throws(Problem) {
+    private func add(_ fields: [String: Any], uuid said: String? = nil) throws(Problem) {
         var record = fields
-        let uuid = UUID().uuidString.lowercased()
+        let uuid = said.flatMap { uuids.contains($0) ? nil : $0 } ?? UUID().uuidString.lowercased()
+        uuids.insert(uuid)
         record["uuid"] = uuid
         record["parentUuid"] = lastUUID ?? NSNull()
         record["isSidechain"] = false
