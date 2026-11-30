@@ -40,10 +40,17 @@ public struct ContainerStatus: Equatable, Sendable {
     /// Sessions Container): its presence alone, never the credential. Nil
     /// from a server that doesn't say (before 0.69).
     public var claudeCredential: Bool?
+    /// Its Claude accounts, by name (from 0.73): which is active, and how
+    /// each stands; never a token. Nil from a server that doesn't say.
+    public var claudeAccounts: [ClaudeAccountStatus]?
+    /// Whether agent-proxy goes on with the next account when one is at its
+    /// limit (the setting: it counts with two or more). Nil before 0.73.
+    public var claudeFailover: Bool?
 
     public init(state: ContainerState, enabled: Bool = false, canRun: Bool = false, cpus: Int? = nil, memoryGiB: Int? = nil,
                 idleMinutes: Int? = nil, image: String? = nil, since: Double? = nil, processes: Int = 0, relayPort: Int? = nil,
-                egress: String? = nil, errors: [String] = [], held: String? = nil, claudeCredential: Bool? = nil) {
+                egress: String? = nil, errors: [String] = [], held: String? = nil, claudeCredential: Bool? = nil,
+                claudeAccounts: [ClaudeAccountStatus]? = nil, claudeFailover: Bool? = nil) {
         self.state = state
         self.enabled = enabled
         self.canRun = canRun
@@ -58,6 +65,8 @@ public struct ContainerStatus: Equatable, Sendable {
         self.errors = errors
         self.held = held
         self.claudeCredential = claudeCredential
+        self.claudeAccounts = claudeAccounts
+        self.claudeFailover = claudeFailover
     }
 
     /// Whether a session may be started in it now, or would start it: on

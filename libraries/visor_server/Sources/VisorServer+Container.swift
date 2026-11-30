@@ -2,8 +2,8 @@
 // `GET /api/container`, its state, resources, image and errors, and
 // `POST /api/container/start`, `/stop` and `/restart`, each an admin's (as every REST
 // route is), each saying too whether agent-proxy keeps a Claude credential
-// for it (`POST` and `DELETE /api/container/claude`:
-// VisorServer+ContainerCredential); and turning it on giving agent-proxy a
+// for it, and its accounts (`POST` and `DELETE /api/container/claude`, and
+// `POST /api/container/claude/settings`: VisorServer+ContainerCredential); and turning it on giving agent-proxy a
 // relay port, its way out, where none is set. Without an engine (Linux, the
 // app's own server, a test), it's off, and says why.
 
@@ -17,10 +17,12 @@ extension VisorServer {
 
     /// `/api/container…`, answered once the engine has.
     func routeContainer(_ request: HTTPRequest, parts: [String], respond: @escaping (HTTPResponse) -> Void) {
+        if parts.count >= 2, parts[1] == "claude" {
+            return routeClaudeCredential(request, rest: Array(parts.dropFirst(2)), respond: respond)
+        }
         let action = parts.count == 2 ? parts[1] : nil
         switch (request.method, parts.count, action) {
         case ("GET", 1, nil), ("POST", 2, "start"), ("POST", 2, "stop"), ("POST", 2, "restart"): break
-        case ("POST", 2, "claude"), ("DELETE", 2, "claude"): return routeClaudeCredential(request, respond: respond)
         default: return respond(HTTPResponse(404, "{\"error\":\"not found\"}"))
         }
         Task {
@@ -44,7 +46,10 @@ extension VisorServer {
             status = ContainerStatus(state: .off, enabled: settings.container?.enabled ?? false, relayPort: settings.agentProxy?.relayPort,
                                      errors: [Self.noContainerEngine])
         }
-        status.claudeCredential = hasClaudeCredential
+        let claude = claudeAccountStatuses
+        status.claudeCredential = !claude.accounts.isEmpty
+        status.claudeAccounts = claude.accounts
+        status.claudeFailover = claude.failover
         return status
     }
 
