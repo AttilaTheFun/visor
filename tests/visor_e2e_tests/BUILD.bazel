@@ -18,14 +18,21 @@ exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
 # older data folder (sessions.json, no server.sqlite): its sessions
 # imported, listed and resumed. And a turn with thinking, a picture's
 # result and Bash (fixtures/thinking_tool_image.jsonl) on the host path and
-# under the wrapper: the same rows. In a process of its own: it sets PATH and
-# CLAUDE_CONFIG_DIR for the agents it starts.
+# under the wrapper: the same rows. And a turn's live state on both paths
+# (TurnStateEndToEndTests.swift): the same states as long on the host and
+# under the wrapper; Agent Simulator's turns
+# (fixtures/agent_simulator_turns.jsonl: a turn Claude begins itself, 22
+# tool calls) with every tool shown for at least its hold; and a server
+# restarted under a running tool (fixtures/long_tool.jsonl). In a process
+# of its own: it sets PATH and CLAUDE_CONFIG_DIR for the agents it starts.
 swift_test(
     name = "visor_e2e_tests",
     srcs = glob(["*.swift"]),
     copts = STRICT_SWIFT,
     data = [
+        "fixtures/agent_simulator_turns.jsonl",
         "fixtures/codex_turn.json",
+        "fixtures/long_tool.jsonl",
         "fixtures/thinking_text_tool.jsonl",
         "fixtures/thinking_tool_image.jsonl",
         "//tests/fake_claude:fake-claude",
@@ -33,10 +40,12 @@ swift_test(
         "@swiftpkg_agent_protocol//:agent-wrapper",
     ],
     env = {
+        "AGENT_SIMULATOR_RECORDING": "$(rlocationpath fixtures/agent_simulator_turns.jsonl)",
         "AGENT_WRAPPER": "$(rlocationpath @swiftpkg_agent_protocol//:agent-wrapper)",
         "CODEX_RECORDING": "$(rlocationpath fixtures/codex_turn.json)",
         "FAKE_CLAUDE": "$(rlocationpath //tests/fake_claude:fake-claude)",
         "FAKE_CODEX": "$(rlocationpath //tests/fake_codex:fake-codex)",
+        "LONG_TOOL_RECORDING": "$(rlocationpath fixtures/long_tool.jsonl)",
         "PICTURE_RECORDING": "$(rlocationpath fixtures/thinking_tool_image.jsonl)",
         "RECORDING": "$(rlocationpath fixtures/thinking_text_tool.jsonl)",
     },

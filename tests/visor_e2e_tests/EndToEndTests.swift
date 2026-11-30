@@ -48,16 +48,16 @@ import VisorProtocol
 import Testing
 
 @Suite(.serialized) @MainActor final class EndToEndTests {
-    private let root: URL
-    private let port = Int(EndToEndTests.freePort())
-    private var server: VisorServer!
-    private var listening: VisorDriver.Listening!
-    private var client: E2EClient!
-    private var runner: E2ERunner?
-    private let fakeLog: URL
-    private let key = "visor-e2e-app-key"
+    let root: URL
+    let port = Int(EndToEndTests.freePort())
+    var server: VisorServer!
+    var listening: VisorDriver.Listening!
+    var client: E2EClient!
+    var runner: E2ERunner?
+    let fakeLog: URL
+    let key = "visor-e2e-app-key"
     /// The server's data folder.
-    private var store: URL { root.appendingPathComponent("store", isDirectory: true) }
+    var store: URL { root.appendingPathComponent("store", isDirectory: true) }
 
     init() async throws {
         // Under /tmp, so that the folders' names are only the test's own:
@@ -89,7 +89,7 @@ import Testing
     /// The server started over the data folder as it stands (a restart's,
     /// the second time), its driver on `port`, and its client logged in at
     /// the socket file.
-    private func start() async throws {
+    func start() async throws {
         let socket = root.appendingPathComponent("server.sock").path
         server = VisorServer(port: Self.freePort())
         server.sessionFolders = SessionFolders(sessions: root.appendingPathComponent("Application Support/Visor/Sessions").path)
@@ -115,7 +115,7 @@ import Testing
     /// on it, and another made in its place from the store. Its driver's
     /// port is let go only once the old listener has shut down (stop
     /// cancels it), so the new one waits for it rather than fail to bind.
-    private func restartServer() async throws {
+    func restartServer() async throws {
         await server.leaveAgents()
         client.close()
         listening.stop()
@@ -138,7 +138,7 @@ import Testing
 
     /// A data dependency's path, from the variable its BUILD names it in
     /// (its runfiles location).
-    private static func runfile(_ variable: String) throws -> String {
+    static func runfile(_ variable: String) throws -> String {
         let environment = ProcessInfo.processInfo.environment
         guard let location = environment[variable], let runfiles = environment["TEST_SRCDIR"] else {
             throw E2EFailure("\(variable) or TEST_SRCDIR isn't set: run this under bazel test")
@@ -146,11 +146,11 @@ import Testing
         return runfiles + "/" + location
     }
 
-    private static func freePort() -> UInt16 { FreePort.loopback() }
+    static func freePort() -> UInt16 { FreePort.loopback() }
 
     /// What the run said, for a failure's message: the fake's log and the
     /// wrappers' (a runner's, and the native sessions').
-    private var said: String {
+    var said: String {
         let fake = (try? String(contentsOf: fakeLog, encoding: .utf8)) ?? ""
         let folder = store.appendingPathComponent("wrappers", isDirectory: true)
         let native = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted().map { name in
@@ -160,7 +160,7 @@ import Testing
     }
 
     /// `value` once it is there, within `seconds`.
-    private func eventually<T>(_ seconds: Double = 20, _ value: () -> T?) async -> T? {
+    func eventually<T>(_ seconds: Double = 20, _ value: () -> T?) async -> T? {
         let until = Date().addingTimeInterval(seconds)
         while Date() < until {
             if let found = value() { return found }
@@ -171,7 +171,7 @@ import Testing
 
     /// Sends `text` to `session` and waits for its reply, as turn `turn` of
     /// its conversation: the turn states the client was told meanwhile.
-    private func turn(_ session: String, says text: String, turn: Int) async throws -> [String] {
+    func turn(_ session: String, says text: String, turn: Int) async throws -> [String] {
         let before = client.turns[session]?.count ?? 0
         client.send(.send(session: session, text: text))
         let reply = "Replied to turn \(turn): \(text)"
@@ -187,7 +187,7 @@ import Testing
 
     /// Whether `seen` has thinking, then responding, then the tool waited
     /// on, then idle, in that order (with other states between).
-    private func wentThroughItsStates(_ seen: [String]) -> Bool {
+    func wentThroughItsStates(_ seen: [String]) -> Bool {
         let wanted: [(String) -> Bool] = [{ $0 == "thinking" }, { $0 == "responding" }, { $0.hasPrefix("waiting tool:Bash") }, { $0 == "idle" }]
         var next = 0
         for state in seen where next < wanted.count && wanted[next](state) { next += 1 }
@@ -248,7 +248,7 @@ import Testing
 
     /// The session's wrapper under this server, once its stream is live:
     /// its agent's id and process id.
-    private func dialledIn(_ session: String, seconds: Double = 30) async -> (agent: String, pid: Int32)? {
+    func dialledIn(_ session: String, seconds: Double = 30) async -> (agent: String, pid: Int32)? {
         await eventually(seconds) { () -> (String, Int32)? in
             guard let record = server.session(session), server.isDialIn(record), record.info.agentState == .running,
                   (record.process as? DrivenProcess)?.isAttached == true, let move = record.move,
@@ -258,7 +258,7 @@ import Testing
     }
 
     /// Whether `pid` has gone (reaped by the server's watch, or never ours).
-    private func gone(_ pid: Int32, within seconds: Double = 20) async -> Bool {
+    func gone(_ pid: Int32, within seconds: Double = 20) async -> Bool {
         await eventually(seconds) { kill(pid, 0) != 0 ? true : nil } == true
     }
 

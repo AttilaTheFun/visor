@@ -477,21 +477,28 @@ when its row syncs, like any row.
 - **Where each comes from (Claude Code's stream-json):** `sending` from
   the server's `send` to the agent until `system/init` begins its turn;
   `thinking` from then, and from each `thinking` block, until something
-  else; `responding` from the first `stream_event` text delta of a block
-  until the next block begins (`content_block_start`: thinking, a tool's
+  else; `responding` from a text block's `content_block_start` until the next block begins (`content_block_start`: thinking, a tool's
   call, more words), a tool starts, or the turn ends; `waiting` on a tool
-  from its `tool_use` to its `tool_result` (the call's `id`; a result with
-  `is_error` ends it the same way); `idle` at `result`. The background is
+  from its `tool_use` block's `content_block_start` (by its name; its
+  label once its whole message brings its input) to its `tool_result` (the
+  call's `id`; a result with `is_error` ends it the same way); `idle` at
+  `result`. A `system/init` with no message sent is a turn Claude Code
+  began itself (a command it ran in the background ended, a goal's next
+  step): busy, as one sent is. A task list's call (TodoWrite) is the list,
+  never a tool waited on. The background is
   `system/background_tasks_changed`'s list (`local_bash`, `monitor`,
   `local_agent`), whole, whenever it changes. A subagent's own messages
   (`parent_tool_use_id`) are its, not the session's. Codex: `turn/start`'s
   answer or `turn/started` begins a turn, its reply's deltas are
   `responding`. A driven session (agent_protocol's `EphemeralState`): its
-  `busy` going true begins the turn, `thinking` and `tools` as they are
-  (a tool from its call's `content_block_start`, its line again once its
-  whole message gives its label), `responding` from its `responding`
-  going true (agent_protocol 0.7.0's, the wrapper reading Claude's
-  `--include-partial-messages`), and no background.
+  `busy` going true begins the turn (a turn Claude began itself too, from
+  agent_protocol's own-turns-busy change), `thinking` and `tools` as they
+  are, `responding` from its `responding` going true (agent_protocol
+  0.7.0's, the wrapper reading Claude's `--include-partial-messages`), and
+  no background. A Claude call's line is made by the server as the host
+  path makes it: by its name from its block's start, then from the input
+  its row brings (ClaudeToolLine). A wrapper that dials again is told
+  whole: what its state says runs, runs.
 - **What isn't known:** which of the background tasks the agent waits on
   (every one it lists wakes it when it ends, so every one counts); a
   background task of an agent a launch picked up past what its host kept
@@ -499,7 +506,11 @@ when its row syncs, like any row.
 - **Pace:** a few changes a turn. The server tells a change as `turn` to
   the session's subscribers and to those polling `GET /state`, and with
   the sessions list (`SessionInfo.turn`, at most every 400 ms). The reply's
-  pieces after the first do nothing at all.
+  pieces after the first do nothing at all. A tool call's state, once
+  told, is held for at least half a second (TurnPacer) before a state
+  without it is told, so a call that ends at once is still seen; what
+  changes meanwhile waits and the latest is told after, but every call is
+  told. An approval, a question or a sign-in is told at once.
 - **The client** (SessionTranscript's `turnState`, TurnState+Words) says
   it in one line under the thread, and under the session's row in the
   list: "Sending…", "Thinking…", "Responding…", "Running Bash: bazel

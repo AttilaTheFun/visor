@@ -25,6 +25,8 @@ extension ServerTests {
         VisorServer.storeRoot = root
         VisorServer.secrets = MemorySecrets()
         server = VisorServer(port: ServerTestCase.freePort())
+        // Each change as it is told: no tool call held (TurnPacerTests).
+        server.toolHeld = .zero
     }
 
     isolated deinit {
@@ -60,6 +62,12 @@ extension ServerTests {
             // Told again, unchanged: still responding.
             (state { $0.responding = true }, "responding"),
             (state { $0.tools = [bash("Bash")]; $0.activity = "Bash" }, "waiting tool:Bash"),
+            // The call's row, with its input, before the state that labels
+            // it: its line is made from it, as the host path makes it.
+            (.with { $0.entries = .with { $0.entries = [.with {
+                $0.id = "toolu_1"; $0.role = .assistant; $0.activities = ["Bash: ls"]
+                $0.toolUse = .with { $0.id = "toolu_1"; $0.name = "Bash"; $0.inputJson = #"{"command":"ls"}"# }
+            }] } }, "waiting tool:Bash"),
             (state { $0.tools = [bash("Bash: ls")]; $0.activity = "Bash: ls" }, "waiting tool:Bash: ls"),
             (state { _ in }, "thinking"),
             (state { $0.responding = true }, "responding"),
