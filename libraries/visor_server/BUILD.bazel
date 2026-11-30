@@ -9,7 +9,7 @@ package(default_visibility = ["//visibility:public"])
 # transcript entries. Nothing in it is particular to a system: what is
 # (sockets, signals, secrets, pushes, …) is given by the binary that runs
 # it, as a ServerPlatform (visor_server_apple for the menu bar app; the
-# Linux and Windows command-line servers build with SwiftPM, Package.swift).
+# Linux command-line server builds with SwiftPM, Package.swift).
 # Its packages beyond the repository's own: swift-crypto (Crypto), for the
 # agents' tokens and the admin token, and swift_sql (SwiftSQL), for the
 # sessions' store.

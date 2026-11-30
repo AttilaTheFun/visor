@@ -32,6 +32,7 @@ import Testing
         case .model(let model): "model \(model)"
         case .failure(let text): "failure \(text)"
         case .turnBegan: "began"
+        case .delta: "words"
         default: "other"
         }
     }
@@ -52,6 +53,28 @@ import Testing
         let said = await events(of: process, after: messages, count: 9)
         #expect(said == ["tool Bash", "activity Bash: ls", "model claude-opus", "busy true", "began", "rows assistant:Hello",
                               "tool done", "activity -", "busy false"])
+    }
+
+    /// Words begun are a streamed piece, told once until they stop; a
+    /// tool's label, come after its call began, is the same call told again.
+    @Test func testRespondingIsAPieceOfWordsAndALabelTheSameCallAgain() async {
+        let process = DrivenProcess()
+        func state(_ change: (inout AgentProtocol_V1_EphemeralState) -> Void) -> AgentProtocol_V1_WrapperMessage {
+            var state = AgentProtocol_V1_EphemeralState()
+            state.busy = true
+            change(&state)
+            return .with { $0.state = state }
+        }
+        let messages: [AgentProtocol_V1_WrapperMessage] = [
+            state { $0.thinking = true },
+            state { $0.responding = true },
+            state { $0.responding = true },
+            state { $0.tools = [.with { $0.id = "t1"; $0.name = "Bash"; $0.label = "Bash" }] },
+            state { $0.tools = [.with { $0.id = "t1"; $0.name = "Bash"; $0.label = "Bash: ls" }] },
+            state { $0.responding = true },
+        ]
+        let said = await events(of: process, after: messages, count: 8)
+        #expect(said == ["thinking true", "busy true", "began", "thinking false", "words", "tool Bash", "tool Bash", "words"])
     }
 
     @Test func testWhatIsSentWaitsForAWrapperThenGoesDown() throws {

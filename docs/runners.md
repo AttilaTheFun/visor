@@ -660,7 +660,7 @@ Logan, 11 Nov. The runners Visor and Shireworks bring:
 ### What moves where
 
 The code that is today one server's, `SessionRecord`, the harnesses
-(`ClaudeProcess`, `CodexAppServerProcess`, OpenRouter), transcripts,
+(`ClaudeProcess`, `CodexAppServerProcess`), transcripts,
 approvals, subagents and model lists, moves into the **wrapped agent**. It
 becomes a library, `visor_agent`, that `visor-agent-host` runs for one session.
 

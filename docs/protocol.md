@@ -71,8 +71,7 @@ a stranger on the network can't lock out the owner. This computer
 (loopback, so a front on it too, but for a client it names: below) and
 the socket file are never counted; a right password, token or admin
 token forgets an address's wrong ones. A server keeps at most 1,024
-addresses, forgetting the one heard from longest ago. The Windows server
-is given no client's address by its system yet, and counts none. Behind
+addresses, forgetting the one heard from longest ago. Behind
 `tailscale serve`, which reaches the server on loopback, a request (or
 the socket's upgrade) from loopback that carries `X-Forwarded-For` is
 counted by that header's right-most address, the one `tailscale serve`
@@ -284,7 +283,7 @@ project files carried, a peer can't bring hooks along anyway.
 The offer is still the other server's word, held to what a move takes
 (`VisorServer+MigrationContainment.swift`): a plan (and a restore, and the
 finish again) refuses an offer whose `resumeID` is not a UUID (as Claude
-Code, Codex and the openrouter CLI make a conversation's id, so never
+Code and Codex make a conversation's id, so never
 `memory` or `rollout`), whose file `id`s are not plain names (1 to 64
 letters, digits, `-` and `_`, not starting with `-`; ids are unique), whose
 session `cwd` is not a full path with nothing to resolve (no `.`, `..` or
@@ -292,7 +291,7 @@ empty part), or whose files are not the agent's own for that conversation:
 each at a `place` where the agent keeps it (Claude's
 `projects/{project}/<resumeID>.jsonl` and the folder `<resumeID>` beside
 it, Codex's `sessions/<year>/<month>/<day>/rollout-<stamp>-<resumeID>.jsonl`
-exactly, OpenRouter's `sessions/<resumeID>.json` or `.jsonl`), or Claude's
+exactly), or Claude's
 memory (`memory`, packed, no place). No path of the peer's is used: the
 receiver makes every destination of the agent, the `resumeID` and the
 session's new folder (`{project}` is that folder's project). `write` takes
@@ -318,7 +317,7 @@ a file of it is here already (for Codex, its thread's rollout anywhere
 under `sessions`), the move goes on only when every log carried (`.jsonl`)
 is here as the start of the one carried, the same agent's under the same
 id gone on since; then a log is replaced and anything else (the
-conversation's folder, OpenRouter's `.json`, a rollout of another day) set
+conversation's folder, a rollout of another day) set
 aside as `<name>.before-move-<time>`. Otherwise the move is refused before
 anything is made. Every archive (the conversation's folder, Claude's
 memory, a backup's) is listed before anything is written and refused for
@@ -357,8 +356,7 @@ session/memory.tgz              Claude's memory for the project: a gzipped
   `place`, `size` and `packed`, as a move's offer has them. Claude's
   transcript's `place` is `projects/{project}/<resumeID>.jsonl`, its
   folder's `projects/{project}/<resumeID>`, the memory's empty (id
-  `memory`); Codex's is its rollout under `~/.codex`, OpenRouter's
-  `sessions/<resumeID>.json(l)`.
+  `memory`); Codex's is its rollout under `~/.codex`.
 - Each file is named `<id>.<suffix>`: `tgz` when `packed`, else its
   place's extension (`data` when it has none). Its `size` is its size in
   the archive, exactly; nothing else is in the folder.
@@ -367,8 +365,8 @@ session/memory.tgz              Claude's memory for the project: a gzipped
   conversation past them is refused with what would help (carry on in a
   new session, whose transcript starts small).
 - Gzip rather than zstd: the tar on a stock Mac (bsdtar 3.5 without
-  libzstd) and Windows' read zstd only through a `zstd` program, which
-  neither has; every tar Visor runs on reads and writes gzip.
+  libzstd) reads zstd only through a `zstd` program, which it doesn't
+  have; every tar Visor runs on reads and writes gzip.
 
 A CI job writes one with `tar -czf <title>-<date>.visorsession -C <dir>
 session`, its `session` folder as above.
@@ -392,7 +390,7 @@ and `subscribe` and stream the rest.
 | type | fields | meaning |
 |---|---|---|
 | `login` | `token` (from `hello`, or the admin token) or `password` (or the admin token); neither on the socket file | Must be the first message. Neither accepted: `error` "Wrong password", then the socket closes. From an address locked out for wrong passwords (above): `error` saying when to try again, then the socket closes. |
-| `start` | `id`, `agent` (`claude`/`codex`/`openrouter`), `cwd`, `title`, `skipPermissions` | Create a session (the client picks the id; an empty title means the agent's name, numbered). Nothing is spawned until the first `send`. The client is subscribed to it. With `container: true` (a session in a container of its own, removed in 0.50), answered with `error` and nothing made. |
+| `start` | `id`, `agent` (`claude`/`codex`), `cwd`, `title`, `skipPermissions` | Create a session (the client picks the id; an empty title means the agent's name, numbered). Nothing is spawned until the first `send`. An agent no longer offered (`openrouter`, removed in 0.73) is answered with `error` and nothing made. The client is subscribed to it. With `container: true` (a session in a container of its own, removed in 0.50), answered with `error` and nothing made. |
 | `contain` | `session`, `container` | Removed in 0.50 (it moved a session's agent into a container of its own, or out of it): answered with `error`. |
 | `fork` | `id`, `parent`, `origin` (`fork`/`branch`/`subagent`), `at`?, `text`?, `title`?, `subagent`? | A fork or branch of `parent` (docs/sub-sessions.md): a session of its own on the parent's folder, computer, agent, model and permissions, showing the parent's conversation (up to `at`, a row's id, for a branch). Its agent copies the conversation under an id of its own when it starts: with `text` at once (a fork's prompt), else with the first `send`. An empty title means "Fork of …" / "Branch of …". With the `subagent` origin, the conversation is that of `subagent`, one of the parent's subagents that has finished (Claude Code's: a copy of its transcript made a session of its own; Codex's: its own thread, resumed), titled with what the subagent was sent to do; it takes the subagent's place under the parent, and `text` is said to it at once. |
 | `mcp` | `session`, `id`, `allow` | One of the proxied MCP servers (by its name, `id`) on (`allow`) or off for the session; `sessions` follows, and its agent's next look at its tools has it or not. |
@@ -424,7 +422,7 @@ in its store.
 
 | type | fields | meaning |
 |---|---|---|
-| `welcome` | `host`, `sessions`, `catalogs` | Login accepted. `catalogs`: each provider's models (`id`, `title`, `subtitle`, `efforts`, `defaultEffort`) and default — Claude's aliases, Codex's from `~/.codex/models_cache.json` + `config.toml`, OpenRouter's every tool-calling model from the CLI's list, priced in `subtitle`, maker in `group`, `listed: false` for those outside the short list — and its `account`, once a session of it has said (below). |
+| `welcome` | `host`, `sessions`, `catalogs` | Login accepted. `catalogs`: each provider's models (`id`, `title`, `subtitle`, `efforts`, `defaultEffort`) and default — Claude's aliases, Codex's from `~/.codex/models_cache.json` + `config.toml` — and its `account`, once a session of it has said (below). |
 | `account` | `agent`, `account` | An agent's account changed: its plan, or how near its limits it is. Replaces the `account` of that agent's catalog. |
 | `error` | `message` | Rejected (before or after login). |
 | `pong` | | The answer to `ping`, to that client only. |
@@ -438,8 +436,8 @@ in its store.
 | `approval` | `session`, `approval` | A tool call is waiting for Allow/Deny (`id`, `tool`, `summary`), or the agent asks the user something (`tool` "AskUserQuestion", `questions`: `[{question, header, options: [{label, description}], multiSelect}]`), or null once answered. `SessionInfo.pendingApproval` mirrors it. |
 | `failure` | `session`, `message` | Something went wrong; shown under the transcript until the next user turn. |
 
-`SessionInfo`: `id`, `agent` (`claude`, `codex`, `openrouter`), `cwd`, `title` (given, or the agent's name numbered within the folder),
-`busy`, `ended`, `skipPermissions`, `model`, `effort` (nil: the provider's / model's default; Claude fills `model` with what it actually runs), `archived`, `resumeCommand` (once the agent's own id is known: `cd <cwd> && claude --resume <id>` / `codex resume <id>`), `created`, `agentState` (where its agent is, and so what may be done with it: `starting` and `stopping`, nothing; `running`, `stopAgent` or `restartAgent`; `stopped`, `startAgent`. An archived session's is `stopped`; absent from a server of 0.34 or before, which offers `restartAgent` alone), `contextUsed`/`contextLimit` (the last request's tokens and the model's window), `usage` (what the session has used in all: `input` tokens, cache reads included, `cached`, `output`, and `cost` in dollars where the agent prices its turns — Claude Code at API prices even on a subscription, the openrouter CLI at OpenRouter's), `container` (from a server of 0.49 or before, when its agent ran in a Linux container of its own on the computer: `id`, `image` and `size`; never set by a server of 0.50 or later, which runs a session saved with one on the computer, and still read by clients), `inContainer` (true when its agent runs in a container the server didn't make for it, the server's own, shared by every session there: a co-tenant container), `parent` and `origin` (a fork, a branch or a subagent's conversation gone on with: the session it was made from, and how; a client lists it under that session), `side` (its side questions, each `id`, `question`, `answer` once answered or `failure`, and `asked`), `mcp` (the MCP servers its computer passes on to agents, each `name` and whether this session has it, `on`), `notifications` (false when its notifications are switched off; absent is on, as from a server before 0.61), `turnOrigin` (where its latest turn — the one running, or the last — came from: `user`, a client's `send`; `mail`, another session's message or the inbox's notice; `system`, the server's own nudge or a turn the agent began itself, a goal's or a loop's; absent before its first turn, and from a server before 0.61, which a client takes as `user`), `turn` (where its turn stands, as `turn` says it, for the line under a session at work or waiting; absent when idle, and from a server of 0.64.1 or before; never kept in the sessions' store), `pinned` (true when it is pinned to the top of its computer's list: a client lists the pinned first, then the rest, each by title; absent when it isn't, and from a server before 0.73), `continuedAs` and `continuedFrom` (Super Compact's cut-over, from 0.64: on the archived session, the session that carries its work on, which its mail goes to from then on; on that session, the one it carries on; absent otherwise), `preview` and `updated` (the start of its latest message, and when it came: the thread's last regular message, the person's or the agent's, whichever is newer, whatever began its turn; never a tool row, the server's own nudge, nor mail — Turns of mail, below). Every session (live or archived) persists in the server's sessions' store, `server.sqlite` in its data folder (from 0.73; `sessions.json` before, imported once: docs/DEVELOPMENT.md), so a relaunch of the menu bar app brings them back idle, resumable by the agent's own id. `TranscriptEntry`: `id`, `role`
+`SessionInfo`: `id`, `agent` (`claude`, `codex`; `unavailable` for a session kept under an agent no longer offered, such as `openrouter` before 0.73, which opens but can't be started), `cwd`, `title` (given, or the agent's name numbered within the folder),
+`busy`, `ended`, `skipPermissions`, `model`, `effort` (nil: the provider's / model's default; Claude fills `model` with what it actually runs), `archived`, `resumeCommand` (once the agent's own id is known: `cd <cwd> && claude --resume <id>` / `codex resume <id>`), `created`, `agentState` (where its agent is, and so what may be done with it: `starting` and `stopping`, nothing; `running`, `stopAgent` or `restartAgent`; `stopped`, `startAgent`. An archived session's is `stopped`; absent from a server of 0.34 or before, which offers `restartAgent` alone), `contextUsed`/`contextLimit` (the last request's tokens and the model's window), `contextCompacted` (the agent compacted its context without saying its size after, which sets `contextUsed` at once when it does, and no request has measured it since: the tokens it held before, 0 when the agent didn't say; `contextUsed` is absent until the next request's reading replaces both; absent otherwise, and from a server that doesn't tell of compactions), `usage` (what the session has used in all: `input` tokens, cache reads included, `cached`, `output`, and `cost` in dollars where the agent prices its turns — Claude Code at API prices even on a subscription), `container` (from a server of 0.49 or before, when its agent ran in a Linux container of its own on the computer: `id`, `image` and `size`; never set by a server of 0.50 or later, which runs a session saved with one on the computer, and still read by clients), `inContainer` (true when its agent runs in a container the server didn't make for it, the server's own, shared by every session there: a co-tenant container), `parent` and `origin` (a fork, a branch or a subagent's conversation gone on with: the session it was made from, and how; a client lists it under that session), `side` (its side questions, each `id`, `question`, `answer` once answered or `failure`, and `asked`), `mcp` (the MCP servers its computer passes on to agents, each `name` and whether this session has it, `on`), `notifications` (false when its notifications are switched off; absent is on, as from a server before 0.61), `turnOrigin` (where its latest turn — the one running, or the last — came from: `user`, a client's `send`; `mail`, another session's message or the inbox's notice; `system`, the server's own nudge or a turn the agent began itself, a goal's or a loop's; absent before its first turn, and from a server before 0.61, which a client takes as `user`), `turn` (where its turn stands, as `turn` says it, for the line under a session at work or waiting; absent when idle, and from a server of 0.64.1 or before; never kept in the sessions' store), `pinned` (true when it is pinned to the top of its computer's list: a client lists the pinned first, then the rest, each by title; absent when it isn't, and from a server before 0.73), `continuedAs` and `continuedFrom` (Super Compact's cut-over, from 0.64: on the archived session, the session that carries its work on, which its mail goes to from then on; on that session, the one it carries on; absent otherwise), `preview` and `updated` (the start of its latest message, and when it came: the thread's last regular message, the person's or the agent's, whichever is newer, whatever began its turn; never a tool row, the server's own nudge, nor mail — Turns of mail, below). Every session (live or archived) persists in the server's sessions' store, `server.sqlite` in its data folder (from 0.74; `sessions.json` before, imported once: docs/DEVELOPMENT.md), so a relaunch of the menu bar app brings them back idle, resumable by the agent's own id. `TranscriptEntry`: `id`, `role`
 (`user`/`assistant`/`tool`), `text`, `activities`, `toolName` — the shape of
 AgentUI's `TranscriptMessage`, which the client maps one to one. Tool
 entries (`toolName: "tool_result"`) carry the first 400 characters of a
@@ -489,8 +487,11 @@ when its row syncs, like any row.
   (`parent_tool_use_id`) are its, not the session's. Codex: `turn/start`'s
   answer or `turn/started` begins a turn, its reply's deltas are
   `responding`. A driven session (agent_protocol's `EphemeralState`): its
-  `busy` going true begins the turn, `thinking` and `tools` as they are;
-  it has no reply's words, so it is never `responding`, and no background.
+  `busy` going true begins the turn, `thinking` and `tools` as they are
+  (a tool from its call's `content_block_start`, its line again once its
+  whole message gives its label), `responding` from its `responding`
+  going true (agent_protocol 0.7.0's, the wrapper reading Claude's
+  `--include-partial-messages`), and no background.
 - **What isn't known:** which of the background tasks the agent waits on
   (every one it lists wakes it when it ends, so every one counts); a
   background task of an agent a launch picked up past what its host kept
@@ -527,15 +528,6 @@ when its row syncs, like any row.
   weekly windows. The rows themselves come from Claude
   Code's session file, followed as it is written — as every agent's do
   from its own log (the transcript sync, in DEVELOPMENT.md).
-- **OpenRouter**: the `openrouter` CLI (github.com/AttilaTheFun/open_router_cli)
-  speaks Claude Code's stream-json protocol, so it is driven exactly as
-  Claude is (`openrouter -p --input-format stream-json …`, `--resume`),
-  with its own sessions under `~/.openrouter/sessions`, where it also keeps
-  `<id>.jsonl`, a line per message appended as it lands, which Visor
-  follows. Its key is its own (`openrouter auth login`); Visor never holds
-  one. Its result carries the run's tokens and cost as Claude Code's does,
-  and after each turn a `system/usage_limits` line gives the key's limit
-  and the account's credits, as OpenRouter's `/key` and `/credits` say.
 - **Codex**: `codex app-server`, one per session, a thread started or
   resumed by id and each message a turn. Its events give the thread id,
   the reply's words as they stream, and what is running; the rows come
@@ -647,8 +639,8 @@ with the server's signing keys alone, no table of tokens kept.
   `hosts/`; removing it removes the `token` file alone, then its folder
   only if nothing else is in it. A failed write leaves no staged
   `token.*.new` behind. It is re-minted every hour, and the agent is given the path as
-  `VISOR_TOKEN_FILE`; `visor-agent-host mcp` (and the Node script on
-  Windows) reads it on each call, taking `VISOR_TOKEN` (the token as the
+  `VISOR_TOKEN_FILE`; `visor-agent-host mcp` (and the Node script where
+  there is no host) reads it on each call, taking `VISOR_TOKEN` (the token as the
   agent started) only where there is no file. Codex's `-c` overrides carry
   the file's path, never the token. Archiving a session removes its file;
   ending it does too.

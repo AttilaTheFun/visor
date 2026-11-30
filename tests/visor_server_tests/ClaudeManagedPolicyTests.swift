@@ -39,7 +39,7 @@ extension ServerTests {
         #expect(ClaudeProcess.permissionMode(skip: true, tool: "claude", policy: policy, contained: true) == "auto")
         // Manual is as it was, and another CLI is not Claude's to manage.
         #expect(ClaudeProcess.permissionMode(skip: false, tool: "claude", policy: policy, contained: true) == "acceptEdits")
-        #expect(ClaudeProcess.permissionMode(skip: true, tool: "openrouter", policy: policy, contained: true) == "bypassPermissions")
+        #expect(ClaudeProcess.permissionMode(skip: true, tool: "other-cli", policy: policy, contained: true) == "bypassPermissions")
         // Managed preferences say it the same way.
         let preferences = ClaudeManagedPolicy.read([try settings(["disableBypassPermissionsMode": "disable"], plist: true)])
         #expect(preferences.autoApproveMode(contained: true) == "auto")
@@ -71,14 +71,14 @@ extension ServerTests {
     }
 
     /// On the computer itself an auto-approving session is Claude's own auto
-    /// mode, never a bypass, whatever the policy; the OpenRouter CLI, with
-    /// no auto mode, asks (Logan, 11 Nov).
+    /// mode, never a bypass, whatever the policy; another CLI, with no auto
+    /// mode, asks (Logan, 11 Nov).
     @Test func testOnTheComputerItselfAutoApprovingIsClaudesAutoModeNeverABypass() {
         for policy in [ClaudeManagedPolicy(), ClaudeManagedPolicy(bypassDisabled: true, autoDisabled: false)] {
             #expect(ClaudeProcess.permissionMode(skip: true, tool: "claude", policy: policy, contained: false) == "auto")
         }
         #expect((ClaudeProcess.permissionMode(skip: false, tool: "claude", policy: ClaudeManagedPolicy(), contained: false)) == "acceptEdits")
-        #expect((ClaudeProcess.permissionMode(skip: true, tool: "openrouter", policy: ClaudeManagedPolicy(), contained: false)) == "acceptEdits")
+        #expect((ClaudeProcess.permissionMode(skip: true, tool: "other-cli", policy: ClaudeManagedPolicy(), contained: false)) == "acceptEdits")
     }
 }
 }

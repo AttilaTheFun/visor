@@ -19,14 +19,16 @@ let package = Package(
         .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.58.1"),
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
-            // MarkdownPreview (agent_ui#102, on its main with #101 and #103), for the
-            // sidebar's previews (visor#560): by version once AgentUI
-            // releases it, before Visor's next release (CI's pins job).
-            revision: "4a478350b3695a75225dfb37c4da47b9fecfb8bb"
+            // 0.54.0: MarkdownPreview (agent_ui#102) for the sidebar's
+            // previews (visor#560), the composer's suggestions in a 320 pt
+            // window (agent_ui#106), and the composer centred in its pane
+            // on a Mac (agent_ui#107).
+            exact: "0.54.0"
         ),
         // agent_protocol: its services' Swift (VisorDriver, the native
-        // runner) and agent-wrapper (the Mac app's Helpers), by release:
-        // 0.6.0's wrapper takes its token on a descriptor (AGENT_TOKEN_FD,
+        // runner) and agent-wrapper (the Mac app's Helpers), by release.
+        // 0.7.0 (agent_protocol#19): the wrapper reads Claude's partial
+        // messages, and EphemeralState.responding. 0.6.0's wrapper takes its token on a descriptor (AGENT_TOKEN_FD,
         // the Sessions container's standard input) or in a file it deletes,
         // and makes itself undumpable on Linux (agent_protocol#17), on
         // 0.5.0's conversation hand-back (DriverMessage.hand_back,
@@ -35,7 +37,7 @@ let package = Package(
         // and Job.skip_permissions (#9 to #13).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.6.0"
+            exact: "0.7.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),

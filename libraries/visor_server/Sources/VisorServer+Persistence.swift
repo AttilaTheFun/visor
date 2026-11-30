@@ -188,7 +188,7 @@ extension VisorServer {
         let processes = ServerPlatform.current.processes
         guard pid > 1, processes.isRunning(pid) else { return }
         guard let command = await processes.commandLine(of: pid) else { return }
-        guard command.contains("claude") || command.contains("codex") || command.contains("openrouter") else { return }
+        guard command.contains("claude") || command.contains("codex") else { return }
         if let resume, !resume.isEmpty, !command.contains(resume) { return }
         processes.terminate(pid)
         if await !Command.exited(pid, within: .seconds(2)) { processes.kill(pid) }

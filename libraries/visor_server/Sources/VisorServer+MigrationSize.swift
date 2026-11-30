@@ -11,7 +11,7 @@
 //   than a bounded share of a disk.
 // - migrationTotalCap, 4 GiB: two files at the cap. A move has at most
 //   three files (Claude's transcript, its folder, its memory; Codex's
-//   rollout alone; OpenRouter's two), so a total of 8 GiB could never be
+//   rollout alone), so a total of 8 GiB could never be
 //   met under a 2 GiB cap on each; 4 GiB is one a transcript and its
 //   folder both at their largest would meet.
 // - migrationFreeMargin, 1 GiB: what is left free beyond the files where

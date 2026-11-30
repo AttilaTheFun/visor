@@ -8,7 +8,7 @@ package(default_visibility = ["//visibility:public"])
 
 # Where `import SwiftUI` comes from: isomer's label, which is the system
 # framework on Apple's platforms (nothing to link) and Isomer's on the web,
-# Android, Linux and Windows and in a feature compiled against Isomer's
+# Android and Linux and in a feature compiled against Isomer's
 # frameworks. A host with a SwiftUI of its own may still set the flag:
 #   --@visor//:swift_ui=@<host>//:swift_ui
 label_flag(
@@ -17,7 +17,7 @@ label_flag(
 )
 
 # Where `import Foundation` comes from, the same way: isomer's label, the
-# system's on Apple's platforms, Linux and Windows, and Isomer's on the web
+# system's on Apple's platforms and Linux, and Isomer's on the web
 # and Android:
 #   --@visor//:foundation=@<host>//:foundation
 label_flag(
@@ -28,7 +28,7 @@ label_flag(
 # The system pasteboard (module VisorPasteboard: `Pasteboard.string`), per
 # configuration (libraries/visor_pasteboard_isomer): AppKit's or UIKit's
 # where SwiftUI is Apple's (libraries/visor_pasteboard), Isomer's Clipboard
-# where it is Isomer's (the web, Android, Linux, Windows, and a feature
+# where it is Isomer's (the web, Android, Linux, and a feature
 # compiled against Isomer's frameworks). A host with a clipboard of its own
 # sets the flag to its library of that module:
 #   --@visor//:pasteboard=@<host>//:pasteboard

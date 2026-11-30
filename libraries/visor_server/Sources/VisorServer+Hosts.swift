@@ -79,8 +79,7 @@ extension VisorServer {
     /// Whether agents run under hosts of their own: VISOR_DETACH_AGENT_HOST
     /// when it is set (0, false, no or off is off; anything else is on),
     /// else the setting — on unless turned off — on a system that has a
-    /// host. (Windows has none: its agents are the server's own children
-    /// unless told otherwise, and then cannot start.)
+    /// host.
     static func detachesAgents(_ settings: ServerSettings, environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         if let given = detachingSet(in: environment) { return given }
         return settings.detachAgents && ServerPlatform.current.agentHosts != nil

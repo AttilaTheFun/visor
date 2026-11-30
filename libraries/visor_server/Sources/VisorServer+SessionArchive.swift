@@ -12,8 +12,8 @@
 //
 // held to a move's caps (VisorServer+MigrationSize: 2 GiB a file, 4 GiB in
 // all, 200,000 entries an archive). It is gzipped, not zstd-compressed:
-// the tar on a stock Mac (bsdtar 3.5, built without libzstd) and Windows'
-// have zstd only through a `zstd` program, which neither has, while every
+// the tar on a stock Mac (bsdtar 3.5, built without libzstd) has zstd only
+// through a `zstd` program, which it doesn't have, while every
 // tar Visor runs on reads and writes gzip (a move's folders are gzipped
 // already). An import takes one gzipped or plain, as tar finds it.
 //

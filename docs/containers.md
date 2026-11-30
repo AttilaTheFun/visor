@@ -448,6 +448,41 @@ environment), so none goes in.
   **Sign Out** removes it (`DELETE /api/container/claude`). `GET
   /api/container` says only whether there is one (`claudeCredential`: "Claude
   sign-in: Set" or "Not set"); nothing gives it back, and it's never logged.
+- **Several accounts (0.73):** each token is kept under a name, as
+  `claude/oauth-token/<name>`; the single `claude/oauth-token` of before is
+  the account named `default`, read and written there still.
+  `claude/accounts` (agent-proxy's secret too, but names alone) lists the
+  names, which is **active** (preferred; none: the first) and whether
+  agent-proxy **fails over** (on unless turned off; it counts with two or
+  more). Settings lists them (`container-claude-account-<name>`), each with
+  **Use This One** and **Remove**; **Add a Claude Account…** asks for a name
+  as well as the token, and **Switch Accounts at a Limit** is the failover
+  setting. Over REST: `POST /api/container/claude {name, token}` (`{text}`
+  still keeps `default`'s), `DELETE /api/container/claude/<name>` (or
+  `{name}`; none: `default`), and `POST /api/container/claude/settings
+  {active, failover}`. `GET /api/container` answers `claudeAccounts`: each
+  one's name, `active`, `inUse` (the one agent-proxy sent its latest request
+  with) and `state` (`ok`, `limited` until `until`, or `failing`: refused
+  as a credential lately), and `claudeFailover`. Never a token.
+- **Failover:** a request answered 429 is held until it has ended and read
+  (ClaudeLimit). It's a subscription's limit when its
+  `anthropic-ratelimit-unified-status` is `rejected` or its error says the
+  usage limit was reached (Claude Code shows "Claude AI usage limit
+  reached|<reset>"); any other 429, a burst or overload, goes back as it
+  came, for Claude Code's own retries. At a limit the account is marked
+  until its reset (`anthropic-ratelimit-unified-reset`, or a rejected
+  window's own reset, the time after the bar, `retry-after`; an hour when
+  none says) and, with failover on and another account not marked, the
+  request is sent once more with it, on a connection of its own, and the
+  refusal dropped: a refusal means Anthropic didn't take the request, so
+  this is the one answer that's ever sent again. Its body is kept as it
+  goes for that (up to 32 MiB; past that, no second try). Later requests
+  go with the next not marked, and with the active one again once its
+  limit has passed; a 401 marks one failing for ten minutes. Each switch is
+  a line of agent-proxy's log, by name; how they stand is written, names
+  alone, to `agent-proxy/claude-accounts.json` in the data folder, where
+  the server reads it for `GET /api/container`. A mark is for the token it
+  was made for: a name given a new token starts clear.
 - **What the container sees:** its agents (and the server's own `claude -p`
   there) have `CLAUDE_CODE_OAUTH_TOKEN=visor-agent-proxy`, a placeholder that
   has Claude Code start signed in, and `NODE_EXTRA_CA_CERTS=/opt/visor/trust/agent-proxy-ca.pem`.

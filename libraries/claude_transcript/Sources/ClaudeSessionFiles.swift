@@ -35,11 +35,18 @@ public enum ClaudeSessionFiles {
     /// sees it where none of its links are (a container's mount of it).
     public static func projectDirectoryName(for cwd: String, followingLinks: Bool = true) -> String {
         // The folder as Claude Code sees it: the real path, then every
-        // "/", "." and "_" as "-".
+        // UTF-16 unit that isn't an ASCII letter or digit as "-", as its
+        // `[^a-zA-Z0-9]` does. Not only "/", "." and "_": a space ("~/Library/
+        // Application Support/…") kept as one named a folder Claude never
+        // looks in, and a conversation moved there didn't resume.
         let path = (cwd as NSString).expandingTildeInPath
-        var name = followingLinks ? realPath(path) : path
-        for character in ["/", ".", "_"] { name = name.replacingOccurrences(of: character, with: "-") }
-        return name
+        let name = followingLinks ? realPath(path) : path
+        return String(decoding: name.utf16.map { unit -> UInt16 in
+            switch unit {
+            case 0x30...0x39, 0x41...0x5A, 0x61...0x7A: unit
+            default: 0x2D
+            }
+        }, as: UTF16.self)
     }
 
     /// An absolute path with every symbolic link in it followed, as

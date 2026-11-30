@@ -35,6 +35,12 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// model's window. Both nil until a turn reports them.
     public var contextUsed: Int?
     public var contextLimit: Int?
+    /// The agent compacted its context without saying its size after (one
+    /// that says sets `contextUsed`), and no request since has said its
+    /// size (`contextUsed` is nil until one does): the tokens it held
+    /// before, 0 when the agent didn't say. Nil otherwise, and always from
+    /// a server that doesn't tell of compactions.
+    public var contextCompacted: Int?
     /// What the session has used in all, as far as Visor has seen it: nil
     /// until a turn reports it.
     public var usage: SessionUsage?
@@ -88,7 +94,7 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// when it ran in one rather than on the computer itself; nil on the
     /// computer, and always from a server of 0.50 or later.
     public var container: SessionContainer?
-    /// The system its agent runs on: "macos", "linux" or "windows"; nil
+    /// The system its agent runs on: "macos" or "linux"; nil
     /// from a server of 0.37 or before.
     public var system: String?
     /// Its agent runs in a container that the server didn't make for it:
@@ -186,6 +192,7 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
         effort = try c.decodeIfPresent(String.self, forKey: .effort)
         contextUsed = try c.decodeIfPresent(Int.self, forKey: .contextUsed)
         contextLimit = try c.decodeIfPresent(Int.self, forKey: .contextLimit)
+        contextCompacted = try c.decodeIfPresent(Int.self, forKey: .contextCompacted)
         usage = try c.decodeIfPresent(SessionUsage.self, forKey: .usage)
         queued = try c.decodeIfPresent([String].self, forKey: .queued) ?? []
         delivered = try c.decodeIfPresent([String].self, forKey: .delivered) ?? []

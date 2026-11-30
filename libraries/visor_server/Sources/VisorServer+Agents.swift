@@ -11,7 +11,9 @@ import VisorSystem
 extension VisorServer {
     func makeProcess(_ info: SessionInfo, resume: String?) -> AgentProcess {
         // The one harness for this agent makes and manages its process;
-        // the server never branches on the agent itself.
+        // the server never branches on the agent itself. One Visor no
+        // longer offers starts nothing.
+        guard info.agent.startable else { return UnavailableAgentProcess(resumeID: resume) }
         let harness = harnesses.harness(for: info.agent) ?? ClaudeHarness(kind: info.agent, tool: "claude", models: [])
         // The folder may have been renamed since this conversation began.
         // Put its history where the folder looks now, so both the agent
@@ -104,7 +106,7 @@ extension VisorServer {
         let ids = pendingResumes
         pendingResumes = []
         for id in ids {
-            guard let record = session(id), !record.info.archived else { continue }
+            guard let record = session(id), !record.info.archived, record.info.agent.startable else { continue }
             deliver(Self.resumeNudge, to: record, origin: .system)
         }
         // What was waiting when the app went away goes now; behind a nudge
@@ -417,7 +419,7 @@ extension VisorServer {
         // Nil once the agent has gone.
         if case .memory(nil) = event { noteAgentWent(record) }
         switch event {
-        case .context, .session, .background, .goal, .question, .withdrawn, .manual:
+        case .context, .compacted, .session, .background, .goal, .question, .withdrawn, .manual:
             // These land in the session list, not an envelope (a question
             // as the session's waiting, besides its own envelope).
             broadcastSessions()

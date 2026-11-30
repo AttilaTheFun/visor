@@ -96,6 +96,7 @@ struct AgentScreen: View {
     /// waiting for, when it is not simply the next message.
     private var placeholder: String {
         if transcript.signIn != nil { return "Paste the sign-in code…" }
+        if info?.agent.startable == false { return "This session's agent is no longer available" }
         if info?.agentState == .stopped { return "The agent is stopped: messages wait until it starts…" }
         return "Message \(info?.agent.title ?? "the agent")…"
     }

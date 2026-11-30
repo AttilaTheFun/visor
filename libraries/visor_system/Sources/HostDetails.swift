@@ -4,7 +4,7 @@ import Foundation
 public struct HostDetails: Sendable {
     /// Its name, as a client shows it ("Studio Mac").
     public var name: String
-    /// The system: "macos", "linux" or "windows" (what a session's row
+    /// The system: "macos" or "linux" (what a session's row
     /// shows its agent runs on).
     public var system: String
     /// Whether the server itself runs in a container, its agents with it

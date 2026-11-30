@@ -17,7 +17,7 @@ swift_library(
 )
 
 # The seam's library: Isomer's clipboard (above) where SwiftUI is Isomer's (the
-# web, Android, Linux, Windows, and a feature compiled against Isomer's
+# web, Android, Linux, and a feature compiled against Isomer's
 # frameworks on an Apple platform); visor's own where it is Apple's (red
 # Visor).
 alias(
@@ -27,7 +27,6 @@ alias(
         "@platforms//os:wasi": ":isomer_pasteboard",
         "@platforms//os:android": ":isomer_pasteboard",
         "@platforms//os:linux": ":isomer_pasteboard",
-        "@platforms//os:windows": ":isomer_pasteboard",
         "//conditions:default": "//libraries/visor_pasteboard",
     }),
 )

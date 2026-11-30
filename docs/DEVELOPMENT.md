@@ -10,8 +10,8 @@ Visor is Visor.app, on iOS and macOS (Logan, 24 Nov 2026: there's no
 separate "client" app). On the Mac, Visor's server runs in Visor.app's own
 process, the menu bar app (0.72.1; Logan, 25 Nov 2026: "The background
 process IS the menu-bar app, so that I can always tell when it's running,
-and its windows are the clients."), which runs coding agents (Claude Code, Codex,
-OpenRouter models) as sessions, natively or in the containers it manages,
+and its windows are the clients."), which runs coding agents (Claude Code,
+Codex) as sessions, natively or in the containers it manages,
 whose files are only on the Visor, Sessions and Sources volumes (Visor
 Disk Utility creates them and checks they're as they should be:
 docs/containers.md). Visor on the iPhone, iPad and Mac (and on Android
@@ -27,7 +27,6 @@ The repos (github.com/AttilaTheFun):
 | --- | --- |
 | `visor` | This repo: server, protocol, client, UI, caches, Apple apps. Bazel module `visor`. |
 | `agent_ui` | SwiftPM package: AgentUI (the chat: transcript, composer, footer), NavigationUI, InboxUI, MessagesUI. Pinned by version in third_party/swift_packages/Package.swift (a revision only on a branch, before its release). |
-| `open_router_cli` | SwiftPM: OpenRouterKit (client, streaming, ORAgent loop, coding tools, sessions, config, Claude's stream-json) and the `openrouter` CLI, which Visor drives. |
 
 Third-party: swift-nio-ssh 0.9 (SSH for the client and the server,
 through libraries/visor_ssh; it parses OpenSSH key lines but writes none,
@@ -53,7 +52,7 @@ fails when the copy differs from what the protos make.
 1. Xcode 27 with the iOS 27 runtime; `xcode-select` to it. Bazelisk
    (`brew install bazelisk`); Bazel version from `.bazelversion`.
 2. Clone this repo; Bazel and SwiftPM fetch agent_ui and the third-party
-   packages themselves. Clone open_router_cli beside it to build the CLI.
+   packages themselves.
 3. A network path from your devices to the Mac. The server has one
    listener, port 7433 (the WebSocket at `/`, the REST side under
    `/api`), and Settings → Network paths switches each path on, showing
@@ -70,11 +69,7 @@ fails when the copy differs from what the protos make.
    trusts nothing about the path.
 4. Agents, each configured on its own — Visor holds no keys: `claude`
    (Claude Code CLI, logged in), `codex` (`codex login`; Visor drives
-   `codex app-server`), `openrouter` (build open_router_cli with
-   `swift build -c release`, copy `.build/release/openrouter` to
-   `~/.local/bin`, `openrouter auth login <key>`; it speaks Claude's
-   stream-json so `ClaudeProcess(tool: "openrouter")` drives it), Node
-   22+ for the probes.
+   `codex app-server`), Node 22+ for the probes.
 5. Build and install the server: `tools/deploy_server.sh` needs a running
    server; the first time, `bazel build //applications/visor_menubar`,
    unzip the bundle from `bazel cquery --output=files`, sign it
@@ -133,19 +128,13 @@ one is never started on a session while the one before is still going
 --output-format stream-json --include-partial-messages`, one process per
 session, `--resume`), `CodexHarness` → `CodexAppServerProcess` (`codex
 app-server`, JSON-RPC over stdio, thread/start|resume, turn/start,
-turn/interrupt), `OpenRouterHarness` → `ClaudeProcess(tool: "openrouter")`
-(the openrouter CLI speaks the same stream-json; its sessions are
-`~/.openrouter/sessions/<id>.json`, read by `SessionCatalog` for
-resumable/transcript). Its catalog is every tool-calling model in the
-CLI's `~/.openrouter/models.json` (priced subtitles, `group` = maker);
-`listed` marks the suggestions — `OpenRouterHarness.coding`, a hand-kept copy
-of the top ten at openrouter.ai/collections/programming (update it from
-the page; the API's `category=programming` order does not match it) — the default (the CLI's config, else gpt-5-nano) is not a suggestion.
-The model sheet, for a catalog with unlisted models, shows Current Model
-(what the session runs), then Suggested, then an All Models sheet
-grouped by maker with search. The server runs `openrouter models
---refresh` at launch when the file is a day old; Visor never calls
-OpenRouter itself). Harnesses are injectable
+turn/interrupt)). A session kept under an agent Visor no longer offers
+(`AgentKind.unavailable`: OpenRouter's, removed in 0.73, or any name
+this build does not know) still loads with its transcript, but its
+process is an `UnavailableAgentProcess`, which starts nothing and says
+why. The model sheet, for a catalog with unlisted models, shows Current
+Model (what the session runs), then Suggested, then an All Models sheet
+grouped by maker with search. Harnesses are injectable
 (`VisorServer.harnesses`) so a different adapter layer can be swapped in.
 
 The **record** is the transcript in memory (`entries`: a window of the
@@ -154,14 +143,13 @@ whole, changes 50 at a time) plus the ephemeral state. Every change bumps `revis
 each row is stamped with the revision it last changed or moved at, and a
 removed row is remembered (a tombstone) with the revision it went at.
 Every agent's transcript is its own log, followed as it is written:
-Claude Code's session JSONL, Codex's rollout
-(`~/.codex/sessions/<y>/<m>/<d>/rollout-*-<thread>.jsonl`) and the openrouter
-CLI's `~/.openrouter/sessions/<id>.jsonl` are each read into lines of Claude's
-shape (`AgentLog.swift` and the parsers beside it) and go through the one indexer, cache and assembler.
+Claude Code's session JSONL and Codex's rollout
+(`~/.codex/sessions/<y>/<m>/<d>/rollout-*-<thread>.jsonl`) are each read
+into lines of Claude's shape (`AgentLog.swift` and the parsers beside it) and go through the one indexer, cache and assembler.
 Rows the agent processes report are not taken. What the user sends is no row
 until the log writes it (the server remembers the words as sent; the
 composer shows them, sending, until then), so rows are never renamed;
-Codex's and OpenRouter's records get the row when it is handed over. Clients
+Codex's records get the row when it is handed over. Clients
 sync over HTTP long-poll
 `GET /api/sessions/<id>/transcript?since=<revision>&generation=<generation>`
 (held ≤25 s, released on change) and are answered with a delta: the rows
@@ -270,7 +258,7 @@ API over a `MessageStorage` — `SQLiteStorage` on every host (swift_sql's
 systems, its amalgamation with FTS5 elsewhere, WebAssembly included), or
 `MemoryStorage` for tests and the fixture. `MessageCache.directory` is
 where a host keeps the file (else Application Support). The SwiftPM build
-(Linux and Windows servers) takes the same package.
+(the Linux server) takes the same package.
 Tables: sources (path, identity=inode and the reading's version — a new
 version reads every file again once, bytes,
 nextSeq), syncs (revision, generation), nodes (the source tree), messages
@@ -303,9 +291,8 @@ reply, a message being sent — memory only on the server, over the
 socket. `TurnStatus` (server) builds `[StatusItem]` (kind thinking |
 shell | monitor | subagent | tool | tasks; running/done; TodoWrite → a
 tasks item with `[TaskItem]`) from `AgentEvent.thinking/.toolStarted/
-.toolFinished`, which all three processes emit (Claude: tool_use id ↔
-tool_result tool_use_id; Codex: item/started|completed by id; OpenRouter:
-call id). What the agent has in the background between turns — a command
+.toolFinished`, which both processes emit (Claude: tool_use id ↔
+tool_result tool_use_id; Codex: item/started|completed by id). What the agent has in the background between turns — a command
 run in the background, a monitor, an agent of its own — is different:
 Claude Code reports the whole list whenever it changes
 (`system/background_tasks_changed` → `AgentEvent.background`), the
@@ -580,8 +567,8 @@ admin token" and "Agents' tokens", with what they don't protect against);
 no header names a user. The socket's `login` takes
 `token` or `password`. Each is compared whole (`SecretToken.same`), and
 wrong ones are counted per peer address (`PasswordThrottle`, from the
-stream's `remoteAddress`: `HTTPRequest.peer`, `ClientConnection.peer`;
-none on Windows yet): five in a minute lock the address out for five
+stream's `remoteAddress`: `HTTPRequest.peer`, `ClientConnection.peer`):
+five in a minute lock the address out for five
 minutes (429, `Retry-After`); an IPv6 address by its /64, but a
 tailnet's (fd7a:115c:a1e0::/48, one /64 for all its nodes) whole. From
 loopback, `X-Forwarded-For`'s right-most entry is the address instead
@@ -596,7 +583,7 @@ on a path that is off, `NetworkAddress.Kind` by interface or range),
 plain or TLS (`tlsIdentityPath`,
 Apple only; elsewhere `ListeningError.tlsUnavailable`); and a second on
 the socket file `VisorServer.socketPath` while `sshEnabled`
-(`ListeningOptions.unixPath`; Apple and POSIX, not Windows:
+(`ListeningOptions.unixPath`; Apple and POSIX, else
 `ListeningError.unixUnavailable`), whose connections are trusted —
 `HTTPRequest.trusted`, `ClientConnection.trusted`: no bearer, no
 password at login. The client over SSH tries the file first
@@ -1078,9 +1065,7 @@ default), or `VISOR_DETACH_AGENT_HOST=0` in a server's environment, which
 overrides the setting — every chat agent runs under a host of its own,
 `visor-agent-host`. An agent that is to be detached and cannot be (no host
 program, one that does not run) is not started some other way: it fails,
-saying how to turn detaching off, and the menu says so too. Windows has no
-host, so its agents are the server's own children unless the variable
-says 1. The host is libraries/visor_agent_host (in the bundle at
+saying how to turn detaching off, and the menu says so too. The host is libraries/visor_agent_host (in the bundle at
 `Contents/Helpers`, signed with the app by tools/sign_mac_app.sh). The
 server starts the host as its child — so the agent keeps the app's
 privacy grants (a launchd job would not: a job reading ~/Downloads is
@@ -1175,15 +1160,13 @@ same way. The platforms:
   signals, loopback sockets and daemons, with the calls whose shape
   differs between macOS and Linux in C (`c/visor_posix.c`), so the Swift
   is the same on both;
-- Linux's, Windows's and a headless Mac's (libraries/visor_server_linux,
-  …_windows, …_mac), each a `CommandLineSystem` for `visor-server`
+- Linux's and a headless Mac's (libraries/visor_server_linux, …_mac),
+  each a `CommandLineSystem` for `visor-server`
   (libraries/visor_server_cli: run, start, stop, status, password, code):
-  POSIX and FoundationNetworking;
-  Winsock and the Win32 process calls. Neither sends pushes yet
+  POSIX and FoundationNetworking. Linux's sends no pushes yet
   (`pushSigning` is nil), pictures are measured from their headers
-  (`HeaderImageMeasuring`), files are polled (`PollingFileWatching`), the
-  password is in a file only its user reads (`FileSecrets`), and Windows
-  keeps the message cache in memory (no SQLite there). The Mac's
+  (`HeaderImageMeasuring`), files are polled (`PollingFileWatching`), and
+  the password is in a file only its user reads (`FileSecrets`). The Mac's
   (`//applications/visor_server_mac:visor-server`, no menu bar app) is
   POSIX with the Mac's own fetching, push signing, picture measuring and
   file watching, its data in `$VISOR_DATA_DIR` or
@@ -1192,10 +1175,10 @@ same way. The platforms:
 
 The command-line server keeps its sessions, secrets, pid file
 (`<pid> <port>`) and background log in `$XDG_DATA_HOME/visor`
-(`~/.local/share/visor`) or `%LOCALAPPDATA%\Visor`; `stop` asks the server
+(`~/.local/share/visor`); `stop` asks the server
 through `POST /api/quit`, so it ends its agents first on every system.
 `visor-server network on` opens it to the network, `visor-server ssh
-on|off` serves the socket file for SSH clients (Linux; not Windows),
+on|off` serves the socket file for SSH clients,
 `visor-server address <url>` names a front of your own, `visor-server
 standalone on` keeps it to itself (see the protocol's network of
 computers), `visor-server front <url>…` gives a server in a container its
@@ -1205,9 +1188,7 @@ off` asks clients to keep its sessions' messages in memory only; `run` and
 `start` take the same as options (`--password`, `--auth`, `--lan`, `--vpn`,
 `--ssh`, `--address`, `--standalone`, `--front`, `--keep-messages`), for a
 server set up wholly by its command line; it serves no TLS
-(a proxy does). The Windows server
-is built and tried in CI (a throwaway session over its WebSocket); it has
-not been run against real agents.
+(a proxy does).
 
 **Containers.** Sessions in containers of their own (New Session ›
 Runs › In a Container, Move into / out of a Container, the server's
@@ -1280,6 +1261,22 @@ container agents.
   says so, `--ios_multi_cpus=sim_arm64` (Linux's own default, x86_64, an
   Apple-silicon simulator refuses), and a device build says arm64: the
   flag accumulates, so `apple_on_linux` names neither.
+- The app icon (`artwork/app-icon/Visor.icon`, the Icon Composer document
+  every Apple app compiles, and blue's `artwork/visor_isomer_icon/
+  VisorIsomer.icon`): on Linux, rules_applecross's actool takes its
+  flattened images, which only Xcode draws, from the document's
+  `Flattened/` folder (`index.json` and a PNG for each image), rendered by
+  Xcode 27.2 once and checked in. It uses them while the SHA-256 of the
+  document's other files is the one `index.json` records: byte for byte
+  Xcode's output for the simulator, the devices and the Mac (Apple Cross
+  checked both icons against Xcode 27.2, rules_applecross#509), so Linux's
+  builds are strict (no relaxed output mode in .bazelrc). After any edit to
+  a `.icon` (in Icon Composer, or its `icon.json` or `Assets/`), render its
+  folder again on a Mac with Xcode 27.2 (a Nimbus macOS lease): `python3
+  <rules_applecross>/tools/icon_flattened.py <path>/Visor.icon`, from a
+  checkout of the rules_applecross that MODULE.bazel pins, and commit
+  `Flattened/` with the edit. A stale folder fails Linux's build, saying
+  so; a Mac's own build (its Xcode's actool) never reads it.
 - Test, on Linux: `bazel test //tests:linux` — the server's, the
   driver's, the message cache's, the transcript parser's and the Runner
   agent's, `swift_test` targets in Swift Testing. The server's suites are
@@ -1297,6 +1294,16 @@ container agents.
   (tools/ci/mac_tests_run.sh) on one of GitHub's own Macs (`xcode-27`),
   which a public repository has for free. A test whose server listens takes
   `ServerTestCase.freePort()`.
+- Test end to end, on Linux (in `//tests:linux`): `bazel test
+  //tests/visor_e2e_tests` runs a real server, its client at the socket
+  file, the real agent-wrapper and `fake-claude`, with no model and no
+  tokens. `fake-claude` (tests/fake_claude) plays a recorded Claude Code
+  run as `claude`. One session takes a turn natively, then on a runner
+  under the wrapper, then natively again after it's handed back. Each turn
+  checks the turn states (thinking, responding, the tool, idle) and the
+  reply's row, in a session folder with a space. About ten seconds once
+  built. tests/fake_claude/README.md has the recording format, and how to
+  record a real run into a fixture.
 - Test the client's screens, on Linux: `bazel test --config=headless
   //tests/feature_map_tests/...` — FEATURE_MAP.md walked through Isomer's
   driver (Swift Testing, `HeadlessApp`) against the client built headless
@@ -1561,8 +1568,8 @@ container agents.
     which verifies it (releases: docs/RELEASE_PROCESS.md in
     AttilaTheFun/reviews).
   - Until the Mac Studio (Logan, 5 Nov 2026: Visor is iOS, macOS and
-    Android for now), the web client is only built. The command-line
-    server on Windows and blue Visor's iPhone snapshots have no CI job
+    Android for now), the web client is only built. Blue Visor's iPhone
+    snapshots have no CI job
     (their Shireworks leases went with Shireworks' runners, 17 Nov 2026).
   - Other workflows: `Site` (pages.yml) and `Proof diff backfill` run on
     `ubuntu-24.04`; `Screenshots` (by hand) pictures the site's images on
@@ -1580,13 +1587,12 @@ container agents.
 
 ## 5. Probes and diagnostics (tools/probes, Node 22+)
 
-- `node tools/probes/order.mjs [M1] [M2]` (`AGENT=openrouter` for the
-  CLI) — starts a throwaway Claude session, sends two messages, logs socket events (deltas, busy, status
+- `node tools/probes/order.mjs [M1] [M2]` — starts a throwaway Claude session, sends two messages, logs socket events (deltas, busy, status
   items) and every long-poll answer (revision, generation, row order), then
   the final record and the ephemeral snapshot, and ends the session. The
   expected tail: `user | assistant ONE | user | assistant TWO`, streams
   empty. Try a trailing space on a message: that used to freeze the record.
-- `node tools/probes/lifecycle.mjs` (`AGENT=codex|openrouter`, `MCP=1` to
+- `node tools/probes/lifecycle.mjs` (`AGENT=codex`, `MCP=1` to
   also have the agent call Visor's MCP `list_sessions` and, in a second
   session with manual permissions, ask for a tool call's approval and be
   given it) — a throwaway session interrupted mid-turn, carried on, then
@@ -1720,8 +1726,8 @@ accessibility identifier or its label). Two builds can be driven:
   in a release: such an app obeys whoever its launch names. Every client
   takes the launch settings (`VisorLaunchSettings.keys`: `fixture`,
   `fixture.screen`, `fixture.appearance`, `fixture.orientation`,
-  `fixture.go`, `account`, `probe.open`; none secret): the iPhone, Mac,
-  Linux and Windows apps from their environment as `visor.<key>` alone
+  `fixture.go`, `account`, `probe.open`; none secret): the iPhone, Mac
+  and Linux apps from their environment as `visor.<key>` alone
   (`visor.fixture=snapshot`; on a simulator
   `SIMCTL_CHILD_visor.fixture=snapshot`, set with `env`: a shell takes no
   dotted name as an assignment), never a bare `fixture` or `account`,
@@ -2000,14 +2006,12 @@ to step anyway; a phone away on another network is where it showed.
 Bugs seen and not yet fixed are in docs/KNOWN_ISSUES.md.
 
 - Slash commands are offered for Claude only (its `system/commands_changed`
-  lists them with descriptions); Codex and the openrouter CLI list none.
+  lists them with descriptions); Codex lists none.
   `/remote-control` is not one: headless Claude answers that it "isn't
   available in this environment".
 - The web client's cache is in memory (an IndexedDB `MessageStorage`
   would persist it).
 - Codex plan updates are not mapped to the tasks checklist.
-- The openrouter CLI runs its tools without asking (no manual mode); its
-  `--permission-mode` is accepted, said to do nothing, and ignored.
 - The first "earlier" page after a resume can be short (in-memory rows
   before the window), then 50 a page.
 - After an Xcode update, Bazel fails in rules_swift's `system_sdk`
@@ -2043,11 +2047,9 @@ From the code-quality pass of October 2026, found and left:
 - `VisorServer` and `SessionRecord` are `ObservableObject`s. The server is
   Apple-only and could use Observation; the client cannot until every
   SwiftUI it is built with has it.
-- The openrouter CLI, signalled, leaves the command it was running; a
-  reply interrupted mid-stream is not kept in its session.
 - SSH addresses work on Apple hosts only: the web has no SSH, and
   Android's host does not provide a `VisorSSHService` yet; the
-  Linux and Windows clients, when there are some, can give one over
+  Linux client, when there is one, can give one over
   swift-nio-ssh. The address still needs Visor Server running on the
   computer; a computer with only SSH could be served by starting the
   command-line server there over an exec channel, which is not done.

@@ -14,7 +14,7 @@ extension SessionCatalog {
         switch agent {
         case .claude: ClaudeSessionFiles.configDirectory()
         case .codex: codexRoot()
-        case .openrouter: openrouterRoot
+        case .unavailable: nil
         }
     }
 
@@ -47,19 +47,14 @@ extension SessionCatalog {
             guard let rollout = codexRollout(id: id), let root = agentFolder(.codex),
                   let place = relative(rollout, to: root) else { return [] }
             return [ConversationFile(url: rollout, place: place, folder: false)]
-        case .openrouter:
-            let sessions = openrouterRoot.appendingPathComponent("sessions", isDirectory: true)
-            return ["json", "jsonl"].compactMap { suffix in
-                let file = sessions.appendingPathComponent("\(id).\(suffix)", isDirectory: false)
-                return files.fileExists(atPath: file.path) ? ConversationFile(url: file, place: "sessions/\(id).\(suffix)", folder: false) : nil
-            }
+        case .unavailable:
+            return []
         }
     }
 
     /// Whether `id` is shaped as a conversation's id is by every agent
     /// Visor runs: a UUID, `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` in hex
-    /// (Claude Code's session ids, Codex's thread ids, and the openrouter
-    /// CLI's, which it makes as `UUID().uuidString.lowercased()`). Nothing
+    /// (Claude Code's session ids and Codex's thread ids). Nothing
     /// else the agent keeps beside a conversation, such as Claude's
     /// `memory` folder or a Codex file named `rollout`, has that shape.
     package static func isConversationID(_ id: String) -> Bool {
@@ -99,11 +94,10 @@ extension SessionCatalog {
     /// under the agent's folder, and only where the agent keeps that
     /// conversation, as conversationFiles names it (Claude's
     /// `projects/{project}/<resume>.jsonl` and the folder `<resume>` beside
-    /// it, Codex's `sessions/<year>/<month>/<day>/rollout-<stamp>-<resume>.jsonl`,
-    /// OpenRouter's `sessions/<resume>.json` or `.jsonl`). Nil for any other
-    /// place, such as the agent's settings or credentials, Claude's memory or
-    /// another conversation, and for one that would lead out of its folder:
-    /// a place is the other server's word.
+    /// it, Codex's `sessions/<year>/<month>/<day>/rollout-<stamp>-<resume>.jsonl`).
+    /// Nil for any other place, such as the agent's settings or
+    /// credentials, Claude's memory or another conversation, and for one
+    /// that would lead out of its folder: a place is the other server's word.
     package static func destination(of place: String, agent: AgentKind, cwd: String, resume: String) -> URL? {
         guard let root = agentFolder(agent), isConversationID(resume) else { return nil }
         let parts = place.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
@@ -112,7 +106,7 @@ extension SessionCatalog {
         case .claude: parts.count == 3 && parts[0] == "projects" && parts[1] == "{project}" && [resume, resume + ".jsonl"].contains(parts[2])
         case .codex: parts.count == 5 && parts[0] == "sessions" && digits(parts[1], 4) && digits(parts[2], 2) && digits(parts[3], 2)
             && isCodexRollout(parts[4], id: resume)
-        case .openrouter: parts.count == 2 && parts[0] == "sessions" && [resume + ".json", resume + ".jsonl"].contains(parts[1])
+        case .unavailable: false
         }
         guard shaped else { return nil }
         let resolved = parts.map { $0 == "{project}" ? ClaudeSessionFiles.projectDirectoryName(for: cwd) : $0 }
