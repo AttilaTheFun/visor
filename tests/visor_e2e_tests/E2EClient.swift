@@ -20,6 +20,8 @@ final class E2EClient {
     private(set) var turns: [String: [String]] = [:]
     /// Each session's rows, the latest of each id.
     private(set) var rows: [String: [String: TranscriptEntry]] = [:]
+    /// The sessions as the server last listed them (`sessions`).
+    private(set) var listed: [SessionInfo] = []
     /// Every envelope's type, in order: for a failure's message.
     private(set) var heard: [String] = []
     private(set) var closed: String?
@@ -74,6 +76,7 @@ final class E2EClient {
         }
         guard let envelope = Envelope.decode(String(event.dropFirst(8))) else { return }
         heard.append(envelope.type + (["failure", "error"].contains(envelope.type) ? ": " + (envelope.message ?? envelope.error ?? "") : ""))
+        if envelope.type == "sessions", let sessions = envelope.sessions { listed = sessions }
         guard let session = envelope.session else { return }
         if envelope.type == "turn", let turn = envelope.turn { turns[session, default: []].append(Self.said(turn)) }
         for entry in (envelope.entries ?? []) + [envelope.entry].compactMap({ $0 }) { rows[session, default: [:]][entry.id] = entry }
