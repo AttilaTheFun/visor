@@ -4,6 +4,7 @@
 // that said protocol 2 takes a hand-back, whose end is no failure.
 
 import AgentProtocol
+import ClaudeTranscript
 @testable import VisorAgent
 @testable import VisorDriver
 import VisorProtocol
@@ -226,5 +227,78 @@ import Testing
     @Test func testAWrappersRowBecomesVisorsRow() {
         let row = DrivenProcess.row(.with { $0.id = "u1"; $0.role = .user; $0.text = "Hi"; $0.activities = ["a"] })
         #expect(row == TranscriptEntry(id: "u1", role: .user, text: "Hi", activities: ["a"]))
+    }
+
+    /// A wrapper's rows with their detail (agent_protocol 0.10.0) make the
+    /// rows the host path makes of the same turn in Claude's file
+    /// (TranscriptAssembler): a message's blocks back together as one row,
+    /// a new one when words follow calls, each result a row of its own,
+    /// whichever way they come, and once however often they come.
+    @Test func testAWrappersDetailedRowsAreTheHostPathsRows() {
+        func record(_ uuid: String, _ kind: ClaudeRecord.Kind) -> ClaudeRecord { ClaudeRecord(uuid: uuid, kind: kind, timestamp: nil) }
+        func assistant(_ message: String, _ blocks: [ClaudeBlock]) -> ClaudeRecord.Kind {
+            .assistant(messageID: message, blocks: blocks, stopReason: nil, model: nil, usage: nil)
+        }
+        // The host's: Claude's file, a line a block.
+        let file = [
+            record("a1", assistant("msg_1", [.thinking])),
+            record("a2", assistant("msg_1", [.text("Let me look.")])),
+            record("a3", assistant("msg_1", [.toolUse(id: "toolu_1", name: "Bash", inputJSON: #"{"command":"ls\nwc -l","description":"List"}"#)])),
+            record("a4", assistant("msg_1", [.text("And then:")])),
+            record("a5", assistant("msg_1", [.toolUse(id: "toolu_2", name: "Grep", inputJSON: #"{"pattern":"TODO"}"#)])),
+            record("u1", .toolResult(toolUseID: "toolu_2", text: String(repeating: "r", count: 500), images: [], isError: false)),
+            record("a6", assistant("msg_2", [.text("Done.")])),
+        ]
+        let host = TranscriptAssembler.rows(in: file)
+        // The wrapper's: agent-wrapper 0.10.0's rows of the same turn.
+        let entries: [AgentProtocol_V1_TranscriptEntry] = [
+            .with { $0.id = "msg_1-1"; $0.role = .assistant; $0.messageID = "msg_1"; $0.text = "Let me look."; $0.thinking = "Hmm." },
+            .with {
+                $0.id = "toolu_1"; $0.role = .assistant; $0.messageID = "msg_1"; $0.activities = ["Bash: ls"]
+                $0.toolUse = .with { $0.id = "toolu_1"; $0.name = "Bash"; $0.inputJson = #"{"command":"ls\nwc -l","description":"List"}"# }
+            },
+            .with { $0.id = "msg_1-3"; $0.role = .assistant; $0.messageID = "msg_1"; $0.text = "And then:" },
+            .with {
+                $0.id = "toolu_2"; $0.role = .assistant; $0.messageID = "msg_1"; $0.activities = ["Grep: TODO"]
+                $0.toolUse = .with { $0.id = "toolu_2"; $0.name = "Grep"; $0.inputJson = #"{"pattern":"TODO"}"# }
+            },
+            .with {
+                $0.id = "u1"; $0.role = .tool; $0.toolName = "tool_result"; $0.text = String(repeating: "r", count: 400)
+                $0.toolResult = .with { $0.toolUseID = "toolu_2"; $0.text = String(repeating: "r", count: 500); $0.size = 500 }
+            },
+            .with { $0.id = "msg_2-0"; $0.role = .assistant; $0.messageID = "msg_2"; $0.text = "Done." },
+        ]
+        // As they come, a row a message; and again, as after a reconnection.
+        var rows = DrivenRows()
+        var shown: [TranscriptEntry] = []
+        for entry in entries + entries {
+            for row in rows.rows(for: [entry], harness: "claude") {
+                if let index = shown.firstIndex(where: { $0.id == row.id }) { shown[index] = row } else { shown.append(row) }
+            }
+        }
+        #expect(shown == host, "the host's rows: \(host)")
+        #expect(shown.map(\.id) == ["msg_1", "msg_1#1", "tool-file-u1", "msg_2"])
+        #expect(shown.first?.activities == ["Bash: ls"], "a call's line as the host path makes it, from its input")
+        // All at once, as a connection's first rows: the same.
+        var again = DrivenRows()
+        #expect(again.rows(for: entries, harness: "claude") == host)
+    }
+
+    /// Codex's calls by their lines, as Visor reads them from its rollout;
+    /// a wrapper's rows without detail as they were.
+    @Test func testCodexsCallsByTheirLinesAndAnOlderWrappersRowsAsTheyWere() {
+        var rows = DrivenRows()
+        let codex = rows.rows(for: [
+            .with { $0.id = "msg_1"; $0.role = .assistant; $0.messageID = "msg_1"; $0.text = "I'll list them."; $0.thinking = "Listing" },
+            .with {
+                $0.id = "c1"; $0.role = .assistant; $0.messageID = "msg_1"; $0.activities = ["Edit: A.swift, README.md"]
+                $0.toolUse = .with { $0.id = "c1"; $0.name = "Edit"; $0.inputJson = #"{"file_path":"/work/A.swift"}"# }
+            },
+        ], harness: "codex")
+        #expect(codex == [TranscriptEntry(id: "msg_1", role: .assistant, text: "I'll list them.", activities: ["Edit: A.swift, README.md"])])
+        let older = rows.rows(for: [.with { $0.id = "msg_9-0"; $0.role = .assistant; $0.text = "Hi" },
+                                    .with { $0.id = "toolu_9"; $0.role = .assistant; $0.activities = ["Bash: ls"] }], harness: "claude")
+        #expect(older == [TranscriptEntry(id: "msg_9-0", role: .assistant, text: "Hi"),
+                          TranscriptEntry(id: "toolu_9", role: .assistant, text: "", activities: ["Bash: ls"])])
     }
 }

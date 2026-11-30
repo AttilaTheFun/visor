@@ -16,7 +16,9 @@ exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
 # the wrapper, fake-codex (//tests/fake_codex) playing
 # fixtures/codex_turn.json as its `codex`. And a server started on an
 # older data folder (sessions.json, no server.sqlite): its sessions
-# imported, listed and resumed. In a process of its own: it sets PATH and
+# imported, listed and resumed. And a turn with thinking, a picture's
+# result and Bash (fixtures/thinking_tool_image.jsonl) on the host path and
+# under the wrapper: the same rows. In a process of its own: it sets PATH and
 # CLAUDE_CONFIG_DIR for the agents it starts.
 swift_test(
     name = "visor_e2e_tests",
@@ -25,6 +27,7 @@ swift_test(
     data = [
         "fixtures/codex_turn.json",
         "fixtures/thinking_text_tool.jsonl",
+        "fixtures/thinking_tool_image.jsonl",
         "//tests/fake_claude:fake-claude",
         "//tests/fake_codex:fake-codex",
         "@swiftpkg_agent_protocol//:agent-wrapper",
@@ -34,6 +37,7 @@ swift_test(
         "CODEX_RECORDING": "$(rlocationpath fixtures/codex_turn.json)",
         "FAKE_CLAUDE": "$(rlocationpath //tests/fake_claude:fake-claude)",
         "FAKE_CODEX": "$(rlocationpath //tests/fake_codex:fake-codex)",
+        "PICTURE_RECORDING": "$(rlocationpath fixtures/thinking_tool_image.jsonl)",
         "RECORDING": "$(rlocationpath fixtures/thinking_text_tool.jsonl)",
     },
     module_name = "VisorEndToEndTests",
