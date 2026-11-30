@@ -386,7 +386,16 @@ public final class ClaudeProcess: AgentProcess, HostableProcess {
             streamingMessageID = id ?? "stream-\(streamCounter)"
         case .text(let text):
             emit.yield(.delta(message: streamingMessageID, text: text))
-        case .blockStarted(let thinking):
+        case .blockStarted(let thinking, let tool):
+            // A tool's call shows from its block's start, by its name, its
+            // label once its message is whole, as under agent-wrapper
+            // (DrivenProcess). A task list's (TodoWrite) is its list, which
+            // comes with the whole message.
+            if let tool, let id = tool.id, !ClaudeToolLine.writesTasks(tool.name) {
+                emit.yield(.activity(tool.label))
+                emit.yield(.toolStarted(id: id, name: tool.name, label: tool.label, tasks: nil))
+                return
+            }
             if thinking { emit.yield(.activity("Thinking…")) }
             emit.yield(.thinking(thinking))
         case .assistant(let model, let tokens, let tools):

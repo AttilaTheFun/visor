@@ -241,7 +241,12 @@ extension ServerTests {
         let sub = #"{"type":"stream_event","parent_tool_use_id":"toolu_agent","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}}"#
         #expect(ClaudeOutput.parse(sub) == [.subagentWork(toolUseID: "toolu_agent")], "a subagent's words are not the reply's")
         let started = #"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","id":"toolu_1","name":"Bash"}}}"#
-        #expect(ClaudeOutput.parse(started) == [.blockStarted(thinking: false)], "a tool's block ends the words before it")
+        #expect(ClaudeOutput.parse(started) == [.blockStarted(thinking: false, tool: .init(id: "toolu_1", name: "Bash", label: "Bash", tasks: nil))],
+                "a tool's block ends the words before it, and shows its call by its name")
+        let visorTool = #"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","id":"toolu_2","name":"mcp__visor__nimbus__exec"}}}"#
+        #expect(ClaudeOutput.parse(visorTool) == [.blockStarted(thinking: false, tool: .init(id: "toolu_2", name: "mcp__visor__nimbus__exec", label: "nimbus: exec", tasks: nil))])
+        let text = #"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text","text":""}}}"#
+        #expect(ClaudeOutput.parse(text) == [.blockStarted(thinking: false)])
     }
 }
 }
