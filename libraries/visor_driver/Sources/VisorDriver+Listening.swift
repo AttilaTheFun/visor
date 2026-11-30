@@ -75,7 +75,11 @@ extension VisorDriver {
                     do {
                         let transport = HTTP2ServerTransport.Posix(address: .ipv4(host: host, port: port), transportSecurity: .plaintext,
                                                                    config: .defaults { $0.connection.keepalive.time = .seconds(120) })
-                        try await withGRPCServer(transport: transport, services: services) { _ in
+                        try await withGRPCServer(transport: transport, services: services) { grpc in
+                            // Bound: the body runs beside the binding, so it
+                            // waits for the address, which throws for a port
+                            // not had.
+                            _ = try await grpc.listeningAddress
                             serving.on = true
                             VisorServer.log("agent_protocol: driver and dispatcher on \(host):\(port), as \(url)"
                                 + (containerURL.map { ", and to containers as \($0)" } ?? ""))
