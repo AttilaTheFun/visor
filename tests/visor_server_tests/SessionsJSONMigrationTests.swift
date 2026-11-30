@@ -310,7 +310,9 @@ extension ServerTests {
         for (after, before) in zip(again, written) {
             let now = try JSONSerialization.jsonObject(with: Data(after.stored.utf8))
             let then = try JSONSerialization.jsonObject(with: Data(before.stored.utf8))
-            let differ = differences(now, then) + differences(then, now)
+            // But when its mail last changed: a load's reading of the
+            // mailbox stamps it.
+            let differ = differences(now, then, skipping: ["mailChanged"]) + differences(then, now, skipping: ["mailChanged"])
             #expect(differ.isEmpty, "\(after.id) as a second launch writes it back: \(differ)")
         }
         #expect(logged.all.filter { $0.contains("from sessions.json into") }.count == 1, "imported once")
