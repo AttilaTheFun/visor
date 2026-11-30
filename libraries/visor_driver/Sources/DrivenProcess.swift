@@ -173,6 +173,13 @@ final class DrivenProcess: HandingBackProcess {
         for tool in last.tools where !has.contains(tool.id) { continuation.yield(.toolFinished(id: tool.id)) }
         if state.activity != last.activity { continuation.yield(.activity(state.activity.isEmpty ? nil : state.activity)) }
         if !state.model.isEmpty, state.model != last.model { continuation.yield(.model(state.model)) }
+        // A compaction whose size after Claude didn't give
+        // (EphemeralState.context_compacted, agent_protocol 0.8.0): its size
+        // before, until the next reply's usage; one that gave it comes as
+        // context_used, below.
+        if state.contextCompacted > 0, state.contextCompacted != last.contextCompacted {
+            continuation.yield(.compacted(before: Int(state.contextCompacted)))
+        }
         if state.contextUsed != last.contextUsed || state.contextLimit != last.contextLimit, state.contextUsed > 0 {
             continuation.yield(.context(used: Int(state.contextUsed), limit: state.contextLimit > 0 ? Int(state.contextLimit) : nil))
         }
