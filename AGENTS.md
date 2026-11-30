@@ -54,7 +54,7 @@ request's commits. A rule that matters and can be checked goes there too.
 - Every Swift target is built in the Swift 6 language mode with warnings
   as errors: `copts = STRICT_SWIFT` (tools/swift/defs.bzl), which a new
   target takes too. (It holds for Apple builds against Apple's SwiftUI;
-  a build against Isomer's — the web, Android, Linux, Windows, or a
+  a build against Isomer's — the web, Android, Linux, or a
   compiled feature — compiles it by Isomer's rules.) No `nonisolated(unsafe)`, no `@unchecked Sendable`, no lock
   where an actor or the main actor is what is meant; shared state that
   truly is shared across threads sits in a `Mutex`. A callback the system
@@ -78,7 +78,7 @@ request's commits. A rule that matters and can be checked goes there too.
 - The server library (libraries/visor_server) has no conditional
   compilation and no platform checks: what differs between systems is a
   protocol in its `ServerPlatform`, implemented per system
-  (libraries/visor_server_apple, …_posix, …_linux, …_windows) and given
+  (libraries/visor_server_apple, …_posix, …_linux) and given
   by the binary that runs it. A new need of the system is a new member
   there, never an `#if os(…)`. The same holds for libraries/visor_system,
   below it (the tools, processes, folders and this computer the server and

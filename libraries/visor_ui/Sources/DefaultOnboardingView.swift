@@ -26,7 +26,7 @@ struct DefaultOnboardingView: View {
                 Section {
                     Text("On a Mac, download Visor Server, drag it to Applications and open it: it lives in the menu bar. Choose a password in its Settings. The agents' command-line tools (Claude Code, Codex) are yours to install there.")
                     Link("Download Visor Server", destination: Self.releases)
-                    Text("On Linux or Windows, the visor-server command line does the same.").font(.footnote).foregroundStyle(.secondary)
+                    Text("On Linux, the visor-server command line does the same.").font(.footnote).foregroundStyle(.secondary)
                     Link("How to run visor-server", destination: Self.readme).font(.footnote)
                 } header: {
                     Text("1. Run Visor Server on your computer").noHeaderCase()

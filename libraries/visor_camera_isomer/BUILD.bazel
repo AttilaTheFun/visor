@@ -18,7 +18,6 @@ swift_library(
         "@platforms//os:wasi": [],
         "@platforms//os:android": [],
         "@platforms//os:linux": [],
-        "@platforms//os:windows": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
@@ -29,7 +28,7 @@ swift_library(
 )
 
 # The seam's library: Isomer's camera (above) where SwiftUI is Isomer's (the
-# web, Android, Linux, Windows, and a feature compiled against Isomer's
+# web, Android, Linux, and a feature compiled against Isomer's
 # frameworks on an Apple platform); visor's own where it is Apple's (red
 # Visor).
 alias(
@@ -39,7 +38,6 @@ alias(
         "@platforms//os:wasi": ":isomer_camera",
         "@platforms//os:android": ":isomer_camera",
         "@platforms//os:linux": ":isomer_camera",
-        "@platforms//os:windows": ":isomer_camera",
         "//conditions:default": "//libraries/visor_camera",
     }),
 )

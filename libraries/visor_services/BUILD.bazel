@@ -27,7 +27,7 @@ swift_library(
 
 # The portable implementations as sources (the socket, HTTP and settings:
 # Foundation's alone), for a host that compiles them for another Foundation
-# (Linux's, Windows') into a module of its own; the Apple-only ones stay out.
+# (Linux's) into a module of its own; the Apple-only ones stay out.
 filegroup(
     name = "native_srcs",
     srcs = [

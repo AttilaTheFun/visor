@@ -1,6 +1,6 @@
 // What the server takes from the system it runs on, given once at launch
 // by the binary that runs it: the menu bar app on a Mac, the command-line
-// server on Linux or Windows. Everything else the server does is the same
+// server on Linux. Everything else the server does is the same
 // everywhere, and this library asks nothing of the system except through
 // what is given here. The pieces the code below the server shares
 // (VisorSystem) are its SystemPlatform, installed with it.
