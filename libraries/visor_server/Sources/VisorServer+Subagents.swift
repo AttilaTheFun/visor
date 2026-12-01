@@ -38,23 +38,24 @@ extension VisorServer {
         }
     }
 
-    /// The session's subagents as its agent's files have them: each one
-    /// running, and each seen running here, until the person closes it.
-    /// The conversation whose files say the session's subagents: its
-    /// agent's own, or a native session's under agent-wrapper (a
-    /// dial-in's), the one its wrapper said, kept on this computer as the
-    /// host's agent keeps it. Nil for a session in the Sessions container or
-    /// on a runner, whose files are that place's.
-    func subagentsConversation(of record: SessionRecord) -> String? {
+    /// The session's conversation on this computer, as its files keep it
+    /// (its subagents, a fork's or a branch's source): its agent's own, or a
+    /// native session's under agent-wrapper (a dial-in's), the one its
+    /// wrapper said, kept here as the host's agent keeps it. Nil for a
+    /// session in the Sessions container or on a runner, whose files are
+    /// that place's.
+    func localConversation(of record: SessionRecord) -> String? {
         if let id = record.process.resumeID { return id }
         guard isDialIn(record) else { return nil }
         let id = nativeConversation(of: record)
         return id.isEmpty ? nil : id
     }
 
+    /// The session's subagents as its agent's files have them: each one
+    /// running, and each seen running here, until the person closes it.
     func refreshSubagents(of record: SessionRecord) {
         record.subagentsRead = .now
-        guard record.pendingFork == nil, let id = subagentsConversation(of: record),
+        guard record.pendingFork == nil, let id = localConversation(of: record),
               let harness = harnesses.harness(for: record.info.agent) else { return }
         var all = harness.subagents(id: id, cwd: record.info.cwd)
         if harness.listsSubagentsInBackground { all = all.map { Self.asItsAgentHasIt($0, in: record) } }
@@ -96,7 +97,7 @@ extension VisorServer {
 
     /// `GET /sessions/{id}/subagents/{agent}`: a subagent's conversation.
     func subagentTranscript(of record: SessionRecord, agent: String) -> [TranscriptEntry] {
-        guard let id = subagentsConversation(of: record), let harness = harnesses.harness(for: record.info.agent) else { return [] }
+        guard let id = localConversation(of: record), let harness = harnesses.harness(for: record.info.agent) else { return [] }
         return harness.subagentTranscript(id: id, cwd: record.info.cwd, subagent: agent)
     }
 
@@ -121,7 +122,7 @@ extension VisorServer {
     /// session that sent it off and in place of the subagent's row; with
     /// `text`, said to it at once.
     func continueSubagent(_ envelope: Envelope, of parent: SessionRecord, from client: ClientConnection?) {
-        guard let from = subagentsConversation(of: parent), let agent = envelope.subagent,
+        guard let from = localConversation(of: parent), let agent = envelope.subagent,
               let harness = harnesses.harness(for: parent.info.agent),
               let subagent = harness.subagents(id: from, cwd: parent.info.cwd).first(where: { $0.id == agent }) else {
             client?.send(.error("There is no such subagent to go on with."))
