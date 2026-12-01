@@ -131,23 +131,51 @@ release_asset() {
 #   release_asset_record <dir> <file> <bundle id> <app> <platform> <version> <build number> <variant> <commit> <uuid> <icon> <schemes JSON>
 release_asset_record() {
   local dir="$1" asset="$2" bundle="$3" app="$4" platform="$5" version="$6" build_number="$7" variant="$8" commit="$9"
-  local uuid="${10}" icon="${11}" schemes="${12}" digest size replaces=""
+  local uuid="${10}" icon="${11}" schemes="${12}" digest size replaces="" devices=""
   if declare -F release_asset_replaces > /dev/null; then replaces="$(release_asset_replaces "$bundle" "$platform")"; fi
   if command -v sha256sum > /dev/null; then digest="$(sha256sum "$dir/$asset" | cut -d' ' -f1)"
   else digest="$(shasum -a 256 "$dir/$asset" | cut -d' ' -f1)"; fi
   size="$(wc -c < "$dir/$asset" | tr -d ' ')"
+  # An .ipa's devices: its profile's UDIDs' SHA-256 (a JSON array), so an iPhone lists only the builds signed for it.
+  case "$asset" in *.ipa) devices="$(release_asset_devices "$dir/$asset")" || return 1 ;; esac
   touch "$dir/builds.lines"
   grep -v "\"file\":\"$(release_asset_json "$asset")\"" "$dir/builds.lines" > "$dir/builds.lines.new" || true
   printf '{"file":"%s","bundleID":"%s","app":"%s","platform":"%s","version":"%s","buildNumber":"%s","variant":"%s","commit":"%s","executableUUID":"%s","size":%s,"sha256":"%s"%s}\n' \
     "$(release_asset_json "$asset")" "$(release_asset_json "$bundle")" "$(release_asset_json "$app")" \
     "$platform" "$(release_asset_json "$version")" "$(release_asset_json "$build_number")" "$variant" "$commit" "$uuid" \
-    "$size" "$digest" "${icon:+,\"icon\":\"$(release_asset_json "$icon")\"}${schemes:+,\"urlSchemes\":$schemes}${replaces:+,\"replaces\":$replaces}" >> "$dir/builds.lines.new"
+    "$size" "$digest" "${icon:+,\"icon\":\"$(release_asset_json "$icon")\"}${schemes:+,\"urlSchemes\":$schemes}${replaces:+,\"replaces\":$replaces}${devices:+,\"devices\":$devices}" >> "$dir/builds.lines.new"
   mv "$dir/builds.lines.new" "$dir/builds.lines"
   { echo '['; sed '$!s/$/,/' "$dir/builds.lines"; echo ']'; } > "$dir/builds.json"
   # Fail closed: a builds.json Applications can't read would hide the
   # release (a scheme or an icon's name the lines above didn't expect).
   python3 -I -m json.tool "$dir/builds.json" > /dev/null || { echo "release_asset: builds.json isn't JSON" >&2; return 1; }
   echo "Saved for the release: $asset"
+}
+
+# An .ipa's devices, as builds.json lists them: the SHA-256 (lowercase hex) of
+# each UDID, upper-cased, its Payload/<Name>.app/embedded.mobileprovision
+# lists (ProvisionedDevices), as a JSON array, sorted; nothing for a profile
+# that lists none (an enterprise or App Store one) or an .ipa with none. Never
+# the UDIDs themselves: a public repository's release lists them. The
+# profile's plist is read out of its CMS envelope, where it's stored whole.
+#
+#   release_asset_devices <ipa>
+release_asset_devices() {
+  python3 -I - "$1" << 'PY'
+import hashlib, json, plistlib, sys, zipfile
+archive = zipfile.ZipFile(sys.argv[1])
+profiles = [n for n in archive.namelist()
+            if n.count("/") == 2 and n.startswith("Payload/") and n.endswith(".app/embedded.mobileprovision")]
+if not profiles:
+    sys.exit(0)
+data = archive.read(profiles[0])
+start, end = data.find(b"<?xml"), data.find(b"</plist>")
+if start < 0 or end < start:
+    sys.exit("its embedded.mobileprovision holds no plist")
+devices = plistlib.loads(data[start:end + len(b"</plist>")]).get("ProvisionedDevices") or []
+if devices:
+    print(json.dumps(sorted(hashlib.sha256(d.upper().encode()).hexdigest() for d in devices), separators=(",", ":")))
+PY
 }
 
 # A signed package's Info.plist, as release_asset_file needs it: one value a
