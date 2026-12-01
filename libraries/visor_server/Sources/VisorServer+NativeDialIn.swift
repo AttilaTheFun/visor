@@ -121,6 +121,8 @@ extension VisorServer {
         move.skipPermissions = withPermissions(record.info).skipPermissions
         move.wrapperPID = 0
         record.move = move
+        // Its resume command carries on the conversation it now resumes.
+        record.refreshResume()
         if record.info.busy {
             broadcast(record.apply(.activity(nil)), session: record)
             handle(.busy(false), from: record)
