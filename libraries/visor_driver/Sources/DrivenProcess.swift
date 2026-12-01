@@ -192,6 +192,10 @@ final class DrivenProcess: HandingBackProcess {
             } else {
                 done.resume(throwing: AgentProcessError.declined(answered.failure))
             }
+        case .notice(let words):
+            // What its memory guard stopped (agent_protocol 0.14.0), as the
+            // host's agent host says it.
+            continuation.yield(.notice(words))
         case .failure(let words):
             // A turn ended in error (agent_protocol 0.11.0): said as the
             // host path says it, Claude's "Please run /login" among them.
@@ -353,6 +357,7 @@ final class DrivenProcess: HandingBackProcess {
         case .image(let part): return "image (\(part.data.count) bytes)"
         case .failure: return "failure"
         case .sideAnswer: return "side answer"
+        case .notice: return "notice"
         case .none: return "nothing"
         }
     }
