@@ -14,4 +14,12 @@ package protocol HandingBackProcess: AgentProcess {
     /// Its agent ended and its conversation returned: `hand_back` down to its
     /// wrapper, or held for the wrapper's next connection.
     func handBack()
+    /// Whether its wrapper takes a model change live: its latest hello said
+    /// protocol 3 or more (agent_protocol 0.12.0).
+    var takesModelLive: Bool { get }
+    /// The model and effort for its turns from now, down to its wrapper
+    /// (DriverMessage.model), or held for its next connection: the harness
+    /// that runs takes them, with no restart (Claude's effort aside, a
+    /// launch option).
+    func changeModel(_ model: String?, effort: String?)
 }
