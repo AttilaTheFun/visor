@@ -1137,7 +1137,7 @@
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved b47379e10302dda034a58b6a5b1dafb3d2129b55bed58eee4db4ecc2404ff9e6"
+          "FILE:@@//third_party/swift_packages/Package.resolved e2cb732378ee0942bac58affa4aa39b88e07d0afada7d3fc3949b865eb92400e"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
@@ -1286,8 +1286,9 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_agent_protocol",
-              "commit": "6ab6fcea2e525833be81001f60572db5933aa600",
+              "commit": "e79afa8f808826e9730ef89f6704b5761f04bc73",
               "remote": "https://github.com/AttilaTheFun/agent_protocol.git",
+              "version": "0.11.0",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
