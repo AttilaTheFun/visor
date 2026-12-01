@@ -221,6 +221,9 @@ final class DrivenProcess: HandingBackProcess {
             continuation.yield(.toolFinished(id: id))
         }
         if state.activity != last.activity { continuation.yield(.activity(state.activity.isEmpty ? nil : state.activity)) }
+        // A subagent sent off or ended (the wrapper's list, Codex's): the
+        // session's subagents read again from its files.
+        if state.subagents != last.subagents { continuation.yield(.subagents) }
         if !state.model.isEmpty, state.model != last.model { continuation.yield(.model(state.model)) }
         // A compaction whose size after Claude didn't give
         // (EphemeralState.context_compacted, agent_protocol 0.8.0): its size
