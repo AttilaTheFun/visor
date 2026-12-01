@@ -328,8 +328,27 @@ public final class SessionRecord {
     }
 
     /// The session's resume command, refreshed from the process (the id is
-    /// known only once a turn has started).
-    func refreshResume() { info.resumeCommand = process.resumeCommand }
+    /// known only once a turn has started); a native session under
+    /// agent-wrapper's, from the conversation its wrapper said.
+    func refreshResume() { info.resumeCommand = process.resumeCommand ?? dialInResumeCommand }
+
+    /// A native session under agent-wrapper (a dial-in's): the command that
+    /// carries its conversation on in a terminal, as the host path's says it
+    /// (ClaudeProcess, CodexAppServerProcess): the conversation its wrapper
+    /// last said, else the one it began with. None before there is one, and
+    /// none for a session in the Sessions container or on a runner, whose
+    /// conversation is in that place's own folder, not this computer's.
+    var dialInResumeCommand: String? {
+        guard driven, let move, move.runsOn == NativeWrappers.runsOn else { return nil }
+        let id = move.conversation.isEmpty ? move.resume : move.conversation
+        guard !id.isEmpty else { return nil }
+        let folder = info.cwd.contains(" ") ? "'\(info.cwd)'" : info.cwd
+        switch info.agent {
+        case .claude: return "cd \(folder) && claude --resume \(id)"
+        case .codex: return "cd \(folder) && codex resume \(id)"
+        case .unavailable: return nil
+        }
+    }
 
     func setArchived(_ archived: Bool) {
         info.archived = archived
