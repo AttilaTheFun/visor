@@ -44,6 +44,10 @@ struct Replay {
     private func say(_ lines: [Recording.Line], prompt: String) throws(Conversation.Problem) {
         for line in lines where options.partialMessages || !line.partial {
             if line.delay * pace > 0 { Thread.sleep(forTimeInterval: line.delay * pace) }
+            if let file = line.file {
+                write(file, prompt: prompt)
+                continue
+            }
             guard let out = filled(line.out, prompt: prompt) as? [String: Any] else { continue }
             try conversation.addSaid(out)
             write(out)
@@ -71,6 +75,27 @@ struct Replay {
         default:
             return value
         }
+    }
+
+    /// A file beside the conversation's (Recording.Line.file), its path and
+    /// lines filled in as a said line's are, appended to.
+    private func write(_ file: (path: String, lines: [Any]), prompt: String) {
+        guard let path = filled(file.path, prompt: prompt) as? String, !path.contains("..") else { return }
+        let url = conversation.url.deletingPathExtension().appendingPathComponent(path)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var text = Data()
+        for line in file.lines {
+            guard let data = try? JSONSerialization.data(withJSONObject: filled(line, prompt: prompt), options: [.sortedKeys]) else { continue }
+            text += data + Data("\n".utf8)
+        }
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(text)
+            try? handle.close()
+        } else {
+            FileManager.default.createFile(atPath: url.path, contents: text)
+        }
+        log("wrote \(path)")
     }
 
     /// A prompt's words: its content, or its text blocks joined.
