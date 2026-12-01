@@ -198,7 +198,7 @@ final class DrivenProcess: HandingBackProcess {
                 done.resume(throwing: AgentProcessError.declined(answered.failure))
             }
         case .notice(let words):
-            // What its memory guard stopped (agent_protocol 0.15.0), as the
+            // What its memory guard stopped (agent_protocol 0.14.0), as the
             // host's agent host says it.
             continuation.yield(.notice(words))
         case .failure(let words):
@@ -294,7 +294,7 @@ final class DrivenProcess: HandingBackProcess {
         // shown, and what tells a subagent its files leave unfinished from
         // one that has ended.
         // The memory its agent and what it runs hold, as its wrapper's
-        // memory guard weighs it (agent_protocol 0.15.0).
+        // memory guard weighs it (agent_protocol 0.14.0).
         if state.memory > 0, state.memory != last.memory { continuation.yield(.memory(Int64(clamping: state.memory))) }
         if state.background != last.background { continuation.yield(.background(state.background.map(Self.backgroundItem))) }
         // Last, so a turn's end comes after what it did. A turn the

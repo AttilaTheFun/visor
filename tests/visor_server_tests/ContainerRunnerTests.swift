@@ -327,6 +327,38 @@ extension ServerTests {
         } }
     }
 
+    /// A session in the container lists its subagents and reads their
+    /// conversations from the container's Claude folder, where its agent
+    /// keeps them beside its conversation: the conversation its wrapper said.
+    @Test func itsSubagentsAreReadFromTheContainersClaudeFolder() async throws {
+        let (started, _, record) = try await placed("sub1")
+        #expect(await eventually { record.move?.conversation == inContainer ? true : nil } == true)
+        let cwd = record.move.map { $0.workingDirectory.isEmpty ? record.info.cwd : $0.workingDirectory } ?? started.agent.workingDirectory
+        let projects = URL(fileURLWithPath: VisorServer.containerClaudeFolder(sessions: sessions.path), isDirectory: true)
+            .appendingPathComponent("projects/\(ClaudeSessionFiles.projectDirectoryName(for: cwd))", isDirectory: true)
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        try Data(#"{"type":"user","message":{"role":"user","content":"count them"}}"#.utf8 + [0x0A])
+            .write(to: projects.appendingPathComponent("\(inContainer).jsonl"))
+        let folder = projects.appendingPathComponent("\(inContainer)/subagents", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"toolUseId":"toolu_c1","description":"Count the files","agentType":"general-purpose"}"#.utf8)
+            .write(to: folder.appendingPathComponent("agent-c1.meta.json"))
+        let transcript = [
+            #"{"type":"user","isSidechain":true,"uuid":"su","parentUuid":null,"message":{"role":"user","content":"Count the files."}}"#,
+            #"{"type":"assistant","isSidechain":true,"uuid":"sa","parentUuid":"su","message":{"id":"m","role":"assistant","content":[{"type":"text","text":"There are 3 files."}],"stop_reason":"end_turn"}}"#,
+        ].joined(separator: "\n") + "\n"
+        try Data(transcript.utf8).write(to: folder.appendingPathComponent("agent-c1.jsonl"))
+
+        // Its agent called it (as its Agent tool's start says).
+        record.subagentCalls.insert("toolu_c1")
+        server.refreshSubagents(of: record)
+        #expect(record.info.subagents == [SubagentInfo(id: "c1", description: "Count the files", type: "general-purpose", running: false, call: "toolu_c1")],
+                "\(record.info.subagents)")
+        #expect(server.subagentTranscript(of: record, agent: "c1").map(\.text).contains("There are 3 files."))
+        // Not this computer's files: nothing of the container's is looked for here.
+        #expect(server.localConversation(of: record) == nil)
+    }
+
     /// Check 6: the move, its agent started in the container with its own
     /// token, nothing claimed, and the token taken alone from its agent.
     @Test func moveToContainerStartsItsAgentThereWithItsOwnToken() async throws {
