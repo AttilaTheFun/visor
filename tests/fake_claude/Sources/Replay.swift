@@ -4,8 +4,10 @@ import Foundation
 /// in the conversation's file and answered with its turn's lines, each
 /// after its delay, its `stream_event`s only when partial messages were
 /// asked for. A control request is answered at once between turns (an
-/// interrupt has no turn to end: a turn is said whole). Ends at the end of
-/// stdin, as `claude -p` does.
+/// interrupt has no turn to end: a turn is said whole); a `set_model` is
+/// taken as Claude Code takes it, each init after it saying that model
+/// (as `--model` does from the start). Ends at the end of stdin, as
+/// `claude -p` does.
 struct Replay {
     let options: FakeClaudeOptions
     let recording: Recording
@@ -16,7 +18,8 @@ struct Replay {
     var pace = 1.0
 
     func run() throws(Conversation.Problem) {
-        try say(recording.opening, prompt: "")
+        var model = options.model
+        try say(recording.opening, prompt: "", model: model)
         while let line = readLine(strippingNewline: true) {
             guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { continue }
             switch object["type"] as? String {
@@ -24,11 +27,15 @@ struct Replay {
                 guard let message = object["message"] as? [String: Any] else { continue }
                 try conversation.addPrompt(message)
                 log("turn \(conversation.prompts) of \(conversation.sessionID) in \(conversation.cwd)")
-                try say(recording.turn(answering: conversation.prompts), prompt: Self.words(of: message))
+                try say(recording.turn(answering: conversation.prompts), prompt: Self.words(of: message), model: model)
             case "control_request":
                 let id = object["request_id"] as? String ?? ""
                 let subtype = (object["request"] as? [String: Any])?["subtype"] as? String ?? ""
-                if subtype == "side_question" {
+                if subtype == "set_model", let next = (object["request"] as? [String: Any])?["model"] as? String, !next.isEmpty {
+                    model = next
+                    log("model set to \(next)")
+                    write(["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": [:] as [String: Any]]])
+                } else if subtype == "side_question" {
                     write(["type": "control_response", "response": ["subtype": "error", "request_id": id, "error": "fake-claude answers no side questions"]])
                 } else {
                     write(["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": [:] as [String: Any]]])
@@ -41,10 +48,11 @@ struct Replay {
 
     /// The turn's lines, each after its delay, kept in the file before it
     /// is said (Claude Code writes its file as it goes).
-    private func say(_ lines: [Recording.Line], prompt: String) throws(Conversation.Problem) {
+    private func say(_ lines: [Recording.Line], prompt: String, model: String?) throws(Conversation.Problem) {
         for line in lines where options.partialMessages || !line.partial {
             if line.delay * pace > 0 { Thread.sleep(forTimeInterval: line.delay * pace) }
-            guard let out = filled(line.out, prompt: prompt) as? [String: Any] else { continue }
+            guard var out = filled(line.out, prompt: prompt) as? [String: Any] else { continue }
+            if let model, out["type"] as? String == "system", out["subtype"] as? String == "init" { out["model"] = model }
             try conversation.addSaid(out)
             write(out)
         }

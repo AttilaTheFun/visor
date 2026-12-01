@@ -48,6 +48,8 @@ private final class SilentHandingBack: HandingBackProcess {
     var resumeCommand: String? { nil }
     var processID: Int32? { nil }
     var takesHandBack: Bool { true }
+    var takesModelLive: Bool { false }
+    func changeModel(_ model: String?, effort: String?) {}
     private(set) var handedBack = 0
     private(set) var stopped = false
 
