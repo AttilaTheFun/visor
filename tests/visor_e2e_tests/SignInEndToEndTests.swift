@@ -52,7 +52,10 @@ extension EndToEndTests {
         let onHost = try await signedOutTurn(hosted, says: "hi")
         #expect(!hostRecord.driven)
         #expect(onHost == [Self.signedOutWords], "the host path's failure: \(onHost)")
-        #expect(!client.replies(hosted, containing: Self.signedOutWords).isEmpty, "its words a row")
+        // Its row comes from Claude's file, read a moment after the
+        // failure on stdout.
+        let hostRow = await eventually { client.replies(hosted, containing: Self.signedOutWords).isEmpty ? nil : true }
+        #expect(hostRow == true, "its words a row\n\(said)")
 
         // 2. Under the wrapper, signed out: the same.
         server.settings.nativeAgentsDialIn = true
@@ -63,7 +66,8 @@ extension EndToEndTests {
         let underWrapper = try await signedOutTurn(wrapped, says: "hi")
         #expect(record.driven, "driven: under the wrapper")
         #expect(underWrapper == onHost, "the same failure both ways: \(underWrapper)\n\(said)")
-        #expect(!client.replies(wrapped, containing: Self.signedOutWords).isEmpty, "its words a row\n\(said)")
+        let wrappedRow = await eventually { client.replies(wrapped, containing: Self.signedOutWords).isEmpty ? nil : true }
+        #expect(wrappedRow == true, "its words a row\n\(said)")
         let first = try #require(await dialledIn(wrapped), "the wrapper dialled in\n\(said)")
 
         // 3. `/login`: the page, the code, signed in, the wrapper again.
