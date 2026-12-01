@@ -50,6 +50,7 @@ private final class SilentHandingBack: HandingBackProcess {
     var takesHandBack: Bool { true }
     var takesModelLive: Bool { false }
     func changeModel(_ model: String?, effort: String?) {}
+    func setMemoryLimit(_ bytes: UInt64) {}
     private(set) var handedBack = 0
     private(set) var stopped = false
 

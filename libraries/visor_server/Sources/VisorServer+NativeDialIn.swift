@@ -167,6 +167,8 @@ extension VisorServer {
         if !move.model.isEmpty { job["model"] = move.model }
         if !move.effort.isEmpty { job["effort"] = move.effort }
         if !move.resume.isEmpty { job["resumeSessionID"] = move.resume }
+        // The memory guard's limit, as the host's agents have it.
+        if AgentChildren.memoryLimit > 0 { job["memoryLimit"] = NSNumber(value: AgentChildren.memoryLimit) }
         let json = (try? JSONSerialization.data(withJSONObject: job, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         // A native agent's environment (ToolPath's, and this computer's
         // agents/<kind>.env), with none of a runner's contract inherited,
