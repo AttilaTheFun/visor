@@ -151,6 +151,10 @@ final class DrivenProcess: HandingBackProcess {
             if !made.isEmpty { continuation.yield(.rows(made)) }
         case .image(let part):
             self.made.take(part)
+        case .failure(let words):
+            // A turn ended in error (agent_protocol 0.11.0): said as the
+            // host path says it, Claude's "Please run /login" among them.
+            continuation.yield(.failure(words))
         case .state(let state):
             tell(state)
         case .ended(let why):
@@ -269,6 +273,7 @@ final class DrivenProcess: HandingBackProcess {
         case .approvalWithdrawn: return "approval withdrawn"
         case .mcp: return "mcp"
         case .image(let part): return "image (\(part.data.count) bytes)"
+        case .failure: return "failure"
         case .none: return "nothing"
         }
     }
