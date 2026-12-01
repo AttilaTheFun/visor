@@ -10,6 +10,7 @@ extension SessionInfo {
         if let model { o["model"] = .string(model) }
         if let effort { o["effort"] = .string(effort) }
         if let reportedModel { o["reportedModel"] = .string(reportedModel) }
+        if let wrapperVersion { o["wrapperVersion"] = .string(wrapperVersion) }
         if let contextUsed { o["contextUsed"] = .number(Double(contextUsed)) }
         if !queued.isEmpty { o["queued"] = .array(queued.map(JSONValue.string)) }
         if !delivered.isEmpty { o["delivered"] = .array(delivered.map(JSONValue.string)) }
@@ -56,6 +57,7 @@ extension SessionInfo {
         pendingApproval = ApprovalRequest(json: json["pendingApproval"])
         contextUsed = json["contextUsed"].int
         reportedModel = json["reportedModel"].string
+        wrapperVersion = json["wrapperVersion"].string
         queued = json["queued"].array?.compactMap(\.string) ?? []
         delivered = json["delivered"].array?.compactMap(\.string) ?? []
         contextLimit = json["contextLimit"].int

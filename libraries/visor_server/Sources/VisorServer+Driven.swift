@@ -19,6 +19,8 @@ extension VisorServer {
                 record.process = process
             }
             record.driven = true
+            // The wrapper it runs under now (a new one may be newer).
+            record.info.wrapperVersion = info.wrapperVersion
             // A session moved to a runner: where it works there now, which
             // a later agent of the session works in too (resumeDriven).
             if info.cwd != "~", !info.cwd.isEmpty, !isDialIn(record) {
