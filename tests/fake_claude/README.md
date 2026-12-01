@@ -32,7 +32,9 @@ Visor's ClaudeProcess and agent-wrapper start it as they start `claude`:
   `No conversation found with session ID: <id>` and exits 1. Found, the next
   prompt gets the turn after the prompts the file already holds.
 - **Control requests:** answered between turns: an interrupt with success, a
-  side question with an error. A turn is always said whole.
+  model change (`set_model`) taken, a side question answered "On the side:
+  <question> (after <n>)", n the questions in its history. A turn is always
+  said whole.
 - **`FAKE_CLAUDE_LOG`:** a file where it notes what it began, resumed and
   answered, for a failing test's message.
 - **Signed out:** with `FAKE_CLAUDE_SIGNED_OUT_RECORDING` set, it plays that

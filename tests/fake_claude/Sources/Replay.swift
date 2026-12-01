@@ -36,7 +36,14 @@ struct Replay {
                     log("model set to \(next)")
                     write(["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": [:] as [String: Any]]])
                 } else if subtype == "side_question" {
-                    write(["type": "control_response", "response": ["subtype": "error", "request_id": id, "error": "fake-claude answers no side questions"]])
+                    // Answered as Claude Code answers one: its words in
+                    // `response.response`, with how many were asked before.
+                    let asked = object["request"] as? [String: Any] ?? [:]
+                    let question = asked["question"] as? String ?? ""
+                    let before = (asked["history"] as? [Any])?.count ?? 0
+                    log("side question: \(question)")
+                    write(["type": "control_response", "response": ["subtype": "success", "request_id": id,
+                                                                    "response": ["response": "On the side: \(question) (after \(before))"]]])
                 } else {
                     write(["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": [:] as [String: Any]]])
                 }

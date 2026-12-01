@@ -46,9 +46,11 @@ let package = Package(
         // agent_protocol#26). 0.13.0: what the account and conversation have
         // used, and what runs in the background (EphemeralState.spent, plan,
         // limits, background; agent_protocol#27, #28).
+        // UNRELEASED: agent_protocol#29's revision (a question on the side,
+        // protocol 4), until its release as 0.14.0.
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.13.0"
+            revision: "57488b673dd49846c1a811159f1d15a1e1823064"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
