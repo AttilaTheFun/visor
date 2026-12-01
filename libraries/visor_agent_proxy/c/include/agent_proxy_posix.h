@@ -30,8 +30,11 @@ int agent_proxy_listen_unix(const char *path);
 int agent_proxy_connect_unix(const char *path);
 
 /// A TCP connection to `host` (a name or an address) at `port`
-/// (close-on-exec, its writes given up after 30 seconds of a peer that
-/// reads nothing). -1 with errno set.
+/// (close-on-exec, each address given up on after 10 seconds without an
+/// answer, its writes after 30 seconds of a peer that reads nothing). -1
+/// with errno set; when the name didn't resolve, EHOSTUNREACH and
+/// agent_proxy_last_resolve_failure says why. Every connection below is
+/// made the same way.
 int agent_proxy_connect_tcp(const char *host, unsigned short port);
 
 /// A TCP connection for an agent's egress: the name resolved here, and each
@@ -57,6 +60,13 @@ int agent_proxy_connect_tcp_public(const char *host, unsigned short port);
 /// with EHOSTUNREACH or EPERM: on macOS, a process without the Local
 /// Network permission (a launchd job can't answer its prompt). Else 0.
 int agent_proxy_last_failure_private(void);
+
+/// getaddrinfo's status when this thread's last connection (any of the
+/// above) failed because its name didn't resolve; else 0.
+int agent_proxy_last_resolve_failure(void);
+
+/// A getaddrinfo status in words (gai_strerror).
+const char *agent_proxy_resolve_error(int status);
 
 /// Whether an agent's egress may reach `address` (IPv4 or IPv6, as text):
 /// 1, or 0 when refused. IPv4 carried in IPv6 (mapped ::ffff:0:0/96,

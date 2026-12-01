@@ -451,9 +451,17 @@ public final class NativeMCPProxy: Sendable {
             }
         }
         let port = url.port ?? 80
-        let upstream = agent_proxy_connect_tcp(host, UInt16(port))
-        guard upstream >= 0 else { return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) doesn't answer.") }
+        let connected = Self.connectUpstream(host, UInt16(port))
+        guard let upstream = connected.socket else {
+            log("the MCP pass-through couldn't reach /mcp/\(name) at \(endpoint.url): \(connected.why)")
+            return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) doesn't answer: \(connected.why).")
+        }
         defer { close(upstream) }
+        // A call's answer given up on after `upstreamPatience` of silence, so
+        // an upstream that went away mid-call (a restart, a computer gone)
+        // frees this call's place and descriptors. An MCP session's GET
+        // (its stream of the server's own messages) may stay quiet for long.
+        if request.method != "GET" { agent_proxy_set_receive_timeout(upstream, Self.upstreamPatience) }
         let path = (url.percentEncodedPath.isEmpty ? "/" : url.percentEncodedPath) + (url.percentEncodedQuery.map { "?" + $0 } ?? "")
         var head = "\(request.method) \(path) HTTP/1.1\r\n"
         for header in forwarded(request, to: endpoint, host: "\(host):\(port)", session: session) {
@@ -472,6 +480,32 @@ public final class NativeMCPProxy: Sendable {
             if listing { held.append(contentsOf: buffer[0..<count]) } else { Self.send(client, Data(buffer[0..<count])) }
         }
         if listing { Self.send(client, Self.withoutTools(withheld, in: held)) }
+    }
+
+    /// How long an upstream's answer to a call may be silent, in seconds: longer than any tool's own limit (Nimbus'
+    /// exec waits 600 s by default).
+    static let upstreamPatience: Int32 = 900
+
+    /// A connection to an upstream, made afresh: each call has its own, so nothing of an earlier one (an upstream
+    /// since restarted, an address since changed) is kept. One that fails is tried once more, its name resolved again,
+    /// after a moment (an upstream still coming up). The socket, or why there is none.
+    static func connectUpstream(_ host: String, _ port: UInt16, pause: Double = 0.5) -> (socket: Int32?, why: String) {
+        var why = ""
+        for attempt in 0..<2 {
+            if attempt > 0 { Thread.sleep(forTimeInterval: pause) }
+            let upstream = agent_proxy_connect_tcp(host, port)
+            if upstream >= 0 { return (upstream, "") }
+            why = connectFailure(errno: errno, resolve: agent_proxy_last_resolve_failure(), privateFailure: agent_proxy_last_failure_private() == 1)
+        }
+        return (nil, why)
+    }
+
+    /// Why a connection failed, in words: its name not resolved, or the connect's error, with the Local Network
+    /// permission named when a private address (a LAN's, or a tailnet's 100.64/10) refused this process.
+    static func connectFailure(errno code: Int32, resolve: Int32, privateFailure: Bool) -> String {
+        if resolve != 0 { return "its name didn't resolve (\(String(cString: agent_proxy_resolve_error(resolve))))" }
+        let said = String(cString: strerror(code))
+        return privateFailure ? "\(said), \(EgressProxy.localNetworkHint)" : said
     }
 
     /// A call answered by a server of this process's, waited for on this call's own thread (never a thread of Swift's
