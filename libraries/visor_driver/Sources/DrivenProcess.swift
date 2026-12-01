@@ -86,6 +86,12 @@ final class DrivenProcess: HandingBackProcess {
 
     var takesHandBack: Bool { wrapperProtocol >= 2 }
 
+    var takesModelLive: Bool { wrapperProtocol >= 3 }
+
+    func changeModel(_ model: String?, effort: String?) {
+        deliver(.with { $0.model = .with { $0.model = model ?? ""; $0.effort = effort ?? "" } })
+    }
+
     func handBack() {
         handingBack = true
         deliver(.with { $0.handBack = .init() })

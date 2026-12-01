@@ -307,8 +307,25 @@ extension VisorServer {
         let model = envelope.model ?? record.info.model
         let effort = envelope.effort ?? record.info.effort
         guard model != record.info.model || effort != record.info.effort else { return }
+        let modelChanged = model != record.info.model
+        let effortChanged = effort != record.info.effort
         record.setSettings(model: model, effort: effort)
         saveArchive()
+        // Under a wrapper that takes a model change live (protocol 3): sent
+        // down, and the harness that runs takes it, mid-turn or not, with
+        // no restart: Codex's model and effort, Claude's model. Claude's
+        // effort is a launch option, so a change of it still restarts.
+        if record.driven, let driven = record.process as? HandingBackProcess, driven.takesModelLive,
+           record.info.agent == .codex || (record.info.agent == .claude && !effortChanged) {
+            if modelChanged || effortChanged { driven.changeModel(model, effort: effort) }
+            if let move = record.move {
+                var kept = move
+                kept.model = model ?? ""
+                kept.effort = effort ?? ""
+                record.move = kept
+            }
+            return broadcastSessions()
+        }
         // Claude's flags are launch flags: restart (resumed) once idle.
         // A driven session's agent is restarted on its runner instead:
         // stopped, it would end its job there (resumeDriven).
