@@ -4,6 +4,8 @@
 // recorded into one (Recorder). FAKE_CLAUDE_LOG, if set, is a file it
 // tells what it does (its turns, and why it ended). FAKE_CLAUDE_PACE
 // scales the recorded delays (0: none, for its own tests).
+// FAKE_CLAUDE_SIGNED_OUT_RECORDING, if set, is played instead until it is
+// signed in with `auth login` (SignIn).
 
 import Foundation
 
@@ -31,6 +33,10 @@ if let record = environment["FAKE_CLAUDE_RECORD"], !record.isEmpty {
     exit(recorder.run(program, arguments: arguments))
 }
 
+if arguments.first == "auth", arguments.dropFirst().first == "login" {
+    exit(SignIn.login(log: log))
+}
+
 let options: FakeClaudeOptions
 do {
     options = try FakeClaudeOptions(arguments: arguments)
@@ -38,7 +44,8 @@ do {
     log("\(error)")
     exit(2)
 }
-guard let path = environment["FAKE_CLAUDE_RECORDING"], !path.isEmpty else {
+let signedOut = environment["FAKE_CLAUDE_SIGNED_OUT_RECORDING"].flatMap { $0.isEmpty || SignIn.signedIn ? nil : $0 }
+guard let path = signedOut ?? environment["FAKE_CLAUDE_RECORDING"], !path.isEmpty else {
     log("FAKE_CLAUDE_RECORDING names no recording to play")
     exit(2)
 }
@@ -48,7 +55,7 @@ do {
     let conversation = try Conversation(resume: options.resume, fork: options.forkSession, cwd: cwd)
     log("\(options.resume.map { "resumed \($0)" } ?? "began \(conversation.sessionID)") in \(cwd), from \(conversation.url.path)"
         + (options.partialMessages ? ", with partial messages" : ", without partial messages")
-        + ", effort \(options.effort ?? "none")")
+        + ", effort \(options.effort ?? "none")" + (signedOut != nil ? ", signed out" : ""))
     let pace = environment["FAKE_CLAUDE_PACE"].flatMap(Double.init) ?? 1
     try Replay(options: options, recording: recording, conversation: conversation, log: log, pace: max(0, pace)).run()
     log("stdin ended")

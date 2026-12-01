@@ -41,9 +41,11 @@ let package = Package(
         // 0.9.0 (agent_protocol#21): the wrapper's codex harness. 0.10.0:
         // a turn Claude begins itself is busy, and a row's tool call with
         // its input (agent_protocol#22).
+        // UNRELEASED: agent_protocol#25's revision (a turn's failure,
+        // WrapperMessage.failure), until its release as 0.11.0.
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.10.0"
+            revision: "6ab6fcea2e525833be81001f60572db5933aa600"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),

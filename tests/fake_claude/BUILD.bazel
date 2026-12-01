@@ -25,18 +25,21 @@ swift_binary(
 )
 
 # fake-claude run as Visor and agent-wrapper run it: its partial messages,
-# its conversation's file and resume, and a recording played back.
+# its conversation's file and resume, a recording played back, and its
+# sign-in (signed out until `auth login` takes a code).
 swift_test(
     name = "fake_claude_tests",
     srcs = ["FakeClaudeTests.swift"],
     copts = STRICT_SWIFT,
     data = [
         ":fake-claude",
+        "//tests/visor_e2e_tests:fixtures/signed_out.jsonl",
         "//tests/visor_e2e_tests:fixtures/thinking_text_tool.jsonl",
     ],
     env = {
         "FAKE_CLAUDE": "$(rlocationpath :fake-claude)",
         "RECORDING": "$(rlocationpath //tests/visor_e2e_tests:fixtures/thinking_text_tool.jsonl)",
+        "SIGNED_OUT_RECORDING": "$(rlocationpath //tests/visor_e2e_tests:fixtures/signed_out.jsonl)",
     },
     deps = ["//:foundation"],
 )

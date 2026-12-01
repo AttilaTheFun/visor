@@ -25,6 +25,11 @@ final class E2EClient {
     private(set) var rows: [String: [String: TranscriptEntry]] = [:]
     /// The sessions as the server last listed them (`welcome`, `sessions`).
     private(set) var listed: [SessionInfo] = []
+    /// Each session's failures (`failure`), in order.
+    private(set) var failures: [String: [String]] = [:]
+    /// Each session's sign-in page while a sign-in waits for its code
+    /// (`ephemeral`'s `signIn`), nil once none waits.
+    private(set) var signIns: [String: String?] = [:]
     /// Every envelope's type, in order: for a failure's message.
     private(set) var heard: [String] = []
     private(set) var closed: String?
@@ -83,6 +88,8 @@ final class E2EClient {
         if envelope.type == "sessions", let sessions = envelope.sessions { listed = sessions }
         guard let session = envelope.session else { return }
         if envelope.type == "turn", let turn = envelope.turn { turns[session, default: []].append(Self.said(turn)) }
+        if envelope.type == "failure", let message = envelope.message { failures[session, default: []].append(message) }
+        if envelope.type == "ephemeral" { signIns[session] = .some(envelope.signIn) }
         if ["turn", "ephemeral"].contains(envelope.type), let turn = envelope.turn {
             timeline[session, default: []].append((ContinuousClock.now, Self.said(turn)))
         }
