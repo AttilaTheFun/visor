@@ -16,10 +16,10 @@
 //   it keeps the privacy grants the app's children have and outlives the
 //   server. Its agent's token (a JWT naming the session and the agent, as a
 //   container agent's) goes on its standard input (AGENT_TOKEN_FD 0),
-//   never in its environment or arguments. It dials the driver's loopback
-//   address (`NativeWrappers.driverURL`): agent_protocol's wrapper dials
-//   only `http://host:port`, so the server's socket file isn't one it can
-//   reach yet.
+//   never in its environment or arguments. It dials the driver at its
+//   socket file (`NativeWrappers.driverURL`, `unix://<path>`, agent_protocol
+//   0.15.0; VisorDriver.Listening's `socket`): no port, and only this user
+//   can reach it; at its loopback port where the socket isn't served.
 // - A restart or an update of the server leaves it working; it dials the
 //   next launch's driver, which places its agent again from the session's
 //   move (its id, its process id) and takes its session back by that id.
