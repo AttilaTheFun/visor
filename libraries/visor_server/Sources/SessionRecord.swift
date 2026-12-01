@@ -228,6 +228,10 @@ public final class SessionRecord {
     /// conversation it is the file of.
     var following: Task<Void, Never>?
     var followed: String?
+    /// A driven session's conversation file, for paging back (the server
+    /// says where: VisorServer.pagingLog), and the one indexed now.
+    var pagingLog: (() -> (url: URL, format: AgentLog.Format)?)?
+    var pagedFile: URL?
     /// Whether the cache holds rows before the first one here, and the row
     /// the first one here follows ("" for none; nil when not known).
     var moreBefore = false

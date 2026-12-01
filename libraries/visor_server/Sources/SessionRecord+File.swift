@@ -69,6 +69,47 @@ extension SessionRecord {
         following = nil
         indexer = nil
         followed = nil
+        pagedFile = nil
+    }
+
+    /// A driven session's file indexed for paging back (`earlier`), and
+    /// followed so its index keeps up, its lines never taken as rows: the
+    /// rows come from the wrapper (DrivenProcess), and the file's own would
+    /// be them again. Its wrapper's rows are those since it started (and a
+    /// restarted server holds only its last ones), so the turns before are
+    /// the file's to page back to: once it has rows, the client is told
+    /// there are more. The session's indexer, as it is now: a session
+    /// that isn't driven keeps its own, and one whose file isn't found
+    /// (yet) has none.
+    @discardableResult
+    func indexForPaging() async -> SessionIndexer? {
+        guard driven else { return indexer }
+        guard let log = pagingLog?() else { return pagedFile == nil ? nil : indexer }
+        if let indexer, pagedFile == log.url { return indexer }
+        stopFollowing()
+        pagedFile = log.url
+        let indexer = SessionIndexer(store: ServerCache.shared, sessionID: info.id, url: log.url, window: Self.servedRows, format: log.format)
+        self.indexer = indexer
+        let (ready, loaded) = AsyncStream<Bool>.makeStream()
+        following = Task {
+            for await event in indexer.events() {
+                guard case .loaded(let page) = event else { continue }
+                loaded.yield(!page.rows.isEmpty)
+                loaded.finish()
+            }
+            loaded.finish()
+        }
+        var hasRows = false
+        for await rows in ready {
+            hasRows = rows
+            break
+        }
+        guard self.indexer === indexer else { return self.indexer }
+        if hasRows, !moreBefore {
+            moreBefore = true
+            onFileReplaced?()
+        }
+        return indexer
     }
 
     /// The file as read: the conversation is the branch that holds its
@@ -187,7 +228,7 @@ extension SessionRecord {
     /// Whether the file's copy of a user message is the server's: the
     /// same words, or the same words followed by the attached pictures'
     /// paths the server added for the agent.
-    static func sameWords(_ fileText: String, _ rowText: String) -> Bool {
+    nonisolated static func sameWords(_ fileText: String, _ rowText: String) -> Bool {
         // Both trimmed: the file keeps the prompt without the whitespace
         // around it, and a message typed on a phone often ends in a space.
         let file = fileText.trimmingCharacters(in: .whitespacesAndNewlines)

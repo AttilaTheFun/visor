@@ -61,6 +61,13 @@ extension SessionRecord {
         lettingGo = false
     }
 
+    /// The words of the user's row `id`, or of the first after it: where a
+    /// driven session's rows begin a turn.
+    func prompt(atOrAfter id: String) -> String? {
+        guard let start = entries.firstIndex(where: { $0.id == id }) else { return nil }
+        return entries[start...].first { $0.role == .user }?.text
+    }
+
     /// Sets the rows as a change would, for tests.
     func replaceEntriesForTesting(_ rows: [TranscriptEntry]) { entries = rows }
 
@@ -131,7 +138,7 @@ extension SessionRecord {
             e.more = start > 0 || moreBefore
             return e
         }
-        guard let indexer else {
+        guard let indexer = await indexForPaging() else {
             e.entries = []
             e.more = false
             return e
@@ -140,7 +147,14 @@ extension SessionRecord {
         // one the client has paged to past the record's own rows. (Before
         // the record's first, always, sent a client that had paged that far
         // the rows it had, and it asked again for ever.)
-        let page = await indexer.earlier(before: id, limit: Self.pageRows)
+        var page = await indexer.earlier(before: id, limit: Self.pageRows)
+        // A driven session's row the file has by another id (a message the
+        // server sent, under its own id; a wrapper's row from before
+        // agent_protocol 0.10.0): before the prompt it is, or the first
+        // after it, by its words.
+        if driven, page.rows.isEmpty, !(await indexer.holds(id)), let words = prompt(atOrAfter: id) {
+            page = await indexer.earlier(beforePrompt: { Self.sameWords($0, words) }, limit: Self.pageRows)
+        }
         e.entries = page.rows
         e.more = page.more
         return e
