@@ -17,6 +17,11 @@ struct Recording {
     struct Line {
         var delay: Double
         var out: [String: Any]
+        /// A file Claude Code writes beside the conversation's own (a
+        /// subagent's `subagents/agent-<id>.meta.json` and `.jsonl`): its
+        /// path from the conversation's folder (its file without
+        /// `.jsonl`), and the JSON objects appended to it, a line each.
+        var file: (path: String, lines: [Any])?
 
         /// A `stream_event`, which only `--include-partial-messages` says.
         var partial: Bool { out["type"] as? String == "stream_event" }
@@ -58,6 +63,10 @@ struct Recording {
             } else if let out = object["out"] as? [String: Any] {
                 let said = Line(delay: (object["ms"] as? Double ?? 0) / 1000, out: out)
                 if current != nil { current?.append(said) } else { opening.append(said) }
+            } else if let file = object["file"] as? [String: Any], let path = file["path"] as? String {
+                let lines = file["lines"] as? [Any] ?? []
+                let written = Line(delay: (object["ms"] as? Double ?? 0) / 1000, out: [:], file: (path, lines))
+                if current != nil { current?.append(written) } else { opening.append(written) }
             }
         }
         if let current { turns.append(current) }

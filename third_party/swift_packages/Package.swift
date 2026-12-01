@@ -42,11 +42,11 @@ let package = Package(
         // a turn Claude begins itself is busy, and a row's tool call with
         // its input (agent_protocol#22). 0.11.0: a turn's failure
         // (WrapperMessage.failure, agent_protocol#25).
-        // UNRELEASED: agent_protocol#27's revision (EphemeralState.spent,
+        // UNRELEASED: agent_protocol's main, #27 and #28 (EphemeralState.spent,
         // plan, limits), until its release.
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            revision: "32c2ccecf8e051dbdb3d35b79f6003a43fade2d8"
+            revision: "41b06144499d0351140dc1eb76c27c02392b6c23"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
