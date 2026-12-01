@@ -22,7 +22,10 @@ extension VisorServer {
             continueSubagent(envelope, of: parent, from: client)
             return
         }
-        guard let from = parent.process.resumeID else {
+        // A dial-in's is the one its wrapper said; the fork itself starts on
+        // the host path, and dials in only once its copy is made
+        // (startsNativeAgent waits for a pending fork).
+        guard let from = localConversation(of: parent) else {
             client?.send(.error("Nothing to fork yet: \(parent.displayName) has not begun its conversation."))
             return
         }
