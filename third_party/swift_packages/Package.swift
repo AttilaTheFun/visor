@@ -49,9 +49,11 @@ let package = Package(
         // 0.14.0: a question on the side (DriverMessage.side_question,
         // protocol 4; agent_protocol#29) and the memory guard (protocol 5;
         // agent_protocol#30).
+        // UNRELEASED: agent_protocol#32's revision (the wrapper's version,
+        // WrapperHello.version), until its release as 0.15.0.
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.14.0"
+            revision: "8e2b5913c0239ac89f5cb94417fa47e0aef06932"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
