@@ -57,6 +57,53 @@ final class NativeMCPProxyTests: XCTestCase {
         return (status, bodyText)
     }
 
+    /// An upstream that doesn't answer (a restart under way): a 502 that says why, logged with the endpoint, never
+    /// "doesn't answer" alone; and once it answers again, the next call goes on, on a connection of its own.
+    func testAnUpstreamThatDoesntAnswerSaysWhyAndTheNextCallReachesItOnceItsBack() throws {
+        let closed = try XCTUnwrap(closedLoopbackPort())
+        let port = closed.port
+        let said = Locked<[String]>([])
+        let proxy = try proxy([NativeMCPProxy.Endpoint(name: "nimbus", url: "http://127.0.0.1:\(port)/nimbus", secretHeaders: [])],
+                              log: { line in said.withLock { $0.append(line) } })
+        defer { proxy.stop() }
+        let refused = try ask(proxy.port, "/mcp/nimbus", token: "one-token", body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+        XCTAssertEqual(refused.status, "502")
+        XCTAssertTrue(refused.body.contains("doesn't answer: Connection refused"), refused.body)
+        XCTAssertTrue(said.withLock { $0.contains { $0.contains("/mcp/nimbus") && $0.contains("Connection refused") } }, "\(said.withLock { $0 })")
+
+        closed.release()
+        let back = try XCTUnwrap(FakeEndpoint(port: port), "the upstream back on its port")
+        defer { back.stop() }
+        let answered = try ask(proxy.port, "/mcp/nimbus", token: "one-token", body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+        XCTAssertEqual(answered.status, "200", answered.body)
+    }
+
+    /// A connection tried again after a moment: an upstream that comes up within it is reached on the second try.
+    func testAConnectionIsTriedOnceMoreAfterAMoment() throws {
+        let closed = try XCTUnwrap(closedLoopbackPort())
+        let port = closed.port
+        let late = Locked<FakeEndpoint?>(nil)
+        Thread.detachNewThread {
+            Thread.sleep(forTimeInterval: 0.2)
+            closed.release()
+            late.withLock { $0 = FakeEndpoint(port: port) }
+        }
+        let connected = NativeMCPProxy.connectUpstream("127.0.0.1", port, pause: 0.8)
+        defer { late.withLock { $0?.stop() } }
+        let socket = try XCTUnwrap(connected.socket, "reached on the second try: \(connected.why)")
+        close(socket)
+        XCTAssertNotNil(late.withLock { $0 })
+    }
+
+    func testAFailuresWordsSayWhichStepFailed() {
+        XCTAssertTrue(NativeMCPProxy.connectFailure(errno: 0, resolve: EAI_NONAME, privateFailure: false).hasPrefix("its name didn't resolve ("))
+        XCTAssertEqual(NativeMCPProxy.connectFailure(errno: ECONNREFUSED, resolve: 0, privateFailure: false), String(cString: strerror(ECONNREFUSED)))
+        let local = NativeMCPProxy.connectFailure(errno: EHOSTUNREACH, resolve: 0, privateFailure: true)
+        XCTAssertTrue(local.contains("Local Network permission: turn it on for Visor"), local)
+        let waited = NativeMCPProxy.connectFailure(errno: ETIMEDOUT, resolve: 0, privateFailure: true)
+        XCTAssertTrue(waited.contains("if this computer reaches it otherwise, check the Local Network permission"), waited)
+    }
+
     func testACallWithTheSessionsTokenGoesOnWithTheSecretHeaders() throws {
         let endpoint = try XCTUnwrap(FakeEndpoint())
         defer { endpoint.stop() }

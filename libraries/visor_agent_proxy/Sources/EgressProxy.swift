@@ -180,10 +180,11 @@ public final class EgressProxy: Sendable {
         privateFailure ? "unreachable: \(localNetworkHint)" : "unreachable"
     }
 
-    /// The Local Network permission, said plainly: agent-proxy is Shireworks
-    /// (its bundle id), so the app's permission is the one it needs.
-    public static let localNetworkHint = "Local Network permission: grant Shireworks it once "
-        + "(System Settings › Privacy & Security › Local Network), for agent-proxy's egress to the LAN egressAllow lists"
+    /// The Local Network permission, said plainly: agent-proxy is Visor
+    /// itself (`Visor --agent-proxy`, its bundle id), so the app's
+    /// permission is the one it needs.
+    public static let localNetworkHint = "Local Network permission: turn it on for Visor "
+        + "(System Settings › Privacy & Security › Local Network), for agent-proxy to reach this computer's networks and its tailnet"
 
     /// A `CONNECT`'s target: `host:port`, or `[v6]:port`.
     static func destination(_ target: String) -> Destination? {
