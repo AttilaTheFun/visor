@@ -24,6 +24,7 @@ private struct Run {
     private let config: URL
     private let fake: String
     private let fixture: String
+    private let signedOutFixture: String
     private static let streamJSON = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
 
     init() throws {
@@ -34,6 +35,7 @@ private struct Run {
         let runfiles = try #require(environment["TEST_SRCDIR"], "run under bazel test")
         fake = runfiles + "/" + (try #require(environment["FAKE_CLAUDE"]))
         fixture = runfiles + "/" + (try #require(environment["RECORDING"]))
+        signedOutFixture = runfiles + "/" + (try #require(environment["SIGNED_OUT_RECORDING"]))
     }
 
     deinit { try? FileManager.default.removeItem(at: root) }
@@ -111,6 +113,49 @@ private struct Run {
         let resumed = try run(Self.streamJSON + ["--resume", session], in: folder, prompts: ["three"])
         #expect(resumed.session == session)
         #expect(resumed.result == "Replied to turn 3: three", "the turn after the file's two")
+    }
+
+    /// `auth login` as Claude Code says it, with a code from stdin.
+    private func login(code: String) throws -> (said: String, status: Int32) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: fake)
+        process.arguments = ["auth", "login"]
+        var environment = ProcessInfo.processInfo.environment
+        environment["CLAUDE_CONFIG_DIR"] = config.path
+        process.environment = environment
+        let input = Pipe()
+        let output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        try process.run()
+        input.fileHandleForWriting.write(Data((code + "\n").utf8))
+        try input.fileHandleForWriting.close()
+        let said = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (String(decoding: said, as: UTF8.self), process.terminationStatus)
+    }
+
+    /// Signed out, its turns are the signed-out recording's; `auth login`
+    /// without a code leaves it so, and with one signs it in, its turns
+    /// the recording's from then on.
+    @Test func signedOutUntilAuthLoginTakesACode() throws {
+        let folder = root.appendingPathComponent("signed-out")
+        let signedOut = ["FAKE_CLAUDE_SIGNED_OUT_RECORDING": signedOutFixture]
+        let before = try run(Self.streamJSON, in: folder, prompts: ["hi"], extra: signedOut)
+        #expect(before.result == "Not logged in · Please run /login")
+        #expect(before.lines.last?["is_error"] as? Bool == true)
+        #expect(before.lines.contains { $0["error"] as? String == "authentication_failed" })
+
+        let none = try login(code: "")
+        #expect(none.status == 1)
+        #expect(none.said.contains("https://claude.ai/oauth/authorize?fake-claude=1\n"), "the page, a line of its own: \(none.said)")
+        #expect(try run(Self.streamJSON, in: folder, prompts: ["hi"], extra: signedOut).result == "Not logged in · Please run /login")
+
+        let signed = try login(code: "fake-code#state")
+        #expect(signed.status == 0, "\(signed.said)")
+        #expect(signed.said.contains("Paste code here if prompted > "))
+        let after = try run(Self.streamJSON, in: folder, prompts: ["hi"], extra: signedOut)
+        #expect(after.result == "Replied to turn 1: hi", "signed in: the recording's turn")
     }
 
     @Test func aConversationNotWhereClaudeCodeLooksIsNotFound() throws {

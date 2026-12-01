@@ -25,6 +25,8 @@ exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
 # tool calls) with every tool shown for at least its hold; and a server
 # restarted under a running tool (fixtures/long_tool.jsonl). In a process
 # of its own: it sets PATH and CLAUDE_CONFIG_DIR for the agents it starts.
+# And Claude signed out (SignInEndToEndTests.swift, fixtures/signed_out.jsonl):
+# the same failure on both paths, and `/login` signing the wrapper in.
 swift_test(
     name = "visor_e2e_tests",
     srcs = glob(["*.swift"]),
@@ -33,6 +35,7 @@ swift_test(
         "fixtures/agent_simulator_turns.jsonl",
         "fixtures/codex_turn.json",
         "fixtures/long_tool.jsonl",
+        "fixtures/signed_out.jsonl",
         "fixtures/thinking_text_tool.jsonl",
         "fixtures/thinking_tool_image.jsonl",
         "//tests/fake_claude:fake-claude",
@@ -48,6 +51,7 @@ swift_test(
         "LONG_TOOL_RECORDING": "$(rlocationpath fixtures/long_tool.jsonl)",
         "PICTURE_RECORDING": "$(rlocationpath fixtures/thinking_tool_image.jsonl)",
         "RECORDING": "$(rlocationpath fixtures/thinking_text_tool.jsonl)",
+        "SIGNED_OUT_RECORDING": "$(rlocationpath fixtures/signed_out.jsonl)",
     },
     module_name = "VisorEndToEndTests",
     # The server's, the driver's and the agents' `package` members.
