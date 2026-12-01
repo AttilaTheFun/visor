@@ -1320,8 +1320,13 @@ container agents.
   checks the turn states (thinking, responding, the tool, idle) and the
   reply's row, in a session folder with a space. A second starts a server
   on a data folder as 0.73 left it (sessions.json, no server.sqlite): its
-  sessions are imported and listed, and one resumes its conversation. About ten seconds once
-  built. tests/fake_claude/README.md has the recording format, and how to
+  sessions are imported and listed, and one resumes its conversation. Turn
+  states end to end (TurnStateEndToEndTests): a turn under the wrapper
+  tells the same states as on the host, each as long; Agent Simulator's
+  turns (a turn Claude begins itself, 22 tool calls, some ending at once)
+  show every tool for at least its hold on both paths; and a server
+  restarted under a running tool shows it running again, then idle. About
+  a minute and a half once built. tests/fake_claude/README.md has the recording format, and how to
   record a real run into a fixture.
 - Test the client's screens, on Linux: `bazel test --config=headless
   //tests/feature_map_tests/...` — FEATURE_MAP.md walked through Isomer's

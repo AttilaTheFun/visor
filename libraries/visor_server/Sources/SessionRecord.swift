@@ -83,6 +83,10 @@ public final class SessionRecord {
     /// The turn's state as subscribers and the list were last told it
     /// (VisorServer+Turn); `info.turn` carries it to the list.
     var toldTurn = TurnState.idle
+    /// Its turn states as they are told, a tool call's held for a beat
+    /// (TurnPacer), and what tells those that wait once it is over.
+    var turnPacer = TurnPacer()
+    var turnPacing: Task<Void, Never>?
 
     public internal(set) var activity: String?
     public internal(set) var error: String?

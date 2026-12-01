@@ -11,10 +11,12 @@
 // HandingBackProcess), which moveBack asks of it.
 
 import AgentProtocol
+import ClaudeTranscript
 import Foundation
 import VisorAgent
 import VisorProtocol
 import VisorServer
+import VisorSystem
 
 @MainActor
 final class DrivenProcess: HandingBackProcess {
@@ -34,6 +36,13 @@ final class DrivenProcess: HandingBackProcess {
     private var held: [AgentProtocol_V1_DriverMessage] = []
     /// What the wrapper last said it was doing: each change told once.
     private var last = AgentProtocol_V1_EphemeralState()
+    /// The tool calls told as running, by id: the line each was told with
+    /// (a task list's, its list's tasks).
+    private var toldTools: [String: String] = [:]
+    /// Claude's calls' names and inputs, by id, from the rows of the turn
+    /// under way (the row of a call comes before the state that labels it):
+    /// what a call's line is made from, as the host path makes it.
+    private var inputs: [String: (name: String, input: [String: Any])] = [:]
     /// The permission prompts shown and not yet answered, by id: what each
     /// asked (an AskUserQuestion's input takes its answers).
     private var asking: [String: AgentProtocol_V1_ApprovalRequest] = [:]
@@ -48,6 +57,13 @@ final class DrivenProcess: HandingBackProcess {
     /// Whether it was asked to hand its session back: its agent's end is
     /// then the hand-back's, not a failure.
     private(set) var handingBack = false
+    /// The harness its wrapper runs ("claude", "codex"), as its hello said
+    /// (WrapperHello's spec): Claude's calls' lines are made here, as the
+    /// host's are (ClaudeToolLine); another's are its wrapper's.
+    var harness = ""
+    /// Its rows, made as the host path makes them from the harness's file
+    /// (DrivenRows), and the pictures coming up for them.
+    private var made = DrivenRows()
 
     init() {
         (events, continuation) = AsyncStream.makeStream()
@@ -98,10 +114,18 @@ final class DrivenProcess: HandingBackProcess {
         down = nil
         for prompt in asking.keys.sorted() { continuation.yield(.withdrawn(prompt)) }
         asking = [:]
-        if last.busy {
-            last.busy = false
-            continuation.yield(.busy(false))
-        }
+        if last.busy { continuation.yield(.busy(false)) }
+        // Its turn ended with it (the session's turn cleared): what the
+        // next connection says it is doing is told whole, its tools, its
+        // thinking and its words, not only what changed since. What it
+        // said of its model and context stands.
+        var kept = AgentProtocol_V1_EphemeralState()
+        kept.model = last.model
+        kept.contextUsed = last.contextUsed
+        kept.contextLimit = last.contextLimit
+        kept.contextCompacted = last.contextCompacted
+        last = kept
+        toldTools = [:]
     }
 
     /// The person's answer to a prompt the wrapper asked: down to it (or
@@ -119,7 +143,14 @@ final class DrivenProcess: HandingBackProcess {
     func take(_ message: AgentProtocol_V1_WrapperMessage) {
         switch message.message {
         case .entries(let rows):
-            continuation.yield(.rows(rows.entries.map(Self.row)))
+            for row in rows.entries where row.hasToolUse && !row.toolUse.id.isEmpty {
+                let input = (try? JSONSerialization.jsonObject(with: Data(row.toolUse.inputJson.utf8))) as? [String: Any]
+                inputs[row.toolUse.id] = (row.toolUse.name, input ?? [:])
+            }
+            let made = self.made.rows(for: rows.entries, harness: harness)
+            if !made.isEmpty { continuation.yield(.rows(made)) }
+        case .image(let part):
+            self.made.take(part)
         case .state(let state):
             tell(state)
         case .ended(let why):
@@ -131,7 +162,9 @@ final class DrivenProcess: HandingBackProcess {
         case .approvalWithdrawn(let id):
             guard asking.removeValue(forKey: id) != nil else { return }
             continuation.yield(.withdrawn(id))
-        case .hello, .sessionID, .mcp, .none:
+        case .hello(let hello):
+            harness = hello.spec.harness
+        case .sessionID, .mcp, .none:
             // The MCP requests are the connection's (DrivenMCP).
             break
         }
@@ -163,14 +196,20 @@ final class DrivenProcess: HandingBackProcess {
         // Its end is a thinking block's, a tool's call or the turn's,
         // each told of its own.
         if state.responding, !last.responding { continuation.yield(.delta(message: "", text: "")) }
-        let had = Dictionary(last.tools.map { ($0.id, $0.label) }, uniquingKeysWith: { $1 })
-        for tool in state.tools where had[tool.id] != tool.label {
+        for tool in state.tools {
             // A new call, or one whose label came with its whole message
             // (begun by its name alone): the same call, its line changed.
-            continuation.yield(.toolStarted(id: tool.id, name: tool.name, label: tool.label, tasks: nil))
+            guard let (line, tasks) = shown(tool) else { continue }
+            let told = line + (tasks.map { "\n" + $0.map { "\($0.state.rawValue) \($0.title)" }.joined(separator: "\n") } ?? "")
+            guard toldTools[tool.id] != told else { continue }
+            toldTools[tool.id] = told
+            continuation.yield(.toolStarted(id: tool.id, name: tool.name, label: line, tasks: tasks))
         }
         let has = Set(state.tools.map(\.id))
-        for tool in last.tools where !has.contains(tool.id) { continuation.yield(.toolFinished(id: tool.id)) }
+        for id in toldTools.keys.sorted() where !has.contains(id) {
+            toldTools[id] = nil
+            continuation.yield(.toolFinished(id: id))
+        }
         if state.activity != last.activity { continuation.yield(.activity(state.activity.isEmpty ? nil : state.activity)) }
         if !state.model.isEmpty, state.model != last.model { continuation.yield(.model(state.model)) }
         // A compaction whose size after Claude didn't give
@@ -191,7 +230,24 @@ final class DrivenProcess: HandingBackProcess {
             continuation.yield(.busy(state.busy))
             if state.busy { continuation.yield(.turnBegan) }
         }
+        if !state.busy { inputs = [:] }
         last = state
+    }
+
+    /// A running call's line, as the host path shows it: for Claude, by
+    /// its name until its input comes with its row, then its label from
+    /// that (ClaudeToolLine); a task list's call (TodoWrite) as its list,
+    /// once its input has come, and nothing before. Another harness's, its
+    /// wrapper's label.
+    private func shown(_ tool: AgentProtocol_V1_ToolCall) -> (line: String, tasks: [TaskItem]?)? {
+        guard harness == "claude" || harness == "echo" || harness.isEmpty else { return (tool.label, nil) }
+        let input = inputs[tool.id]?.input
+        if ClaudeToolLine.writesTasks(tool.name) {
+            guard let input, let tasks = ClaudeToolLine.tasks(name: tool.name, input: input) else { return nil }
+            return (ClaudeToolLine.label(name: tool.name, input: input), tasks)
+        }
+        guard let input else { return (ClaudeToolLine.begun(name: tool.name), nil) }
+        return (ClaudeToolLine.label(name: tool.name, input: input), nil)
     }
 
     /// Whether the driver logs what each wrapper sends, by kind alone
@@ -212,12 +268,15 @@ final class DrivenProcess: HandingBackProcess {
         case .approval: return "approval"
         case .approvalWithdrawn: return "approval withdrawn"
         case .mcp: return "mcp"
+        case .image(let part): return "image (\(part.data.count) bytes)"
         case .none: return "nothing"
         }
     }
 
-    /// A row as the wire has it, as Visor's.
-    static func row(_ entry: AgentProtocol_V1_TranscriptEntry) -> TranscriptEntry {
+    /// A row as the wire has it, as Visor's, from a wrapper that says no
+    /// more of it (older than agent_protocol 0.10.0; DrivenRows takes the
+    /// rest).
+    nonisolated static func row(_ entry: AgentProtocol_V1_TranscriptEntry) -> TranscriptEntry {
         let role: TranscriptEntry.Role = switch entry.role {
         case .user: .user
         case .tool: .tool

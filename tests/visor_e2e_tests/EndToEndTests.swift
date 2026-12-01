@@ -22,8 +22,15 @@
 // the host path, then under the real agent-wrapper dialling the driver
 // (the session driven, still this computer's), through a restart of the
 // server that its wrapper survives and is taken back from, Stop Agent, and
-// on the host path again. And a native Codex session under the wrapper,
+// on the host path again. A session's effort as Claude's `--effort` on
+// both paths, and a change of it restarting the agent with the new one.
+// And a native Codex session under the wrapper,
 // fake-codex (//tests/fake_codex) as its `codex`.
+//
+// And a turn's detail both ways: a native Claude session on the host path
+// and another under the wrapper, fake-claude playing the same turn (it
+// thinks, reads a picture, runs Bash and replies): their rows the same,
+// the picture's included (agent_protocol 0.10.0's TranscriptEntry detail).
 //
 // And paging back in a driven session: a native session with a long
 // conversation in Claude's file (60 turns) dials in under the wrapper,
@@ -47,16 +54,16 @@ import VisorProtocol
 import Testing
 
 @Suite(.serialized) @MainActor final class EndToEndTests {
-    private let root: URL
-    private let port = Int(EndToEndTests.freePort())
-    private var server: VisorServer!
-    private var listening: VisorDriver.Listening!
-    private var client: E2EClient!
-    private var runner: E2ERunner?
-    private let fakeLog: URL
-    private let key = "visor-e2e-app-key"
+    let root: URL
+    let port = Int(EndToEndTests.freePort())
+    var server: VisorServer!
+    var listening: VisorDriver.Listening!
+    var client: E2EClient!
+    var runner: E2ERunner?
+    let fakeLog: URL
+    let key = "visor-e2e-app-key"
     /// The server's data folder.
-    private var store: URL { root.appendingPathComponent("store", isDirectory: true) }
+    var store: URL { root.appendingPathComponent("store", isDirectory: true) }
 
     init() async throws {
         // Under /tmp, so that the folders' names are only the test's own:
@@ -88,7 +95,7 @@ import Testing
     /// The server started over the data folder as it stands (a restart's,
     /// the second time), its driver on `port`, and its client logged in at
     /// the socket file.
-    private func start() async throws {
+    func start() async throws {
         let socket = root.appendingPathComponent("server.sock").path
         server = VisorServer(port: Self.freePort())
         server.sessionFolders = SessionFolders(sessions: root.appendingPathComponent("Application Support/Visor/Sessions").path)
@@ -114,7 +121,7 @@ import Testing
     /// on it, and another made in its place from the store. Its driver's
     /// port is let go only once the old listener has shut down (stop
     /// cancels it), so the new one waits for it rather than fail to bind.
-    private func restartServer() async throws {
+    func restartServer() async throws {
         await server.leaveAgents()
         client.close()
         listening.stop()
@@ -137,7 +144,7 @@ import Testing
 
     /// A data dependency's path, from the variable its BUILD names it in
     /// (its runfiles location).
-    private static func runfile(_ variable: String) throws -> String {
+    static func runfile(_ variable: String) throws -> String {
         let environment = ProcessInfo.processInfo.environment
         guard let location = environment[variable], let runfiles = environment["TEST_SRCDIR"] else {
             throw E2EFailure("\(variable) or TEST_SRCDIR isn't set: run this under bazel test")
@@ -145,11 +152,11 @@ import Testing
         return runfiles + "/" + location
     }
 
-    private static func freePort() -> UInt16 { FreePort.loopback() }
+    static func freePort() -> UInt16 { FreePort.loopback() }
 
     /// What the run said, for a failure's message: the fake's log and the
     /// wrappers' (a runner's, and the native sessions').
-    private var said: String {
+    var said: String {
         let fake = (try? String(contentsOf: fakeLog, encoding: .utf8)) ?? ""
         let folder = store.appendingPathComponent("wrappers", isDirectory: true)
         let native = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted().map { name in
@@ -159,7 +166,7 @@ import Testing
     }
 
     /// `value` once it is there, within `seconds`.
-    private func eventually<T>(_ seconds: Double = 20, _ value: () -> T?) async -> T? {
+    func eventually<T>(_ seconds: Double = 20, _ value: () -> T?) async -> T? {
         let until = Date().addingTimeInterval(seconds)
         while Date() < until {
             if let found = value() { return found }
@@ -170,7 +177,7 @@ import Testing
 
     /// Sends `text` to `session` and waits for its reply, as turn `turn` of
     /// its conversation: the turn states the client was told meanwhile.
-    private func turn(_ session: String, says text: String, turn: Int) async throws -> [String] {
+    func turn(_ session: String, says text: String, turn: Int) async throws -> [String] {
         let before = client.turns[session]?.count ?? 0
         client.send(.send(session: session, text: text))
         let reply = "Replied to turn \(turn): \(text)"
@@ -186,7 +193,7 @@ import Testing
 
     /// Whether `seen` has thinking, then responding, then the tool waited
     /// on, then idle, in that order (with other states between).
-    private func wentThroughItsStates(_ seen: [String]) -> Bool {
+    func wentThroughItsStates(_ seen: [String]) -> Bool {
         let wanted: [(String) -> Bool] = [{ $0 == "thinking" }, { $0 == "responding" }, { $0.hasPrefix("waiting tool:Bash") }, { $0 == "idle" }]
         var next = 0
         for state in seen where next < wanted.count && wanted[next](state) { next += 1 }
@@ -247,7 +254,7 @@ import Testing
 
     /// The session's wrapper under this server, once its stream is live:
     /// its agent's id and process id.
-    private func dialledIn(_ session: String, seconds: Double = 30) async -> (agent: String, pid: Int32)? {
+    func dialledIn(_ session: String, seconds: Double = 30) async -> (agent: String, pid: Int32)? {
         await eventually(seconds) { () -> (String, Int32)? in
             guard let record = server.session(session), server.isDialIn(record), record.info.agentState == .running,
                   (record.process as? DrivenProcess)?.isAttached == true, let move = record.move,
@@ -257,7 +264,7 @@ import Testing
     }
 
     /// Whether `pid` has gone (reaped by the server's watch, or never ours).
-    private func gone(_ pid: Int32, within seconds: Double = 20) async -> Bool {
+    func gone(_ pid: Int32, within seconds: Double = 20) async -> Bool {
         await eventually(seconds) { kill(pid, 0) != 0 ? true : nil } == true
     }
 
@@ -325,6 +332,62 @@ import Testing
         let fifth = try await turn(session, says: "home again", turn: 5)
         #expect(wentThroughItsStates(fifth), "on the host path again: \(fifth)")
         #expect(record.process.processID != nil, "the server's own child again")
+    }
+
+    /// The effort each fake-claude was started with (`--effort`, or
+    /// "none"), in the order they started: its log's first line of each.
+    private var claudeEfforts: [String] {
+        let log = (try? String(contentsOf: fakeLog, encoding: .utf8)) ?? ""
+        return log.split(separator: "\n").compactMap { line in line.range(of: ", effort ").map { String(line[$0.upperBound...]) } }
+    }
+
+    /// A session's effort reaches Claude as `--effort`, and a change of it
+    /// restarts the agent with the new one, on both paths:
+    /// 1. on the host path (ClaudeProcess), set before a turn: the turn's
+    ///    claude starts with it;
+    /// 2. under the real agent-wrapper (AGENT_JOB's `effort`, which its
+    ///    Claude launch passes on: agent_protocol#23), from the session;
+    /// 3. changed between turns, under the wrapper: a new wrapper, its
+    ///    claude with the new effort, carrying the conversation on.
+    @Test func aSessionsEffortReachesClaudeOnBothPathsAndAChangeRestartsIt() async throws {
+        setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
+        defer { unsetenv("VISOR_AGENT_WRAPPER") }
+        try await start()
+        server.settings.nativeAgentsDialIn = false
+        let session = UUID().uuidString.lowercased()
+        client.send(.start(id: session, agent: .claude, cwd: "~", title: "Effort", skipPermissions: true))
+        let record = try #require(await eventually { server.session(session) }, "the session started")
+        client.send(.subscribe(session: session))
+
+        // 1. The host path.
+        client.send(.settings(session: session, model: nil, effort: "high"))
+        let set = await eventually { record.info.effort == "high" ? true : nil }
+        try #require(set == true, "the session's effort set")
+        _ = try await turn(session, says: "on the host", turn: 1)
+        #expect(!record.driven)
+        #expect(claudeEfforts.last == "high", "the host's claude started with --effort high: \(claudeEfforts)\n\(said)")
+
+        // 2. Under the wrapper.
+        server.settings.nativeAgentsDialIn = true
+        server.restartAgent(record)
+        let wrapper = try #require(await dialledIn(session), "the wrapper started and dialled the driver\n\(said)")
+        _ = try await turn(session, says: "under the wrapper", turn: 2)
+        #expect(record.move?.effort == "high", "AGENT_JOB's effort, from the session")
+        #expect(claudeEfforts.last == "high", "the wrapper's claude started with --effort high: \(claudeEfforts)\n\(said)")
+
+        // 3. Changed between turns: the agent restarted with it.
+        let before = claudeEfforts.count
+        client.send(.settings(session: session, model: nil, effort: "max"))
+        let restarted = await eventually { record.move.map { $0.agent != wrapper.agent } == true ? true : nil }
+        try #require(restarted == true, "a new wrapper's agent for the new effort\n\(said)")
+        let next = try #require(await dialledIn(session), "the new wrapper dialled the driver\n\(said)")
+        #expect(next.pid != wrapper.pid)
+        _ = try await turn(session, says: "with more effort", turn: 3)
+        #expect(record.move?.effort == "max")
+        #expect(claudeEfforts.count > before && claudeEfforts.last == "max",
+                "the new wrapper's claude started with --effort max: \(claudeEfforts)\n\(said)")
+        #expect(await gone(wrapper.pid), "the wrapper before ended")
+        server.stopAgent(record)
     }
 
     /// A native Codex session under the real agent-wrapper (its codex
@@ -442,6 +505,65 @@ import Testing
 
         server.stopAgent(record)
         #expect(await gone(wrapper.pid), "Stop Agent ended the wrapper")
+    }
+
+    /// The rows of `session`'s turn, once its reply has come and its
+    /// picture is among them, user rows aside (theirs are by the message's
+    /// id on one path and the file's line on the other), turn numbers as
+    /// "N".
+    private func detailRows(_ session: String, says text: String) async throws -> [TranscriptEntry] {
+        client.send(.send(session: session, text: text))
+        let rows = await eventually(30) { () -> [TranscriptEntry]? in
+            guard let record = server.session(session), !record.info.busy,
+                  record.entries.contains(where: { $0.text.contains("The picture is red.") }),
+                  record.entries.contains(where: { !$0.images.isEmpty }) else { return nil }
+            return record.entries.filter { $0.role != .user }
+        }
+        return try #require(rows, "the turn's rows, its picture's among them\n\(said)")
+    }
+
+    /// The same turn on the host path and under the wrapper: thinking,
+    /// words, a Read whose result carries a picture, Bash, a reply. The
+    /// rows are the same, ids too (Claude's message ids, and each result
+    /// by its line's uuid), and the picture is one file, measured.
+    @Test func aTurnsDetailIsTheSameOnTheHostPathAndUnderTheWrapper() async throws {
+        setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
+        setenv("FAKE_CLAUDE_RECORDING", try Self.runfile("PICTURE_RECORDING"), 1)
+        defer {
+            unsetenv("VISOR_AGENT_WRAPPER")
+            setenv("FAKE_CLAUDE_RECORDING", (try? Self.runfile("RECORDING")) ?? "", 1)
+        }
+        try await start()
+
+        server.settings.nativeAgentsDialIn = false
+        let hosted = UUID().uuidString.lowercased()
+        client.send(.start(id: hosted, agent: .claude, cwd: "~", title: "Detail on the host", skipPermissions: true))
+        let hostRecord = try #require(await eventually { server.session(hosted) }, "the host session started")
+        client.send(.subscribe(session: hosted))
+        let host = try await detailRows(hosted, says: "show me")
+        #expect(!hostRecord.driven, "the server's own child")
+
+        server.settings.nativeAgentsDialIn = true
+        let wrapped = UUID().uuidString.lowercased()
+        client.send(.start(id: wrapped, agent: .claude, cwd: "~", title: "Detail under the wrapper", skipPermissions: true))
+        _ = try #require(await eventually { server.session(wrapped) }, "the wrapped session started")
+        client.send(.subscribe(session: wrapped))
+        let driven = try await detailRows(wrapped, says: "show me")
+        #expect(server.session(wrapped)?.driven == true, "driven: under the wrapper")
+        print("visor-e2e: host rows \(host)\nvisor-e2e: wrapper rows \(driven)")
+
+        #expect(driven == host, "the same rows both ways\n\(said)")
+        #expect(host.map(\.id) == ["msg_p1_a", "tool-file-pu1-1", "msg_p1_b", "tool-file-pu2-1", "msg_p1_c"])
+        #expect(host.first?.text == "Let me look at the picture.")
+        #expect(host.first?.activities == ["Read: /shots/red.png"])
+        let picture = try #require(host.first { !$0.images.isEmpty })
+        #expect(picture.text == "A picture, 3 by 2.")
+        #expect(picture.toolName == "tool_result")
+        #expect(picture.images.count == 1 && picture.images.first?.hasSuffix("/red.png") == true, "kept under the file's name: \(picture.images)")
+        #expect(picture.imageSizes == [ImageSize(width: 3, height: 2)], "measured: \(picture.imageSizes)")
+        #expect(host.contains { $0.activities == ["Bash: ls | wc -l"] })
+
+        if let record = server.session(wrapped) { server.stopAgent(record) }
     }
 
     /// A data folder of 0.73: sessions.json (a live session, an archived

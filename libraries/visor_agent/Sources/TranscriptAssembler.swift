@@ -10,6 +10,8 @@ import VisorProtocol
 import VisorSystem
 
 package struct TranscriptAssembler {
+    package init() {}
+
     /// The assistant message being assembled, as ordered segments.
     private var assembling: (id: String, segments: [(text: String, activities: [String])])?
     /// The goal set and not yet met: Claude Code records a goal twice as
@@ -26,7 +28,7 @@ package struct TranscriptAssembler {
 
     /// The rows a record adds or changes. An assistant record returns every
     /// row of its message (the same ids as before, updated in place).
-    mutating func rows(for record: ClaudeRecord) -> [TranscriptEntry] {
+    package mutating func rows(for record: ClaudeRecord) -> [TranscriptEntry] {
         // A card held back goes in after the command that set it, or
         // before anything else that comes first.
         if let card = pendingGoal {
@@ -147,7 +149,7 @@ package struct TranscriptAssembler {
     /// A user's words and the files attached to them, from the text the
     /// agent was given: the words, then "Attached image:" (or images,
     /// file, files) and a "- path" line for each.
-    static func attachments(in text: String) -> (text: String, paths: [String]) {
+    package static func attachments(in text: String) -> (text: String, paths: [String]) {
         for heading in ["Attached images:", "Attached image:", "Attached files:", "Attached file:"] {
             let marker: String
             if text.hasPrefix(heading + "\n") {

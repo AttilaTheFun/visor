@@ -398,6 +398,9 @@ public final class VisorServer {
     /// the wrapper's stream, waiting for it to dial again). None where no
     /// driver runs: such a session's agent runs here instead.
     package var drivenProcess: (@MainActor (SessionInfo) -> AgentProcess)?
+    /// How long a tool call's turn state is shown at least (TurnPacer):
+    /// none, for a test that follows each change as it is told.
+    package var toolHeld: Duration = TurnPacer.toolHeld
     /// Where jobs for runners go (`POST /api/jobs`): VisorDriver's
     /// dispatcher. None where no dispatcher runs.
     package var jobs: (any AgentJobQueue)?
