@@ -306,6 +306,10 @@ import Testing
         // 3. Its next start is under agent-wrapper.
         server.restartAgent(record)
         let wrapper = try #require(await dialledIn(session), "the wrapper started and dialled the driver\n\(said)")
+        // At the driver's socket file, not its port.
+        let socket = root.appendingPathComponent("driver.sock").path
+        #expect(server.nativeWrappers.driverURL == "unix://" + socket, "native wrappers given the socket file: \(server.nativeWrappers.driverURL ?? "none")")
+        #expect(said.contains("driver \(socket)"), "the wrapper dialled the socket file\n\(said)")
         #expect(record.info.placement == .host, "a dial-in session is this computer's")
         #expect(record.move?.wrapperPID == wrapper.pid, "its wrapper's pid kept with the session")
         let third = try await turn(session, says: "under the wrapper", turn: 3)
