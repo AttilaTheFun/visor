@@ -51,13 +51,26 @@ extension VisorServer {
         return id.isEmpty ? nil : id
     }
 
+    /// A Claude session's conversation in the Sessions container: its file
+    /// there (the container's Claude folder, as paging reads it), beside
+    /// which its subagents are kept. Nil for any other session.
+    func containerConversationFile(of record: SessionRecord) -> URL? {
+        guard isInContainer(record), record.info.agent == .claude else { return nil }
+        return pagingLog(of: record)?.url
+    }
+
     /// The session's subagents as its agent's files have them: each one
     /// running, and each seen running here, until the person closes it.
     func refreshSubagents(of record: SessionRecord) {
         record.subagentsRead = .now
-        guard record.pendingFork == nil, let id = localConversation(of: record),
-              let harness = harnesses.harness(for: record.info.agent) else { return }
-        var all = harness.subagents(id: id, cwd: record.info.cwd)
+        guard record.pendingFork == nil, let harness = harnesses.harness(for: record.info.agent) else { return }
+        var all: [SubagentInfo]
+        if let file = containerConversationFile(of: record) {
+            all = ClaudeHarness.subagents(of: file)
+        } else {
+            guard let id = localConversation(of: record) else { return }
+            all = harness.subagents(id: id, cwd: record.info.cwd)
+        }
         if harness.listsSubagentsInBackground { all = all.map { Self.asItsAgentHasIt($0, in: record) } }
         for agent in all where agent.running || agent.call.map(record.subagentCalls.contains) == true {
             record.watchedSubagents.insert(agent.id)
@@ -97,6 +110,7 @@ extension VisorServer {
 
     /// `GET /sessions/{id}/subagents/{agent}`: a subagent's conversation.
     func subagentTranscript(of record: SessionRecord, agent: String) -> [TranscriptEntry] {
+        if let file = containerConversationFile(of: record) { return ClaudeHarness.subagentTranscript(of: file, subagent: agent) }
         guard let id = localConversation(of: record), let harness = harnesses.harness(for: record.info.agent) else { return [] }
         return harness.subagentTranscript(id: id, cwd: record.info.cwd, subagent: agent)
     }
@@ -122,6 +136,12 @@ extension VisorServer {
     /// session that sent it off and in place of the subagent's row; with
     /// `text`, said to it at once.
     func continueSubagent(_ envelope: Envelope, of parent: SessionRecord, from client: ClientConnection?) {
+        // Its copy would be the container's, and a session of its own there
+        // is not made yet.
+        guard containerConversationFile(of: parent) == nil else {
+            client?.send(.error("A subagent of a session in the Sessions container can't be gone on with as a session of its own yet."))
+            return
+        }
         guard let from = localConversation(of: parent), let agent = envelope.subagent,
               let harness = harnesses.harness(for: parent.info.agent),
               let subagent = harness.subagents(id: from, cwd: parent.info.cwd).first(where: { $0.id == agent }) else {
