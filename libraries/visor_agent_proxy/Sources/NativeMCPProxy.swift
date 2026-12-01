@@ -453,7 +453,7 @@ public final class NativeMCPProxy: Sendable {
         let port = url.port ?? 80
         let connected = Self.connectUpstream(host, UInt16(port))
         guard let upstream = connected.socket else {
-            log("the MCP pass-through couldn't reach /mcp/\(name) at \(endpoint.url): \(connected.why)")
+            log?("the MCP pass-through couldn't reach /mcp/\(name) at \(endpoint.url): \(connected.why)")
             return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) doesn't answer: \(connected.why).")
         }
         defer { close(upstream) }
