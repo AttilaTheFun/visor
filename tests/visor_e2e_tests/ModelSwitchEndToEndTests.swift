@@ -60,7 +60,7 @@ extension EndToEndTests {
             codexSaid().split(separator: "\n").compactMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }
                 .filter { $0["method"] as? String == "turn/start" }.compactMap { $0["params"] as? [String: Any] }
         }
-        let idles = { (client.turns[session] ?? []).filter { $0 == "idle" }.count }
+        let idles = { (self.client.turns[session] ?? []).filter { $0 == "idle" }.count }
 
         client.send(.send(session: session, text: "first"))
         let wrapper = try #require(await dialledIn(session), "under the wrapper\n\(said)\nfake-codex:\n\(codexSaid())")
