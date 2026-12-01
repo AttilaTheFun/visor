@@ -505,7 +505,10 @@ public final class NativeMCPProxy: Sendable {
     static func connectFailure(errno code: Int32, resolve: Int32, privateFailure: Bool) -> String {
         if resolve != 0 { return "its name didn't resolve (\(String(cString: agent_proxy_resolve_error(resolve))))" }
         let said = String(cString: strerror(code))
-        return privateFailure ? "\(said), \(EgressProxy.localNetworkHint)" : said
+        guard privateFailure else { return said }
+        // Left unanswered may also be a computer that's away: said as what to check.
+        return code == ETIMEDOUT ? "\(said) (if this computer reaches it otherwise, check the \(EgressProxy.localNetworkHint))"
+            : "\(said), \(EgressProxy.localNetworkHint)"
     }
 
     /// A call answered by a server of this process's, waited for on this call's own thread (never a thread of Swift's

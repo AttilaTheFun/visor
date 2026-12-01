@@ -354,8 +354,8 @@ int agent_proxy_interface_addresses(char *out, size_t size) {
 }
 
 // Whether this thread's last connection failed reaching a private address
-// with EHOSTUNREACH or EPERM: on macOS, what a process without the Local
-// Network permission is told (agent_proxy_last_failure_private).
+// with EHOSTUNREACH, EPERM or ETIMEDOUT: on macOS, what a process without
+// the Local Network permission meets (agent_proxy_last_failure_private).
 static __thread int agent_proxy_private_failure = 0;
 
 int agent_proxy_last_failure_private(void) {
@@ -442,7 +442,10 @@ static int agent_proxy_connect_tcp_checked(const char *host, unsigned short port
         (void)fcntl(connection, F_SETFD, FD_CLOEXEC);
         if (agent_proxy_connect_within(connection, each->ai_addr, each->ai_addrlen) == 0) break;
         error = errno;
-        if ((error == EHOSTUNREACH || error == EPERM) && agent_proxy_is_private(each->ai_addr)) agent_proxy_private_failure = 1;
+        // Refused at once, or (as macOS does too, seen 1 Dec 2026) left
+        // waiting with no answer until the connect's limit.
+        if ((error == EHOSTUNREACH || error == EPERM || error == ETIMEDOUT) && agent_proxy_is_private(each->ai_addr))
+            agent_proxy_private_failure = 1;
         close(connection);
         connection = -1;
     }

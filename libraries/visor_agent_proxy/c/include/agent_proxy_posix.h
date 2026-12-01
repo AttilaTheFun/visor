@@ -57,8 +57,9 @@ int agent_proxy_connect_tcp_public(const char *host, unsigned short port);
 
 /// 1 when this thread's last connection (any of the above) failed reaching
 /// a private address (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7)
-/// with EHOSTUNREACH or EPERM: on macOS, a process without the Local
-/// Network permission (a launchd job can't answer its prompt). Else 0.
+/// with EHOSTUNREACH, EPERM or ETIMEDOUT (its connects left unanswered): on
+/// macOS, a process without the Local Network permission (a launchd job
+/// can't answer its prompt). Else 0.
 int agent_proxy_last_failure_private(void);
 
 /// getaddrinfo's status when this thread's last connection (any of the

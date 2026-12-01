@@ -100,6 +100,8 @@ final class NativeMCPProxyTests: XCTestCase {
         XCTAssertEqual(NativeMCPProxy.connectFailure(errno: ECONNREFUSED, resolve: 0, privateFailure: false), String(cString: strerror(ECONNREFUSED)))
         let local = NativeMCPProxy.connectFailure(errno: EHOSTUNREACH, resolve: 0, privateFailure: true)
         XCTAssertTrue(local.contains("Local Network permission: turn it on for Visor"), local)
+        let waited = NativeMCPProxy.connectFailure(errno: ETIMEDOUT, resolve: 0, privateFailure: true)
+        XCTAssertTrue(waited.contains("if this computer reaches it otherwise, check the Local Network permission"), waited)
     }
 
     func testACallWithTheSessionsTokenGoesOnWithTheSecretHeaders() throws {
