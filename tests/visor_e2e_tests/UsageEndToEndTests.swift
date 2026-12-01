@@ -2,8 +2,8 @@
 // end on both paths (fixtures/usage_turn.jsonl: a subscription's turn that
 // says its windows and, at its result, the running total and cost): under
 // agent-wrapper (agent_protocol 0.13.0's EphemeralState.spent, plan,
-// limits) the session's usage and the account's plan and limits are what
-// the host path gives.
+// limits, background) the session's usage, what it runs in the background,
+// and the account's plan and limits are what the host path gives.
 
 import Foundation
 @testable import VisorDriver
@@ -50,6 +50,13 @@ extension EndToEndTests {
         #expect(account?.limits.map(\.name) == ["5-hour", "Weekly"])
         #expect(account?.limits.first?.used == 0.17 && account?.limits.first?.resets == 1796010000)
         #expect(account?.plan == hostAccount?.plan && account?.limits == hostAccount?.limits, "the same as the host path said")
+
+        // What runs in the background (agent_protocol's
+        // EphemeralState.background): the command, listed the same.
+        let running = [StatusItem(id: "bg1", kind: .shell, label: "npm run watch", running: true)]
+        #expect(hostRecord.info.background == running, "the host path's: \(hostRecord.info.background)")
+        let listed = await eventually { record.info.background == running ? true : nil }
+        #expect(listed == true, "the wrapper's, the same: \(record.info.background)\n\(said)")
 
         // A second turn whose result says the same running total (the
         // fixture's is fixed): nothing more spent, counted once.

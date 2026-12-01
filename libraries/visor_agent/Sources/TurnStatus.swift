@@ -52,7 +52,7 @@ package struct TurnStatus: Equatable {
 
     /// A background task's kind, by the types Claude Code gives them
     /// (`local_bash`, `monitor`, `local_agent`, …).
-    static func kind(ofTask type: String) -> StatusItem.Kind {
+    package static func kind(ofTask type: String) -> StatusItem.Kind {
         let lowered = type.lowercased()
         if lowered.contains("bash") || lowered.contains("shell") { return .shell }
         if lowered.contains("monitor") { return .monitor }
