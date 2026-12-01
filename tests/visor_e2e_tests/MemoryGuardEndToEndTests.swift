@@ -1,5 +1,5 @@
 // The memory guard for a native session under agent-wrapper (agent_protocol
-// 0.15.0), end to end: its wrapper weighs its agent and what it runs, the
+// 0.14.0), end to end: its wrapper weighs its agent and what it runs, the
 // session is told how much they hold, as the host's agents' are; a new
 // limit goes down to the running wrapper (DriverMessage.memory_limit), and
 // past it the wrapper stops the process holding the most (here the agent
