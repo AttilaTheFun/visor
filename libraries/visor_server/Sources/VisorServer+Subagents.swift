@@ -51,8 +51,6 @@ extension VisorServer {
         return id.isEmpty ? nil : id
     }
 
-    /// The session's subagents as its agent's files have them: each one
-    /// running, and each seen running here, until the person closes it.
     /// A Claude session's conversation in the Sessions container: its file
     /// there (the container's Claude folder, as paging reads it), beside
     /// which its subagents are kept. Nil for any other session.
@@ -61,6 +59,8 @@ extension VisorServer {
         return pagingLog(of: record)?.url
     }
 
+    /// The session's subagents as its agent's files have them: each one
+    /// running, and each seen running here, until the person closes it.
     func refreshSubagents(of record: SessionRecord) {
         record.subagentsRead = .now
         guard record.pendingFork == nil, let harness = harnesses.harness(for: record.info.agent) else { return }
