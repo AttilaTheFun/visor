@@ -142,7 +142,8 @@ enum MacServer {
         let harness = UserDefaults.standard.string(forKey: "AgentJobHarness") ?? "claude"
         let set = UserDefaults.standard.string(forKey: "AgentProtocolContainerURL") ?? ""
         let containerURL = set.isEmpty ? VisorDriver.containerURL(port: port) : set
-        return VisorDriver.Listening(host: "127.0.0.1", port: port, url: agentProtocolURL, containerURL: containerURL, harness: harness)
+        return VisorDriver.Listening(host: "127.0.0.1", port: port, url: agentProtocolURL, containerURL: containerURL, harness: harness,
+                                     socket: VisorDriver.Listening.defaultSocket)
     }
 
     /// The driver's port on loopback (the Sessions container's driver link goes to it).

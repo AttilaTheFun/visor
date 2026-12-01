@@ -99,7 +99,9 @@ import Testing
         let socket = root.appendingPathComponent("server.sock").path
         server = VisorServer(port: Self.freePort())
         server.sessionFolders = SessionFolders(sessions: root.appendingPathComponent("Application Support/Visor/Sessions").path)
-        listening = VisorDriver.Listening(host: "127.0.0.1", port: port, url: "http://127.0.0.1:\(port)", harness: "claude")
+        // Native wrappers dial its socket file, as the app's do.
+        listening = VisorDriver.Listening(host: "127.0.0.1", port: port, url: "http://127.0.0.1:\(port)", harness: "claude",
+                                          socket: root.appendingPathComponent("driver.sock").path)
         listening.serve(server)
         server.appKey = key
         server.password = "e2e"

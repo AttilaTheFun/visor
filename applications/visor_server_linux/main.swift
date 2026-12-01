@@ -51,7 +51,7 @@ let agentProtocol = environment["VISOR_AGENT_PROTOCOL_PORT"].flatMap(Int.init).f
     let host = environment["VISOR_AGENT_PROTOCOL_HOST"] ?? "127.0.0.1"
     return VisorDriver.Listening(host: host, port: port, url: environment["VISOR_AGENT_PROTOCOL_URL"] ?? "http://\(host):\(port)",
                                  containerURL: environment["VISOR_AGENT_PROTOCOL_CONTAINER_URL"],
-                                 harness: environment["VISOR_JOB_HARNESS"] ?? "claude")
+                                 harness: environment["VISOR_JOB_HARNESS"] ?? "claude", socket: VisorDriver.Listening.defaultSocket)
 }
 // The driver's port open before the sessions are read (the wrappers and
 // runners of sessions moved to runners redial it), then the server served.
