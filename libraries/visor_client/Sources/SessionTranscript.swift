@@ -15,7 +15,9 @@ import VisorServices
 /// starts a frame over (`flush`): what the computer says back to a send
 /// waits until the thread has finished moving for it. Coming back to a
 /// thread that moved on, the pages it catches up on are told together
-/// once the last is in, and at most once a frame until then.
+/// once the last is in (at most once a frame only if it outlasts
+/// `catchUpPatience`), and told as history (`caughtUp`): the thread goes
+/// to its end once, rather than easing each page's rows in.
 ///
 /// Observed (Observation) through one counter, `tick`, advanced when views
 /// are told: every property a view reads touches it, and the state itself
@@ -44,10 +46,31 @@ public final class SessionTranscript {
     @ObservationIgnored private var frameEnds: Task<Void, Never>?
     /// A catch-up is under way (a client that was away is brought up a
     /// page at a time, each page a request of its own): its pages are not
-    /// told as they come, which steps the thread through what it missed,
-    /// but at most once a frame, and the whole of it the moment its last
-    /// page is in.
+    /// told as they come, which stepped the thread through what it
+    /// missed, a jump to its end each time, but the whole of it the moment
+    /// its last page is in; at most once a frame only once it has gone on
+    /// for longer than `catchUpPatience`.
     @ObservationIgnored private var catchingUp = false
+    /// When the catch-up under way began.
+    @ObservationIgnored private var catchUpBegan: ContinuousClock.Instant?
+    /// How long a catch-up is told as one (nanoseconds): a link so slow
+    /// that its pages take longer is told what is in so far once a frame
+    /// after that, rather than nothing.
+    public static var catchUpPatience: UInt64 = 4_000_000_000
+    /// The app came back from the background, at this moment, and the
+    /// rows held have not been brought up to date since: what the next
+    /// sync brings is history caught up on, not a reply.
+    @ObservationIgnored private var cameBack: ContinuousClock.Instant?
+    /// How long after coming back an answer still counts as the catch-up:
+    /// a sync held open until the agent next writes is a reply.
+    static let comebackWindow: Duration = .seconds(10)
+    /// Rows changed since views were last told are history caught up on.
+    @ObservationIgnored private var historyComing = false
+    /// The rows views were last told of are history the client caught up
+    /// on (back from the background, or a catch-up in pages), not a reply:
+    /// the thread goes to its end once, rather than easing them in.
+    @ObservationIgnored private var _caughtUp = false
+    public var caughtUp: Bool { _ = tick; return _caughtUp }
     /// When views were last told (read by tests: what a catch-up's end
     /// does depends on it).
     @ObservationIgnored private(set) var lastTold: ContinuousClock.Instant?
@@ -65,6 +88,8 @@ public final class SessionTranscript {
 
     private func announce() {
         dirty = false
+        _caughtUp = historyComing
+        historyComing = false
         announced += 1
         lastTold = .now
         tick &+= 1
@@ -79,12 +104,33 @@ public final class SessionTranscript {
         startFrame()
     }
 
+    /// The catch-up under way has gone on longer than `catchUpPatience`.
+    private var catchUpOutlastedPatience: Bool {
+        guard let catchUpBegan else { return false }
+        return ContinuousClock.now - catchUpBegan >= .nanoseconds(Int64(Self.catchUpPatience))
+    }
+
+    /// The app is back from the background: what the next sync brings,
+    /// soon, is history caught up on.
+    public func expectCatchUp() {
+        cameBack = .now
+    }
+
+    /// A sync answered with nothing new: the rows held are up to date, and
+    /// what comes next is not a catch-up.
+    func upToDate() {
+        cameBack = nil
+    }
+
     private func startFrame() {
         framing = true
         frameEnds?.cancel()
         frameEnds = Task { [weak self] in
             try? await Task.sleep(nanoseconds: SessionTranscript.frame)
             guard !Task.isCancelled, let self else { return }
+            // A catch-up within its patience is told when its last page
+            // is in; the frame goes on until then.
+            if self.dirty, self.catchingUp, !self.catchUpOutlastedPatience { return self.startFrame() }
             if self.dirty { self.announce(); self.startFrame() } else { self.framing = false }
         }
     }
@@ -403,6 +449,16 @@ public final class SessionTranscript {
         // catch-up (`catchingUp`).
         let wasCatchingUp = catchingUp
         catchingUp = envelope.later == true && !rows.isEmpty
+        if catchingUp, !wasCatchingUp { catchUpBegan = .now }
+        if !catchingUp { catchUpBegan = nil }
+        // History caught up on: a catch-up's pages, or the first answer
+        // after coming back from the background.
+        let back = cameBack.map { ContinuousClock.now - $0 < Self.comebackWindow } ?? false
+        cameBack = nil
+        // Set before the rows are: a change told at once is told as such.
+        if !first, back || catchingUp || wasCatchingUp, !rows.isEmpty || !(envelope.removed ?? []).isEmpty {
+            historyComing = true
+        }
         let write: CacheWrite
         // The rows replaced by the answer's, not merged with them.
         var replaced = false
@@ -535,6 +591,8 @@ public final class SessionTranscript {
         generation = -1
         catchUp = nil
         catchingUp = false
+        catchUpBegan = nil
+        cameBack = nil
         loadingEarlier = false
         earlierAsked = nil
         reachedStart = false

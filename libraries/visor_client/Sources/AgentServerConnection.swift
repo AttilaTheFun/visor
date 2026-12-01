@@ -724,7 +724,13 @@ public final class AgentServerConnection: Identifiable {
     ///
     /// Every server is tried at the same moment, each on its own; a try
     /// that fails is followed by the schedule from its start (2, 4, 8…).
-    public func resume() {
+    public func resume(afterBackground: Bool = false) {
+        // Back from the background: what each open thread's next sync
+        // brings is what it missed, told as history caught up on (one jump
+        // to its end, not each row eased in).
+        if afterBackground {
+            for sessionID in syncing.keys { transcripts[sessionID]?.expectCatchUp() }
+        }
         guard wantsConnection else {
             note("back in front: left alone (\(state.label))")
             return
@@ -1065,6 +1071,7 @@ public final class AgentServerConnection: Identifiable {
                                                                 generation: transcript.generation, after: catchUp?.after)
                     guard !Task.isCancelled else { return }
                     guard transcript.takes(envelope) else {
+                        transcript.upToDate()
                         // Nothing new, and not held as a server holds it
                         // (a front, a stand-in): a breath before asking
                         // again, rather than asking as fast as it answers.
