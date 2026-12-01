@@ -16,8 +16,8 @@ final class Lines: Sendable {
 /// read back), and that port: not one picked at random, which another
 /// test, in this process or a target run beside it, could pick too. Nil
 /// when it can't listen.
-func loopbackListener() -> (socket: Int32, port: UInt16)? {
-    let listener = agent_proxy_listen(0, 0)
+func loopbackListener(port wanted: UInt16 = 0) -> (socket: Int32, port: UInt16)? {
+    let listener = agent_proxy_listen(wanted, 0)
     guard listener >= 0 else { return nil }
     guard let port = boundPort(listener) else {
         close(listener)
@@ -67,8 +67,8 @@ final class LoopbackServer: Sendable {
     let port: UInt16
     private let listener: Int32
 
-    init?(_ handle: @escaping @Sendable (Int32) -> Void) {
-        guard let (socket, port) = loopbackListener() else { return nil }
+    init?(port wanted: UInt16 = 0, _ handle: @escaping @Sendable (Int32) -> Void) {
+        guard let (socket, port) = loopbackListener(port: wanted) else { return nil }
         self.port = port
         listener = socket
         Thread.detachNewThread { [listener] in
@@ -168,10 +168,10 @@ final class FakeEndpoint: Sendable {
 
     let requests: Locked<[String]>
 
-    init?(answer: String = #"{"jsonrpc":"2.0","id":1,"result":{}}"#, contentType: String = "application/json") {
+    init?(answer: String = #"{"jsonrpc":"2.0","id":1,"result":{}}"#, contentType: String = "application/json", port: UInt16 = 0) {
         let requests = Locked<[String]>([])
         self.requests = requests
-        guard let server = LoopbackServer({ connection in
+        guard let server = LoopbackServer(port: port, { connection in
             var request = Data()
             var buffer = [UInt8](repeating: 0, count: 4096)
             while request.range(of: Data("\r\n\r\n".utf8)) == nil || !request.suffix(2).elementsEqual(Data("}\n".utf8)) && request.count < 4096 {
