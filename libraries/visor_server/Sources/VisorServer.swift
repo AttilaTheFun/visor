@@ -76,6 +76,8 @@ public final class VisorServer {
             // The sessions placed in it, read before it was given: their
             // agents started in it now.
             if sessionsContainer != nil { resumeContainerSessions() }
+            // Their files, on its Sessions volume, to page back in.
+            for record in sessions where isInContainer(record) { indexForPaging(record) }
         }
     }
     /// What each client connected here last said it is connected to, by

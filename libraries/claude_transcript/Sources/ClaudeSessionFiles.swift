@@ -87,9 +87,15 @@ public enum ClaudeSessionFiles {
 
     /// A session's file: under its folder's directory, or wherever it is.
     public static func locate(sessionID: String, cwd: String, home: URL = ClaudeSessionFiles.home) -> URL? {
-        let expected = expectedURL(sessionID: sessionID, cwd: cwd, home: home)
+        locate(sessionID: sessionID, cwd: cwd, projects: projectsRoot(home: home))
+    }
+
+    /// A session's file under another Claude folder's `projects` (the
+    /// Sessions container's, CLAUDE_CONFIG_DIR there): under its folder's
+    /// directory, or wherever it is.
+    public static func locate(sessionID: String, cwd: String, projects root: URL) -> URL? {
+        let expected = root.appendingPathComponent(projectDirectoryName(for: cwd)).appendingPathComponent(sessionID + ".jsonl")
         if FileManager.default.fileExists(atPath: expected.path) { return expected }
-        let root = projectsRoot(home: home)
         for directory in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
             let candidate = directory.appendingPathComponent(sessionID + ".jsonl")
             if FileManager.default.fileExists(atPath: candidate.path) { return candidate }
