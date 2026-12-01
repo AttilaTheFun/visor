@@ -23,12 +23,23 @@ public final class ClaudeHarness: AgentHarness {
     /// Claude Code's, kept beside the session's file (ClaudeSubagent).
     public func subagents(id: String, cwd: String) -> [SubagentInfo] {
         guard tool == "claude", let file = ClaudeSessionFiles.locate(sessionID: id, cwd: cwd) else { return [] }
-        return ClaudeSubagent.all(of: file).map { SubagentInfo(id: $0.id, description: $0.description, type: $0.type, running: !$0.finished, call: $0.toolUseID) }
+        return Self.subagents(of: file)
     }
 
     public func subagentTranscript(id: String, cwd: String, subagent: String) -> [TranscriptEntry] {
-        guard tool == "claude", let file = ClaudeSessionFiles.locate(sessionID: id, cwd: cwd),
-              let agent = ClaudeSubagent.all(of: file).first(where: { $0.id == subagent }) else { return [] }
+        guard tool == "claude", let file = ClaudeSessionFiles.locate(sessionID: id, cwd: cwd) else { return [] }
+        return Self.subagentTranscript(of: file, subagent: subagent)
+    }
+
+    /// The subagents of the conversation in `file`, wherever its Claude keeps
+    /// it (this computer's folder, or the Sessions container's).
+    public static func subagents(of file: URL) -> [SubagentInfo] {
+        ClaudeSubagent.all(of: file).map { SubagentInfo(id: $0.id, description: $0.description, type: $0.type, running: !$0.finished, call: $0.toolUseID) }
+    }
+
+    /// One of them's conversation, as rows.
+    public static func subagentTranscript(of file: URL, subagent: String) -> [TranscriptEntry] {
+        guard let agent = ClaudeSubagent.all(of: file).first(where: { $0.id == subagent }) else { return [] }
         return TranscriptAssembler.rows(in: ClaudeBranch.current(of: ClaudeTranscriptParser.lines(contentsOf: agent.transcript, sidechain: true)).records)
     }
 
