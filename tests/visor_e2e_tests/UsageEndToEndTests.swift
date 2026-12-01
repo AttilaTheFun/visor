@@ -52,11 +52,12 @@ extension EndToEndTests {
         #expect(account?.plan == hostAccount?.plan && account?.limits == hostAccount?.limits, "the same as the host path said")
 
         // What runs in the background (agent_protocol's
-        // EphemeralState.background): the command, listed the same.
-        let running = [StatusItem(id: "bg1", kind: .shell, label: "npm run watch", running: true)]
-        #expect(hostRecord.info.background == running, "the host path's: \(hostRecord.info.background)")
-        let listed = await eventually { record.info.background == running ? true : nil }
-        #expect(listed == true, "the wrapper's, the same: \(record.info.background)\n\(said)")
+        // EphemeralState.background): the command, waited on after the
+        // turn's result until it ended, the same both ways; then nothing.
+        let waited = "waiting background:npm run watch"
+        #expect(client.turns[hosted]?.contains(waited) == true, "the host path's: \(client.turns[hosted] ?? [])")
+        #expect(client.turns[wrapped]?.contains(waited) == true, "the wrapper's, the same: \(client.turns[wrapped] ?? [])\n\(said)")
+        #expect(hostRecord.info.background.isEmpty && record.info.background.isEmpty, "nothing once it ended")
 
         // A second turn whose result says the same running total (the
         // fixture's is fixed): nothing more spent, counted once.
