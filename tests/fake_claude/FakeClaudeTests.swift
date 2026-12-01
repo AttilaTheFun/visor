@@ -28,6 +28,10 @@ private struct Run {
     private static let streamJSON = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
 
     init() throws {
+        // A fake-claude that has ended (a resume it can't find) has closed
+        // its stdin: a prompt written after that fails, rather than end
+        // the tests' own process.
+        signal(SIGPIPE, SIG_IGN)
         root = URL(fileURLWithPath: "/tmp/fake-claude-\(UUID().uuidString.prefix(8).lowercased())", isDirectory: true)
         config = root.appendingPathComponent("claude", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
