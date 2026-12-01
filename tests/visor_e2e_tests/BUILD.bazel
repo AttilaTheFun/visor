@@ -39,6 +39,7 @@ swift_test(
         "fixtures/subagent_turn.jsonl",
         "fixtures/thinking_text_tool.jsonl",
         "fixtures/thinking_tool_image.jsonl",
+        "fixtures/usage_turn.jsonl",
         "//tests/fake_claude:fake-claude",
         "//tests/fake_codex:fake-codex",
         "@swiftpkg_agent_protocol//:agent-wrapper",
@@ -54,6 +55,7 @@ swift_test(
         "RECORDING": "$(rlocationpath fixtures/thinking_text_tool.jsonl)",
         "SIGNED_OUT_RECORDING": "$(rlocationpath fixtures/signed_out.jsonl)",
         "SUBAGENT_RECORDING": "$(rlocationpath fixtures/subagent_turn.jsonl)",
+        "USAGE_RECORDING": "$(rlocationpath fixtures/usage_turn.jsonl)",
     },
     module_name = "VisorEndToEndTests",
     # The server's, the driver's and the agents' `package` members.

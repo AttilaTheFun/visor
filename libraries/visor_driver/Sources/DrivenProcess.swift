@@ -235,6 +235,20 @@ final class DrivenProcess: HandingBackProcess {
         if state.contextUsed != last.contextUsed || state.contextLimit != last.contextLimit, state.contextUsed > 0 {
             continuation.yield(.context(used: Int(state.contextUsed), limit: state.contextLimit > 0 ? Int(state.contextLimit) : nil))
         }
+        // What the account and the conversation have used
+        // (agent_protocol 0.13.0), as the host path's harnesses say it:
+        // the conversation's running total (the server counts what's
+        // new), how the account is paid for, its limits.
+        if state.hasSpent, !last.hasSpent || state.spent != last.spent { continuation.yield(.spent(Self.usage(state.spent))) }
+        if !state.plan.isEmpty, state.plan != last.plan || state.subscription != last.subscription {
+            continuation.yield(.plan(state.plan, subscription: state.subscription))
+        }
+        if !state.limits.isEmpty, state.limits != last.limits { continuation.yield(.limits(state.limits.map(Self.limit))) }
+        // What runs in the background, whole (agent_protocol 0.13.0's
+        // EphemeralState.background), as the host path's Claude says it:
+        // shown, and what tells a subagent its files leave unfinished from
+        // one that has ended.
+        if state.background != last.background { continuation.yield(.background(state.background.map(Self.backgroundItem))) }
         // Last, so a turn's end comes after what it did. A turn the
         // wrapper says is running is one its agent has begun: the message
         // it was sent is no longer on its way (agent_protocol has no word
@@ -245,6 +259,25 @@ final class DrivenProcess: HandingBackProcess {
         }
         if !state.busy { inputs = [:] }
         last = state
+    }
+
+    /// A conversation's spending, in Visor's terms.
+    nonisolated static func usage(_ spent: AgentProtocol_V1_Usage) -> SessionUsage {
+        SessionUsage(input: spent.input, cached: spent.cached, output: spent.output, cost: spent.hasCost ? spent.cost : nil)
+    }
+
+    /// Something running in the background, as the host path lists it
+    /// (ClaudeOutput's background_tasks_changed).
+    nonisolated static func backgroundItem(_ task: AgentProtocol_V1_BackgroundTask) -> StatusItem {
+        StatusItem(id: task.id, kind: TurnStatus.kind(ofTask: task.type), label: task.description_p.isEmpty ? task.type : task.description_p,
+                   running: true)
+    }
+
+    /// An account's limit, in Visor's terms.
+    nonisolated static func limit(_ limit: AgentProtocol_V1_UsageLimit) -> UsageLimit {
+        UsageLimit(name: limit.name, used: limit.hasUsed ? limit.used : nil, resets: limit.hasResets ? limit.resets : nil,
+                   left: limit.hasLeft ? limit.left : nil, total: limit.hasTotal ? limit.total : nil,
+                   unit: UsageLimit.Unit(rawValue: limit.unit))
     }
 
     /// A running call's line, as the host path shows it: for Claude, by
