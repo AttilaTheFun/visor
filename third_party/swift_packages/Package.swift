@@ -46,9 +46,12 @@ let package = Package(
         // agent_protocol#26). 0.13.0: what the account and conversation have
         // used, and what runs in the background (EphemeralState.spent, plan,
         // limits, background; agent_protocol#27, #28).
+        // 0.14.0: a question on the side (DriverMessage.side_question,
+        // protocol 4; agent_protocol#29) and the memory guard (protocol 5;
+        // agent_protocol#30).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.13.0"
+            exact: "0.14.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),

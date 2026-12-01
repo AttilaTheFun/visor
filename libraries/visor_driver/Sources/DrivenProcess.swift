@@ -88,6 +88,34 @@ final class DrivenProcess: HandingBackProcess {
 
     var takesModelLive: Bool { wrapperProtocol >= 3 }
 
+    /// Side questions sent down and not yet answered, by id.
+    private var sides: [String: CheckedContinuation<String, any Error>] = [:]
+
+    /// A question on the side (`/btw`), asked of its wrapper
+    /// (DriverMessage.side_question, agent_protocol 0.14.0), which asks its
+    /// harness as the host path does; its answer comes back as
+    /// WrapperMessage.side_answer. An older wrapper is never asked.
+    func askSide(_ question: String, after earlier: [SideQuestion]) async throws -> String {
+        guard wrapperProtocol >= 4 else {
+            throw AgentProcessError.declined("This agent's wrapper takes no side questions: it is older than agent_protocol 0.14.0.")
+        }
+        let id = UUID().uuidString.lowercased()
+        let exchanges: [AgentProtocol_V1_SideExchange] = earlier.compactMap { side in
+            side.answer.map { answer in .with { $0.question = side.question; $0.answer = answer } }
+        }
+        return try await withCheckedThrowingContinuation { done in
+            sides[id] = done
+            deliver(.with { $0.sideQuestion = .with { $0.id = id; $0.question = question; $0.earlier = exchanges } })
+        }
+    }
+
+    /// Every side question still waiting, answered with why not.
+    private func abandonSides(_ why: String) {
+        let waiting = sides.values
+        sides = [:]
+        for done in waiting { done.resume(throwing: AgentProcessError.declined(why)) }
+    }
+
     func changeModel(_ model: String?, effort: String?) {
         deliver(.with { $0.model = .with { $0.model = model ?? ""; $0.effort = effort ?? "" } })
     }
@@ -157,6 +185,17 @@ final class DrivenProcess: HandingBackProcess {
             if !made.isEmpty { continuation.yield(.rows(made)) }
         case .image(let part):
             self.made.take(part)
+        case .sideAnswer(let answered):
+            guard let done = sides.removeValue(forKey: answered.id) else { return }
+            if answered.failure.isEmpty {
+                done.resume(returning: answered.answer)
+            } else {
+                done.resume(throwing: AgentProcessError.declined(answered.failure))
+            }
+        case .notice(let words):
+            // What its memory guard stopped (agent_protocol 0.14.0), as the
+            // host's agent host says it.
+            continuation.yield(.notice(words))
         case .failure(let words):
             // A turn ended in error (agent_protocol 0.11.0): said as the
             // host path says it, Claude's "Please run /login" among them.
@@ -164,6 +203,7 @@ final class DrivenProcess: HandingBackProcess {
         case .state(let state):
             tell(state)
         case .ended(let why):
+            abandonSides("The agent ended before it answered.")
             tell(.init())
             // Handed back, its end is the move back's, which says so.
             if !handingBack { continuation.yield(.failure("The agent ended: \(why).")) }
@@ -316,6 +356,8 @@ final class DrivenProcess: HandingBackProcess {
         case .mcp: return "mcp"
         case .image(let part): return "image (\(part.data.count) bytes)"
         case .failure: return "failure"
+        case .sideAnswer: return "side answer"
+        case .notice: return "notice"
         case .none: return "nothing"
         }
     }
