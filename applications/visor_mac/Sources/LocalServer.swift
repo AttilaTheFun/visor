@@ -124,9 +124,30 @@ final class LocalServer {
     /// Sessions container's engine and agent-proxy beside it, and the app
     /// follows it from then on.
     func launched() {
-        if let server { Self.run(server) }
+        if let server {
+            Self.run(server)
+            retireServerAgent()
+        }
         watch()
         handOffOnceWatched()
+    }
+
+    /// With the server in the app, the server agent (`Visor --server`,
+    /// before 0.72.1) is never wanted: unregistered and booted out
+    /// whenever it's found registered or running, not only by a launch's
+    /// hand-back (which runs only when it's there as the app starts), so
+    /// nothing a watcher of an older build registers stays to fight the
+    /// app over the port and the sockets. Every step is logged.
+    private func retireServerAgent() {
+        guard !VisorFixture.active else { return }
+        let log: @Sendable (String) -> Void = { ServerPlatform.current.log($0) }
+        let job = Self.job
+        Task {
+            guard await ServerAgentService.installed(bundleID: MacPlaces.own) else { return }
+            log("the server agent (\(job.label)) is registered or running while the app serves: unregistering it")
+            await ServerAgentService.settle(wanted: false, job: job, bundleID: MacPlaces.own, executable: LaunchAgentJob.ownExecutable,
+                                            why: "the server runs in the app (\(VisorMacApp.bundleVersion))", log: log)
+        }
     }
 
     /// Whether a server answers already, at the socket files or on the
