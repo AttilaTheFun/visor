@@ -52,18 +52,20 @@ extension ServerTests {
         try? FileManager.default.removeItem(at: root)
     }
 
-    @Test func theSettingIsOffUnlessSetAndTheEnvironmentOverridesIt() throws {
+    @Test func theSettingIsOnUnlessSetOffAndTheEnvironmentOverridesIt() throws {
         var settings = ServerSettings()
-        #expect(!settings.nativeAgentsDialIn, "off by default")
-        #expect(!VisorServer.nativeAgentsDialIn(settings, environment: [:]))
+        #expect(settings.nativeAgentsDialIn, "on by default (0.75: every session through a wrapper)")
+        #expect(VisorServer.nativeAgentsDialIn(settings, environment: [:]))
+        #expect(!VisorServer.nativeAgentsDialIn(settings, environment: ["VISOR_NATIVE_AGENTS_DIAL_IN": "0"]))
+        settings.nativeAgentsDialIn = false
         #expect(VisorServer.nativeAgentsDialIn(settings, environment: ["VISOR_NATIVE_AGENTS_DIAL_IN": "1"]))
-        settings.nativeAgentsDialIn = true
-        #expect(!VisorServer.nativeAgentsDialIn(settings, environment: ["VISOR_NATIVE_AGENTS_DIAL_IN": "off"]))
         #expect(VisorServer.dialInSet(in: [:]) == nil)
         let kept = try JSONDecoder().decode(ServerSettings.self, from: JSONEncoder().encode(settings))
-        #expect(kept.nativeAgentsDialIn, "kept in settings.json")
+        #expect(!kept.nativeAgentsDialIn, "turned off, kept so in settings.json")
         let before = try JSONDecoder().decode(ServerSettings.self, from: Data("{}".utf8))
-        #expect(!before.nativeAgentsDialIn, "a file from before it reads as off")
+        #expect(before.nativeAgentsDialIn, "a file that doesn't say (one from before, or never turned off) reads as on")
+        let on = String(decoding: try JSONEncoder().encode(ServerSettings()), as: UTF8.self)
+        #expect(!on.contains("nativeAgentsDialIn"), "on is the default, not written")
     }
 
     @Test func aWrapperIsLetInWithItsOwnTokenAlone() {
