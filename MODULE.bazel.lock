@@ -1457,9 +1457,9 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_shireworks_kit",
-              "commit": "ad0a314212859541e9d1c2bb5ff1424309bccc42",
+              "commit": "7c1cfe4211db2af78af1b372bea671b780cf6605",
               "remote": "https://github.com/AttilaTheFun/shireworks_kit.git",
-              "version": "0.3.0",
+              "version": "0.3.1",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
