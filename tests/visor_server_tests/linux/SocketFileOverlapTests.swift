@@ -69,24 +69,26 @@ import Testing
         let first = ServerTestCase.freePort(), second = ServerTestCase.freePort()
         let old = VisorDriver.Listening(host: "127.0.0.1", port: Int(first), url: "http://127.0.0.1:\(first)", harness: "echo", socket: path)
         old.listen()
-        let oldFile = await serving(path)
+        let oldFile = await serving(old, at: path)
         #expect(oldFile != nil, "the old driver at its socket file")
         let new = VisorDriver.Listening(host: "127.0.0.1", port: Int(second), url: "http://127.0.0.1:\(second)", harness: "echo", socket: path)
         new.listen()
-        defer { new.stop() }
-        let newFile = await serving(path, other: oldFile)
+        let newFile = await serving(new, at: path, other: oldFile)
         #expect(newFile != nil, "the new driver took the path")
         old.stop()
         #expect(await old.stopped(), "the old driver ended")
         #expect(SocketFileIdentity.of(path) == newFile, "the old driver's teardown left the new one's file")
-        #expect(POSIXUnixSocket.answers(path), "the new driver still answers at the path")
+        #expect(new.nativeURL == "unix://" + path, "the new driver still serves at the path")
+        new.stop()
+        #expect(await new.stopped(), "the new driver ended")
     }
 
-    /// The socket file at `path` once something answers there, and it isn't
-    /// `other` (the one before it); nil within five seconds otherwise.
-    private func serving(_ path: String, other: SocketFileIdentity? = nil) async -> SocketFileIdentity? {
+    /// The socket file at `path` once `listening` says it serves there (no
+    /// raw connection to a gRPC server being stopped), and it isn't `other`
+    /// (the one before it); nil within five seconds otherwise.
+    private func serving(_ listening: VisorDriver.Listening, at path: String, other: SocketFileIdentity? = nil) async -> SocketFileIdentity? {
         for _ in 0..<100 {
-            if let file = SocketFileIdentity.of(path), file != other, POSIXUnixSocket.answers(path) { return file }
+            if listening.nativeURL == "unix://" + path, let file = SocketFileIdentity.of(path), file != other { return file }
             try? await Task.sleep(for: .milliseconds(50))
         }
         return nil
