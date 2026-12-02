@@ -232,12 +232,23 @@ extension VisorDriver {
                     do {
                         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true,
                                                                 attributes: [.posixPermissions: 0o700])
-                        if FileManager.default.fileExists(atPath: path) { try FileManager.default.removeItem(atPath: path) }
-                        let transport = HTTP2ServerTransport.Posix(address: .unixDomainSocket(path: path), transportSecurity: .plaintext,
+                        // Bound at a name of its own, then renamed onto
+                        // `path` at once (atomically replacing whatever was
+                        // there): the listener's teardown removes the name
+                        // it bound, so an old driver's (restarts can
+                        // overlap) never takes away a newer one's socket
+                        // file, and there's no moment with none at `path`.
+                        let bound = path + "." + String(UInt32.random(in: 0...UInt32.max), radix: 36)
+                        let transport = HTTP2ServerTransport.Posix(address: .unixDomainSocket(path: bound), transportSecurity: .plaintext,
                                                                    config: .defaults { $0.connection.keepalive.time = .seconds(120) })
                         try await withGRPCServer(transport: transport, services: services) { grpc in
                             _ = try await grpc.listeningAddress
-                            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+                            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: bound)
+                            guard rename(bound, path) == 0 else {
+                                let why = String(cString: strerror(errno))
+                                try? FileManager.default.removeItem(atPath: bound)
+                                throw SocketRenameFailure(why: "\(bound) couldn't be renamed to \(path): \(why)")
+                            }
                             flag.on = true
                             VisorServer.log("agent_protocol: the driver at \(path) too, for native sessions' wrappers")
                             await MainActor.run { self.server?.nativeWrappers.driverURL = self.nativeURL }
@@ -263,4 +274,10 @@ extension VisorDriver {
             return await withCheckedContinuation { waiters.append($0) }
         }
     }
+}
+
+/// A socket file bound at its own name that couldn't take the driver's.
+struct SocketRenameFailure: Error, CustomStringConvertible {
+    let why: String
+    var description: String { why }
 }
