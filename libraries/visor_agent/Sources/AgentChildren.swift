@@ -38,6 +38,13 @@ package enum AgentChildren {
         HostFolders.runtimeDirectory(in: environment)?.appendingPathComponent("hosts", isDirectory: true) ?? placedSocketFolder ?? folder
     }
 
+    /// The socket file native sessions' wrappers dial the driver at
+    /// (VisorDriver.Listening's), beside the hosts' sockets: no port, and
+    /// only this user can reach it.
+    package static func driverSocket(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        socketFolder(environment: environment).appendingPathComponent(shortSocketNames(environment: environment) ? "d.sock" : "driver.sock")
+    }
+
     /// Whether the hosts' sockets have short names: in the folder placed.
     static func shortSocketNames(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         HostFolders.runtimeDirectory(in: environment) == nil && placedSocketFolder != nil

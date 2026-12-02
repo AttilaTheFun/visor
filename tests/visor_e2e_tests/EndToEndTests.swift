@@ -99,7 +99,9 @@ import Testing
         let socket = root.appendingPathComponent("server.sock").path
         server = VisorServer(port: Self.freePort())
         server.sessionFolders = SessionFolders(sessions: root.appendingPathComponent("Application Support/Visor/Sessions").path)
-        listening = VisorDriver.Listening(host: "127.0.0.1", port: port, url: "http://127.0.0.1:\(port)", harness: "claude")
+        // Native wrappers dial its socket file, as the app's do.
+        listening = VisorDriver.Listening(host: "127.0.0.1", port: port, url: "http://127.0.0.1:\(port)", harness: "claude",
+                                          socket: root.appendingPathComponent("driver.sock").path)
         listening.serve(server)
         server.appKey = key
         server.password = "e2e"
@@ -304,6 +306,10 @@ import Testing
         // 3. Its next start is under agent-wrapper.
         server.restartAgent(record)
         let wrapper = try #require(await dialledIn(session), "the wrapper started and dialled the driver\n\(said)")
+        // At the driver's socket file, not its port.
+        let socket = root.appendingPathComponent("driver.sock").path
+        #expect(server.nativeWrappers.driverURL == "unix://" + socket, "native wrappers given the socket file: \(server.nativeWrappers.driverURL ?? "none")")
+        #expect(said.contains("driver \(socket)"), "the wrapper dialled the socket file\n\(said)")
         #expect(record.info.placement == .host, "a dial-in session is this computer's")
         #expect(record.move?.wrapperPID == wrapper.pid, "its wrapper's pid kept with the session")
         let third = try await turn(session, says: "under the wrapper", turn: 3)
