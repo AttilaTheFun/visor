@@ -63,7 +63,9 @@ A recording is JSON lines. Each line is one of these:
 - **What a replay fills in:**
   - every `session_id` field becomes the session's own;
   - in every string, `{{session_id}}`, `{{prompt}}` (the prompt's words),
-    `{{turn}}` (its number) and `{{cwd}}` are replaced.
+    `{{turn}}` (its number), `{{cwd}}` and `{{attached}}` (each file the
+    prompt attached, "<path> (<n> bytes)", or "<path> (unreadable)" where
+    fake-claude can't read it) are replaced.
 
   So one hand-written turn can answer any prompt, with ids of its own each
   time.

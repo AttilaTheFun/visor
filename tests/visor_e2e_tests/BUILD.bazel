@@ -27,12 +27,17 @@ exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
 # of its own: it sets PATH and CLAUDE_CONFIG_DIR for the agents it starts.
 # And Claude signed out (SignInEndToEndTests.swift, fixtures/signed_out.jsonl):
 # the same failure on both paths, and `/login` signing the wrapper in.
+# And a picture sent (AttachedImageEndToEndTests.swift,
+# fixtures/attached_image.jsonl) to a session under the wrapper and to one
+# in a stand-in Sessions container that runs the wrapper here: the agent
+# reads it where it was told it is, and its row shows it.
 swift_test(
     name = "visor_e2e_tests",
     srcs = glob(["*.swift"]),
     copts = STRICT_SWIFT,
     data = [
         "fixtures/agent_simulator_turns.jsonl",
+        "fixtures/attached_image.jsonl",
         "fixtures/codex_turn.json",
         "fixtures/long_tool.jsonl",
         "fixtures/signed_out.jsonl",
@@ -47,6 +52,7 @@ swift_test(
     env = {
         "AGENT_SIMULATOR_RECORDING": "$(rlocationpath fixtures/agent_simulator_turns.jsonl)",
         "AGENT_WRAPPER": "$(rlocationpath @swiftpkg_agent_protocol//:agent-wrapper)",
+        "ATTACHED_RECORDING": "$(rlocationpath fixtures/attached_image.jsonl)",
         "CODEX_RECORDING": "$(rlocationpath fixtures/codex_turn.json)",
         "FAKE_CLAUDE": "$(rlocationpath //tests/fake_claude:fake-claude)",
         "FAKE_CODEX": "$(rlocationpath //tests/fake_codex:fake-codex)",
