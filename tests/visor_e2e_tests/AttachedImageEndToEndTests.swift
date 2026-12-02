@@ -74,8 +74,10 @@ final class LocalSessionsContainer: SessionsContainer {
         process.standardInput = input
         process.standardOutput = output
         process.standardError = output
-        let run = LocalRun(process)
+        let run = LocalRun()
+        process.terminationHandler = { done in run.end(done.terminationStatus) }
         try process.run()
+        run.started(process.processIdentifier)
         try input.fileHandleForWriting.write(contentsOf: Data(agent.token.utf8))
         try input.fileHandleForWriting.close()
         runs.withLock { $0.append(process) }
@@ -89,14 +91,12 @@ final class LocalSessionsContainer: SessionsContainer {
 }
 
 /// A wrapper run here, for the container runner.
-private final class LocalRun: ContainerAgentRun, @unchecked Sendable {
-    private let process: Process
+private final class LocalRun: ContainerAgentRun {
+    private let pid = Mutex<Int32>(0)
     private let ended = Mutex<(status: Int32?, waiters: [CheckedContinuation<Int32, Never>])>((nil, []))
 
-    init(_ process: Process) {
-        self.process = process
-        process.terminationHandler = { [weak self] done in self?.end(done.terminationStatus) }
-    }
+    /// Its process, started.
+    func started(_ id: Int32) { pid.withLock { $0 = id } }
 
     func wait() async -> Int32 {
         await withCheckedContinuation { continuation in
@@ -110,10 +110,12 @@ private final class LocalRun: ContainerAgentRun, @unchecked Sendable {
     }
 
     func signal(_ number: Int32) async {
-        if process.isRunning { kill(process.processIdentifier, number) }
+        let id = pid.withLock { $0 }
+        if id > 0, ended.withLock({ $0.status == nil }) { kill(id, number) }
     }
 
-    private func end(_ status: Int32) {
+    /// Ended with `status`.
+    func end(_ status: Int32) {
         let waiters = ended.withLock { held -> [CheckedContinuation<Int32, Never>] in
             held.status = status
             defer { held.waiters = [] }
