@@ -71,7 +71,8 @@ struct Replay {
 
     /// A recorded value with this run's own in it: `session_id` the
     /// session's, and in every string `{{session_id}}`, `{{prompt}}` (the
-    /// prompt's words), `{{turn}}` (its number) and `{{cwd}}`.
+    /// prompt's words), `{{turn}}` (its number), `{{cwd}}` and
+    /// `{{attached}}` (each file the prompt attached, as it's read here).
     private func filled(_ value: Any, prompt: String) -> Any {
         switch value {
         case let object as [String: Any]:
@@ -87,9 +88,26 @@ struct Replay {
                 .replacingOccurrences(of: "{{prompt}}", with: prompt)
                 .replacingOccurrences(of: "{{turn}}", with: String(conversation.prompts))
                 .replacingOccurrences(of: "{{cwd}}", with: conversation.cwd)
+                .replacingOccurrences(of: "{{attached}}", with: Self.attached(in: prompt))
         default:
             return value
         }
+    }
+
+    /// The files `prompt` attached (Visor's "Attached image:" list, a
+    /// "- /path" line each, under its words), each as it's read here:
+    /// "<path> (<n> bytes)", or "<path> (unreadable)" where this agent
+    /// can't read it; "nothing" for none.
+    static func attached(in prompt: String) -> String {
+        guard let heading = prompt.range(of: "Attached (image|images|file|files):\n", options: [.regularExpression, .backwards]) else {
+            return "nothing"
+        }
+        let paths = prompt[heading.upperBound...].split(separator: "\n").filter { $0.hasPrefix("- /") }.map { String($0.dropFirst(2)) }
+        guard !paths.isEmpty else { return "nothing" }
+        return paths.map { path in
+            guard let data = FileManager.default.contents(atPath: path) else { return "\(path) (unreadable)" }
+            return "\(path) (\(data.count) bytes)"
+        }.joined(separator: ", ")
     }
 
     /// A file beside the conversation's (Recording.Line.file), its path and

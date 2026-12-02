@@ -302,6 +302,34 @@ extension VisorServer {
         }
     }
 
+    /// `paths` as the session's agent can read them: as they are, or, for a
+    /// session in the Sessions container (which sees only the volumes it
+    /// shares, at the same path), copies on the Sessions volume under
+    /// `.visor/images/`, kept by the picture's own folder and name (the
+    /// same picture is one copy). Its row's picture is the copy, which this
+    /// computer reads at the same path. A path not copied stays as it was.
+    func readable(_ paths: [String], by record: SessionRecord) -> [String] {
+        guard isInContainer(record), let sessions = sessionsContainer?.sharedFolders.first else { return paths }
+        let shared = URL(fileURLWithPath: sessions, isDirectory: true).appendingPathComponent(".visor/images", isDirectory: true)
+        return paths.map { path in
+            // Already where it can see it.
+            if path.hasPrefix(sessions.hasSuffix("/") ? sessions : sessions + "/") { return path }
+            let source = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+            let copy = shared.appendingPathComponent(source.deletingLastPathComponent().lastPathComponent, isDirectory: true)
+                .appendingPathComponent(source.lastPathComponent)
+            if !FileManager.default.fileExists(atPath: copy.path) {
+                do {
+                    try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try FileManager.default.copyItem(at: source, to: copy)
+                } catch {
+                    Self.log("\(record.info.title) (\(record.info.id)): \(path) couldn't be put where its agent can read it: \(error)")
+                    return path
+                }
+            }
+            return copy.path
+        }
+    }
+
     /// Words for the session's agent, from `origin`: the person (a
     /// client's `send`), another session (mail, or the notice of it) or
     /// the server itself. The turn they start is that origin's
@@ -354,7 +382,10 @@ extension VisorServer {
         if !record.isBound { bind(record) }
         var forAgent = text
         if !images.isEmpty {
-            let list = images.map { "- " + $0 }.joined(separator: "\n")
+            // Where its agent can read them: a session in the Sessions
+            // container sees this computer's files only on the volumes it
+            // shares, so its pictures are copied there first.
+            let list = readable(images, by: record).map { "- " + $0 }.joined(separator: "\n")
             // Pictures by that name; with a video among them, files — the
             // agent reads a video by the tools it has, not as a picture.
             let pictures = images.allSatisfy { AgentImages.pixelSize(path: $0) != nil }
