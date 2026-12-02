@@ -30,6 +30,8 @@ extension VisorDriver {
         /// The same services at the socket file, while they are served there.
         private var servingSocket: Task<Void, Never>?
         private var lapsing: Task<Void, Never>?
+        /// What `stop` cancelled, until it has ended (`stopped`).
+        private var ending: [Task<Void, Never>] = []
         private(set) var server: VisorServer?
         private var waiters: [CheckedContinuation<VisorServer, Never>] = []
 
@@ -162,6 +164,8 @@ extension VisorDriver {
 
         /// How often a port not free yet is asked for, a second apart.
         nonisolated static let bindTries = 30
+        /// How often the socket file is tried, half a second apart.
+        nonisolated static let socketTries = 5
 
         /// Whether the gRPC server got as far as serving: a failure after
         /// that isn't a port taken, and isn't asked again.
@@ -185,11 +189,30 @@ extension VisorDriver {
         /// that serves a server of its own.
         func stop() {
             serving?.cancel()
-            serving = nil
             servingSocket?.cancel()
+            ending += [serving, servingSocket].compactMap { $0 }
+            serving = nil
             servingSocket = nil
             lapsing?.cancel()
             lapsing = nil
+        }
+
+        /// Once what `stop` cancelled has ended: its port and its socket
+        /// file let go, so another listener in this process can take them
+        /// with nothing of this one's still closing under it.
+        /// Waited for at most `within`: a graceful shutdown may wait on a
+        /// stream still open. Whether it ended.
+        @discardableResult
+        func stopped(within: Duration = .seconds(10)) async -> Bool {
+            let tasks = ending
+            ending = []
+            return await withTaskGroup(of: Bool.self) { group in
+                group.addTask { for task in tasks { await task.value }; return true }
+                group.addTask { try? await Task.sleep(for: within); return false }
+                let first = await group.next() ?? false
+                group.cancelAll()
+                return first
+            }
         }
 
         /// The driver and dispatcher served at the socket file too: an old
@@ -202,22 +225,32 @@ extension VisorDriver {
             servingSocket = Task.detached { [self] in
                 let services: [any RegistrableRPCService] = [DriverService(listening: self, jobs: jobs), DispatcherService(listening: self, jobs: jobs)]
                 let folder = (path as NSString).deletingLastPathComponent
-                do {
-                    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true,
-                                                            attributes: [.posixPermissions: 0o700])
-                    if FileManager.default.fileExists(atPath: path) { try FileManager.default.removeItem(atPath: path) }
-                    let transport = HTTP2ServerTransport.Posix(address: .unixDomainSocket(path: path), transportSecurity: .plaintext,
-                                                               config: .defaults { $0.connection.keepalive.time = .seconds(120) })
-                    try await withGRPCServer(transport: transport, services: services) { grpc in
-                        _ = try await grpc.listeningAddress
-                        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
-                        flag.on = true
-                        VisorServer.log("agent_protocol: the driver at \(path) too, for native sessions' wrappers")
-                        await MainActor.run { self.server?.nativeWrappers.driverURL = self.nativeURL }
-                        while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+                // Tried again a few times: a wrapper already running was
+                // given this file, and dials nothing else, so one failed bind
+                // (the socket file taken away under it) would strand it.
+                for attempt in 1...Self.socketTries where !Task.isCancelled {
+                    do {
+                        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true,
+                                                                attributes: [.posixPermissions: 0o700])
+                        if FileManager.default.fileExists(atPath: path) { try FileManager.default.removeItem(atPath: path) }
+                        let transport = HTTP2ServerTransport.Posix(address: .unixDomainSocket(path: path), transportSecurity: .plaintext,
+                                                                   config: .defaults { $0.connection.keepalive.time = .seconds(120) })
+                        try await withGRPCServer(transport: transport, services: services) { grpc in
+                            _ = try await grpc.listeningAddress
+                            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+                            flag.on = true
+                            VisorServer.log("agent_protocol: the driver at \(path) too, for native sessions' wrappers")
+                            await MainActor.run { self.server?.nativeWrappers.driverURL = self.nativeURL }
+                            while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+                        }
+                        break
+                    } catch {
+                        let last = attempt == Self.socketTries || flag.on
+                        VisorServer.log("agent_protocol: the driver couldn't serve at \(path) (\(error))"
+                            + (last ? ": native wrappers dial its port" : "; trying again (\(attempt) of \(Self.socketTries))"))
+                        if last { break }
+                        try? await Task.sleep(for: .milliseconds(500))
                     }
-                } catch {
-                    VisorServer.log("agent_protocol: the driver couldn't serve at \(path) (\(error)): native wrappers dial its port")
                 }
                 flag.on = false
                 await MainActor.run { self.server?.nativeWrappers.driverURL = self.nativeURL }
