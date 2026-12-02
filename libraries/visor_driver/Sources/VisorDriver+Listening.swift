@@ -11,6 +11,7 @@ import Foundation
 import GRPCCore
 import GRPCNIOTransportHTTP2
 import Synchronization
+import VisorAgent
 import VisorServer
 import VisorSystem
 
@@ -26,6 +27,8 @@ extension VisorDriver {
         /// system's folders, set by then).
         private(set) var jobs: JobQueue?
         private var serving: Task<Void, Never>?
+        /// The same services at the socket file, while they are served there.
+        private var servingSocket: Task<Void, Never>?
         private var lapsing: Task<Void, Never>?
         private(set) var server: VisorServer?
         private var waiters: [CheckedContinuation<VisorServer, Never>] = []
@@ -35,13 +38,29 @@ extension VisorDriver {
         /// `http://visor.agent.internal:<port>`), given to container runners
         /// in place of `url`; nil for the same. `harness` is what its jobs
         /// run ("echo" for a test without a model).
-        public init(host: String, port: Int, url: String, containerURL: String? = nil, harness: String = "claude") {
+        public init(host: String, port: Int, url: String, containerURL: String? = nil, harness: String = "claude", socket: String? = nil) {
             self.host = host
             self.port = port
             self.url = url
             self.containerURL = containerURL
             self.harness = harness
+            self.socket = socket
         }
+
+        /// Where the driver's socket file is, beside the hosts' sockets.
+        public static var defaultSocket: String { AgentChildren.driverSocket().path }
+
+        /// A socket file it also listens at, for native sessions' wrappers
+        /// (`unix://<path>`, agent_protocol 0.15.0): no port to be had or
+        /// lost across a relaunch, and only this user can dial it. Nil: they
+        /// dial `url` as before.
+        public let socket: String?
+        /// Whether the socket file is served: native wrappers are given it
+        /// once it is, `url` until then and if it can't be.
+        private let socketServing = ServingFlag()
+
+        /// The address native sessions' wrappers are given.
+        var nativeURL: String { socket.flatMap { socketServing.on ? "unix://" + $0 : nil } ?? url }
 
         /// Listens now, if it isn't yet; what is asked waits for `serve`.
         public func listen() {
@@ -58,6 +77,7 @@ extension VisorDriver {
             if let named = [url, containerURL ?? ""].first(where: JobQueue.namesMultiPass) {
                 Deprecated.multipassName.noted("the driver's address is \(named)")
             }
+            if let socket { serveSocket(socket, jobs: jobs) }
             let (host, port, url, containerURL) = (host, port, url, containerURL)
             serving = Task.detached { [self] in
                 let services: [any RegistrableRPCService] = [DriverService(listening: self, jobs: jobs), DispatcherService(listening: self, jobs: jobs)]
@@ -122,8 +142,9 @@ extension VisorDriver {
             // The agents Visor starts in its Sessions container run what
             // its jobs do.
             server.containerRunner.harness = harness
-            // Native sessions' wrappers dial it here, when they dial in.
-            server.nativeWrappers.driverURL = url
+            // Native sessions' wrappers dial it here, when they dial in: at
+            // its socket file once that is served.
+            server.nativeWrappers.driverURL = nativeURL
             server.takeUpDrivenSessions()
             self.server = server
             let waiting = waiters
@@ -165,8 +186,42 @@ extension VisorDriver {
         func stop() {
             serving?.cancel()
             serving = nil
+            servingSocket?.cancel()
+            servingSocket = nil
             lapsing?.cancel()
             lapsing = nil
+        }
+
+        /// The driver and dispatcher served at the socket file too: an old
+        /// one there (the last launch's) taken away first, its folder made
+        /// for this user alone, the file itself this user's alone once
+        /// bound. Served, native wrappers started from then on are given it;
+        /// one that can't be leaves them on `url`.
+        private func serveSocket(_ path: String, jobs: JobQueue) {
+            let flag = socketServing
+            servingSocket = Task.detached { [self] in
+                let services: [any RegistrableRPCService] = [DriverService(listening: self, jobs: jobs), DispatcherService(listening: self, jobs: jobs)]
+                let folder = (path as NSString).deletingLastPathComponent
+                do {
+                    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true,
+                                                            attributes: [.posixPermissions: 0o700])
+                    if FileManager.default.fileExists(atPath: path) { try FileManager.default.removeItem(atPath: path) }
+                    let transport = HTTP2ServerTransport.Posix(address: .unixDomainSocket(path: path), transportSecurity: .plaintext,
+                                                               config: .defaults { $0.connection.keepalive.time = .seconds(120) })
+                    try await withGRPCServer(transport: transport, services: services) { grpc in
+                        _ = try await grpc.listeningAddress
+                        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+                        flag.on = true
+                        VisorServer.log("agent_protocol: the driver at \(path) too, for native sessions' wrappers")
+                        await MainActor.run { self.server?.nativeWrappers.driverURL = self.nativeURL }
+                        while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+                    }
+                } catch {
+                    VisorServer.log("agent_protocol: the driver couldn't serve at \(path) (\(error)): native wrappers dial its port")
+                }
+                flag.on = false
+                await MainActor.run { self.server?.nativeWrappers.driverURL = self.nativeURL }
+            }
         }
 
         /// The server, once it is served.
