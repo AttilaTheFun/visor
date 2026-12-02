@@ -14,7 +14,9 @@ import Foundation
 /// fixture mode, so its server starts), waits for `http://127.0.0.1:7433/api/hello` to answer (any
 /// HTTP answer: the server is up), then checks for `--hold` seconds (60)
 /// that the same process is running and the server still answering, and
-/// quits the app. When it fails it prints the newest crash report the app
+/// quits the app. First, its Contents/Helpers/agent-wrapper must be there to
+/// run (LaunchCheck+Wrapper): every native session's agent runs under it.
+/// When it fails it prints the newest crash report the app
 /// left (its exception, `asi` and the faulting thread's top frames) and the
 /// app's own unified-log lines.
 ///
@@ -54,6 +56,10 @@ enum LaunchCheck {
 
         let app = try VisorApp.prepare(options.app, in: work)
         say("\(app.url.lastPathComponent) \(app.version) (\(app.bundleID)), from \(options.app)")
+        if let problem = wrapperProblem(app) {
+            say("FAILED: \(problem)")
+            return false
+        }
         if let running = try processID(of: app) {
             throw LaunchCheckError.setup("\(app.executable) is already running (pid \(running)): the check opens its own")
         }
