@@ -12,6 +12,11 @@ public struct SocketFileIdentity: Equatable, Sendable {
     public let device: UInt64
     public let inode: UInt64
 
+    public init(device: UInt64, inode: UInt64) {
+        self.device = device
+        self.inode = inode
+    }
+
     /// The socket file at `path` now, or nil when there's none (or it isn't
     /// a socket). A link isn't followed.
     public static func of(_ path: String) -> SocketFileIdentity? {
