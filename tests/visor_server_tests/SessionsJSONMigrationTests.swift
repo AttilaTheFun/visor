@@ -65,7 +65,7 @@ extension ServerTests {
     private static let compacted = #"""
         {"info":{"id":"compacted","agent":"claude","cwd":"/tmp/fixture/compacted","title":"Compacted","busy":true,"ended":false,
           "skipPermissions":false,"archived":false,"resumeCommand":"cd /tmp/fixture/compacted && claude --resume conv-c",
-          "model":"opus","reportedModel":"claude-opus-fixture","effort":"high","contextLimit":200000,"contextCompacted":151234,
+          "model":"opus","reportedModel":"claude-opus-fixture","wrapperVersion":"0.15.0","effort":"high","contextLimit":200000,"contextCompacted":151234,
           "usage":{"input":9000,"cached":7000,"output":1200,"cost":1.5},"queued":["First queued","Second queued"],
           "delivered":["Already sent"],"created":1764000000.25,"preview":"The reply","updated":1764000500.5,"goal":"Finish the fixture",
           "loopWake":1764003600,"loopCron":"*/30 * * * *",
@@ -327,6 +327,7 @@ extension ServerTests {
         #expect(compacted.info.contextUsed == nil)
         #expect(compacted.info.usage == SessionUsage(input: 9000, cached: 7000, output: 1200, cost: 1.5))
         #expect(compacted.info.reportedModel == "claude-opus-fixture")
+        #expect(compacted.info.wrapperVersion == "0.15.0", "the wrapper's version, carried over")
         #expect(compacted.info.queued == ["First queued", "Second queued"])
         #expect(compacted.queuedImages == [[], ["/tmp/fixture/queued.png"]])
         #expect(compacted.queuedOrigins == [.user, .mail])
