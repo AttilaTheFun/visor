@@ -85,6 +85,7 @@ enum MacServerAgent {
     }
 
     private static func run() -> Never {
+        MacSecrets.neverAsk()
         let job = ServerAgentJob.job(bundleID: MacPlaces.own, logs: VisorFolders.locate().logs.path)
         let missing = MacServer.prepare(lifecycle: ServerAgentRestart(job: job), runsServer: true, client: false, log: { line in
             FileHandle.standardError.write(Data("\(Date().formatted(.iso8601)) \(line)\n".utf8))
