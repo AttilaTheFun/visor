@@ -2,7 +2,8 @@
 // real folder (a link is refused before anything runs), copied out of the
 // app group's container into Visor's own, that copy verified against a
 // requirement of Apple's Developer ID, Visor.app's identifier and the team
-// the running app is signed for, and assessed by the system (spctl).
+// the running app is signed for, its quarantine taken off once that
+// passes, and assessed by the system (spctl).
 // Anything refused leaves the running app as it is (VisorUpdates calls
 // installFailed with why).
 
@@ -52,6 +53,9 @@ import VisorUpdateInstall
         #expect(calls == [
             [HandedOverBuild.copy, "-R", place.handedOver, copy],
             [HandedOverBuild.codesign, "--verify", "--strict", "--deep", "--test-requirement", "=" + Self.requirement, copy],
+            // Its signature good: the sandbox's quarantine off the copy,
+            // that attribute alone, before the system's assessment.
+            [HandedOverBuild.xattr, "-d", "-r", "com.apple.quarantine", copy],
             [HandedOverBuild.spctl, "--assess", "--type", "execute", copy],
         ])
     }
@@ -125,7 +129,8 @@ import VisorUpdateInstall
         #expect(why.contains("failed to satisfy"))
         #expect(!why.contains(Self.team))
         #expect(HandedOverBuild.kind(at: place.staging + "/Visor.app") == .missing)
-        #expect(await runner.calls.count == 2)
+        // Nothing taken off a build whose signature isn't Visor's.
+        #expect(await runner.calls.map(\.first) == [HandedOverBuild.copy, HandedOverBuild.codesign])
     }
 
     @Test func aCopyTheSystemWontRunIsRefusedAndRemoved() async throws {
