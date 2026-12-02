@@ -6,13 +6,7 @@
 // bound, never the new listener's (which would leave every client and
 // wrapper that dials that path with nothing there).
 
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#elseif canImport(Musl)
-import Musl
-#endif
+import Foundation
 
 public struct SocketFileIdentity: Equatable, Sendable {
     public let device: UInt64
@@ -21,9 +15,13 @@ public struct SocketFileIdentity: Equatable, Sendable {
     /// The socket file at `path` now, or nil when there's none (or it isn't
     /// a socket). A link isn't followed.
     public static func of(_ path: String) -> SocketFileIdentity? {
-        var status = stat()
-        guard lstat(path, &status) == 0, status.st_mode & S_IFMT == S_IFSOCK else { return nil }
-        return SocketFileIdentity(device: UInt64(truncatingIfNeeded: status.st_dev), inode: UInt64(truncatingIfNeeded: status.st_ino))
+        // Foundation's attributes are the file's own (lstat): a link isn't
+        // followed.
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              attributes[.type] as? FileAttributeType == .typeSocket,
+              let device = (attributes[.systemNumber] as? NSNumber)?.uint64Value,
+              let inode = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value else { return nil }
+        return SocketFileIdentity(device: device, inode: inode)
     }
 
     /// `path` removed if it is still the socket file `bound` (this
@@ -32,6 +30,6 @@ public struct SocketFileIdentity: Equatable, Sendable {
     @discardableResult
     public static func remove(_ path: String, ifStill bound: SocketFileIdentity?) -> Bool {
         guard let bound, of(path) == bound else { return false }
-        return unlink(path) == 0
+        return (try? FileManager.default.removeItem(atPath: path)) != nil
     }
 }
