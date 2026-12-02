@@ -133,7 +133,7 @@ extension EndToEndTests {
     func sendPicture(_ session: String, turn: Int) async throws -> (told: String, row: TranscriptEntry) {
         let saved = try #require(AgentImages.save(data: Self.dot, mediaType: "image/png", name: "dot-\(turn).png"))
         client.send(.send(session: session, text: "what is this \(turn)", images: [saved]))
-        let reply = try #require(await eventually(30) { client.replies(session, containing: "Looked at ").first },
+        let reply = try #require(await eventually(30) { client.replies(session, containing: "Looked at /").first },
                                  "the agent's reply\n\(said)")
         print("visor-e2e: \(reply.text)")
         let told = try #require(reply.text.split(separator: " (").first.map { String($0.dropFirst("Looked at ".count)) })
@@ -192,6 +192,11 @@ extension EndToEndTests {
         client.send(.start(id: placed, agent: .claude, cwd: "~", title: "A picture in the container", skipPermissions: true))
         let record = try #require(await eventually { server.session(placed) }, "the session started")
         client.send(.subscribe(session: placed))
+        // A conversation to carry on there: a turn here first.
+        client.send(.send(session: placed, text: "hello"))
+        _ = try #require(await eventually(30) {
+            client.replies(placed, containing: "Looked at nothing.").isEmpty || record.info.busy ? nil : true
+        }, "its first turn, here\n\(said)")
         if case .failure(let refused) = await server.moveToContainer(placed) { Issue.record("the move was refused: \(refused)") }
         let inside = await eventually(30) {
             server.isInContainer(record) && record.info.agentState == .running && (record.process as? DrivenProcess)?.isAttached == true
@@ -199,7 +204,7 @@ extension EndToEndTests {
         }
         let wrapperLog = (try? String(contentsOf: container.log, encoding: .utf8)) ?? ""
         try #require(inside == true, "its agent runs in the container\n\(said)\ncontainer's wrapper:\n\(wrapperLog)")
-        let contained = try await sendPicture(placed, turn: 1)
+        let contained = try await sendPicture(placed, turn: 2)
         #expect(contained.told.hasPrefix(sessions.path + "/.visor/images/"), "told a copy on Sessions: \(contained.told)")
         #expect(FileManager.default.contents(atPath: contained.told) == Self.dot)
 
