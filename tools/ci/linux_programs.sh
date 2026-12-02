@@ -25,3 +25,9 @@ git -c safe.directory="$ROOT" -C "$ROOT" archive --format=tar HEAD | tar -x -C "
 mkdir -p "$work/out"
 (cd "$work" && tools/linux_programs.sh "$work/out")
 tar -c -f "$OUT" -C "$work/out" visor-server visor-agent-host relay-client agent-wrapper
+# Each program a regular file, executable: agent-wrapper above all, which
+# every native session's agent runs under (nativeAgentsDialIn on by default).
+for program in visor-server visor-agent-host relay-client agent-wrapper; do
+    tar -tvf "$OUT" "$program" | grep -Eq '^-..x' \
+        || { echo "::error::$OUT has no executable $program"; exit 1; }
+done

@@ -117,5 +117,7 @@ extension VisorServer {
     func setAgentMemoryLimit(_ bytes: UInt64) {
         AgentChildren.memoryLimit = bytes
         for record in sessions { (record.process as? HostableProcess)?.hostedChild?.limit(bytes) }
+        // A native session under agent-wrapper: its wrapper's guard.
+        for record in sessions where isDialIn(record) { (record.process as? HandingBackProcess)?.setMemoryLimit(bytes) }
     }
 }

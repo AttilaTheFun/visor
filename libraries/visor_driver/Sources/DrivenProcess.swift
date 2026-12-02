@@ -116,6 +116,11 @@ final class DrivenProcess: HandingBackProcess {
         for done in waiting { done.resume(throwing: AgentProcessError.declined(why)) }
     }
 
+    func setMemoryLimit(_ bytes: UInt64) {
+        guard wrapperProtocol >= 5 else { return }
+        deliver(.with { $0.memoryLimit = bytes })
+    }
+
     func changeModel(_ model: String?, effort: String?) {
         deliver(.with { $0.model = .with { $0.model = model ?? ""; $0.effort = effort ?? "" } })
     }
@@ -288,6 +293,9 @@ final class DrivenProcess: HandingBackProcess {
         // EphemeralState.background), as the host path's Claude says it:
         // shown, and what tells a subagent its files leave unfinished from
         // one that has ended.
+        // The memory its agent and what it runs hold, as its wrapper's
+        // memory guard weighs it (agent_protocol 0.14.0).
+        if state.memory > 0, state.memory != last.memory { continuation.yield(.memory(Int64(clamping: state.memory))) }
         if state.background != last.background { continuation.yield(.background(state.background.map(Self.backgroundItem))) }
         // Last, so a turn's end comes after what it did. A turn the
         // wrapper says is running is one its agent has begun: the message

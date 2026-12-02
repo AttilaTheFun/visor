@@ -156,7 +156,7 @@ public struct ServerCommand {
                        VISOR_AGENT_WRAPPER), which dials the driver
                        (VISOR_AGENT_PROTOCOL_PORT) as a container's does.
                        0: under visor-agent-host. Unset: settings.json's
-                       nativeAgentsDialIn (off unless set).
+                       nativeAgentsDialIn (on unless set off).
         """
 
     /// Runs the command; what it returns is the process's exit status.
