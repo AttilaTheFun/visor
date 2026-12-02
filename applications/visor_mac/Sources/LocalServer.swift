@@ -39,6 +39,8 @@ import VisorProtocol
 import VisorServer
 import VisorServerApple
 import VisorServerPOSIX
+import VisorServices
+import VisorUpdateInstall
 
 @MainActor
 @Observable
@@ -343,14 +345,17 @@ final class LocalServer {
 
     /// The verified build at `path` installed by the server
     /// (`/api/restart {path}`): the app relaunches into it (AppRelauncher,
-    /// watched and rolled back). What went wrong, or nil.
-    func install(_ path: String) async -> String? {
-        guard mode == .inApp else { return "This Mac's server isn't Visor's own yet: the update waits until it is" }
+    /// watched and rolled back): how the ask went.
+    func install(_ path: String) async -> UpdateRelaunch.Attempt {
+        guard mode == .inApp else { return .failed("This Mac's server isn't Visor's own yet: the update waits until it is") }
         do {
             try await client.restartServer(installing: path)
-            return nil
+            return .started
         } catch {
-            return VisorAgentServer.problem(error)
+            // 409: an earlier relaunch (a Restart Server's) is still being
+            // watched, which the update waits out (UpdateRelaunch).
+            let problem = VisorAgentServer.problem(error)
+            return VisorHost.http?.status(of: error) == 409 ? .watched(problem) : .failed(problem)
         }
     }
 }

@@ -112,7 +112,10 @@ enum VisorUpdates {
         }
         await AppUpdates.installing()
         // Every session that was running is carried on (none is mid-turn).
-        if let problem = await LocalServer.shared.install(path) {
+        // Refused while an earlier relaunch is still watched (a Restart
+        // Server just before): asked again until that watch ends, not
+        // failed.
+        if let problem = await UpdateRelaunch.run(attempt: { await LocalServer.shared.install(path) }) {
             await AppUpdates.installFailed(problem)
         }
     }
