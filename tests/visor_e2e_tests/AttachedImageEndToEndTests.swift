@@ -176,8 +176,9 @@ extension EndToEndTests {
         client.send(.start(id: wrapped, agent: .claude, cwd: "~", title: "A picture under the wrapper", skipPermissions: true))
         _ = try #require(await eventually { server.session(wrapped) }, "the wrapped session started")
         client.send(.subscribe(session: wrapped))
-        _ = try #require(await dialledIn(wrapped), "the wrapper dialled the driver\n\(said)")
+        // Its agent starts at its first message, under the wrapper.
         let dialled = try await sendPicture(wrapped, turn: 1)
+        #expect(await dialledIn(wrapped) != nil, "the wrapper dialled the driver\n\(said)")
         #expect(dialled.told.hasPrefix(pictures), "told the data folder's: \(dialled.told)")
 
         // 3. In the Sessions container, which shares only Sessions: a copy
@@ -191,7 +192,6 @@ extension EndToEndTests {
         client.send(.start(id: placed, agent: .claude, cwd: "~", title: "A picture in the container", skipPermissions: true))
         let record = try #require(await eventually { server.session(placed) }, "the session started")
         client.send(.subscribe(session: placed))
-        _ = try #require(await dialledIn(placed), "the wrapper dialled the driver\n\(said)")
         if case .failure(let refused) = await server.moveToContainer(placed) { Issue.record("the move was refused: \(refused)") }
         let inside = await eventually(30) {
             server.isInContainer(record) && record.info.agentState == .running && (record.process as? DrivenProcess)?.isAttached == true
