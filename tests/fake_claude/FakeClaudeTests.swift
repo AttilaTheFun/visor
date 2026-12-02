@@ -66,7 +66,9 @@ private struct Run {
         try process.run()
         for prompt in prompts {
             let line: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": prompt]]]]
-            input.fileHandleForWriting.write(try JSONSerialization.data(withJSONObject: line) + Data("\n".utf8))
+            // One that has ended (a resume it can't find) has closed its
+            // stdin: the write fails (EPIPE), and is let go.
+            try? input.fileHandleForWriting.write(contentsOf: try JSONSerialization.data(withJSONObject: line) + Data("\n".utf8))
         }
         try input.fileHandleForWriting.close()
         let said = output.fileHandleForReading.readDataToEndOfFile()

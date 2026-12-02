@@ -67,11 +67,12 @@ public struct ServerSettings: Codable, Equatable, Sendable {
     /// A native session's agent runs under agent_protocol's agent-wrapper,
     /// which dials the server's driver as a container's does (the session
     /// driven: VisorServer+NativeDialIn), rather than under visor-agent-host
-    /// with the server's own adapters. Off unless turned on; taken at each
-    /// agent's start, so a running agent keeps its path until its next.
-    /// VISOR_NATIVE_AGENTS_DIAL_IN (0 or 1) overrides it
-    /// (VisorServer.nativeAgentsDialIn).
-    public var nativeAgentsDialIn = false
+    /// with the server's own adapters. On unless turned off (from 0.75:
+    /// every session runs through a wrapper; the host path is removed in
+    /// the release after); taken at each agent's start, so a running agent
+    /// keeps its path until its next. VISOR_NATIVE_AGENTS_DIAL_IN (0 or 1)
+    /// overrides it (VisorServer.nativeAgentsDialIn).
+    public var nativeAgentsDialIn = true
     /// The MCP servers passed on to the sessions' agents (MCPProxy): each a
     /// name, an address and headers, a secret one's value kept with the
     /// server's secrets (MCPEndpoint.secretKey).
@@ -124,7 +125,8 @@ public struct ServerSettings: Codable, Equatable, Sendable {
         if !frontPaths.isEmpty { try c.encode(frontPaths, forKey: .frontPaths) }
         try c.encode(clientsKeepMessages, forKey: .clientsKeepMessages)
         try c.encode(detachAgents, forKey: .detachAgents)
-        if nativeAgentsDialIn { try c.encode(nativeAgentsDialIn, forKey: .nativeAgentsDialIn) }
+        // Kept only when turned off: a file that doesn't say is on.
+        if !nativeAgentsDialIn { try c.encode(nativeAgentsDialIn, forKey: .nativeAgentsDialIn) }
         if !mcpEndpoints.isEmpty { try c.encode(mcpEndpoints, forKey: .mcpEndpoints) }
         if !pushProxy.isEmpty { try c.encode(pushProxy, forKey: .pushProxy) }
         if runnerTokensRequired { try c.encode(runnerTokensRequired, forKey: .runnerTokensRequired) }
@@ -160,7 +162,7 @@ public struct ServerSettings: Codable, Equatable, Sendable {
         serverID = try c.decodeIfPresent(String.self, forKey: .serverID) ?? ""
         authentication = try c.decodeIfPresent(String.self, forKey: .authentication) ?? "password"
         detachAgents = try c.decodeIfPresent(Bool.self, forKey: .detachAgents) ?? true
-        nativeAgentsDialIn = try c.decodeIfPresent(Bool.self, forKey: .nativeAgentsDialIn) ?? false
+        nativeAgentsDialIn = try c.decodeIfPresent(Bool.self, forKey: .nativeAgentsDialIn) ?? true
         mcpEndpoints = try c.decodeIfPresent([MCPEndpoint].self, forKey: .mcpEndpoints) ?? []
         pushProxy = try c.decodeIfPresent(String.self, forKey: .pushProxy) ?? ""
         runnerTokensRequired = try c.decodeIfPresent(Bool.self, forKey: .runnerTokensRequired) ?? false
