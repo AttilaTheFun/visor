@@ -95,8 +95,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/shireworks_kit.git",
       "state" : {
-        "revision" : "ad0a314212859541e9d1c2bb5ff1424309bccc42",
-        "version" : "0.3.0"
+        "revision" : "7c1cfe4211db2af78af1b372bea671b780cf6605",
+        "version" : "0.3.1"
       }
     },
     {
