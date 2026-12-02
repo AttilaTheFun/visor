@@ -62,7 +62,13 @@ package final class NativeWrappers: DrivenAgentDirectory {
     /// Linux). Nil where the system has neither.
     package var program: String? {
         if let set = ProcessInfo.processInfo.environment["VISOR_AGENT_WRAPPER"], !set.isEmpty { return set }
-        return SystemPlatform.current.agentHosts?.wrapperProgram
+        // Beside the host's program, only when it is there to run: a build
+        // without one (or a test's) keeps its sessions on the host path,
+        // rather than starting a wrapper that isn't (with dial-in on by
+        // default from 0.75, its sessions would wait on nothing).
+        guard let beside = SystemPlatform.current.agentHosts?.wrapperProgram,
+              FileManager.default.isExecutableFile(atPath: beside) else { return nil }
+        return beside
     }
     /// How long an agent let go has to end before it's sent TERM (and, as
     /// long again after, KILL).
