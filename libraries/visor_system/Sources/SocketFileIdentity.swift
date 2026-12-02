@@ -1,0 +1,37 @@
+// A socket file as one listener bound it: its device and inode. Restarts
+// may overlap (an update's relaunch watch, a launchd KeepAlive restart
+// while the old process is still exiting, two copies of the app at once),
+// and each new listener replaces the file at its path with its own. An old
+// listener's teardown then removes the file only if it is still the one it
+// bound, never the new listener's (which would leave every client and
+// wrapper that dials that path with nothing there).
+
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
+
+public struct SocketFileIdentity: Equatable, Sendable {
+    public let device: UInt64
+    public let inode: UInt64
+
+    /// The socket file at `path` now, or nil when there's none (or it isn't
+    /// a socket). A link isn't followed.
+    public static func of(_ path: String) -> SocketFileIdentity? {
+        var status = stat()
+        guard lstat(path, &status) == 0, status.st_mode & S_IFMT == S_IFSOCK else { return nil }
+        return SocketFileIdentity(device: UInt64(truncatingIfNeeded: status.st_dev), inode: UInt64(truncatingIfNeeded: status.st_ino))
+    }
+
+    /// `path` removed if it is still the socket file `bound` (this
+    /// listener's), and left alone otherwise: another listener's, or none.
+    /// Whether it was removed.
+    @discardableResult
+    public static func remove(_ path: String, ifStill bound: SocketFileIdentity?) -> Bool {
+        guard let bound, of(path) == bound else { return false }
+        return unlink(path) == 0
+    }
+}

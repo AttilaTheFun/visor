@@ -9,8 +9,11 @@ import VisorSystem
 @MainActor
 final class NetworkListener: Listener {
     private let listener: NWListener
-    /// The socket file, when that is what is listened on: removed at stop.
+    /// The socket file, when that is what is listened on: removed at stop
+    /// if it is still the one bound here (`bound`, known once the listener
+    /// is ready), not a later listener's.
     private let unixPath: String?
+    private var bound: SocketFileIdentity?
 
     init(_ options: ListeningOptions, accept: @escaping @MainActor (any ByteStream) -> Void) throws {
         let parameters: NWParameters
@@ -30,8 +33,11 @@ final class NetworkListener: Listener {
             unlink(path)
             parameters.requiredLocalEndpoint = .unix(path: path)
             listener = try NWListener(using: parameters)
-            listener.stateUpdateHandler = { state in
-                if case .ready = state { chmod(path, 0o600) }
+            listener.stateUpdateHandler = { [weak self] state in
+                guard case .ready = state else { return }
+                chmod(path, 0o600)
+                let identity = SocketFileIdentity.of(path)
+                MainActor.assumeIsolated { self?.bound = identity }
             }
         } else {
             // IPv4 only. The default is one IPv6 socket meant to take IPv4
@@ -63,6 +69,6 @@ final class NetworkListener: Listener {
 
     func stop() {
         listener.cancel()
-        if let unixPath { unlink(unixPath) }
+        if let unixPath { SocketFileIdentity.remove(unixPath, ifStill: bound) }
     }
 }
