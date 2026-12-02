@@ -311,6 +311,19 @@ import Testing
         #expect(server.nativeWrappers.driverURL == "unix://" + socket, "native wrappers given the socket file: \(server.nativeWrappers.driverURL ?? "none")")
         #expect(said.contains("driver \(socket)"), "the wrapper dialled the socket file\n\(said)")
         #expect(record.info.placement == .host, "a dial-in session is this computer's")
+        // Its wrapper's version, as `agent-wrapper --version` says it, from
+        // its hello (Session details shows it).
+        let asked = Process()
+        asked.executableURL = URL(fileURLWithPath: try Self.runfile("AGENT_WRAPPER"))
+        asked.arguments = ["--version"]
+        let out = Pipe()
+        asked.standardOutput = out
+        try asked.run()
+        asked.waitUntilExit()
+        let version = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(asked.terminationStatus == 0 && version.hasPrefix("agent-wrapper "), "\(version)")
+        #expect(record.info.wrapperVersion.map { "agent-wrapper " + $0 } == version, "\(record.info.wrapperVersion ?? "none") vs \(version)")
         #expect(record.move?.wrapperPID == wrapper.pid, "its wrapper's pid kept with the session")
         let third = try await turn(session, says: "under the wrapper", turn: 3)
         #expect(wentThroughItsStates(third), "under the wrapper: thinking, responding, the tool, idle: \(third)\n\(said)")

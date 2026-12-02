@@ -361,6 +361,8 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
                                title: title, skipPermissions: hello.spec.skipPermissions,
                                model: hello.spec.model.isEmpty ? nil : hello.spec.model, created: Date().timeIntervalSince1970)
         if !hello.spec.effort.isEmpty { info.effort = hello.spec.effort }
+        // Which wrapper runs it (agent_protocol 0.15.0): Session details.
+        if !hello.version.isEmpty { info.wrapperVersion = hello.version }
         return info
     }
 }

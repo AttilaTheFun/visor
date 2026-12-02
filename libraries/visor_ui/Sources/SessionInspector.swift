@@ -58,6 +58,8 @@ struct SessionInspector: View {
                     LabeledContent("State", value: AgentStateButtons.stateTitle(session))
                     // The agent and what it runs, as its host says.
                     if let memory = session.memory { LabeledContent("Memory", value: MigrationSheet.size(Int(clamping: memory))) }
+                    // Which agent-wrapper runs it, for a session under one.
+                    if let wrapper = session.wrapperVersion { LabeledContent("Wrapper", value: "agent-wrapper " + wrapper) }
                     // To carry the conversation on in the agent's own
                     // interface: end this session, and run this in a
                     // terminal on the computer.

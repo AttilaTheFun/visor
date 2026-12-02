@@ -29,6 +29,10 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// The model a turn actually ran on, as the agent reported it: for
     /// display, so a fallback is visible; never for launching.
     public var reportedModel: String?
+    /// The agent-wrapper running its agent, by its version, as its hello
+    /// said (agent_protocol 0.15.0's WrapperHello.version): a session under
+    /// the wrapper's; nil for the host path's, or a wrapper too old to say.
+    public var wrapperVersion: String?
     /// The effort level (nil: the model's default).
     public var effort: String?
     /// Tokens the agent's last request carried (its context), and the
@@ -189,6 +193,7 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
         resumeCommand = try c.decodeIfPresent(String.self, forKey: .resumeCommand)
         model = try c.decodeIfPresent(String.self, forKey: .model)
         reportedModel = try c.decodeIfPresent(String.self, forKey: .reportedModel)
+        wrapperVersion = try c.decodeIfPresent(String.self, forKey: .wrapperVersion)
         effort = try c.decodeIfPresent(String.self, forKey: .effort)
         contextUsed = try c.decodeIfPresent(Int.self, forKey: .contextUsed)
         contextLimit = try c.decodeIfPresent(Int.self, forKey: .contextLimit)
