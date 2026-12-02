@@ -82,12 +82,13 @@ let package = Package(
         // at their root views and scenes: nothing portable (visor_ui,
         // visor_client) depends on it. Each capability does nothing without
         // the Info.plist keys and entitlements CI's builds to publish carry
-        // (tools/signing, tools/shared_sign_in). Exactly 0.2.1: the public
-        // repository's crash privacy (from 0.1.0; Visor's is public), and
-        // Report a Bug's sheet opening at once.
+        // (tools/signing, tools/shared_sign_in). Exactly 0.3.1: the public
+        // repository's crash privacy (from 0.1.0; Visor's is public), Report
+        // a Bug's sheet opening at once, and a build handed over again after
+        // a failed install (or offered anew) taken without a relaunch.
         .package(
             url: "https://github.com/AttilaTheFun/shireworks_kit.git",
-            exact: "0.3.0"
+            exact: "0.3.1"
         ),
         // Apple's Containerization (docs/containers.md): the Sessions
         // container's image store, ext4 unpacking and init filesystem, and,
