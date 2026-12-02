@@ -161,11 +161,13 @@ public enum AgentProxyHost {
         var anthropic: AnthropicInterceptor?
         var failed = false
         if let port = settings.relayPort {
+            log("the relay listener: its token, GitHub's and Anthropic's interception and its keychain items, then port \(port)")
             (relay, interceptor, anthropic) = startRelay(settings, port: port, places: places, secrets: secrets, store: store, log: log)
             failed = relay == nil
         }
         var nativeMCP: NativeMCPProxy?
         if settings.mcp != nil || settings.gh != nil {
+            log("the MCP pass-through")
             nativeMCP = startMCP(settings.mcp ?? AgentProxySettings.MCP(), gh: settings.gh, places: places, secrets: secrets,
                                  agentSession: agentSession, agentTokenCheck: agentTokenCheck, log: log)
             failed = failed || nativeMCP == nil
@@ -214,6 +216,7 @@ public enum AgentProxyHost {
         let gateRules = settings.gateRules ?? (FileManager.default.fileExists(atPath: places.gateRules) ? places.gateRules : nil)
         let interceptor = GitHubInterceptor.make(secrets: store, caCertificate: settings.caCertificate ?? places.caCertificate,
                                                  gateRules: gateRules, token: { githubToken.value }, app: app, egress: egress, log: log)
+        log("reading the Claude accounts")
         let claude = ClaudeAccountsSource(secrets: secrets).pool(report: ClaudeAccountsReport.file(in: places.dataDirectory), log: log)
         let anthropic = AnthropicInterceptor.make(secrets: store, caCertificate: places.anthropicCertificate, pool: claude,
                                                   egress: egress, log: log)

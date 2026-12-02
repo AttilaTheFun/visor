@@ -62,6 +62,7 @@ enum MacAgentProxy {
     /// when `agentProxy` is set. A change takes a restart, as on Linux.
     static func foldIn(_ server: VisorServer) async {
         let log: @Sendable (String) -> Void = { ServerPlatform.current.log("agent-proxy: \($0)") }
+        log("folding into the server: its own launchd job settled first")
         await AgentProxyJob.settle(bundleID: MacPlaces.own, version: VisorMacApp.bundleVersion, places: places, folded: true,
                                    logs: MacPlaces.folders.logs.path, log: { ServerPlatform.current.log($0) })
         foldedDigest = AgentProxyHost.digest(server.settings.agentProxy)
@@ -70,8 +71,28 @@ enum MacAgentProxy {
         let check = server.passThroughTokenCheck
         agentTokenCheck = check
         if let settings = server.settings.agentProxy {
-            folded = AgentProxyHost.start(settings, places: places, secrets: ServerPlatform.current.secrets, version: VisorMacApp.bundleVersion,
-                                          agentSession: session, agentTokenCheck: check, log: log)
+            // Off the main actor: it reads the login keychain and binds its
+            // ports, and a stall there (a keychain dialog waiting behind
+            // the window) froze the whole app with nothing logged (the
+            // Mini's 0.76.2 update). The container's boot still waits for
+            // it, as its relay is the container's egress; a watchdog says
+            // so while it does.
+            let places = places, secrets = ServerPlatform.current.secrets, version = VisorMacApp.bundleVersion
+            log("starting inside the server")
+            let watchdog = Task {
+                for waited in stride(from: 30, through: 600, by: 30) {
+                    try? await Task.sleep(for: .seconds(30))
+                    if Task.isCancelled { return }
+                    log("still starting after \(waited) s; the Sessions container's boot waits for it (a keychain dialog on the screen?)")
+                }
+            }
+            folded = await Task.detached {
+                AgentProxyHost.start(settings, places: places, secrets: secrets, version: version, agentSession: session,
+                                     agentTokenCheck: check, log: log)
+            }.value
+            watchdog.cancel()
+        } else {
+            log("no agentProxy in settings.json: nothing runs inside the server")
         }
         // Asked of what's folded in when it's asked: started again, the new
         // one. Given once it's there (or isn't to be), for the container
