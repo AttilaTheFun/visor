@@ -128,6 +128,10 @@ import Testing
         client.close()
         listening.stop()
         server.stop()
+        // The old driver's port and socket file let go before the new one
+        // takes them: nothing of its still closing under the new one.
+        let ended = await listening.stopped()
+        print("visor-e2e: the old driver \(ended ? "ended" : "was still closing after 10 s")")
         let free = await eventually(10) { FreePort.isFree(UInt16(port)) ? true : nil }
         try #require(free == true, "the old driver let go of its port \(port)")
         try await start()
@@ -164,7 +168,9 @@ import Testing
         let native = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted().map { name in
             "\(name):\n" + ((try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)) ?? "")
         }.joined(separator: "\n")
-        return "fake-claude:\n\(fake)\nagent-wrapper:\n\(runner?.said ?? "")\nnative agent-wrappers:\n\(native)\nheard: \(client.heard.suffix(40))"
+        let server = TestPlatform.lines.withLock { $0.suffix(60) }.joined(separator: "\n")
+        return "fake-claude:\n\(fake)\nagent-wrapper:\n\(runner?.said ?? "")\nnative agent-wrappers:\n\(native)\nserver:\n\(server)\n"
+            + "heard: \(client.heard.suffix(40))"
     }
 
     /// `value` once it is there, within `seconds`.
