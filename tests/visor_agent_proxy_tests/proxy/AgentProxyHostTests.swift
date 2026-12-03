@@ -193,13 +193,13 @@ import VisorServer
         defer { upstream.stop() }
         let secrets = MemorySecrets()
         secrets.set("agent-proxy/mcp/token", "sessions-token")
-        secrets.set("agent-proxy/mcp/gh/api_key", "gh-secret")
+        secrets.set("agent-proxy/mcp/nimbus/api_key", "nimbus-secret")
         let places = AgentProxyHost.Places(dataDirectory: try folder())
         var running: AgentProxyHost.Running?
         var port = 0
         for _ in 0..<20 where running == nil {
             port = Int.random(in: 20000...45000)
-            let settings = AgentProxySettings(mcp: .init(port: port, upstreams: [.init(name: "gh", url: "http://127.0.0.1:\(upstream.port)/mcp",
+            let settings = AgentProxySettings(mcp: .init(port: port, upstreams: [.init(name: "nimbus", url: "http://127.0.0.1:\(upstream.port)/mcp",
                                                                                      headers: ["X-Plain": "yes"], secretHeaders: ["API_KEY"])]))
             running = AgentProxyHost.start(settings, places: places, secrets: secrets, version: "test", log: { _ in })
             if running?.complete == false { running = nil }
@@ -212,7 +212,7 @@ import VisorServer
             let connection = agent_proxy_connect_tcp("127.0.0.1", UInt16(port))
             guard connection >= 0 else { return "" }
             defer { close(connection) }
-            let request = "POST /mcp/gh HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\n"
+            let request = "POST /mcp/nimbus HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\n"
                 + "X-Visor-Proxy: \(token)\r\n\r\n" + body
             _ = Array(request.utf8).withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
             var answer = Data()
@@ -228,7 +228,7 @@ import VisorServer
         #expect(upstream.requests.withLock { $0.isEmpty })
         #expect(ask("sessions-token").hasPrefix("HTTP/1.1 200"))
         let heard = try #require(upstream.requests.withLock { $0.first })
-        #expect(heard.lowercased().contains("api_key: gh-secret"), "\(heard)")
+        #expect(heard.lowercased().contains("api_key: nimbus-secret"), "\(heard)")
         #expect(heard.contains("X-Plain: yes"), "\(heard)")
         #expect(!heard.contains("sessions-token"), "the sessions' token stays here")
     }
