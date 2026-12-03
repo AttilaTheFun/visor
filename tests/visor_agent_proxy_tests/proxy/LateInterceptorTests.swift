@@ -26,12 +26,6 @@ private final class Taker: GitHubIntercepting {
     }
 }
 
-private final class Lines: Sendable {
-    private let lines = Mutex<[String]>([])
-    func add(_ line: String) { lines.withLock { $0.append(line) } }
-    var all: [String] { lines.withLock { $0 } }
-}
-
 final class LateInterceptorTests: XCTestCase {
     private let caller = EgressProxy.Caller(lease: "lease-1")
 
