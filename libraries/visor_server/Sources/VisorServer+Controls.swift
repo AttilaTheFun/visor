@@ -47,6 +47,7 @@ extension VisorServer {
         controls.listening = listening
         controls.lastError = lastError
         controls.updateNotice = updateNotice
+        controls.passwordUnreadable = passwordUnreadable != nil
         controls.reachableAddress = reachableAddress
         controls.codes = connectionCodes
         controls.clientCount = clientCount

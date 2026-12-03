@@ -37,10 +37,25 @@ public final class VisorServer {
     /// carries it.
     public var password: String {
         didSet {
-            Self.secrets.set("password", password)
+            if !holdingReadPassword {
+                Self.secrets.set("password", password)
+                // One set meanwhile ends the wait for the kept one.
+                if passwordUnreadable != nil, !password.isEmpty { passwordSetWhileUnreadable() }
+            }
             if listener == nil, !password.isEmpty { start() }
         }
     }
+
+    /// Why the kept password couldn't be read at the start (a locked login
+    /// keychain, an item that doesn't trust this build), until it reads:
+    /// the port is served meanwhile and every sign-in with a password is
+    /// refused (VisorServer+PasswordUnreadable), never "no password set".
+    var passwordUnreadable: String?
+    /// The task reading it again while it can't be read.
+    var passwordReread: Task<Void, Never>?
+    /// While the password is set from a read, not by a person: not
+    /// written back.
+    var holdingReadPassword = false
 
     /// Where the password is kept: the system's place for secrets (the
     /// platform's); tests swap in their own.
@@ -246,7 +261,9 @@ public final class VisorServer {
 
     public init(port: UInt16 = Envelope.defaultPort) {
         self.port = port
-        password = Self.keptPassword()
+        let kept = Self.keptPassword()
+        password = kept.password
+        passwordUnreadable = kept.unreadable
         sharedAgentToken = Self.keptSharedAgentToken()
         sessionAgentTokens = Self.keptSessionAgentTokens()
         runnerTokens = RunnerTokens(secrets: Self.secrets)

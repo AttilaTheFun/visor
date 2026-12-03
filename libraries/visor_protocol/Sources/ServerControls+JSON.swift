@@ -59,6 +59,7 @@ extension ServerControls {
         if let containerLimits { o["containerLimits"] = containerLimits.json }
         if let lastError { o["lastError"] = .string(lastError) }
         if let updateNotice { o["updateNotice"] = .string(updateNotice) }
+        if passwordUnreadable { o["passwordUnreadable"] = .bool(true) }
         if let reachableAddress { o["reachableAddress"] = .string(reachableAddress) }
         if let codes { o["codes"] = codes.json }
         if let detachingSet { o["detachingSet"] = .bool(detachingSet) }
@@ -77,6 +78,7 @@ extension ServerControls {
         listening = json["listening"].bool ?? false
         lastError = json["lastError"].string
         updateNotice = json["updateNotice"].string
+        passwordUnreadable = json["passwordUnreadable"].bool ?? false
         reachableAddress = json["reachableAddress"].string
         codes = ConnectionCodes(json: json["codes"])
         clientCount = json["clientCount"].int ?? 0
