@@ -32,6 +32,8 @@ extension ServerTests {
             mcp: .init(upstreams: [.init(name: "gh", url: "http://127.0.0.1:7470/mcp"), .init(name: "nimbus", url: "http://127.0.0.1:7445/mcp")]),
             relayPort: 7438)
         settings.sshEnabled = false
+        // An id already, so the start has nothing else to write.
+        settings.serverID = "server-id-for-the-test"
         return settings
     }
 
