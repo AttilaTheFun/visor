@@ -129,7 +129,16 @@ optional:
   are. agent-proxy then runs with the last good one it kept
   (`agent-proxy/last-good.json`).
 
-## gh_mcp in agent-proxy (from 0.66)
+## gh_mcp in agent-proxy (from 0.66; retired in 0.78)
+
+Retired (Logan, 3 Dec 2026): GitHub's MCP tools go. Container sessions reach
+GitHub through the relay's GitHubGate as the GitHub App (above), and native
+sessions use `gh` and `git` with the Mac's own sign-in, with no MCP between.
+From 0.78 a server's start takes out of settings.json an `mcpEndpoints` entry
+named `gh`, an `agentProxy.mcp` upstream named `gh` and `agentProxy.gh`, and
+says so in its log (ServerSettings+GitHubMCP). The standalone gh_mcp
+(`gh_mcp.server`, `~/.local/bin/gh_mcp`) can be removed once a Mac runs it.
+What follows is how it worked until then.
 
 gh_mcp is GitHub for coding agents: an agent gets only the GitHub access it
 needs, and holds no GitHub credential. Until 0.66 it was a program of its own

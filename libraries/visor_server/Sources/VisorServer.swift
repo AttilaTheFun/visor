@@ -261,6 +261,13 @@ public final class VisorServer {
 
     public init(port: UInt16 = Envelope.defaultPort) {
         self.port = port
+        // gh_mcp retired: its settings out before agent-proxy reads them.
+        let retired = settings.retireGitHubMCP()
+        if !retired.isEmpty {
+            settings.keep(at: Self.settingsURL)
+            Self.log("gh_mcp is retired: " + retired.joined(separator: ", ") + " taken out of settings.json. Container sessions reach "
+                + "GitHub through agent-proxy's relay as the GitHub App; native sessions use gh and git with this Mac's own sign-in")
+        }
         let kept = Self.keptPassword()
         password = kept.password
         passwordUnreadable = kept.unreadable
