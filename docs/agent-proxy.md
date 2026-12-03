@@ -129,7 +129,16 @@ optional:
   are. agent-proxy then runs with the last good one it kept
   (`agent-proxy/last-good.json`).
 
-## gh_mcp in agent-proxy (from 0.66)
+## gh_mcp in agent-proxy (from 0.66; retired in 0.78)
+
+Retired (Logan, 3 Dec 2026): GitHub's MCP tools go. Container sessions reach
+GitHub through the relay's GitHubGate as the GitHub App (above), and native
+sessions use `gh` and `git` with the Mac's own sign-in, with no MCP between.
+From 0.78 a server's start takes out of settings.json an `mcpEndpoints` entry
+named `gh`, an `agentProxy.mcp` upstream named `gh` and `agentProxy.gh`, and
+says so in its log (ServerSettings+GitHubMCP). The standalone gh_mcp
+(`gh_mcp.server`, `~/.local/bin/gh_mcp`) can be removed once a Mac runs it.
+What follows is how it worked until then.
 
 gh_mcp is GitHub for coding agents: an agent gets only the GitHub access it
 needs, and holds no GitHub credential. Until 0.66 it was a program of its own
@@ -362,6 +371,15 @@ hard dependency on his GitHub Apps.
    installation token;
 2. otherwise `github-token`, as before;
 3. otherwise none: what needs a token is refused.
+
+**Pushes with `github-token` (0.78).** The App's token is minted without
+`workflows`, so GitHub refuses a push that touches `.github/workflows`. A
+push with `github-token` instead goes on only where GitHub says that token
+can't either: a classic token whose `X-OAuth-Scopes` lacks `workflow`. One
+with it, or a fine-grained token (whose scopes GitHub doesn't say), has its
+pushes refused, with why (GateChecker's push), so the bot's limits never
+depend on which credential is kept. The gate doesn't read a push's pack, so
+it can't refuse only the pushes that touch workflows.
 
 The key or the id alone isn't the App, and the auth token is used. A
 broken App (a key that isn't one, no installation) doesn't fall back to the

@@ -32,6 +32,7 @@ struct GitHubAPIReader: GitHubReading {
         request.setValue("shireworks-agent-proxy", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 30
         guard let (data, response) = try? await URLSession.shared.data(for: request) else { return GitHubAnswer(status: 0, json: nil) }
-        return GitHubAnswer(status: (response as? HTTPURLResponse)?.statusCode ?? 0, json: GateJSON.parse(data))
+        let http = response as? HTTPURLResponse
+        return GitHubAnswer(status: http?.statusCode ?? 0, json: GateJSON.parse(data), scopes: http?.value(forHTTPHeaderField: "X-OAuth-Scopes"))
     }
 }
