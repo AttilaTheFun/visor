@@ -24,7 +24,6 @@ extension VisorServer {
         // A password kept but unreadable for now (a locked keychain) is
         // no reason not to serve the port: every sign-in is refused until
         // it reads (VisorServer+PasswordUnreadable), and it's read again.
-        if passwordUnreadable != nil { watchUnreadablePassword() }
         guard listener == nil, !password.isEmpty || settings.asksNothing || passwordUnreadable != nil else { return }
         // An agent that has gone leaves a pipe that cannot be written to:
         // that is an error to the write, not a signal that ends the app.
@@ -46,6 +45,8 @@ extension VisorServer {
             retryListening(options, for: http)
         }
         listenForSSH()
+        // Said once listening is settled (a listen clears `lastError`).
+        if passwordUnreadable != nil { watchUnreadablePassword() }
         keepModelsFresh()
         keepSessionTokensFresh()
         resumePending()
@@ -180,7 +181,8 @@ extension VisorServer {
     private func listen(_ options: ListeningOptions) throws {
         listener = try ServerPlatform.current.listening.listen(options) { [weak self] stream in self?.accept(stream) }
         listening = true
-        lastError = nil
+        // The unreadable password's notice stays until it reads.
+        if passwordUnreadable == nil { lastError = nil }
         Self.log("listening on \(options.everywhere ? "every interface" : "127.0.0.1"):\(port)\(options.tls == nil ? "" : " with TLS")")
     }
 
