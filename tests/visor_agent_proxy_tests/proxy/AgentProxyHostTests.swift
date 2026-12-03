@@ -240,8 +240,6 @@ import VisorServer
         #expect(AgentProxyHost.passThroughDialIn(AgentProxySettings(relayPort: 7438)) == nil, "no pass-through, no dial-in to it")
         #expect(AgentProxyHost.passThroughDialIn(AgentProxySettings(mcp: .init())) == DialIn(name: "mcp", port: 80, hostPort: 7439))
         #expect(AgentProxyHost.passThroughDialIn(AgentProxySettings(mcp: .init(port: 7500))) == DialIn(name: "mcp", port: 80, hostPort: 7500))
-        #expect(AgentProxyHost.passThroughDialIn(AgentProxySettings(gh: .init())) == DialIn(name: "mcp", port: 80, hostPort: 7439),
-                "gh_mcp alone: the pass-through on its own port")
         #expect(AgentProxyHost.passThroughDialIn(AgentProxySettings(mcp: .init(port: 70000))) == nil, "a port that isn't one")
         let lines = Lines()
         let settings = AgentProxySettings(dialIns: [.init(name: "mcp", port: 80, hostPort: 7433), .init(name: "visor", port: 7434)])
@@ -251,17 +249,16 @@ import VisorServer
         #expect(AgentProxySettings.containerURL(of: "gh") == "http://mcp.agent.internal/mcp/gh")
     }
 
-    /// What the pass-through serves, as a container's Claude is told of it: each upstream, then gh_mcp's where it's
-    /// in-process, each once; none without a pass-through.
+    /// What the pass-through serves, as a container's Claude is told of it: each upstream but gh (gh_mcp, retired), each
+    /// once; none without a pass-through.
     @Test func theContainersServersAreWhatThePassThroughServes() {
         #expect(AgentProxySettings(relayPort: 7438).passThroughServers.isEmpty)
         let upstreams: [AgentProxySettings.Upstream] = [.init(name: "oss", url: "http://127.0.0.1:7481/mcp"),
                                                          .init(name: "nimbus", url: "http://127.0.0.1:7490/mcp"),
                                                          .init(name: "../x", url: "http://127.0.0.1:1/mcp")]
-        #expect(AgentProxySettings(mcp: .init(upstreams: upstreams), gh: .init()).passThroughServers == ["oss", "nimbus", "gh"])
-        #expect(AgentProxySettings(mcp: .init(upstreams: [.init(name: "gh", url: "http://127.0.0.1:7470/mcp")]), gh: .init()).passThroughServers
-                == ["gh"], "an upstream named gh wins, once")
-        #expect(AgentProxySettings(gh: .init()).passThroughServers == ["gh"])
+        #expect(AgentProxySettings(mcp: .init(upstreams: upstreams)).passThroughServers == ["oss", "nimbus"])
+        #expect(AgentProxySettings(mcp: .init(upstreams: [.init(name: "gh", url: "http://127.0.0.1:7470/mcp")])).passThroughServers.isEmpty,
+                "an upstream named gh (gh_mcp, retired) is passed over")
         #expect(VisorServer.containerMCPServers(AgentProxySettings(mcp: .init(upstreams: upstreams)))
                 == ["oss": "http://mcp.agent.internal/mcp/oss", "nimbus": "http://mcp.agent.internal/mcp/nimbus"])
         #expect(VisorServer.containerMCPServers(nil).isEmpty)
