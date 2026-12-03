@@ -125,7 +125,12 @@ enum MacServer {
     /// Whether the server kept has a password (or asks for none): it serves
     /// once it has. Read without making a server.
     static var hasPassword: Bool {
-        if !(ServerPlatform.current.secrets.get("password") ?? "").isEmpty { return true }
+        // Kept but unreadable for now (a locked keychain) is kept all the same.
+        switch ServerPlatform.current.secrets.lookup("password") {
+        case .found(let password) where !password.isEmpty: return true
+        case .unreadable: return true
+        default: break
+        }
         if !(ProcessInfo.processInfo.environment["VISOR_SETUP_PASSWORD"] ?? "").isEmpty { return true }
         return ServerSettings.kept(at: VisorServer.settingsURL).asksNothing
     }

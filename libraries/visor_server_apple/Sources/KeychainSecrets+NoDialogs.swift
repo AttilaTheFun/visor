@@ -43,12 +43,39 @@ extension KeychainSecrets {
         status == errSecAuthFailed || status == errSecInteractionNotAllowed
     }
 
-    /// `refused` told of `key`, once per process.
+    /// Whether the default keychain (the login keychain) is locked now, as
+    /// `SecKeychainGetStatus` says (through dlsym: deprecated); nil when it
+    /// can't be told.
+    static func loginKeychainLocked() -> Bool? {
+        typealias GetStatus = @convention(c) (OpaquePointer?, UnsafeMutablePointer<UInt32>) -> OSStatus
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "SecKeychainGetStatus") else { return nil }
+        var status: UInt32 = 0
+        guard unsafeBitCast(symbol, to: GetStatus.self)(nil, &status) == errSecSuccess else { return nil }
+        // kSecUnlockStateStatus: set while unlocked.
+        return status & 1 == 0
+    }
+
+    /// Why a read was refused without asking, in a few words: the login
+    /// keychain locked, or the item not trusting this build.
+    static func refusalReason(_ status: OSStatus) -> String {
+        loginKeychainLocked() == true
+            ? "the login keychain is locked"
+            : "its keychain item doesn't trust this build of Visor (keychain error \(status))"
+    }
+
+    /// `refused` told of `key`, once per process (and once more if the
+    /// reason changes: locked, then not trusted).
     static func tellRefused(_ key: String, service: String, status: OSStatus) {
-        let refused = told.withLock { $0.keys.insert(service + "/" + key).inserted ? $0.refused : nil }
+        let reason = refusalReason(status)
+        let refused = told.withLock { $0.keys.insert(service + "/" + key + " " + reason).inserted ? $0.refused : nil }
         guard let refused else { return }
-        refused(key, "the login keychain's \(service) item \(key) doesn't trust this build of Visor (keychain error \(status)), "
-            + "and Visor never asks: save it again from Visor, or add Visor to its Access Control in Keychain Access")
+        if reason == "the login keychain is locked" {
+            refused(key, "the login keychain is locked, so its \(service) item \(key) can't be read, and Visor never asks to unlock "
+                + "it: unlock it (log in to this Mac, or Keychain Access) and Visor reads it again by itself")
+        } else {
+            refused(key, "the login keychain's \(service) item \(key) doesn't trust this build of Visor (keychain error \(status)), "
+                + "and Visor never asks: save it again from Visor, or add Visor to its Access Control in Keychain Access")
+        }
     }
 }
 #endif

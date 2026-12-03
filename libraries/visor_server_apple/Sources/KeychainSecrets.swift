@@ -84,7 +84,10 @@ public final class KeychainSecrets: SecretStore {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return .absent }
         #if os(macOS)
-        if accessGroup == nil, !everyGroup, Self.isRefusedWithoutAsking(status) { Self.tellRefused(key, service: service, status: status) }
+        if accessGroup == nil, !everyGroup, Self.isRefusedWithoutAsking(status) {
+            Self.tellRefused(key, service: service, status: status)
+            return .unreadable(Self.refusalReason(status))
+        }
         #endif
         guard status == errSecSuccess else {
             return .unreadable("keychain error \(status): \(SecCopyErrorMessageString(status, nil).map { $0 as String } ?? "unknown")")

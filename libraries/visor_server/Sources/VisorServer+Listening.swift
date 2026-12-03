@@ -21,7 +21,11 @@ extension VisorServer {
             _ = serving()
             listenForSSH()
         }
-        guard listener == nil, !password.isEmpty || settings.asksNothing else { return }
+        // A password kept but unreadable for now (a locked keychain) is
+        // no reason not to serve the port: every sign-in is refused until
+        // it reads (VisorServer+PasswordUnreadable), and it's read again.
+        if passwordUnreadable != nil { watchUnreadablePassword() }
+        guard listener == nil, !password.isEmpty || settings.asksNothing || passwordUnreadable != nil else { return }
         // An agent that has gone leaves a pipe that cannot be written to:
         // that is an error to the write, not a signal that ends the app.
         ServerPlatform.current.processes.ignoreBrokenPipes()

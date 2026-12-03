@@ -104,6 +104,9 @@ public struct ServerControls: Equatable, Sendable {
     public var lastError: String?
     /// An update that didn't stay up and was rolled back.
     public var updateNotice: String?
+    /// Whether a password is kept but can't be read for now (a locked
+    /// keychain): one is set all the same, and none is to be asked for.
+    public var passwordUnreadable = false
     /// The address clients are told; nil when only this computer and SSH
     /// reach it.
     public var reachableAddress: String?
@@ -135,5 +138,5 @@ public struct ServerControls: Equatable, Sendable {
     public init() {}
 
     /// Whether it serves: a password set, or nothing asked.
-    public var hasPassword: Bool { !password.isEmpty || settings.asksNothing }
+    public var hasPassword: Bool { !password.isEmpty || settings.asksNothing || passwordUnreadable }
 }

@@ -8,9 +8,14 @@ import Foundation
 import VisorProtocol
 
 extension VisorServer {
-    /// The password as kept: the system's place for secrets.
-    static func keptPassword() -> String {
-        secrets.get("password") ?? ""
+    /// The password as kept: the system's place for secrets; empty when
+    /// none is, or when it can't be read, which is said (`unreadable`).
+    static func keptPassword() -> (password: String, unreadable: String?) {
+        switch secrets.lookup("password") {
+        case .found(let password): (password, nil)
+        case .absent: ("", nil)
+        case .unreadable(let why): ("", why)
+        }
     }
 
     /// Whether a request may be answered: it came on a trusted connection
