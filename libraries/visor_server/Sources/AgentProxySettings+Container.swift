@@ -12,18 +12,14 @@ extension AgentProxySettings {
     /// The pass-through's name in a container: agent-proxy's own dial-in,
     /// on port 80.
     public static let passThroughHost = "mcp.agent.internal"
-    /// gh_mcp's name at the pass-through, where it's answered in-process
-    /// (VisorAgentProxyHost's GitHubMCP.name).
-    static let inProcessGitHub = "gh"
 
     /// The servers the pass-through serves, as its settings say: each
-    /// upstream's name, then gh_mcp's where it's answered in-process (`gh`
-    /// set, and no upstream of that name). None without a pass-through.
-    /// Each once, and only a name a URL's path takes as one segment.
+    /// upstream's name but gh (gh_mcp, retired, passed over). None without
+    /// a pass-through. Each once, and only a name a URL's path takes as one
+    /// segment.
     public var passThroughServers: [String] {
-        guard mcp != nil || gh != nil else { return [] }
-        var names = (mcp?.upstreams ?? []).map(\.name)
-        if gh != nil, !names.contains(Self.inProcessGitHub) { names.append(Self.inProcessGitHub) }
+        guard let mcp else { return [] }
+        let names = mcp.upstreams.map(\.name).filter { $0 != "gh" }
         var seen = Set<String>()
         return names.filter { Self.isServerName($0) && seen.insert($0).inserted }
     }

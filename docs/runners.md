@@ -170,11 +170,9 @@ Logan's answers to the plan's questions (12 Nov):
   - For agents in containers, MultiPass holds logan-shire-agent's key and
     adds the App's token to their GitHub traffic as it proxies it (its
     GitHub proxy and gate); Shireworks' agent-proxy takes that over.
-    Native agents get no proxy from Visor (14 Nov 2026): on the mini, this
-    computer's `agents/<kind>.env` gives them the App's identity, through
-    agent-token's `gh` shim and git credential helper, which mint the
-    App's token when called: the exception to the next point, until those
-    sessions move into the primary container.
+    Native agents get no proxy from Visor, and no GitHub MCP (gh_mcp is
+    retired, 3 Dec 2026): they use `gh` and `git` with the Mac's own
+    sign-in, as the person would.
   - No agent's container, and no runner, wrapper or agent process, ever
     holds that token or the key.
 - **agent_protocol** has its own repository, AttilaTheFun/agent_protocol

@@ -4,9 +4,10 @@
 // with the user's own sign-in on their Mac, no MCP between. So the settings
 // that sent sessions to a gh MCP are taken out where they are found, at
 // the server's start, before agent-proxy reads settings.json: an
-// `mcpEndpoints` entry named `gh`, an `agentProxy.mcp` upstream named
-// `gh` (the standalone gh_mcp on 7470), and `agentProxy.gh` (its
-// in-process copy). Each start takes out any that came back.
+// `mcpEndpoints` entry named `gh`, and an `agentProxy.mcp` upstream named
+// `gh` (the standalone gh_mcp on 7470). `agentProxy.gh` (its in-process
+// copy, gone from 0.78) is no longer read, and goes with the next write.
+// Each start takes out any that came back.
 
 extension ServerSettings {
     /// The name the retired gh MCP went by, as an endpoint and an upstream.
@@ -27,10 +28,6 @@ extension ServerSettings {
                 retired += mcp.upstreams.filter { $0.name == Self.retiredGitHubMCP }.map { "agentProxy's upstream gh (\($0.url))" }
                 mcp.upstreams.removeAll { $0.name == Self.retiredGitHubMCP }
                 proxy.mcp = mcp
-            }
-            if proxy.gh != nil {
-                proxy.gh = nil
-                retired.append("agentProxy.gh (gh_mcp in agent-proxy)")
             }
             agentProxy = proxy
         }
