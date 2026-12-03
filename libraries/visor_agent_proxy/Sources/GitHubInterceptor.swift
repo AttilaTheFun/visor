@@ -174,6 +174,9 @@ public final class GitHubInterceptor: GitHubIntercepting, Sendable {
             if check.needsBot {
                 guard let found = await tokens.identity() else { return (.refuse(GateChecker.noBot), nil) }
                 bot = found
+            } else if check.asksCredential {
+                // nil: the auth token, not the App's.
+                bot = await tokens.identity()
             }
             let token: String
             do {

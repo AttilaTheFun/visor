@@ -5,6 +5,10 @@ import Foundation
 struct GitHubAnswer: Equatable, Sendable {
     var status: Int
     var json: GateJSON?
+    /// What GitHub said the token may do (`X-OAuth-Scopes`, a classic
+    /// token's alone: comma-separated); nil when it said nothing (the App's
+    /// token, a fine-grained one, or no answer).
+    var scopes: String? = nil
 
     var ok: Bool { (200..<300).contains(status) }
 

@@ -249,6 +249,15 @@ hard dependency on his GitHub Apps.
 2. otherwise `github-token`, as before;
 3. otherwise none: what needs a token is refused.
 
+**Pushes with `github-token` (0.78).** The App's token is minted without
+`workflows`, so GitHub refuses a push that touches `.github/workflows`. A
+push with `github-token` instead goes on only where GitHub says that token
+can't either: a classic token whose `X-OAuth-Scopes` lacks `workflow`. One
+with it, or a fine-grained token (whose scopes GitHub doesn't say), has its
+pushes refused, with why (GateChecker's push), so the bot's limits never
+depend on which credential is kept. The gate doesn't read a push's pack, so
+it can't refuse only the pushes that touch workflows.
+
 The key or the id alone isn't the App, and the auth token is used. A
 broken App (a key that isn't one, no installation) doesn't fall back to the
 auth token: its requests are refused, saying why.

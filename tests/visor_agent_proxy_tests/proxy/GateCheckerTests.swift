@@ -14,10 +14,13 @@ import XCTest
 /// GitHub as a table: a path's answer, else 404.
 private struct FakeGitHub: GitHubReading {
     var answers: [String: (Int, String)]
+    /// What it says the token may do: a classic token without the workflow
+    /// scope unless said.
+    var scopes: String? = "repo"
 
     func get(_ path: String) async -> GitHubAnswer {
         guard let (status, body) = answers[path] else { return GitHubAnswer(status: 404, json: nil) }
-        return GitHubAnswer(status: status, json: GateJSON.parse(Data(body.utf8)))
+        return GitHubAnswer(status: status, json: GateJSON.parse(Data(body.utf8)), scopes: scopes)
     }
 
     func graphQL(_ query: String, variables: [String: GateJSON]) async -> GitHubAnswer {
@@ -530,5 +533,26 @@ final class GateCheckerTests: XCTestCase {
         let feature = await check(github, .push(repository: repo, branches: ["feature"]))
         XCTAssertEqual(feature, .pass(nil))
         refused(await check(github, .push(repository: repo, branches: ["feature", "Develop"])), "default branch")
+    }
+
+    /// The bot's limits never hang on the credential kept: a push with the
+    /// auth token instead of the App's goes on only where GitHub says that
+    /// token can't change workflows (a classic one without the workflow
+    /// scope); one with it, or a fine-grained one (scopes unsaid), is
+    /// refused. The App's token (its bot known) is minted without
+    /// workflows, and passes whatever GitHub says of scopes.
+    func testAPushWithTheAuthTokenGoesOnOnlyIfItCantChangeWorkflows() async {
+        let answers = ["/repos/AttilaTheFun/shireworks": (200, #"{"default_branch":"main"}"#)]
+        let push = GateCheck.push(repository: repo, branches: ["claude/feature"])
+        XCTAssertEqual(await check(FakeGitHub(answers: answers, scopes: "repo, read:org"), push), .pass(nil))
+        refused(await check(FakeGitHub(answers: answers, scopes: "repo, workflow"), push), "workflow scope")
+        refused(await check(FakeGitHub(answers: answers, scopes: nil), push), "scopes aren't known")
+        let bot = GitHubAppIdentity(slug: "logan-shire-agent", userID: 987)
+        let app = await GateChecker(rules: .standard, github: FakeGitHub(answers: answers, scopes: nil), bot: bot).run(push)
+        XCTAssertEqual(app, .pass(nil), "the App's token")
+        // Whether or not the default branch is protected.
+        var open = GateRules.standard
+        open.protectDefaultBranch = false
+        refused(await check(FakeGitHub(answers: answers, scopes: "workflow"), push, rules: open), "workflow scope")
     }
 }

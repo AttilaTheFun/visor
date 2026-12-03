@@ -80,7 +80,10 @@ private struct Authors: GitHubReading {
 
 /// GitHub's API as the checks read it: every repository's default branch is main.
 private struct DefaultBranchMain: GitHubReading {
-    func get(_ path: String) async -> GitHubAnswer { GitHubAnswer(status: 200, json: .object(["default_branch": .string("main")])) }
+    // The auth token's scopes as a classic token without workflow says them.
+    func get(_ path: String) async -> GitHubAnswer {
+        GitHubAnswer(status: 200, json: .object(["default_branch": .string("main")]), scopes: "repo")
+    }
     func graphQL(_ query: String, variables: [String: GateJSON]) async -> GitHubAnswer { GitHubAnswer(status: 404, json: nil) }
 }
 
@@ -89,7 +92,7 @@ private struct DefaultBranchMain: GitHubReading {
 private struct VisorWorkflows: GitHubReading {
     func get(_ path: String) async -> GitHubAnswer {
         switch path {
-        case "/repos/AttilaTheFun/visor": GitHubAnswer(status: 200, json: .object(["default_branch": .string("main")]))
+        case "/repos/AttilaTheFun/visor": GitHubAnswer(status: 200, json: .object(["default_branch": .string("main")]), scopes: "repo")
         case "/repos/AttilaTheFun/visor/actions/workflows/12":
             GitHubAnswer(status: 200, json: .object(["name": .string("CI"), "path": .string(".github/workflows/ci.yml"), "state": .string("active")]))
         default: GitHubAnswer(status: 404, json: nil)
