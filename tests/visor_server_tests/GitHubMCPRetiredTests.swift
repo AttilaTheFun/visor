@@ -1,6 +1,6 @@
 // gh_mcp retired: a server started on settings that still send sessions to
 // a gh MCP (an `mcpEndpoints` entry named gh, agent-proxy's upstream gh on
-// 7470, `agentProxy.gh`) takes them out of settings.json before anything
+// 7470) takes them out of settings.json before anything
 // reads them, and keeps everything else as it was; settings with none are
 // left untouched.
 
@@ -30,7 +30,7 @@ extension ServerTests {
                                  MCPEndpoint(name: "nimbus", url: "http://127.0.0.1:7439/mcp/nimbus")]
         settings.agentProxy = AgentProxySettings(
             mcp: .init(upstreams: [.init(name: "gh", url: "http://127.0.0.1:7470/mcp"), .init(name: "nimbus", url: "http://127.0.0.1:7445/mcp")]),
-            relayPort: 7438, gh: .init())
+            relayPort: 7438)
         settings.sshEnabled = false
         // An id already, so the start has nothing else to write.
         settings.serverID = "server-id-for-the-test"
@@ -45,7 +45,6 @@ extension ServerTests {
         for settings in [server.settings, kept] {
             #expect(settings.mcpEndpoints.map(\.name) == ["nimbus"], "the gh endpoint gone, nimbus kept")
             #expect(settings.agentProxy?.mcp?.upstreams.map(\.name) == ["nimbus"], "agent-proxy's gh upstream gone")
-            #expect(settings.agentProxy?.gh == nil, "gh_mcp in agent-proxy gone")
             #expect(settings.agentProxy?.relayPort == 7438, "the relay, the containers' way to GitHub, kept")
             #expect(settings.sshEnabled == false, "the rest as it was")
         }
@@ -53,7 +52,7 @@ extension ServerTests {
 
     @Test func settingsWithoutItAreLeftAlone() throws {
         var settings = settingsAsTheMiniHasThem()
-        #expect(settings.retireGitHubMCP().count == 3)
+        #expect(settings.retireGitHubMCP().count == 2)
         settings.keep(at: VisorServer.settingsURL)
         let before = try Data(contentsOf: VisorServer.settingsURL)
         let server = VisorServer(port: ServerTestCase.freePort())

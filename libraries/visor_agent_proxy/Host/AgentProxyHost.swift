@@ -42,10 +42,9 @@
 //   refused;
 // - `mcp/<upstream>/<header>`, an upstream's secret header.
 //
-// From 0.66, `agentProxy.gh` adds gh_mcp, answered in this process at the
-// pass-through's `/mcp/gh` (GitHubMCP) where `mcp` has no upstream named
-// gh; with `gh` and no `mcp`, the pass-through listens on its own port
-// (7439) for it alone.
+// gh_mcp, answered here at `/mcp/gh` from 0.66 to 0.77, is retired
+// (docs/agent-proxy.md): containers reach GitHub through the relay's
+// GitHubGate, native sessions with the Mac's own gh.
 //
 // From 0.72.1, with the pass-through and the relay both run, the relay has
 // a dial-in of agent-proxy's own, `mcp.agent.internal:80`, to the
@@ -73,19 +72,9 @@ public enum AgentProxyHost {
         public var dataDirectory: URL
         /// The egress log's path where the settings name none.
         public var egressLog: String
-        /// gh_mcp's audit log's where `agentProxy.gh` names none: in the
-        /// server's logs folder, beside the egress log given (a Mac's:
-        /// `Visor-gh.log` in Visor's logs, the Visor volume's `Logs/` where
-        /// that volume is there, else ~/Library/Logs), else
-        /// `agent-proxy/gh.log` in the data folder.
-        public var ghAuditLog: String
-
-        public init(dataDirectory: URL, egressLog: String? = nil, ghAuditLog: String? = nil) {
+        public init(dataDirectory: URL, egressLog: String? = nil) {
             self.dataDirectory = dataDirectory
             self.egressLog = egressLog ?? dataDirectory.appendingPathComponent("agent-proxy/egress.log").path
-            self.ghAuditLog = ghAuditLog
-                ?? egressLog.map { URL(fileURLWithPath: $0).deletingLastPathComponent().appendingPathComponent("Visor-gh.log").path }
-                ?? dataDirectory.appendingPathComponent("agent-proxy/gh.log").path
         }
 
         /// `<data folder>/agent-proxy`.
@@ -150,8 +139,8 @@ public enum AgentProxyHost {
                              agentSession: (@Sendable (String) async -> String?)? = nil,
                              agentTokenCheck: (@Sendable (String) -> Bool)? = nil,
                              log: @escaping @Sendable (String) -> Void) -> Running? {
-        guard settings.relayPort != nil || settings.mcp != nil || settings.gh != nil else {
-            log("agentProxy has neither `mcp`, `gh` nor `relayPort`: nothing to serve")
+        guard settings.relayPort != nil || settings.mcp != nil else {
+            log("agentProxy has neither `mcp` nor `relayPort`: nothing to serve")
             return nil
         }
         try? FileManager.default.createDirectory(at: places.folder, withIntermediateDirectories: true)
@@ -166,10 +155,9 @@ public enum AgentProxyHost {
             failed = relay == nil
         }
         var nativeMCP: NativeMCPProxy?
-        if settings.mcp != nil || settings.gh != nil {
+        if let mcp = settings.mcp {
             log("the MCP pass-through")
-            nativeMCP = startMCP(settings.mcp ?? AgentProxySettings.MCP(), gh: settings.gh, places: places, secrets: secrets,
-                                 agentSession: agentSession, agentTokenCheck: agentTokenCheck, log: log)
+            nativeMCP = startMCP(mcp, secrets: secrets, agentSession: agentSession, agentTokenCheck: agentTokenCheck, log: log)
             failed = failed || nativeMCP == nil
         }
         let serving = [relay == nil ? nil : "the relay listener", nativeMCP == nil ? nil : "the MCP pass-through"].compactMap { $0 }
@@ -255,9 +243,9 @@ public enum AgentProxyHost {
         return (relay, interceptor, anthropic)
     }
 
-    /// The native sessions' MCP pass-through, with gh_mcp answered in it
-    /// when `gh` is set and no upstream is named gh.
-    private static func startMCP(_ mcp: AgentProxySettings.MCP, gh: AgentProxySettings.GH?, places: Places, secrets: any SecretStore,
+    /// The native sessions' MCP pass-through. An upstream named gh (gh_mcp,
+    /// retired) is passed over.
+    private static func startMCP(_ mcp: AgentProxySettings.MCP, secrets: any SecretStore,
                                  agentSession: (@Sendable (String) async -> String?)?,
                                  agentTokenCheck: (@Sendable (String) -> Bool)?,
                                  log: @escaping @Sendable (String) -> Void) -> NativeMCPProxy? {
@@ -265,32 +253,25 @@ public enum AgentProxyHost {
             log("agentProxy.mcp's port \(mcp.port) isn't a port: no MCP pass-through")
             return nil
         }
-        let upstreams = mcp.upstreams.map { given in
+        if mcp.upstreams.contains(where: { $0.name == "gh" }) {
+            log("agentProxy.mcp's upstream gh passed over: gh_mcp is retired (GitHub through the relay, or the Mac's own gh)")
+        }
+        let upstreams = mcp.upstreams.filter { $0.name != "gh" }.map { given in
             NativeMCPProxy.Endpoint(name: given.name, url: given.url, headers: given.headers, secretHeaders: given.secretHeaders,
                                     withheldTools: given.withheldTools)
-        }
-        var inProcess: [String: any InProcessMCP] = [:]
-        var inProcessWithheld: [String: [String]] = [:]
-        if let gh {
-            if upstreams.contains(where: { $0.name == GitHubMCP.name }) {
-                log("agentProxy.gh is set, but mcp's upstream gh is passed through still: remove it for gh_mcp in-process")
-            } else if let served = gitHubMCP(gh, places: places, log: log) {
-                inProcess[GitHubMCP.name] = served
-                if !gh.withheldTools.isEmpty { inProcessWithheld[GitHubMCP.name] = gh.withheldTools }
-            }
         }
         let token = KeptSecret(AgentProxySettings.mcpTokenName, in: secrets)
         guard let proxy = NativeMCPProxy(port: UInt16(mcp.port), endpoints: { upstreams }, admits: { token.admits($0) },
                                          secret: { upstream, header in
                                              secrets.get(AgentProxySettings.secretKey(AgentProxySettings.mcpSecretName(upstream: upstream,
                                                                                                                        header: header)))
-                                         }, inProcess: inProcess, inProcessWithheld: inProcessWithheld, agentSession: agentSession,
+                                         }, agentSession: agentSession,
                                          agentTokenCheck: agentTokenCheck, log: log) else {
             log("loopback port \(mcp.port) can't be had for the MCP pass-through (another listener on it?)")
             return nil
         }
         proxy.start()
-        let served = upstreams.map { "/mcp/\($0.name)" } + inProcess.keys.sorted().map { "/mcp/\($0) (in-process)" }
+        let served = upstreams.map { "/mcp/\($0.name)" }
         log("the MCP pass-through is on loopback port \(mcp.port): "
             + (served.isEmpty ? "no upstreams" : served.joined(separator: ", "))
             + (token.isSet ? "" : "; no sessions' token yet (agent-proxy secret-set mcp/token): every native session's call refused")
@@ -319,8 +300,7 @@ public enum AgentProxyHost {
     /// loopback port), where `settings` run the pass-through on a port; nil
     /// otherwise. Only beside the relay listener: it's the relay's.
     static func passThroughDialIn(_ settings: AgentProxySettings) -> DialIn? {
-        guard settings.mcp != nil || settings.gh != nil else { return nil }
-        let port = (settings.mcp ?? AgentProxySettings.MCP()).port
+        guard let port = settings.mcp?.port else { return nil }
         guard (1...65535).contains(port) else { return nil }
         return DialIn.passThrough(to: port)
     }
