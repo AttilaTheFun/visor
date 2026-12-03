@@ -544,7 +544,8 @@ final class GateCheckerTests: XCTestCase {
     func testAPushWithTheAuthTokenGoesOnOnlyIfItCantChangeWorkflows() async {
         let answers = ["/repos/AttilaTheFun/shireworks": (200, #"{"default_branch":"main"}"#)]
         let push = GateCheck.push(repository: repo, branches: ["claude/feature"])
-        XCTAssertEqual(await check(FakeGitHub(answers: answers, scopes: "repo, read:org"), push), .pass(nil))
+        let classic = await check(FakeGitHub(answers: answers, scopes: "repo, read:org"), push)
+        XCTAssertEqual(classic, .pass(nil))
         refused(await check(FakeGitHub(answers: answers, scopes: "repo, workflow"), push), "workflow scope")
         refused(await check(FakeGitHub(answers: answers, scopes: nil), push), "scopes aren't known")
         let bot = GitHubAppIdentity(slug: "logan-shire-agent", userID: 987)
