@@ -94,13 +94,15 @@ public enum AgentProxyHost {
     public final class Running: Sendable {
         public let relay: RelayListener?
         public let nativeMCP: NativeMCPProxy?
-        let interceptor: GitHubInterceptor?
-        let anthropic: AnthropicInterceptor?
+        /// GitHub's and Anthropic's interceptors, each in place now or made
+        /// again until it can be (LateInterceptor); none without a relay.
+        let interceptor: LateInterceptor<GitHubInterceptor>?
+        let anthropic: LateInterceptor<AnthropicInterceptor>?
         /// Whether each listener configured is listening.
         public let complete: Bool
 
-        init(relay: RelayListener?, nativeMCP: NativeMCPProxy?, interceptor: GitHubInterceptor?, anthropic: AnthropicInterceptor?,
-             complete: Bool) {
+        init(relay: RelayListener?, nativeMCP: NativeMCPProxy?, interceptor: LateInterceptor<GitHubInterceptor>?,
+             anthropic: LateInterceptor<AnthropicInterceptor>?, complete: Bool) {
             self.relay = relay
             self.nativeMCP = nativeMCP
             self.interceptor = interceptor
@@ -111,8 +113,8 @@ public enum AgentProxyHost {
         public func stop() {
             relay?.stop()
             nativeMCP?.stop()
-            interceptor?.stop()
-            anthropic?.stop()
+            interceptor?.stop { $0.stop() }
+            anthropic?.stop { $0.stop() }
         }
 
         /// Who the Sessions container's agents commit as: the GitHub App's
@@ -120,7 +122,7 @@ public enum AgentProxyHost {
         /// secrets). Nil with no interceptor (no relay), no App, or no
         /// answer from GitHub (said in the log, once).
         public func gitIdentity() async -> ContainerGitIdentity? {
-            guard let bot = await interceptor?.gitIdentity() else { return nil }
+            guard let bot = await interceptor?.current?.gitIdentity() else { return nil }
             return ContainerGitIdentity(name: bot.name, email: bot.email)
         }
     }
@@ -146,8 +148,8 @@ public enum AgentProxyHost {
         try? FileManager.default.createDirectory(at: places.folder, withIntermediateDirectories: true)
         let store = ProxySecretStore(secrets: secrets)
         var relay: RelayListener?
-        var interceptor: GitHubInterceptor?
-        var anthropic: AnthropicInterceptor?
+        var interceptor: LateInterceptor<GitHubInterceptor>?
+        var anthropic: LateInterceptor<AnthropicInterceptor>?
         var failed = false
         if let port = settings.relayPort {
             log("the relay listener: its token, GitHub's and Anthropic's interception and its keychain items, then port \(port)")
@@ -170,7 +172,7 @@ public enum AgentProxyHost {
     /// interception and DNS.
     private static func startRelay(_ settings: AgentProxySettings, port: Int, places: Places, secrets: any SecretStore,
                                    store: ProxySecretStore, log: @escaping @Sendable (String) -> Void)
-        -> (RelayListener?, GitHubInterceptor?, AnthropicInterceptor?) {
+        -> (RelayListener?, LateInterceptor<GitHubInterceptor>?, LateInterceptor<AnthropicInterceptor>?) {
         let maxConnections = settings.maxConnections ?? RelayListener.defaultMaxConnections
         let maxConnectionsPerLease = settings.maxConnectionsPerLease ?? RelayListener.defaultMaxConnectionsPerLease
         if let problem = RelayListener.capsProblem(maxConnections: maxConnections, maxConnectionsPerLease: maxConnectionsPerLease) {
@@ -202,16 +204,36 @@ public enum AgentProxyHost {
             GitHubAppSecrets(key: appKey.value, id: appID.value, installation: appInstallation.value)
         }
         let gateRules = settings.gateRules ?? (FileManager.default.fileExists(atPath: places.gateRules) ? places.gateRules : nil)
-        let interceptor = GitHubInterceptor.make(secrets: store, caCertificate: settings.caCertificate ?? places.caCertificate,
-                                                 gateRules: gateRules, token: { githubToken.value }, app: app, egress: egress, log: log)
+        let gitHubCertificate = settings.caCertificate ?? places.caCertificate
+        let makeGitHub: @Sendable (@escaping @Sendable (String) -> Void) -> GitHubInterceptor? = { said in
+            GitHubInterceptor.make(secrets: store, caCertificate: gitHubCertificate, gateRules: gateRules, token: { githubToken.value },
+                                   app: app, egress: egress, log: said)
+        }
         log("reading the Claude accounts")
         let claude = ClaudeAccountsSource(secrets: secrets).pool(report: ClaudeAccountsReport.file(in: places.dataDirectory), log: log)
-        let anthropic = AnthropicInterceptor.make(secrets: store, caCertificate: places.anthropicCertificate, pool: claude,
-                                                  egress: egress, log: log)
-        var interceptors: [any GitHubIntercepting] = []
-        if let interceptor { interceptors.append(interceptor) }
-        if let anthropic { interceptors.append(anthropic) }
-        let proxy = EgressProxy(policy: policy, interceptor: interceptors.isEmpty ? nil : Interceptors(interceptors), egress: egress, log: log)
+        let anthropicCertificate = places.anthropicCertificate
+        let makeAnthropic: @Sendable (@escaping @Sendable (String) -> Void) -> AnthropicInterceptor? = { said in
+            AnthropicInterceptor.make(secrets: store, caCertificate: anthropicCertificate, pool: claude, egress: egress, log: said)
+        }
+        // Each in place now, or made again every 30 s until it can be (its
+        // authority unreadable: a locked keychain), with no restart; GitHub's
+        // hosts refused meanwhile, never plain egress (LateInterceptor).
+        let interceptor = LateInterceptor<GitHubInterceptor>(name: "github", guarded: Set(GitHubHosts.all), log: log)
+        let anthropic = LateInterceptor<AnthropicInterceptor>(name: "anthropic", log: log)
+        if let made = makeGitHub(log) {
+            interceptor.install(made)
+        } else {
+            log("github: GitHub's hosts are refused, not plain egress, until its interceptor can be made (tried again every 30 s)")
+            // Quietly: each try that fails would say the same; one that
+            // works is said (LateInterceptor).
+            interceptor.retry(every: Self.interceptorRetry) { makeGitHub({ _ in }) }
+        }
+        if let made = makeAnthropic(log) {
+            anthropic.install(made)
+        } else {
+            anthropic.retry(every: Self.interceptorRetry) { makeAnthropic({ _ in }) }
+        }
+        let proxy = EgressProxy(policy: policy, interceptor: Interceptors([interceptor, anthropic]), egress: egress, log: log)
         var dns = DNSSettings(hosts: [])
         if let split = settings.dns {
             if let suffixes = split.tailnetSuffixes { dns.tailnetSuffixes = suffixes }
@@ -227,8 +249,8 @@ public enum AgentProxyHost {
                                         dialIns: { ((try? configured(at: settingsFile)).flatMap { $0 }.map { Self.dialIns($0, log: nil) } ?? initial) + own },
                                         maxConnections: maxConnections, maxConnectionsPerLease: maxConnectionsPerLease, log: log) else {
             log("loopback port \(port) can't be had for the relay listener (another listener on it?)")
-            interceptor?.stop()
-            anthropic?.stop()
+            interceptor.stop { $0.stop() }
+            anthropic.stop { $0.stop() }
             return (nil, nil, nil)
         }
         relay.start()
@@ -242,6 +264,9 @@ public enum AgentProxyHost {
                 : "; no auth token for GitHub (agent-proxy secret-set github-token, or github-app/key and github-app/id): what needs one is refused"))
         return (relay, interceptor, anthropic)
     }
+
+    /// How often an interceptor that couldn't be made is made again.
+    static let interceptorRetry: Duration = .seconds(30)
 
     /// The native sessions' MCP pass-through. An upstream named gh (gh_mcp,
     /// retired) is passed over.
