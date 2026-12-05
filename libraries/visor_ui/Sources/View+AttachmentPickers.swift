@@ -40,10 +40,11 @@ extension View {
         modifier(AttachmentPickers(source: source, onPick: onPick))
     }
 
-    /// Files dropped here are attached as if picked.
+    /// Files dropped here are attached as if picked: a file's URL, or an
+    /// image a drag only promises (macOS's screenshot thumbnail: DroppedFile).
     func attachmentDrop(onPick: @escaping ([PickedImage]) -> Void) -> some View {
-        dropDestination(for: URL.self) { urls, _ in
-            let picked = PickedImage.read(urls)
+        dropDestination(for: DroppedFile.self) { files, _ in
+            let picked = DroppedFile.picked(files)
             if !picked.isEmpty { onPick(picked) }
             return !picked.isEmpty
         }
