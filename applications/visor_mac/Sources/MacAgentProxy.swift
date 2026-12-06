@@ -114,6 +114,7 @@ enum MacAgentProxy {
         // (MacServer.run: expected).
         // The admin container's agents commit as the owner (OwnerGitHub);
         // the Sessions container's as the gate's bot.
+        server.ownerGitHub = { await OwnerGitHub.standing() }
         server.containerGitIdentity = { container in
             container == .admin ? await OwnerGitHub.gitIdentity() : await MacAgentProxy.gitIdentity()
         }

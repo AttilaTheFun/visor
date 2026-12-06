@@ -27,6 +27,26 @@ final class AdminSessionsTests: XCTestCase {
         XCTAssertFalse(placement.isActive)
     }
 
+    /// Who the admin container's GitHub acts as, and its writes, latest
+    /// first; a server that doesn't say has none.
+    func testTheOwnersGitHubAndItsWritesAreRead() throws {
+        let moved = AdminAuditEntry(at: 100, event: .movedIn, request: "p1", session: "s1", title: "Releases", by: "a signed-in client")
+        let first = AdminAuditEntry(at: 200, event: .githubWrite, request: "", session: "s1", title: "Releases", by: "the admin container",
+                                    detail: "push o/r: refs/heads/main 1111111..2222222 → 200")
+        let second = AdminAuditEntry(at: 300, event: .githubWrite, request: "", session: "s1", title: "Releases", by: "the admin container",
+                                     detail: "PUT api.github.com/repos/o/r/pulls/3/merge → 200")
+        let standing = OwnerGitHubStanding(acting: true, login: "owner", said: "present, scope ok")
+        let body: JSONValue = .object(["placements": .array([]), "audit": .array([moved.json, first.json, second.json]), "github": standing.json])
+        let read = try XCTUnwrap(AdminSessions(json: try XCTUnwrap(parseJSON(body.encoded()))))
+        XCTAssertEqual(read.github, standing)
+        XCTAssertEqual(read.githubWrites, [second, first])
+        let without = try XCTUnwrap(AdminSessions(json: .object(["placements": .array([])])))
+        XCTAssertNil(without.github, "a server that doesn't say")
+        let refused = OwnerGitHubStanding(acting: false, said: "no one is signed in to GitHub in the owner's apps (Shireworks)")
+        XCTAssertEqual(OwnerGitHubStanding(json: refused.json), refused)
+        XCTAssertNil(refused.json["login"].string)
+    }
+
     func testTheMovesAreActionsOfTheirOwn() {
         XCTAssertNotEqual(SessionAction.moveIntoAdmin(hours: 8), SessionAction.moveIntoAdmin(hours: nil))
         XCTAssertNotEqual(SessionAction.moveOutOfAdmin, SessionAction.moveBack)
