@@ -78,8 +78,10 @@ extension VisorServer {
             if nativeWrappers.runs(session: record.info.id) { return true }
             return resumeNative(record, why: "starting the agent of")
         }
-        guard dialsInNatively, !record.driven, [AgentKind.claude, .codex].contains(record.info.agent), record.process.processID == nil,
-              record.pendingFork == nil else { return false }
+        // A fork or branch too: its wrapper makes the copy (agent-wrapper
+        // 0.16's fork_session), and says the copy's id as its session.
+        guard dialsInNatively, !record.driven, [AgentKind.claude, .codex].contains(record.info.agent),
+              record.process.processID == nil else { return false }
         let resume = record.process.resumeID ?? ""
         // Its rows come over the wrapper's stream from now: the file the
         // host's agent wrote isn't followed while it dials in.
@@ -167,6 +169,13 @@ extension VisorServer {
         if !move.model.isEmpty { job["model"] = move.model }
         if !move.effort.isEmpty { job["effort"] = move.effort }
         if !move.resume.isEmpty { job["resumeSessionID"] = move.resume }
+        // A fork or branch not yet made: the wrapper copies the
+        // conversation (from a point of it for a branch), never carrying on
+        // the one forked from.
+        if let fork = record.pendingFork, !move.resume.isEmpty {
+            job["forkSession"] = true
+            if let at = fork.at { job["forkAt"] = at }
+        }
         // The memory guard's limit, as the host's agents have it.
         if AgentChildren.memoryLimit > 0 { job["memoryLimit"] = NSNumber(value: AgentChildren.memoryLimit) }
         let json = (try? JSONSerialization.data(withJSONObject: job, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
