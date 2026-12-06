@@ -18,6 +18,14 @@ and the old one is revoked.
   (`Data`, `Caches`, `Logs`, `Containers/`: the image store, templates and
   each container's root filesystem), Sessions (each session's folder and
   the containers' Claude folder) and Sources (the checkouts).
+- [ ] **Containers' sizes** (Settings › Sessions Container and Admin
+  Container, set on the new Mac before the first start). For a large Mac
+  (30 cores, 256 GB): the Sessions container 32 GB; the admin container
+  16 GB, enough for a couple of approved sessions at once; CPUs may be
+  overcommitted (each container can be given most of the cores: they are
+  rarely all busy). Give the Visor volume plenty of room (its quota well
+  above the image store, the templates and each container's root
+  filesystem) and the Admin volume its own quota.
 - [ ] **Versions.** Install the same Visor release on the new Mac as the
   old one runs (Applications), so the data's format is the one it reads. Update
   both only after the move.
