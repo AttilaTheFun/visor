@@ -1200,5 +1200,45 @@ extension ServerTests {
         #expect(await call("POST", "/api/admin-sessions/\(id)/revoke").status == 400, "ended already")
         #expect(await call("GET", "/api/admin-sessions", "wrong").status == 401)
     }
+
+    /// Through the sessions' store: a session kept as placed in the admin
+    /// container whose approval has ended (or never was) isn't started there
+    /// at the next server's start; it's taken out, into the Sessions
+    /// container, before anything starts in the admin container.
+    @Test func aStoredAdminPlacementWithNoApprovalNeverStartsThere() async throws {
+        let admin = adminBeside()
+        let (_, wrapper, record) = try await placedSaying("ad8")
+        _ = askAdmin(record)
+        let id = try #require(record.info.adminRequest?.id)
+        _ = server.approveAdmin(id, by: "an approver")
+        _ = try #require(await eventually { admin.all.last { $0.agent.session == "ad8" } })
+        #expect(server.container(of: record) == .admin)
+        server.saveArchiveNow()
+        wrapper.finish()
+        listening.stop()
+        server.stop()
+        // While the server was down, its time ran out.
+        var ended = try #require(AdminApprovals(folder: VisorServer.settingsURL.deletingLastPathComponent()).request(id))
+        ended.until = Date().timeIntervalSince1970 - 60
+        AdminApprovals(folder: VisorServer.settingsURL.deletingLastPathComponent()).keep(ended)
+
+        let again = VisorServer(port: UInt16(ServerTestCase.freePort()))
+        defer { again.stop() }
+        let back = try #require(again.session("ad8"))
+        #expect(again.container(of: back) == .admin, "kept as placed there")
+        again.drivenProcess = { _ in DrivenProcess() }
+        again.takeUpDrivenSessions()
+        #expect(again.adminApprovals.request(id)?.state == .expired, "expired at the start")
+        let sessionsEngine = FakeContainer(shared: [sessions.path])
+        again.sessionsContainer = sessionsEngine
+        let adminEngine = FakeContainer(shared: [adminArea.path])
+        again.adminContainer = adminEngine
+        #expect(await eventually { again.container(of: back) == .sessions ? true : nil } == true, "taken out")
+        #expect(await eventually { sessionsEngine.all.first { $0.agent.session == "ad8" } } != nil, "carried on in the Sessions container")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(adminEngine.all.isEmpty, "nothing ever started in the admin container")
+        // And by hand: no agent starts there for it.
+        #expect(again.mayRunInAdmin("ad8") == false)
+    }
 }
 }

@@ -123,6 +123,7 @@ final class JobQueue: AgentJobQueue, DrivenAgentDirectory {
     func queueStart(_ request: Envelope) -> Result<String, AgentJobRefusal> {
         let agent = request.agent ?? .claude
         guard agent == .claude else { return .failure(AgentJobRefusal("Runners run Claude Code agents for now.")) }
+        if let kind = request.runsOn, PlacedContainer.isReserved(kind) { return .failure(AgentJobRefusal(PlacedContainer.reservedRefusal(kind))) }
         let title = (request.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var job = AgentProtocol_V1_Job()
         job.agent.uuid = UUID().uuidString.lowercased()
@@ -152,6 +153,7 @@ final class JobQueue: AgentJobQueue, DrivenAgentDirectory {
     }
 
     func queueResume(_ move: AgentJobMove) -> Result<String, AgentJobRefusal> {
+        guard !PlacedContainer.isReserved(move.runsOn) else { return .failure(AgentJobRefusal(PlacedContainer.reservedRefusal(move.runsOn))) }
         let session = Self.key(move.session)
         guard !session.isEmpty, !move.resume.isEmpty else { return .failure(AgentJobRefusal("The session has no conversation to carry on.")) }
         let agents = movedSessions.filter { $0.value == session }.keys

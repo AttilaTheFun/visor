@@ -166,6 +166,30 @@ extension ServerTests {
         #expect(unknown.driven, "still driven: never quietly this computer's")
     }
 
+    /// A move kept by the dispatcher (its jobs file) that names one of this
+    /// computer's own containers is never taken as the session's: it would
+    /// place it there with no approval. And a client's move to a runner
+    /// naming one is refused, as is a runner token by that name.
+    @Test func aMoveNamingThisComputersContainersIsNeverTakenFromOutside() async throws {
+        let jobs = Jobs()
+        server.jobs = jobs
+        server.drivenProcess = { _ in RunnerAgent() }
+        let record = server.takeDriven(SessionInfo(id: "d9", agent: .claude, cwd: "/tmp", title: "Kept", created: 0), process: RunnerAgent())
+        var kept = move("d9", agent: "a-9")
+        kept.runsOn = "visor-admin"
+        jobs.keptMoves["d9"] = kept
+        server.takeUpDrivenSessions()
+        #expect(record.move == nil && server.container(of: record) == nil && record.info.adminContainer == nil, "not placed by a jobs file")
+        let native = server.takeDriven(SessionInfo(id: "d10", agent: .claude, cwd: "/tmp", title: "Here", created: 0), process: RunnerAgent())
+        native.driven = false
+        for name in ["visor-admin", " Visor-Sessions"] {
+            guard case .failure(let refusal) = await server.moveToRunner("d10", runsOn: name) else { Issue.record("\(name) taken"); continue }
+            #expect(refusal.reason.contains("one of this computer's own containers"))
+        }
+        #expect(jobs.queued.isEmpty)
+        #expect(RunnerTokens.problem(withName: "visor-admin") != nil && RunnerTokens.problem(withName: "the-mini") == nil)
+    }
+
     /// The live pilot of 16 Nov: Stop Agent, then Start Agent, on a moved
     /// session started a native claude on the Mac, on a fresh conversation.
     @Test func stopThenStartAgentOnADrivenSessionQueuesAResumeJobAndStartsNothingHere() throws {
