@@ -26,7 +26,8 @@ import Foundation
 /// The relay listener: containers' streams, each named by the relay.
 public final class RelayListener: Sendable {
     private let listener: Int32
-    private let relayToken: @Sendable () -> String?
+    /// Each lease's relay token as the agent proxy holds it now.
+    private let relayTokens: @Sendable (String) -> String?
     private let proxy: EgressProxy
     private let dns: DNSForwarder?
     private let mcp: (any MCPAnswering)?
@@ -65,7 +66,24 @@ public final class RelayListener: Sendable {
     /// the streams carried at once; `maxUnnamed`: those still reading their
     /// header; `headerTimeout`: the seconds the header may take in all;
     /// `headTimeout`: the seconds the request's head may take.
-    public init?(port: Int, relayToken: @escaping @Sendable () -> String?, proxy: EgressProxy, dns: DNSForwarder? = nil,
+    public convenience init?(port: Int, relayToken: @escaping @Sendable () -> String?, proxy: EgressProxy, dns: DNSForwarder? = nil,
+                             mcp: (any MCPAnswering)? = nil, dialIns: @escaping @Sendable () -> [DialIn] = { [] },
+                             maxConnections: Int = RelayListener.defaultMaxConnections,
+                             maxConnectionsPerLease: Int = RelayListener.defaultMaxConnectionsPerLease,
+                             maxUnnamed: Int = RelayListener.defaultMaxUnnamed,
+                             headTimeout: Int = RelayListener.defaultHeadTimeout,
+                             headerTimeout: Double = RelayListener.defaultHeaderTimeout,
+                             bodyWithin: TimeInterval = RelayListener.defaultBodyWithin,
+                             log: @escaping @Sendable (String) -> Void) {
+        self.init(port: port, relayTokens: { _ in relayToken() }, proxy: proxy, dns: dns, mcp: mcp, dialIns: dialIns,
+                  maxConnections: maxConnections, maxConnectionsPerLease: maxConnectionsPerLease, maxUnnamed: maxUnnamed,
+                  headTimeout: headTimeout, headerTimeout: headerTimeout, bodyWithin: bodyWithin, log: log)
+    }
+
+    /// The same, each lease with a token of its own (`relayTokens`: a
+    /// lease's token as held now; nil or empty: that lease is let in by
+    /// none): a stream naming a lease is let in only with that lease's.
+    public init?(port: Int, relayTokens: @escaping @Sendable (String) -> String?, proxy: EgressProxy, dns: DNSForwarder? = nil,
                  mcp: (any MCPAnswering)? = nil, dialIns: @escaping @Sendable () -> [DialIn] = { [] },
                  maxConnections: Int = RelayListener.defaultMaxConnections,
                  maxConnectionsPerLease: Int = RelayListener.defaultMaxConnectionsPerLease,
@@ -78,7 +96,7 @@ public final class RelayListener: Sendable {
         agent_proxy_ignore_broken_pipes()
         listener = agent_proxy_listen(UInt16(port), 0)
         guard listener >= 0 else { return nil }
-        self.relayToken = relayToken
+        self.relayTokens = relayTokens
         self.proxy = proxy
         self.dns = dns
         self.mcp = mcp
@@ -138,10 +156,11 @@ public final class RelayListener: Sendable {
             return
         }
         agent_proxy_set_receive_timeout(stream, Int32(headTimeout))
-        guard let lease = header.admittedLease(relayToken: relayToken() ?? "") else {
+        guard let lease = header.admittedLease(tokenFor: relayTokens) else {
             if header.command == .proxy {
-                log(header.carriesRelayToken(relayToken() ?? "") ? "relay: a stream whose lease id isn't one: closed"
-                    : "relay: a stream without the relay's token: closed")
+                let named = header.leaseID.flatMap { ProxyProtocolHeader.isLeaseID($0) ? $0 : nil }
+                log(named == nil ? "relay: a stream whose lease id isn't one: closed"
+                    : "relay: a stream naming container:\(named!) without that lease's own relay token: closed")
             }
             close(stream)
             return

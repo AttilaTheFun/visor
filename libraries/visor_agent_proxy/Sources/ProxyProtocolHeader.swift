@@ -71,7 +71,15 @@ public struct ProxyProtocolHeader: Equatable, Sendable {
     /// The lease id the header names, when it carries the relay's token
     /// and the id is one (isLeaseID); nil otherwise.
     public func admittedLease(relayToken token: String) -> String? {
-        guard carriesRelayToken(token), let lease = leaseID, Self.isLeaseID(lease) else { return nil }
+        admittedLease(tokenFor: { _ in token })
+    }
+
+    /// The lease id the header names, when the id is one and the header
+    /// carries that lease's own token (`tokenFor`; nil or empty: none, so
+    /// none is admitted); nil otherwise. A lease's token proves no other.
+    public func admittedLease(tokenFor: (String) -> String?) -> String? {
+        guard command == .proxy, let lease = leaseID, Self.isLeaseID(lease), let token = tokenFor(lease),
+              carriesRelayToken(token) else { return nil }
         return lease
     }
 

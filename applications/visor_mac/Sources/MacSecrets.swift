@@ -27,8 +27,11 @@ enum MacSecrets {
     }
 
     /// The items kept in the data-protection keychain when the build can:
-    /// the app key, and the admin token itself (`Visor admin-token`).
-    static let protectedNames: Set<String> = [MacAppKey.name, VisorServer.adminTokenSecret]
+    /// the app key, the admin token itself (`Visor admin-token`), and the
+    /// admin container's relay token, which no other process of the user's
+    /// may ask for (the admin containers' design).
+    static let protectedNames: Set<String> = [MacAppKey.name, VisorServer.adminTokenSecret,
+                                              AgentProxySettings.secretKey(AgentProxySettings.relayTokenName(lease: AgentProxySettings.adminLease))]
 
     /// The server's secrets, the app key protected where it can be.
     static func make() -> any SecretStore {
