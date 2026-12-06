@@ -1337,11 +1337,13 @@ extension ServerTests {
         }
         #expect(await listed()?["nimbus"].isNull == true, "no admin container: nothing said")
         _ = adminBeside()
-        let without = try #require(OwnerGitHubStanding(json: try #require(await listed())["nimbus"]))
+        let first = try #require(await listed())
+        let without = try #require(OwnerGitHubStanding(json: first["nimbus"]))
         #expect(!without.acting && without.said.contains("secret-set admin/nimbus/authorization"))
         VisorServer.secrets.set(AgentProxySettings.secretKey(AgentProxySettings.adminNimbusKeyName), "admin-key")
         defer { VisorServer.secrets.set(AgentProxySettings.secretKey(AgentProxySettings.adminNimbusKeyName), nil) }
-        let with = try #require(OwnerGitHubStanding(json: try #require(await listed())["nimbus"]))
+        let second = try #require(await listed())
+        let with = try #require(OwnerGitHubStanding(json: second["nimbus"]))
         #expect(with.acting && with.said == "present" && !with.json.encoded().contains("admin-key"))
     }
 
