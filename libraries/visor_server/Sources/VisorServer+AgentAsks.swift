@@ -51,7 +51,7 @@ extension VisorServer {
         case "releaseAdmin": reply(releaseAdmin(envelope, caller: caller))
         // Only by an agent its driver knows by its token (answerDrivenAgent):
         // never on this path, where nothing says which agent asks.
-        case let mode where Self.adminMoveModes.contains(mode):
+        case "moveIntoAdmin", "moveOutOfAdmin":
             var refused = Envelope(type: "agent_result")
             refused.id = envelope.id
             refused.error = "Only an agent in Visor's admin container moves sessions into or out of it, and this session isn't there."
