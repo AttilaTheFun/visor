@@ -55,7 +55,7 @@ extension VisorServer {
         adminApprovals.keep(request)
         auditAdmin(.requested, request, by: "its agent", detail: "\(minutes) minutes: \(request.reason)")
         adminRequestChanged(id)
-        push(Self.pushName(for: caller.info), "Asks for admin: \(request.reason)", session: id, kind: "waiting")
+        push(Self.pushName(for: caller.info), "Asks for admin: " + Self.lockScreenText(request.reason), session: id, kind: "waiting")
         Self.log("admin: \(caller.info.title) (\(id)) asks for admin for \(minutes) minutes (request \(request.id))")
         reply.text = "Asked (request \(request.id)), for \(minutes) minutes. The computer's owner approves or denies it in Visor; "
             + "you're told either way. Until then, carry on without admin rights. Once approved, this session carries on in the admin "
@@ -203,11 +203,27 @@ extension VisorServer {
         let status = await admin.status()
         guard status.takesSessions else { return Self.containerRefusal(status, .admin) }
         if container(of: record) == .sessions, var move = record.move {
-            // From the Sessions container: the same conversation, its agent
-            // there let go first.
-            Self.log("admin: moving \(record.info.title) (\(record.info.id)) from the Sessions container into the admin container")
+            // From the Sessions container: the same conversation, copied as
+            // data into the admin area, in a folder of its own there; its
+            // agent there let go first.
+            guard let area = admin.sharedFolders.first, let shared = sessionsContainer?.sharedFolders.first else {
+                return "the Sessions container's or the admin container's folder isn't known"
+            }
+            let id = record.info.id
+            let folder = SessionFolders(sessions: area).folder(agent: .claude, id: id)
+            do {
+                try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+                try copyConversation(move.resumeOnRunner, fromClaude: Self.containerClaudeFolder(sessions: shared),
+                                     fromKey: ReturnedConversationIntake.runnerKey(for: move.workingDirectory),
+                                     toClaude: Self.containerClaudeFolder(sessions: area),
+                                     toKey: ReturnedConversationIntake.runnerKey(for: folder))
+            } catch {
+                return "its conversation couldn't be copied into the admin area: \((error as? ReturnedConversationIntake.Refusal)?.why ?? "\(error)")"
+            }
+            Self.log("admin: moving \(record.info.title) (\(id)) from the Sessions container into the admin container, in \(folder)")
             move.runsOn = PlacedContainer.admin.rawValue
-            containerRunner.release(session: record.info.id, after: .seconds(1))
+            move.workingDirectory = folder
+            containerRunner.release(session: id, after: .seconds(1))
             record.move = move
             saveArchiveNow()
             return resumeInContainer(record, why: "carrying on, approved for admin, in the admin container,") ? nil : "it couldn't start there"
@@ -240,8 +256,25 @@ extension VisorServer {
             guard container(of: record) == .admin, record.move?.agent == move.agent else { return }
             if let request { auditAdmin(.movedOut, request, by: "Visor", detail: sessions?.takesSessions == true ? "into the Sessions container"
                                                                                                                   : "back to this computer") }
-            if sessions?.takesSessions == true {
+            if sessions?.takesSessions == true, let shared = sessionsContainer?.sharedFolders.first {
+                // Its conversation copied out of the admin area (out is
+                // safe), into the folder it works in in the Sessions
+                // container: where it worked before, or one of its own.
+                let cwd = (move.cwd as NSString).expandingTildeInPath
+                let folder = Self.isInside(cwd, shared) ? cwd : SessionFolders(sessions: shared).folder(agent: .claude, id: id)
+                if let area = engine(for: .admin)?.sharedFolders.first {
+                    do {
+                        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+                        try copyConversation(move.resumeOnRunner, fromClaude: Self.containerClaudeFolder(sessions: area),
+                                             fromKey: ReturnedConversationIntake.runnerKey(for: move.workingDirectory),
+                                             toClaude: Self.containerClaudeFolder(sessions: shared),
+                                             toKey: ReturnedConversationIntake.runnerKey(for: folder))
+                    } catch {
+                        Self.log("admin: \(record.info.title) (\(id))'s conversation wasn't copied out of the admin area: \(error)")
+                    }
+                }
                 move.runsOn = PlacedContainer.sessions.rawValue
+                move.workingDirectory = folder
                 record.move = move
                 tellAdmin(record, "Your admin rights have ended (\(why)): this session carries on in the Sessions container, without them.")
                 resumeInContainer(record, why: "carrying on, out of the admin container, in the Sessions container,")
@@ -387,6 +420,14 @@ extension VisorServer {
     func tellAdmin(_ record: SessionRecord, _ words: String) {
         record.enqueue("[Visor: \(words)]", origin: .system)
         deliverQueued(record)
+    }
+
+    /// An agent's words as a push shows them on a lock screen: one line,
+    /// no control characters, at most `limit` characters (cut with "…").
+    nonisolated static func lockScreenText(_ text: String, limit: Int = 120) -> String {
+        let line = String(text.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : Character($0) })
+            .split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+        return line.count <= limit ? line : String(line.prefix(limit - 1)) + "…"
     }
 
     static func adminTime(_ seconds: Double) -> String {

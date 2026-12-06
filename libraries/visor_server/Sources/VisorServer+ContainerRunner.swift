@@ -246,7 +246,8 @@ extension VisorServer {
             // agents say survives the container, and the host can read it;
             // its credential is agent-proxy's, a placeholder here; it
             // commits as the GitHub App's bot, where agent-proxy has one.
-            environment: Self.containerClaudeEnvironment(sessions: sessions, git: git))
+            environment: Self.containerClaudeEnvironment(sessions: sessions, git: git)
+                .merging(placed == .admin ? Self.adminGitEnvironment : [:]) { _, admin in admin })
         do {
             let run = try await box.startAgent(request)
             containerRunner.started(agent, run: run)

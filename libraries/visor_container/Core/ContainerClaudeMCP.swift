@@ -30,6 +30,9 @@ public struct ContainerClaudeMCP: Equatable, Sendable {
     /// The pass-through's servers its agents are given, each name's URL in
     /// the guest: of those given, `served` alone.
     public let servers: [String: String]
+    /// Every other entry taken out too, not only Visor's own no longer
+    /// served: the admin container's, whose MCP servers are Visor's alone.
+    public var strict = false
 
     /// The servers a container's agents are given, whatever else the
     /// pass-through serves: the pass-through's own list
@@ -38,9 +41,10 @@ public struct ContainerClaudeMCP: Equatable, Sendable {
 
     /// `servers`: what the pass-through serves, each at its URL; only
     /// `served` of them are kept.
-    public init(folder: String, servers: [String: String]) {
+    public init(folder: String, servers: [String: String], strict: Bool = false) {
         self.folder = folder
         self.servers = servers.filter { Self.served.contains($0.key) }
+        self.strict = strict
     }
 
     /// What each entry's headers come from, in the guest.
@@ -63,7 +67,7 @@ public struct ContainerClaudeMCP: Equatable, Sendable {
             }
             config = object
         }
-        guard let merged = Self.merged(config, servers: servers) else { return }
+        guard let merged = Self.merged(config, servers: servers, strict: strict) else { return }
         let staged = file.deletingLastPathComponent().appendingPathComponent(".claude.json.visor-\(UUID().uuidString.prefix(8))")
         do {
             let data = try JSONSerialization.data(withJSONObject: merged, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
@@ -84,10 +88,10 @@ public struct ContainerClaudeMCP: Equatable, Sendable {
     /// `config` (Claude's `.claude.json`, as read) with Visor's entries in
     /// its `mcpServers` as `servers` say: each set, by its name, and one of
     /// Visor's no longer served taken out. Nil when that changes nothing.
-    static func merged(_ config: [String: Any], servers: [String: String]) -> [String: Any]? {
+    static func merged(_ config: [String: Any], servers: [String: String], strict: Bool = false) -> [String: Any]? {
         let before = config["mcpServers"] as? [String: Any] ?? [:]
         var after = before
-        for (name, entry) in before where isVisors(entry) && servers[name] == nil {
+        for (name, entry) in before where (strict || isVisors(entry)) && servers[name] == nil {
             after[name] = nil
         }
         for (name, url) in servers {

@@ -9,14 +9,19 @@ public struct DiskVolumes: Equatable, Sendable {
     public var sessions: LocatedVolume
     public var sources: LocatedVolume
     public var visor: LocatedVolume
+    /// The admin container's (VolumeRole.admin).
+    public var admin: LocatedVolume
     /// volumes.json as read; nil when there's none, or it's unreadable or of
     /// a later format.
     public var status: VolumesStatus?
 
-    public init(sessions: LocatedVolume, sources: LocatedVolume, visor: LocatedVolume, status: VolumesStatus?) {
+    public init(sessions: LocatedVolume, sources: LocatedVolume, visor: LocatedVolume,
+                admin: LocatedVolume = LocatedVolume(role: .admin, path: VolumeRole.admin.mountPoint, isMounted: false, record: nil),
+                status: VolumesStatus?) {
         self.sessions = sessions
         self.sources = sources
         self.visor = visor
+        self.admin = admin
         self.status = status
     }
 
@@ -25,6 +30,7 @@ public struct DiskVolumes: Equatable, Sendable {
         case .sessions: sessions
         case .sources: sources
         case .visor: visor
+        case .admin: admin
         }
     }
 
@@ -38,7 +44,8 @@ public struct DiskVolumes: Equatable, Sendable {
             let path = record?.path ?? role.mountPoint
             return LocatedVolume(role: role, path: path, isMounted: isMountPoint(path), record: record)
         }
-        return DiskVolumes(sessions: located(.sessions), sources: located(.sources), visor: located(.visor), status: status)
+        return DiskVolumes(sessions: located(.sessions), sources: located(.sources), visor: located(.visor), admin: located(.admin),
+                           status: status)
     }
 
     /// volumes.json, if it's there and of a format this reads.

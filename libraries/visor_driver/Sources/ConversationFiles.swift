@@ -26,7 +26,8 @@ enum ConversationFiles {
     /// placed for a session working in `workingDirectory` on the runner.
     /// A memory refused (one leading out of Claude's projects folder) is
     /// said to `log`.
-    static func of(resume: String, cwd: String, for workingDirectory: String, log: (String) -> Void = { _ in }) -> [File] {
+    /// `memory` false: the conversation alone (the admin container's).
+    static func of(resume: String, cwd: String, for workingDirectory: String, memory: Bool = true, log: (String) -> Void = { _ in }) -> [File] {
         let project = ClaudeSessionFiles.projectDirectoryName(for: workingDirectory)
         var found: [File] = []
         var conversation: URL?
@@ -40,7 +41,7 @@ enum ConversationFiles {
             }
         }
         // The project's memory, where Claude Code keeps it.
-        if let conversation,
+        if memory, let conversation,
            let memory = ClaudeSessionFiles.memoryFolder(conversation: conversation, cwd: cwd, refused: { log("driver: a memory refused: \($0)") }) {
             let there = ClaudeSessionFiles.memoryProjectDirectoryName(for: workingDirectory)
             found += files(in: memory).map { File(place: "projects/\(there)/memory/\($0.relative)", url: $0.url) }

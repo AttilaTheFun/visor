@@ -1,4 +1,4 @@
-// The three volumes, and what each must be.
+// Visor's volumes, and what each must be.
 
 /// Which of Visor's three volumes a volume is. Everything Visor keeps on a
 /// Mac is on one of them once they're made (docs/containers.md, Visor's
@@ -16,6 +16,12 @@ public enum VolumeRole: String, CaseIterable, Sendable {
     /// and the container's image, root filesystem and caches
     /// (`Containers/`). It replaced 0.64's Containers volume.
     case visor
+    /// The admin container's alone (`/Volumes/Admin`): its sessions'
+    /// working folders, their own clones and its Claude folder. Neither the
+    /// Sessions container nor any other mounts it, so nothing a non-admin
+    /// session writes can reach an admin session's files (docs/containers.md,
+    /// "The admin area"). Needed only with the admin container on.
+    case admin
 
     /// The volume's name, and so its mount point's.
     public var volumeName: String {
@@ -23,6 +29,7 @@ public enum VolumeRole: String, CaseIterable, Sendable {
         case .sessions: "Sessions"
         case .sources: "Sources"
         case .visor: "Visor"
+        case .admin: "Admin"
         }
     }
 
@@ -47,6 +54,7 @@ public enum VolumeRole: String, CaseIterable, Sendable {
         case .sessions: "The sessions' working folders, the container's .claude folder and staged exports. Never erased."
         case .sources: "The sessions' checkouts, shared into the container at the same path."
         case .visor: "Visor's data, caches, logs and socket, and the container's image, root filesystem and caches."
+        case .admin: "The admin container's alone: its sessions' folders, their own clones and its Claude folder. Only with the admin container on."
         }
     }
 
@@ -55,7 +63,7 @@ public enum VolumeRole: String, CaseIterable, Sendable {
     public var defaultReserve: Int64 {
         switch self {
         case .sessions: 20 * ByteSize.gigabyte
-        case .sources, .visor: 0
+        case .sources, .visor, .admin: 0
         }
     }
 
@@ -65,6 +73,7 @@ public enum VolumeRole: String, CaseIterable, Sendable {
         switch self {
         case .sessions, .sources: 0
         case .visor: 200 * ByteSize.gigabyte
+        case .admin: 100 * ByteSize.gigabyte
         }
     }
 

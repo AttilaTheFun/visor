@@ -853,6 +853,35 @@ room for one VM at a time runs the admin one alone).
   its idle minutes. Approval, the moves in and out, and the credentials
   attached to its streams alone follow.
 
+### The admin area
+
+The admin container shares nothing writable with the Sessions container: a
+non-admin session can't plant code that runs with the admin credentials
+(a Claude hook, a CLAUDE.md, an MCP server, a git hook) in anything an admin
+session uses.
+
+- **Its own volume,** Admin (`/Volumes/Admin`, case-sensitive, made by Visor
+  Disk Utility, 100 GB quota by default): its sessions' folders
+  (`/Volumes/Admin/Claude/<id>`), their own clones, and its Claude folder
+  (`/Volumes/Admin/.claude`). The admin VM mounts it alone, never Sessions or
+  Sources; no other VM mounts it.
+- **Its Claude, configured by Visor alone:** Claude Code's managed settings
+  (no hooks, none allowed but managed ones) and CLAUDE.md, written afresh at
+  each boot into `Containers/admin/claude-code/` on the Visor volume and
+  shared read-only at `/etc/claude-code`. At each boot its own Claude folder
+  loses its settings, CLAUDE.md, commands, agents, hooks, skills, plugins and
+  output styles, and its MCP servers are rewritten to Visor's alone.
+- **Its git:** `core.hooksPath=/dev/null` and `core.fsmonitor=false` in its
+  agents' environment (`GIT_CONFIG_COUNT`), over any repository's own config.
+- **What comes in with a session:** its conversation alone, as data (the
+  transcript and its subagents' files, plain files only, never a link, never
+  the project's memory). From this computer the driver sends it, without the
+  memory; from the Sessions container the server copies it. Work comes in
+  through GitHub: a non-admin session pushes a branch, and the admin session
+  fetches it into its own clone.
+- **Going out** (revoke, expiry): the conversation is copied out to where
+  the session carries on. Its folder and clones stay on the Admin volume.
+
 ## Still open
 
 - **Case sensitivity of the Mini's volumes today.** Its Sessions and

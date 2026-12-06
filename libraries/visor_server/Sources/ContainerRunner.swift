@@ -166,6 +166,8 @@ package final class ContainerRunner: DrivenAgentDirectory {
         agents[Self.key(agent)]?.session ?? Self.key(agent)
     }
 
+    package func takesMemory(_ agent: String) -> Bool { container(of: agent) != .admin }
+
     package func conversation(of agent: String) -> (resume: String, cwd: String)? {
         agents[Self.key(agent)].map { ($0.resume, $0.cwd) }
     }
