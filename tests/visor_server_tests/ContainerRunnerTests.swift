@@ -1130,6 +1130,20 @@ extension ServerTests {
         wrapper.finish()
     }
 
+    /// Move Back on a session in the admin container moves it out: its
+    /// admin agent is never started again to hand its conversation back.
+    @Test func moveBackFromTheAdminContainerIsAMoveOut() async throws {
+        let admin = adminBeside()
+        let (wrapper, record, _, inAdmin) = try await movedIntoAdmin("ad11", admin)
+        let starts = admin.all.count
+        #expect(refusal(server.moveBack("ad11", resume: inContainer, cwd: "", why: "moved back by request", loud: false)) == nil)
+        #expect(await eventually { inAdmin.run.hasEnded ? true : nil } == true)
+        #expect(await eventually { server.container(of: record) == .sessions ? true : nil } == true)
+        #expect(admin.all.count == starts, "its admin agent never started again")
+        #expect(server.adminPlacements.recent(10).last?.by == "Move Back")
+        wrapper.finish()
+    }
+
     /// Its own agent's release_admin moves it out; nothing lets an agent
     /// ask to come in (request_admin is gone).
     @Test func itsOwnAgentMovesItselfOutAndCantAskIn() async throws {
