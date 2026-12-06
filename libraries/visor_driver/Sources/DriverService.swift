@@ -135,7 +135,7 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
         } else {
             passThroughToken = nil
         }
-        let mcp = DrivenMCP(session: hello.agent.uuid, server: server, passesOn: !inContainer, passThroughToken: passThroughToken) {
+        let mcp = DrivenMCP(session: hello.agent.uuid, agent: agent, server: server, passesOn: !inContainer, passThroughToken: passThroughToken) {
             sending.yield($0)
         }
         VisorServer.log("driver: \(hello.agent.uuid) connected from \(hello.hostName.isEmpty ? "a wrapper" : hello.hostName)")
