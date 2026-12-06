@@ -5,6 +5,7 @@
 // approver's key: not here yet.
 
 import VisorProtocol
+import VisorServices
 
 /// What `GET /api/admin-sessions` answers.
 public struct AdminSessions: Equatable, Sendable {
