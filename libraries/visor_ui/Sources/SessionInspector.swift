@@ -92,7 +92,8 @@ struct SessionInspector: View {
                         .accessibilityIdentifier("details-end")
                 }
             }
-            .insetGroupedForm()
+            // The system's grouped form, as the pane has it (Compat's
+            // paneOnMac), with no frame or margins of its own.
             // Titled only as a sheet: as a pane beside the chat, its title
             // would stand in for the window's, which is the session's.
             .titled("Details", when: asSheet)
