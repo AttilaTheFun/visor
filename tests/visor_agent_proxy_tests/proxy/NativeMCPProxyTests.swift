@@ -487,8 +487,9 @@ final class NativeMCPProxyTests: XCTestCase {
 
     /// A call's tools, as the trail names them: each tools/call's name, in a batch too; none for other methods.
     func testAnAdminCallsToolsAreReadByNameAlone() {
-        XCTAssertEqual(AdminMCPCall.tools(in: Data(#"[{"method":"tools/call","params":{"name":"keys_list"}},{"method":"ping"},"#
-            + #"{"method":"tools/call","params":{"name":"settings set; rm"}}]"#.utf8)), ["keys_list", "settingsset"])
+        let batch = #"[{"method":"tools/call","params":{"name":"keys_list"}},{"method":"ping"},"#
+            + #"{"method":"tools/call","params":{"name":"settings set; rm"}}]"#
+        XCTAssertEqual(AdminMCPCall.tools(in: Data(batch.utf8)), ["keys_list", "settingssetrm"])
         XCTAssertEqual(AdminMCPCall.tools(in: Data(#"{"method":"initialize"}"#.utf8)), [])
         XCTAssertEqual(AdminMCPCall.tools(in: Data("not json".utf8)), ["(unreadable)"])
         XCTAssertEqual(NativeMCPProxy.status(of: Data("HTTP/1.1 403 Forbidden\r\n".utf8)), 403)
