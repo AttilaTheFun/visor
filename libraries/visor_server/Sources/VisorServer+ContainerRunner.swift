@@ -221,11 +221,11 @@ extension VisorServer {
         }
         let id = record.info.id
         let agent = ContainerRunner.key(move.agent)
-        guard let container = engine(for: placed) else {
+        guard let box = engine(for: placed) else {
             containerRunner.waiting.insert(id)
             return .failure(AgentJobRefusal(placed == .sessions ? Self.noContainerEngine : Self.noAdminContainerEngine))
         }
-        guard let sessions = container.sharedFolders.first else { return .failure(AgentJobRefusal(Self.noSessionsShared)) }
+        guard let sessions = box.sharedFolders.first else { return .failure(AgentJobRefusal(Self.noSessionsShared)) }
         containerRunner.place(agent, session: id, resume: move.resume, cwd: move.cwd, in: placed)
         let harness = containerRunner.harness
         let request = ContainerAgent(
@@ -239,7 +239,7 @@ extension VisorServer {
             // commits as the GitHub App's bot, where agent-proxy has one.
             environment: Self.containerClaudeEnvironment(sessions: sessions, git: git))
         do {
-            let run = try await container.startAgent(request)
+            let run = try await box.startAgent(request)
             containerRunner.started(agent, run: run)
             Self.log("container: \(agent) started in \(placed.rawValue) for \(record.info.title) (\(id)), carrying on \(move.resumeOnRunner) in \(move.workingDirectory)")
             Task { [weak self] in
