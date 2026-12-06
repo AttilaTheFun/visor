@@ -1300,5 +1300,28 @@ extension ServerTests {
         // And by hand: no agent starts there for it.
         #expect(again.mayRunInAdmin("ad8") == false)
     }
+
+    /// What an update waits for (ServerControls.turnsAtRisk): a session
+    /// mid-turn in a container, or with an agent of the server's own; never
+    /// one whose agent dials in under agent-wrapper (it outlives a
+    /// relaunch), nor one not mid-turn.
+    @Test func anUpdateWaitsOnlyForTurnsARelaunchWouldCut() async throws {
+        let (_, wrapper, contained) = try await placed("risk-container")
+        let (hosted, _) = try hostSession("risk-host")
+        let (dialIn, _) = try hostSession("risk-dial-in")
+        dialIn.driven = true
+        dialIn.move = AgentJobMove(agent: "w1", session: "risk-dial-in", title: "Dial-in", resume: conversation, cwd: "/tmp",
+                                   runsOn: NativeWrappers.runsOn)
+        #expect(server.turnsAtRisk.isEmpty, "none mid-turn")
+        for record in [contained, hosted, dialIn] { record.info.busy = true }
+        #expect(Set(server.turnsAtRisk) == [contained.displayName, hosted.displayName], "\(server.turnsAtRisk)")
+        #expect(server.controls.turnsAtRisk.count == 2)
+        let json = server.controls.json
+        #expect(ServerControls(json: json)?.turnsAtRisk.count == 2, "said to the app")
+        contained.info.busy = false
+        hosted.info.busy = false
+        #expect(server.turnsAtRisk.isEmpty, "the dial-in's turn goes on across a relaunch")
+        wrapper.finish()
+    }
 }
 }
