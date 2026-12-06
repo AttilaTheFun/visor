@@ -13,6 +13,7 @@
 // Approving is the owner's alone, and proven (the approver keys): it has
 // no route yet. `approveAdmin` is what that route will call.
 
+import ClaudeTranscript
 import Foundation
 import VisorProtocol
 

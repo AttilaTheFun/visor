@@ -266,9 +266,9 @@ public final class VisorServer {
     package var handBackLimits = HandBackLimits()
     /// The admin requests and their trail (AdminApprovals), in the data
     /// folder beside the settings.
-    package lazy var adminApprovals = AdminApprovals(folder: Self.settingsURL.deletingLastPathComponent())
+    @ObservationIgnored package lazy var adminApprovals = AdminApprovals(folder: VisorServer.settingsURL.deletingLastPathComponent())
     /// How often an approved session that can't be placed yet is tried again.
-    package var adminPlacementRetry: Duration = .seconds(5)
+    @ObservationIgnored package var adminPlacementRetry: Duration = .seconds(5)
     /// The runners' own tokens, which agent_protocol's Claim asks
     /// (RunnerTokens): kept with the secrets.
     package let runnerTokens: RunnerTokens
