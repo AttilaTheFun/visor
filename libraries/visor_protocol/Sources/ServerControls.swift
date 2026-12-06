@@ -111,6 +111,13 @@ public struct ServerControls: Equatable, Sendable {
     public var lastError: String?
     /// An update that didn't stay up and was rolled back.
     public var updateNotice: String?
+    /// The sessions whose turn a relaunch of the server would cut now, by
+    /// title: mid-turn in one of the computer's containers (their VMs run
+    /// in the server's process) or on the old host path. A native agent
+    /// under agent-wrapper outlives a relaunch, and isn't among them. What
+    /// an update waits for (Visor.app's VisorUpdates); empty from a server
+    /// before 0.80.
+    public var turnsAtRisk: [String] = []
     /// Whether a password is kept but can't be read for now (a locked
     /// keychain): one is set all the same, and none is to be asked for.
     public var passwordUnreadable = false

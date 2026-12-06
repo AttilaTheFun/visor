@@ -49,6 +49,8 @@ struct ServerMenu: View {
         }
         if let error = controls.lastError { Text(error) }
         if let notice = controls.updateNotice { Text(notice) }
+        // An update waiting for sessions to finish their turns.
+        if let wait = UpdateWait.shared.said { Text(wait) }
         // What a client types: the address set by hand, else the server's
         // own guess when the network reaches it.
         if let address = controls.reachableAddress {
