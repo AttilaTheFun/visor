@@ -26,6 +26,21 @@ package enum PlacedContainer: String, CaseIterable, Sendable {
     package var Named: String { self == .sessions ? "The Sessions container" : "The admin container" }
     /// Its folder on the Visor volume, under Containers/.
     package var folder: String { self == .sessions ? "sessions" : "admin" }
+
+    /// Whether `runsOn` names one of them, however it's written: a runner's
+    /// kind no one but this server may give a move (a client's job, a
+    /// runner's name, a move to a runner), as the admin container's would
+    /// place a session where the admin credentials are attached.
+    package static func isReserved(_ runsOn: String) -> Bool {
+        let name = runsOn.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return allCases.contains { $0.rawValue == name }
+    }
+
+    /// What a refusal of one says.
+    package static func reservedRefusal(_ runsOn: String) -> String {
+        "“\(runsOn.trimmingCharacters(in: .whitespacesAndNewlines))” is the name of one of this computer's own containers: "
+            + "no job, runner or move names it."
+    }
 }
 
 @MainActor
