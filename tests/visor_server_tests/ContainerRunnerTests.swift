@@ -877,6 +877,10 @@ extension ServerTests {
         #expect(!record.driven && record.info.placement == .host)
         let admin = FakeContainer(shared: [sessions.path])
         server.adminContainer = admin
+        // Approved (as only an approval moves one in).
+        var approved = AdminRequest(id: "r-a1", session: "a1", title: "Here a1", reason: "a test", minutes: nil, asked: 0, state: .approved)
+        approved.decidedBy = "a test"
+        server.adminApprovals.keep(approved)
         let result = await server.moveToContainer("a1", into: .admin)
         if let refused = refusal(result) { Issue.record("refused: \(refused)") }
         let started = try #require(admin.all.last { $0.agent.session == "a1" })
@@ -904,6 +908,8 @@ extension ServerTests {
         let admin = FakeContainer(shared: [sessions.path])
         admin.standing.withLock { $0 = ContainerStatus(state: .off, enabled: false, canRun: true) }
         server.adminContainer = admin
+        server.adminApprovals.keep(AdminRequest(id: "r-off", session: "a-off", title: "x", reason: "a test", minutes: nil, asked: 0,
+                                                state: .approved))
         let result = await server.moveToContainer("a-off", into: .admin)
         #expect(refusal(result) == "The admin container is off: turn it on in Settings › Admin Container.")
         #expect(!record.driven && admin.all.isEmpty)
@@ -1028,6 +1034,171 @@ extension ServerTests {
         try? await Task.sleep(for: .milliseconds(200))
         #expect(!wrapper.sent.contains("/login"), "nothing for its agent")
         wrapper.finish()
+    }
+
+    // MARK: Admin sessions (VisorServer+AdminApprovals)
+
+    /// `record`'s agent asking for admin, as its MCP tool does.
+    private func askAdmin(_ record: SessionRecord, reason: String = "to merge #1", minutes: Int? = 30) -> Envelope {
+        var ask = Envelope(type: "agent")
+        ask.mode = "requestAdmin"
+        ask.text = reason
+        ask.rows = minutes
+        var answer: Envelope?
+        server.answerAgent(ask, caller: record) { answer = $0 }
+        return answer ?? Envelope(type: "none")
+    }
+
+    /// An admin container beside the Sessions container, for a test.
+    private func adminBeside() -> FakeContainer {
+        let admin = FakeContainer(shared: [sessions.path])
+        server.adminContainer = admin
+        server.adminPlacementRetry = .milliseconds(50)
+        return admin
+    }
+
+    /// Asked, approved, placed in the admin container from the Sessions
+    /// container (its agent there let go), told, and each step in the
+    /// trail; the request on the session's info for the clients.
+    @Test func anApprovedRequestPlacesItsSessionInTheAdminContainer() async throws {
+        let admin = adminBeside()
+        let (first, wrapper, record) = try await placed("ad1")
+        let asked = askAdmin(record)
+        #expect(asked.error == nil && asked.text?.contains("Asked (request") == true, "\(asked.text ?? asked.error ?? "")")
+        let request = try #require(record.info.adminRequest)
+        #expect(request.state == .pending && request.minutes == 30 && request.reason == "to merge #1")
+        #expect(askAdmin(record, reason: "").error?.contains("needs a `reason`") == true)
+        #expect(askAdmin(record, minutes: 0).error?.contains("1 to 10080") == true)
+        // Asking again replaces the pending one.
+        _ = askAdmin(record, reason: "to merge #2")
+        let second = try #require(record.info.adminRequest)
+        #expect(second.id != request.id && server.adminApprovals.request(request.id)?.state == .withdrawn)
+        // Approved: placed in the admin container, its agent in the Sessions container let go.
+        guard case .success(let approved) = server.approveAdmin(second.id, by: "an approver") else { Issue.record("not approved"); return }
+        #expect(approved.state == .approved && approved.until != nil)
+        let inAdmin = try #require(await eventually { admin.all.last { $0.agent.session == "ad1" } })
+        #expect(server.container(of: record) == .admin && record.info.adminContainer == true)
+        #expect(await eventually { first.run.hasEnded ? true : nil } == true, "its agent in the Sessions container let go")
+        #expect(server.containerRunner.container(of: inAdmin.agent.agent) == .admin)
+        let events = server.adminApprovals.recent(10).map(\.event)
+        #expect(events == [.requested, .withdrawn, .requested, .approved, .movedIn], "\(events)")
+        #expect(record.info.adminRequest?.state == .approved)
+        // Approving again is refused.
+        if case .success = server.approveAdmin(second.id, by: "an approver") { Issue.record("approved twice") }
+        wrapper.finish()
+    }
+
+    /// Revoked: its agent in the admin container let go at once, the
+    /// session carried on in the Sessions container, the trail saying so.
+    @Test func aRevokeTakesItOutOfTheAdminContainerAtOnce() async throws {
+        let admin = adminBeside()
+        let (_, wrapper, record) = try await placed("ad2")
+        _ = askAdmin(record)
+        let id = try #require(record.info.adminRequest?.id)
+        _ = server.approveAdmin(id, by: "an approver")
+        let inAdmin = try #require(await eventually { admin.all.last { $0.agent.session == "ad2" } })
+        guard case .success(let revoked) = server.revokeAdmin(id, by: "a signed-in client") else { Issue.record("not revoked"); return }
+        #expect(revoked.state == .revoked && revoked.endedBy == "a signed-in client")
+        #expect(await eventually { inAdmin.run.hasEnded ? true : nil } == true, "its admin agent ended")
+        #expect(await eventually { server.container(of: record) == .sessions ? true : nil } == true, "carried on in the Sessions container")
+        #expect(record.info.adminRequest == nil && record.info.adminContainer == nil)
+        #expect(await eventually { container.all.filter { $0.agent.session == "ad2" }.count == 2 ? true : nil } == true,
+                "a new agent there")
+        #expect(server.adminApprovals.recent(10).map(\.event).suffix(2) == [.revoked, .movedOut])
+        #expect(revokeFails(id), "revoked once")
+        wrapper.finish()
+    }
+
+    private func revokeFails(_ id: String) -> Bool {
+        if case .failure = server.revokeAdmin(id, by: "x") { return true }
+        return false
+    }
+
+    /// Its time up: expired, and out, by itself.
+    @Test func anApprovalExpiresByItself() async throws {
+        let admin = adminBeside()
+        let (_, wrapper, record) = try await placed("ad3")
+        _ = askAdmin(record, minutes: 1)
+        let id = try #require(record.info.adminRequest?.id)
+        _ = server.approveAdmin(id, by: "an approver", minutes: .some(1))
+        _ = try #require(await eventually { admin.all.last { $0.agent.session == "ad3" } })
+        // Its time brought forward, as if a minute had gone.
+        var shortened = try #require(server.adminApprovals.request(id))
+        shortened.until = Date().timeIntervalSince1970 + 0.2
+        server.adminApprovals.keep(shortened)
+        server.scheduleAdminExpiry()
+        #expect(await eventually { server.adminApprovals.request(id)?.state == .expired ? true : nil } == true)
+        #expect(await eventually { server.container(of: record) == .sessions ? true : nil } == true)
+        #expect(server.adminApprovals.request(id)?.endedBy == "its expiry")
+        wrapper.finish()
+    }
+
+    /// With the Sessions container off: back on this computer, its
+    /// conversation taken by the server from the container's Claude folder,
+    /// its admin agent never started again to hand it back.
+    @Test func aRevokeWithTheSessionsContainerOffBringsItHomeWithItsConversation() async throws {
+        let admin = adminBeside()
+        let (_, wrapper, record) = try await placed("ad4")
+        _ = askAdmin(record)
+        let id = try #require(record.info.adminRequest?.id)
+        _ = server.approveAdmin(id, by: "an approver")
+        let inAdmin = try #require(await eventually { admin.all.last { $0.agent.session == "ad4" } })
+        let adminWrapper = dial(inAdmin)
+        #expect(await eventually { record.move?.conversation == inContainer && record.info.agentState == .running ? true : nil } == true)
+        // What it said there, in the container's Claude folder.
+        let key = ReturnedConversationIntake.runnerKey(for: inAdmin.agent.workingDirectory)
+        let project = sessions.appendingPathComponent(".claude/projects/\(key)", isDirectory: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        try Data((#"{"type":"user","message":{"role":"user","content":"said as admin"}}"# + "\n").utf8)
+            .write(to: project.appendingPathComponent("\(inContainer).jsonl"))
+        container.standing.withLock { $0 = ContainerStatus(state: .off, enabled: false, canRun: true) }
+        let starts = admin.all.count
+        _ = server.revokeAdmin(id, by: "the admin token")
+        #expect(await eventually { record.driven ? nil : true } == true, "back on this computer")
+        #expect(record.info.placement == .host && record.move == nil)
+        let here = ClaudeSessionFiles.projectsRoot().appendingPathComponent(ClaudeSessionFiles.projectDirectoryName(for: record.info.cwd))
+        #expect(try String(contentsOf: here.appendingPathComponent("\(inContainer).jsonl"), encoding: .utf8).contains("said as admin"))
+        #expect(admin.all.count == starts, "its admin agent never started again")
+        #expect(await eventually { inAdmin.run.hasEnded ? true : nil } == true)
+        wrapper.finish()
+        adminWrapper.finish()
+    }
+
+    /// Whatever placed it there, no agent starts in the admin container
+    /// without an approval: at a server's start, or by hand.
+    @Test func noAgentStartsInTheAdminContainerWithoutAnApproval() async throws {
+        let admin = adminBeside()
+        let (record, _) = try hostSession("ad5")
+        // Placed there by hand (no approval): its start refused, at once.
+        let moved = await server.moveToContainer("ad5", into: .admin)
+        #expect(refusal(moved)?.contains("has no admin approval") == true, "\(refusal(moved) ?? "")")
+        #expect(!record.driven && record.info.placement == .host, "left where it was")
+        #expect(admin.all.isEmpty, "nothing started in the admin container")
+    }
+
+    /// Over REST: the list and the trail; revoke and deny by any signed-in
+    /// caller, said as who; approve never, by any of them.
+    @Test func adminSessionsOverRESTNeverApprove() async throws {
+        server.password = "pw"
+        let (record, _) = try hostSession("ad6")
+        _ = askAdmin(record)
+        let id = try #require(record.info.adminRequest?.id)
+        func call(_ method: String, _ path: String, _ bearer: String = "pw") async -> HTTPResponse {
+            let request = HTTPRequest(method: method, path: path, headers: ["authorization": "Bearer " + bearer], body: "", trusted: false)
+            return await withCheckedContinuation { done in server.route(request) { done.resume(returning: $0) } }
+        }
+        let listed = await call("GET", "/api/admin-sessions")
+        #expect(listed.status == 200)
+        let json = try #require(parseJSON(listed.body))
+        #expect(json["requests"][0]["id"].string == id && json["audit"][0]["event"].string == "requested")
+        #expect(await call("POST", "/api/admin-sessions/\(id)/approve").status == 403)
+        #expect(server.adminApprovals.request(id)?.state == .pending, "never approved over REST")
+        let token = try #require(server.adminToken.reset())
+        #expect(await call("POST", "/api/admin-sessions/\(id)/approve", token).status == 403, "nor by the admin token")
+        let denied = await call("POST", "/api/admin-sessions/\(id)/deny", token)
+        #expect(denied.status == 200 && AdminRequest(json: parseJSON(denied.body) ?? .null)?.decidedBy == "the admin token")
+        #expect(await call("POST", "/api/admin-sessions/\(id)/revoke").status == 400, "ended already")
+        #expect(await call("GET", "/api/admin-sessions", "wrong").status == 401)
     }
 }
 }

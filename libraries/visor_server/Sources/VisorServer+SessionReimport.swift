@@ -113,7 +113,7 @@ extension VisorServer {
     /// `fork` (carried out once loaded).
     nonisolated static let loadStamped: Set<String> = [
         "busy", "ended", "agentState", "background", "subagents", "turn", "delivered", "container", "skipPermissions",
-        "system", "inContainer", "placement", "adminContainer", "resumeCommand", "preview", "updated", "unreadMail", "mailChanged", "mcp",
+        "system", "inContainer", "placement", "adminContainer", "adminRequest", "resumeCommand", "preview", "updated", "unreadMail", "mailChanged", "mcp",
         "pinned", "agentPID", "host", "interrupted", "shape", "fork",
     ]
 

@@ -72,6 +72,9 @@ extension VisorServer {
             return .failure(AgentJobRefusal(target == .sessions ? Self.noContainerEngine : Self.noAdminContainerEngine))
         }
         guard let record = session(id) else { return .failure(AgentJobRefusal("No such session.")) }
+        if target == .admin, !mayRunInAdmin(id) {
+            return .failure(AgentJobRefusal("“\(record.info.title)” has no admin approval: it can't move into the admin container."))
+        }
         // Its agent under agent-wrapper here goes first: it moves from the
         // host path, as a host's agent does.
         if isDialIn(record) { await leaveDialInWhenEnded(record) }
@@ -221,6 +224,12 @@ extension VisorServer {
         }
         let id = record.info.id
         let agent = ContainerRunner.key(move.agent)
+        // Never an agent in the admin container without an approval that
+        // hasn't ended, whatever placed it there.
+        if placed == .admin, !mayRunInAdmin(id) {
+            Self.log("admin: no agent started in the admin container for \(record.info.title) (\(id)): it has no admin approval")
+            return .failure(AgentJobRefusal("“\(record.info.title)” has no admin approval: it can't run in the admin container."))
+        }
         guard let box = engine(for: placed) else {
             containerRunner.waiting.insert(id)
             return .failure(AgentJobRefusal(placed == .sessions ? Self.noContainerEngine : Self.noAdminContainerEngine))
@@ -378,6 +387,9 @@ extension VisorServer {
         for id in waiting.sorted() {
             guard let record = session(id), let placed = container(of: record), !record.info.archived,
                   record.info.agentState != .stopped else { continue }
+            // In the admin container without an approval: takeUpAdmin takes
+            // it out, rather than starting it there.
+            if placed == .admin, !mayRunInAdmin(id) { continue }
             // Its container's engine not given yet: it waits on for it.
             guard engine(for: placed) != nil else {
                 containerRunner.waiting.insert(id)

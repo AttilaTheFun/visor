@@ -96,7 +96,10 @@ extension VisorServer {
         }
         jobs?.adopt(moves, expected: expected)
         if !moves.isEmpty || sessions.contains(where: \.driven) { saveArchiveNow() }
-        // An engine given already (a test's, or a server that had it first).
+        // The admin requests as they stand (an approval ended meanwhile
+        // expired), then an engine given already (a test's, or a server
+        // that had it first).
+        takeUpAdmin()
         if sessionsContainer != nil || adminContainer != nil { resumeContainerSessions() }
     }
 
