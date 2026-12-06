@@ -16,7 +16,7 @@ let package = Package(
         // its release's tag: its own dependencies are by revision and branch,
         // so SwiftPM won't take it by version (tools/released_pins.sh allows
         // this one).
-        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.58.1"),
+        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.65.1"),
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
             // 0.56.0: the transcript's column centred in the pane, with the
@@ -54,9 +54,11 @@ let package = Package(
         // agent_protocol#30).
         // 0.15.0: a driver at a socket file (unix:///path, agent_protocol#31)
         // and the wrapper's version (WrapperHello.version, #32).
+        // 0.16.0: forks and branches made by the wrapper
+        // (AgentSpec.fork_session, fork_at; agent_protocol#33).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.15.0"
+            exact: "0.16.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),

@@ -1,9 +1,9 @@
 // A computer's admin sessions, from its page in Settings (docs/containers.md,
-// "Admin sessions"): the requests pending and approved, each with its
-// session, why, and how long, with Deny or Revoke; those ended lately; and
-// the trail (`GET /api/admin-sessions`): every request, answer, move into
-// and out of the admin container, and end, with who or what did it.
-// Approving comes in a later release (an approver's key).
+// "Admin sessions"): the sessions in its admin container (who moved each in,
+// since when, until when), each with Move Out; those moved out lately; and
+// the trail (`GET /api/admin-sessions`): every move in and out, and each
+// time that ran out, with who or what did it. Sessions are moved in from
+// Migrate… in the session's menu.
 
 import Foundation
 import SwiftUI
@@ -16,7 +16,6 @@ struct AdminSessionsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var sessions: AdminSessions?
     @State private var problem: String?
-    @State private var working = false
 
     var body: some View {
         NavigationStack { form }
@@ -28,22 +27,22 @@ struct AdminSessionsView: View {
                 Section { Text(problem).foregroundColor(.red).accessibilityIdentifier("admin-sessions-problem") }
             }
             if let sessions {
-                let active = sessions.requests.filter(\.isActive)
+                let inside = sessions.placements.filter(\.isActive)
                 Section {
-                    if active.isEmpty {
-                        Text("No session asks for admin rights or has them.").foregroundColor(.secondary)
+                    if inside.isEmpty {
+                        Text("No session is in the admin container.").foregroundColor(.secondary)
                     }
-                    ForEach(active, id: \.id) { request in row(request) }
+                    ForEach(inside, id: \.id) { placement in row(placement) }
                 } header: {
-                    Text("Now")
+                    Text("In the Admin Container")
                 } footer: {
-                    Text("An approved session runs in this computer's admin container, where GitHub and Nimbus calls act with your rights. "
-                         + "Revoke takes it out at once. Approving from Visor comes in a later release.")
+                    Text("There, a session's GitHub and Nimbus calls act with your rights. Move a session in from Migrate… in its menu; "
+                         + "Move Out takes it out at once.")
                 }
-                let ended = sessions.requests.filter { !$0.isActive }
-                if !ended.isEmpty {
-                    Section("Ended") {
-                        ForEach(ended, id: \.id) { request in row(request) }
+                let out = sessions.placements.filter { !$0.isActive }
+                if !out.isEmpty {
+                    Section("Moved Out") {
+                        ForEach(out, id: \.id) { placement in row(placement) }
                     }
                 }
                 Section("Trail") {
@@ -72,27 +71,31 @@ struct AdminSessionsView: View {
         .task { await load() }
     }
 
-    @ViewBuilder private func row(_ request: AdminRequest) -> some View {
+    @ViewBuilder private func row(_ placement: AdminPlacement) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(request.title.isEmpty ? request.session : request.title).font(.callout.weight(.semibold))
+                Text(placement.title.isEmpty ? placement.session : placement.title).font(.callout.weight(.semibold))
                 Spacer()
-                Text(Self.state(request)).font(.caption).foregroundColor(request.state == .approved ? .orange : .secondary)
+                Text(Self.state(placement)).font(.caption).foregroundColor(placement.isActive ? .orange : .secondary)
             }
-            Text(request.reason).font(.caption).lineLimit(3)
-            if request.isActive {
+            Text("Moved in by \(placement.movedBy), \(Self.time(placement.at))" + (placement.endedBy.map { "; out by \($0)" } ?? ""))
+                .font(.caption).foregroundColor(.secondary).lineLimit(2)
+            if placement.isActive {
                 HStack {
-                    if request.state == .pending {
-                        Button("Deny", role: .destructive) { end(request, deny: true) }.disabled(working)
-                    } else {
-                        Button("Revoke", role: .destructive) { end(request, deny: false) }.disabled(working)
+                    Button("Move Out", role: .destructive) {
+                        host.moveOutOfAdmin(placement.session)
+                        Task {
+                            try? await Task.sleep(for: .seconds(1))
+                            await load()
+                        }
                     }
+                    .accessibilityIdentifier("admin-session-move-out-\(placement.session)")
                     Spacer()
                 }
                 .buttonStyle(.borderless)
             }
         }
-        .accessibilityIdentifier("admin-session-\(request.id)")
+        .accessibilityIdentifier("admin-session-\(placement.id)")
     }
 
     private func load() async {
@@ -100,47 +103,31 @@ struct AdminSessionsView: View {
             sessions = try await host.adminSessions()
             problem = nil
         } catch AgentServerError.unsupported {
-            problem = "This computer's Visor is older than 0.79: it has no admin sessions."
+            problem = "This computer's Visor is older than 0.80: it has no admin sessions."
         } catch {
             problem = VisorAgentServer.problem(error)
         }
     }
 
-    private func end(_ request: AdminRequest, deny: Bool) {
-        working = true
-        Task {
-            do {
-                try await host.endAdminRequest(request.id, deny: deny)
-                await load()
-            } catch {
-                problem = VisorAgentServer.problem(error)
-            }
-            working = false
-        }
-    }
-
-    static func state(_ request: AdminRequest) -> String {
-        switch request.state {
-        case .pending: "Asks" + (request.minutes.map { ", \(AdminRequestBanner.duration(minutes: $0))" } ?? "")
-        case .approved:
-            request.until.map { AdminRequestBanner.left($0 - Date().timeIntervalSince1970) } ?? "Until revoked"
-        case .denied: "Denied"
-        case .revoked: "Revoked"
-        case .expired: "Expired"
-        case .withdrawn: "Withdrawn"
-        }
+    static func state(_ placement: AdminPlacement) -> String {
+        guard placement.isActive else { return "Moved out" }
+        guard let until = placement.until else { return "Until moved out" }
+        let left = until - Date().timeIntervalSince1970
+        guard left > 30 else { return "Moving out now" }
+        let minutes = Int((left / 60).rounded(.up))
+        return minutes < 60 ? "\(minutes) min left" : "\(minutes / 60) h \(minutes % 60) min left"
     }
 
     static func event(_ event: AdminAuditEntry.Event) -> String {
         switch event {
+        case .movedIn: "Moved into the admin container"
+        case .movedOut: "Moved out of the admin container"
+        case .expired: "Its time ran out"
         case .requested: "Asked"
         case .approved: "Approved"
         case .denied: "Denied"
         case .revoked: "Revoked"
-        case .expired: "Expired"
         case .withdrawn: "Withdrawn"
-        case .movedIn: "Into the admin container"
-        case .movedOut: "Out of the admin container"
         case .githubWrite: "GitHub as you"
         }
     }

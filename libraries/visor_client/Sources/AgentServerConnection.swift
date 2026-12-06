@@ -152,6 +152,8 @@ public final class AgentServerConnection: Identifiable {
     /// connecting, and after a move): nil when it has none, or doesn't
     /// say. Migrate… offers it while it takes sessions.
     public internal(set) var container: ContainerStatus?
+    /// How its admin container stands (0.79 and later), as Migrate… offers it.
+    public internal(set) var adminContainer: ContainerStatus?
 
     /// The server's subfolders of `path` (the picker); the resolved path comes back too.
     public func folders(at path: String) async throws -> (path: String, folders: [String]) {
@@ -1560,7 +1562,12 @@ public final class AgentServerConnection: Identifiable {
     /// How its Sessions container stands, asked again.
     func refreshContainer() async {
         container = await server.sessionsContainer()
+        adminContainer = await server.adminContainer()
     }
+
+    /// Whether Migrate… offers the computer's admin container: it has one,
+    /// on, that takes sessions now.
+    public var takesAdminSessions: Bool { adminContainer?.takesSessions == true }
 
     /// The Claude credential of the container's agents kept by the
     /// computer's agent-proxy (nil: Sign Out); the server's refusal thrown
@@ -1578,11 +1585,25 @@ public final class AgentServerConnection: Identifiable {
     /// The admin requests and their trail (0.79 and later).
     public func adminSessions() async throws -> AdminSessions { try await server.adminSessions() }
 
-    /// The admin request `id` revoked (pending or approved; its session
-    /// leaves the admin container at once), or denied (pending).
-    @discardableResult
-    public func endAdminRequest(_ id: String, deny: Bool, why: String? = nil) async throws -> AdminRequest {
-        try await server.endAdminRequest(id, deny: deny, why: why)
+    /// The session moved into the computer's admin container, back by
+    /// itself after `hours` when given; the server refuses one that is
+    /// mid-turn, archived, not Claude Code's, or while the admin container
+    /// can't take it (said in its words).
+    public func moveIntoAdmin(_ sessionID: String, hours: Int?) {
+        perform { [weak self] in
+            let list = try await self?.server.act(.moveIntoAdmin(hours: hours), on: sessionID) ?? []
+            self?.take(list, replacing: false)
+            await self?.refreshContainer()
+        }
+    }
+
+    /// The session moved out of the admin container at once.
+    public func moveOutOfAdmin(_ sessionID: String) {
+        perform { [weak self] in
+            let list = try await self?.server.act(.moveOutOfAdmin, on: sessionID) ?? []
+            self?.take(list, replacing: false)
+            await self?.refreshContainer()
+        }
     }
 
     /// The account preferred, and whether agent-proxy fails over at a limit.

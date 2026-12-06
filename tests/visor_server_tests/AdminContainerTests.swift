@@ -74,6 +74,52 @@ extension ServerTests {
         try JSONDecoder().decode(ServerSettings.self, from: Data(json.utf8))
     }
 
+    /// A move in from the Sessions container takes the conversation alone:
+    /// its transcript and its subagents' files, never the project's memory,
+    /// settings or another conversation, and a link anywhere is refused,
+    /// never followed (as a hand-back is).
+    @Test func aMoveInCopiesTheConversationAloneNeverMemoryOrALink() throws {
+        let files = FileManager.default
+        let conversation = UUID().uuidString.lowercased()
+        let from = root.appendingPathComponent("sessions/.claude", isDirectory: true)
+        let to = root.appendingPathComponent("admin/.claude", isDirectory: true)
+        let project = from.appendingPathComponent("projects/-work", isDirectory: true)
+        let subagents = project.appendingPathComponent("\(conversation)/subagents", isDirectory: true)
+        try files.createDirectory(at: subagents, withIntermediateDirectories: true)
+        try files.createDirectory(at: project.appendingPathComponent("memory"), withIntermediateDirectories: true)
+        try Data("{}\n".utf8).write(to: project.appendingPathComponent("\(conversation).jsonl"))
+        try Data("{}\n".utf8).write(to: subagents.appendingPathComponent("agent-a.jsonl"))
+        try Data("- a note\n".utf8).write(to: project.appendingPathComponent("memory/MEMORY.md"))
+        try Data("{}".utf8).write(to: project.appendingPathComponent("settings.json"))
+        try Data("{}\n".utf8).write(to: project.appendingPathComponent("\(UUID().uuidString.lowercased()).jsonl"))
+
+        try server.copyConversation(conversation, fromClaude: from.path, fromKey: "-work", toClaude: to.path, toKey: "-work")
+        let copied = to.appendingPathComponent("projects/-work", isDirectory: true)
+        let names = (files.enumerator(atPath: copied.path)?.allObjects as? [String] ?? []).filter {
+            !((try? files.attributesOfItem(atPath: copied.appendingPathComponent($0).path))?[.type] as? FileAttributeType == .typeDirectory)
+        }
+        #expect(Set(names) == ["\(conversation).jsonl", "\(conversation)/subagents/agent-a.jsonl"], "\(names)")
+
+        // A link in its subagents' folder: refused, nothing more copied.
+        let secret = root.appendingPathComponent("secret.txt")
+        try Data("not for the admin guest".utf8).write(to: secret)
+        try files.createSymbolicLink(at: subagents.appendingPathComponent("agent-b.jsonl"), withDestinationURL: secret)
+        let away = root.appendingPathComponent("elsewhere/.claude", isDirectory: true)
+        #expect(throws: (any Error).self) {
+            try self.server.copyConversation(conversation, fromClaude: from.path, fromKey: "-work", toClaude: away.path, toKey: "-work")
+        }
+        #expect(!files.fileExists(atPath: away.appendingPathComponent("projects/-work/\(conversation)/subagents/agent-b.jsonl").path))
+
+        // Its transcript a link: refused.
+        try files.removeItem(at: subagents.appendingPathComponent("agent-b.jsonl"))
+        let transcript = project.appendingPathComponent("\(conversation).jsonl")
+        try files.removeItem(at: transcript)
+        try files.createSymbolicLink(at: transcript, withDestinationURL: secret)
+        #expect(throws: (any Error).self) {
+            try self.server.copyConversation(conversation, fromClaude: from.path, fromKey: "-work", toClaude: away.path, toKey: "-work")
+        }
+    }
+
     @Test func anOldFilesContainerIsTheDefaultAndWrittenBothWays() throws {
         let old = try decoded(#"{"container":{"enabled":true,"cpus":6}}"#)
         #expect(old.container?.enabled == true && old.container?.cpus == 6)

@@ -1,25 +1,25 @@
-// A server's admin sessions (docs/containers.md, "Admin sessions"): its
-// requests and their trail (`GET /api/admin-sessions`), and a request
-// revoked or denied (`POST /api/admin-sessions/<id>/revoke|deny {text:
-// why}`), each an admin's call. Approving is the owner's alone, by an
-// approver's key: not here yet.
+// A server's admin sessions (docs/containers.md, "Admin sessions"): the
+// sessions in its admin container and its trail (`GET
+// /api/admin-sessions`), each an admin's call. The moves are the sessions'
+// own (SessionAction.moveIntoAdmin, .moveOutOfAdmin).
 
 import VisorProtocol
 import VisorServices
 
 /// What `GET /api/admin-sessions` answers.
 public struct AdminSessions: Equatable, Sendable {
-    public var requests: [AdminRequest]
+    public var placements: [AdminPlacement]
     public var audit: [AdminAuditEntry]
 
-    public init(requests: [AdminRequest] = [], audit: [AdminAuditEntry] = []) {
-        self.requests = requests
+    public init(placements: [AdminPlacement] = [], audit: [AdminAuditEntry] = []) {
+        self.placements = placements
         self.audit = audit
     }
 
     public init?(json: JSONValue) {
-        guard let requests = json["requests"].array else { return nil }
-        self.init(requests: requests.compactMap(AdminRequest.init(json:)), audit: (json["audit"].array ?? []).compactMap(AdminAuditEntry.init(json:)))
+        guard let placements = json["placements"].array else { return nil }
+        self.init(placements: placements.compactMap(AdminPlacement.init(json:)),
+                  audit: (json["audit"].array ?? []).compactMap(AdminAuditEntry.init(json:)))
     }
 }
 
@@ -32,14 +32,18 @@ extension VisorAgentServer {
         return sessions
     }
 
-    public func endAdminRequest(_ id: String, deny: Bool, why: String?) async throws -> AdminRequest {
-        var body = Envelope(type: "admin")
-        body.text = why
-        let text = try await adminCall("POST", "/admin-sessions/\(id)/\(deny ? "deny" : "revoke")", body: body.encoded())
-        guard let json = parseJSON(text), let request = AdminRequest(json: json) else {
-            throw AgentServerError.message(Self.said(text) ?? "The server didn't say how the request stands")
-        }
-        return request
+    /// How its admin container stands, or nil from a server that doesn't
+    /// say (before 0.79, or not reached).
+    public func adminContainer() async -> ContainerStatus? {
+        try? await containerStatus(admin: true)
+    }
+
+    /// A move into or out of the admin container: the sessions it answers
+    /// with (none for a move out, which says its placement), or the
+    /// server's refusal in its words.
+    func adminMove(_ path: String, body: String) async throws -> Envelope {
+        let text = try await adminCall("POST", path, body: body)
+        return Envelope.decode(text, defaultType: "reply") ?? Envelope(type: "reply")
     }
 
     private func adminCall(_ method: String, _ path: String, body: String) async throws -> String {

@@ -18,7 +18,9 @@ struct SessionPlaceMark: View {
     }
 
     var body: some View {
-        if session.placement == .container {
+        if session.adminContainer == true {
+            Image(systemName: "lock.open.fill").foregroundColor(.orange).accessibilityLabel("In the admin container")
+        } else if session.placement == .container {
             Image(systemName: "shippingbox").accessibilityLabel("In the Sessions container")
         } else if session.placement == .runner {
             Image(systemName: "shippingbox").accessibilityLabel("On a runner")
