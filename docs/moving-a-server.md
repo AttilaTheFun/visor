@@ -38,7 +38,28 @@ them in `volumes.json`; the data is on them, not in the home folder.
 - [ ] On the new Mac, make the three volumes with Visor Disk Utility, at the
   same mount points (`/Volumes/Visor`, `/Volumes/Sessions`,
   `/Volumes/Sources`). Sessions and Sources keep their paths, so every
-  session's working folder and every transcript's paths stay right.
+  session's working folder and every transcript's paths stay right. Give the
+  Visor volume a quota that fits (its default is 200 GB).
+- [ ] Without Visor Disk Utility, the same by hand, as an administrator. The
+  container is the boot disk's (`diskutil apfs list`; `disk3` below). All
+  three are case-sensitive, since a Linux container works in them. The
+  quota and reserve are optional (here, Visor's quota at 400 GB, and
+  20 GB set aside for Sessions, as the utility does):
+
+  ```sh
+  diskutil apfs addVolume disk3 "Case-sensitive APFS" Visor -quota 400g
+  diskutil apfs addVolume disk3 "Case-sensitive APFS" Sessions -reserve 20g
+  diskutil apfs addVolume disk3 "Case-sensitive APFS" Sources
+  for v in Visor Sessions Sources; do
+    sudo chown "$USER":staff /Volumes/$v && sudo chmod 775 /Volumes/$v
+  done
+  sudo mdutil -i off /Volumes/Visor   # nothing on it to search
+  ```
+
+  Each mounts at `/Volumes/<name>`, where Visor looks when there's no
+  `volumes.json`; open Visor Disk Utility later to record them. A volume on
+  the old Mac that is case-insensitive copies into a case-sensitive one as
+  it is; the other way, two names differing only in case would collide.
 - [ ] Copy each volume with its owners, modes, extended attributes and
   links kept (`ditto`, or `rsync -aHAX`), with Visor quit on both Macs:
   - `/Volumes/Visor/Data`: the settings (`settings.json`, with `serverID`,
