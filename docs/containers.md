@@ -841,8 +841,9 @@ has room for one VM at a time, so the admin one alone must work).
   a stream from the Sessions container can't pass for the admin one. One
   relay port serves both; turning either container on gives agent-proxy one.
 - **Settings:** `containers.default` and `containers.admin` in the server's
-  settings (a file from before, with `container`, reads it as the default's
-  and is written the new way). Over `PUT /api/settings`:
+  settings (a file from before, with `container`, reads it as the default's).
+  The default's is written under `container` too, for a release or two, so a
+  server rolled back to 0.78 still finds its Sessions container on. Over `PUT /api/settings`:
   `adminContainerEnabled`, `adminContainerCPUs`, `adminContainerMemoryGiB`,
   `adminContainerIdleMinutes`, as the Sessions container's are.
 - **Its status:** `GET /api/container/admin`, and `POST
