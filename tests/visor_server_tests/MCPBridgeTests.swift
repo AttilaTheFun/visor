@@ -102,7 +102,7 @@ extension ServerTests {
         while changes(said) < count, Date() < deadline { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
-    private static let own = ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox"]
+    private static let own = ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "request_admin", "release_admin"]
 
     /// Passed-on tools as an endpoint gives them: schemas with many keys,
     /// which a parse puts in no set order.
@@ -144,13 +144,13 @@ extension ServerTests {
         let (bridge, _, said) = self.bridge(approvals: true, server: server)
         await bridge.handle(#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#)
         let names = await said.answer(3)?["result"]["tools"].array?.compactMap { $0["name"].string }
-        #expect(names == ["approve", "list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox",
+        #expect(names == ["approve", "list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "request_admin", "release_admin",
                                "github__search"])
 
         let (plain, _, plainSaid) = self.bridge()
         await plain.handle(#"{"jsonrpc":"2.0","id":4,"method":"tools/list"}"#)
         let plainNames = await plainSaid.answer(4)?["result"]["tools"].array?.compactMap { $0["name"].string }
-        #expect(plainNames == ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox"], "no approve unless asked for")
+        #expect(plainNames == ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "request_admin", "release_admin"], "no approve unless asked for")
     }
 
     /// An agent on a runner (VisorDriver's DrivenMCP): Visor's own tools
@@ -163,7 +163,7 @@ extension ServerTests {
         let (bridge, _, said) = self.bridge(passesOn: false, server: server, timing: timing)
         await bridge.handle(#"{"jsonrpc":"2.0","id":30,"method":"tools/list"}"#)
         let names = await said.answer(30)?["result"]["tools"].array?.compactMap { $0["name"].string }
-        #expect(names == ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox"])
+        #expect(names == ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "request_admin", "release_admin"])
 
         await bridge.handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
         await bridge.handle(call(31, "gh__pr_create", #"{"title":"Sub-sessions"}"#))

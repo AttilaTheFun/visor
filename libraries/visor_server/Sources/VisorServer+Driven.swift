@@ -80,7 +80,7 @@ extension VisorServer {
                 }
                 continue
             }
-            if record.move == nil, let kept = jobs?.kept(session: record.info.id) {
+            if record.move == nil, let kept = jobs?.kept(session: record.info.id), !PlacedContainer.isReserved(kept.runsOn) {
                 record.move = kept
                 Self.log("driven session \(record.info.title) (\(record.info.id)): its move taken from the dispatcher's jobs (agent \(kept.agent))")
             }
@@ -96,7 +96,10 @@ extension VisorServer {
         }
         jobs?.adopt(moves, expected: expected)
         if !moves.isEmpty || sessions.contains(where: \.driven) { saveArchiveNow() }
-        // An engine given already (a test's, or a server that had it first).
+        // The admin requests as they stand (an approval ended meanwhile
+        // expired), then an engine given already (a test's, or a server
+        // that had it first).
+        takeUpAdmin()
         if sessionsContainer != nil || adminContainer != nil { resumeContainerSessions() }
     }
 
@@ -125,6 +128,7 @@ extension VisorServer {
     /// resumes; the session keeps its id. Refused for a session that is
     /// mid-turn, has no conversation, or has work not yet pushed.
     package func moveToRunner(_ id: String, runsOn: String) async -> Result<Void, AgentJobRefusal> {
+        guard !PlacedContainer.isReserved(runsOn) else { return .failure(AgentJobRefusal(PlacedContainer.reservedRefusal(runsOn))) }
         guard let jobs, let drivenProcess else { return .failure(AgentJobRefusal("No runners take jobs here.")) }
         guard let record = session(id) else { return .failure(AgentJobRefusal("No such session.")) }
         // Its agent under agent-wrapper here goes first: it moves from the

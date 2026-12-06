@@ -68,6 +68,7 @@ package final class RunnerTokens {
         if runner.isEmpty { return "A runner token is for a runner: send {\"runner\": \"<its name, as its claims say>\"}." }
         if runner != runner.trimmingCharacters(in: .whitespaces) { return "A runner's name doesn't start or end with a space." }
         if runner.count > 200 { return "A runner's name is at most 200 characters." }
+        if PlacedContainer.isReserved(runner) { return PlacedContainer.reservedRefusal(runner) }
         if runner.contains("/") || runner.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
             return "A runner's name has no slash or control characters."
         }

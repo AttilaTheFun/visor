@@ -69,6 +69,11 @@ extension VisorServer {
             Task { respond(await restStartSessionInContainer(call)) }
             return
         }
+        // Admin sessions' requests, revoked and denied
+        // (VisorServer+AdminApprovals).
+        if parts.first == "admin-sessions", authorized(request) {
+            return routeAdminSessions(request, parts: parts, respond: respond)
+        }
         // The Sessions container (VisorServer+Container).
         if parts.first == "container", authorized(request) {
             return routeContainer(request, parts: parts, respond: respond)
