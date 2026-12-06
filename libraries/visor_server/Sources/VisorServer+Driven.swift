@@ -199,6 +199,12 @@ extension VisorServer {
     package func moveBack(_ id: String, resume: String, cwd: String, why: String, loud: Bool = true,
                           handBack: Bool = true) -> Result<Void, AgentJobRefusal> {
         guard let record = session(id) else { return .failure(AgentJobRefusal("No such session.")) }
+        // In the admin container: moved out (its agent there let go at once,
+        // its conversation taken by the server), never handed back by
+        // starting its admin agent again.
+        if container(of: record) == .admin {
+            return moveOutOfAdmin(id, by: "Move Back", why: why).map { _ in () }
+        }
         guard record.driven, !isDialIn(record) else { return .failure(AgentJobRefusal("“\(record.info.title)” runs on this computer already.")) }
         guard !resume.isEmpty else {
             return .failure(AgentJobRefusal("Which conversation “\(record.info.title)” carries on isn't known here: give it as `resume`."))

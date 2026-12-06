@@ -148,8 +148,13 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// a client before 0.79 sees it in a container); nil otherwise.
     public var adminContainer: Bool?
     /// Its admin request while it's pending or approved (AdminRequest):
-    /// what its card shows, with Approve or Revoke; nil otherwise.
+    /// 0.79's, never set from 0.80 (admin sessions are moved, not asked for:
+    /// adminPlacement); read still, as a client of 0.79 sends nothing of it.
     public var adminRequest: AdminRequest?
+    /// Its placement in the admin container while it's there
+    /// (AdminPlacement: moved in by whom, since and until when); nil
+    /// otherwise.
+    public var adminPlacement: AdminPlacement?
     /// Pinned to the top of its computer's list: pinned sessions list
     /// first. The session's, kept by its server (in its row of the
     /// sessions' store), so every device lists the same. False from a
@@ -237,5 +242,6 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
         placement = (try? c.decodeIfPresent(SessionPlacement.self, forKey: .placement)) ?? nil
         adminContainer = try c.decodeIfPresent(Bool.self, forKey: .adminContainer)
         adminRequest = (try? c.decodeIfPresent(AdminRequest.self, forKey: .adminRequest)) ?? nil
+        adminPlacement = (try? c.decodeIfPresent(AdminPlacement.self, forKey: .adminPlacement)) ?? nil
     }
 }

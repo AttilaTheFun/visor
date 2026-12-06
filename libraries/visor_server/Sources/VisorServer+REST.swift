@@ -38,10 +38,23 @@ extension VisorServer {
         }
         // Into the Sessions container (VisorServer+ContainerRunner): answered
         // once its agent has started there, or the session is back here.
+        // `{"container": "admin", "hours": n}`: into the admin container
+        // (VisorServer+AdminPlacements), by whoever the call's credential
+        // says; else the Sessions container.
         if request.method == "POST", parts.count == 3, parts[0] == "sessions", parts[2] == "moveToContainer", authorized(request) {
             let call = RESTCall(request: request, parts: parts, query: Self.query(request.path), body: Envelope.decodeBody(request.body))
+            let asked = parseJSON(request.body)
+            if asked?["container"].string == "admin" {
+                let hours = asked?["hours"].int
+                Task { respond(await restMoveIntoAdmin(call, hours: hours)) }
+                return
+            }
             Task { respond(await restMoveToContainer(call)) }
             return
+        }
+        if request.method == "POST", parts.count == 3, parts[0] == "sessions", parts[2] == "moveOutOfAdmin", authorized(request) {
+            let call = RESTCall(request: request, parts: parts, query: Self.query(request.path), body: Envelope.decodeBody(request.body))
+            return respond(restMoveOutOfAdmin(call))
         }
         if request.method == "POST", parts.count == 3, parts[0] == "sessions", parts[2] == "moveBack", authorized(request) {
             // Answered once the session is back: its runner's agent may hand
@@ -69,8 +82,8 @@ extension VisorServer {
             Task { respond(await restStartSessionInContainer(call)) }
             return
         }
-        // Admin sessions' requests, revoked and denied
-        // (VisorServer+AdminApprovals).
+        // Admin sessions: the sessions in the admin container and the trail
+        // (VisorServer+AdminPlacements).
         if parts.first == "admin-sessions", authorized(request) {
             return routeAdminSessions(request, parts: parts, respond: respond)
         }
