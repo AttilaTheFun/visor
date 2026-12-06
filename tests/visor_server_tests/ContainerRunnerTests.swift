@@ -1207,7 +1207,7 @@ extension ServerTests {
     /// container, before anything starts in the admin container.
     @Test func aStoredAdminPlacementWithNoApprovalNeverStartsThere() async throws {
         let admin = adminBeside()
-        let (_, wrapper, record) = try await placedSaying("ad8")
+        let (_, wrapper, record) = try await placed("ad8")
         _ = askAdmin(record)
         let id = try #require(record.info.adminRequest?.id)
         _ = server.approveAdmin(id, by: "an approver")
@@ -1231,7 +1231,7 @@ extension ServerTests {
         #expect(again.adminApprovals.request(id)?.state == .expired, "expired at the start")
         let sessionsEngine = FakeContainer(shared: [sessions.path])
         again.sessionsContainer = sessionsEngine
-        let adminEngine = FakeContainer(shared: [adminArea.path])
+        let adminEngine = FakeContainer(shared: [sessions.path])
         again.adminContainer = adminEngine
         #expect(await eventually { again.container(of: back) == .sessions ? true : nil } == true, "taken out")
         #expect(await eventually { sessionsEngine.all.first { $0.agent.session == "ad8" } } != nil, "carried on in the Sessions container")
