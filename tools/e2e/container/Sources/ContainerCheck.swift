@@ -31,6 +31,8 @@
 //    container, and moved back with its conversation handed back.
 // 7. Stopped, and everything made deleted.
 //
+// With `--admin`, the admin container's isolation instead (AdminCheck).
+//
 // Exits 0 when every check passed, 1 when one failed (each is said).
 
 import Foundation
@@ -98,6 +100,11 @@ struct ContainerCheck {
         Self.say("the stub driver on 127.0.0.1:\(served.port)")
         let token = secrets.get(AgentProxySettings.secretKey(AgentProxySettings.relayTokenName))
         checks.record("agent-proxy's relay listener on loopback port \(port), its token made", token != nil && port != 7499)
+        // `--admin`: the admin container's isolation alone (AdminCheck).
+        if options.admin {
+            try await adminChecks(relayPort: port, secrets: secrets, driverPort: served.port, &checks)
+            return
+        }
 
         let images = ContainerizationBackend()
         let layout = scratch.layout
@@ -269,9 +276,10 @@ struct ContainerCheck {
     }
 
     /// A process run in the guest: its status and what it wrote.
-    private func exec(_ engine: ContainerEngine, _ id: String, _ arguments: [String]) async -> (status: Int32, output: String) {
+    func exec(_ engine: ContainerEngine, _ id: String, _ arguments: [String],
+              environment: [String: String] = [:]) async -> (status: Int32, output: String) {
         do {
-            let execution = try await engine.exec(ContainerExec(id: id, arguments: arguments))
+            let execution = try await engine.exec(ContainerExec(id: id, arguments: arguments, environment: environment))
             let status = await execution.wait()
             let output = ((try? String(contentsOf: execution.log, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return (status, output.replacingOccurrences(of: "\n", with: " | "))
