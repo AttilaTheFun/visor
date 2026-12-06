@@ -29,6 +29,13 @@ public struct ServerControls: Equatable, Sendable {
         public var containerMemoryGiB: Int?
         /// Minutes with nothing in it before it's stopped.
         public var containerIdleMinutes: Int
+        /// The admin container's switch, CPUs, memory and idle minutes, as
+        /// the Sessions container's are (its image is the Sessions
+        /// container's). Off, and the defaults, from a server before 0.79.
+        public var adminContainerEnabled = false
+        public var adminContainerCPUs: Int?
+        public var adminContainerMemoryGiB: Int?
+        public var adminContainerIdleMinutes = 30
 
         public init(authentication: String = "password", lan: Bool = false, vpn: Bool = false, sshEnabled: Bool = true,
                     proxyEnabled: Bool = false, publicAddress: String = "", tlsIdentityPath: String = "", detachAgents: Bool = true,

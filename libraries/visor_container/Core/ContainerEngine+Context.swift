@@ -1,4 +1,5 @@
-// What the container engine is given by the server that runs it: this Mac,
+// What the container engine is given by the server that runs it: its name,
+// this Mac,
 // where the Visor volume is, Visor's Linux programs, the relay's
 // socket and token, the driver link's socket and the driver's port, agent-proxy's
 // authorities' certificates to trust, the backends, the settings as they are now, how many
@@ -9,6 +10,10 @@ import Foundation
 
 extension ContainerEngine {
     public struct Context: Sendable {
+        /// Its name: the guest's hostname, Containerization's, the lease its
+        /// relay's header names (`visor-sessions`, `visor-admin`), and its
+        /// agents' runner.
+        public var name: String
         public var host: ContainerHost
         /// The container's folder on the Visor volume (ContainerLayout.locate),
         /// or why there is none.
@@ -51,7 +56,7 @@ extension ContainerEngine {
         /// The pause between the egress check's tries.
         public var checkRetryPause: Duration
 
-        public init(host: ContainerHost, locate: @escaping @Sendable () throws -> ContainerLayout, linuxPrograms: URL?, version: String,
+        public init(name: String = ContainerEngine.name, host: ContainerHost, locate: @escaping @Sendable () throws -> ContainerLayout, linuxPrograms: URL?, version: String,
                     sessions: String = VolumeRole.sessions.mountPoint, relaySocket: URL, relayToken: @escaping @Sendable () -> String?,
                     driverSocket: URL? = nil, driverPort: Int = 7434, authorities: @escaping @Sendable () -> [URL] = { [] },
                     assets: any ContainerAssetBackend, pins: ContainerPins = .current, backend: any ContainerBackend,
@@ -59,6 +64,7 @@ extension ContainerEngine {
                     placedSessions: @escaping @Sendable () async -> Int = { 0 }, now: @escaping @Sendable () -> Date = { Date() },
                     log: @escaping @Sendable (String) -> Void = { _ in }, checkTimeout: Duration = .seconds(20),
                     checkRetryPause: Duration = .seconds(2)) {
+            self.name = name
             self.host = host
             self.locate = locate
             self.linuxPrograms = linuxPrograms

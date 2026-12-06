@@ -47,13 +47,20 @@ import VisorProtocol
             }
         }
 
-        var layout: ContainerLayout { ContainerLayout(root: root.appendingPathComponent("Visor/Containers", isDirectory: true)) }
+        var layout: ContainerLayout { layout(ContainerLayout.sessions) }
 
-        func engine(sessions: String = "/Volumes/Sessions", driverPort: Int = 7434, authorities: [URL] = []) -> ContainerEngine {
-            let layout = layout
+        func layout(_ container: String) -> ContainerLayout {
+            ContainerLayout(root: root.appendingPathComponent("Visor/Containers", isDirectory: true), container: container)
+        }
+
+        func engine(name: String = ContainerEngine.name, container: String = ContainerLayout.sessions, sessions: String = "/Volumes/Sessions",
+                    driverPort: Int = 7434, authorities: [URL] = []) -> ContainerEngine {
+            let layout = layout(container)
+            let suffix = name == ContainerEngine.name ? "" : "-a"
             return ContainerEngine(context: ContainerEngine.Context(
-                host: host.withLock { $0 }, locate: { layout }, linuxPrograms: programs, version: "0.64.7", sessions: sessions,
-                relaySocket: socketFolder.appendingPathComponent("relay.sock"), relayToken: { "relay-secret" }, driverPort: driverPort,
+                name: name, host: host.withLock { $0 }, locate: { layout }, linuxPrograms: programs, version: "0.64.7", sessions: sessions,
+                relaySocket: socketFolder.appendingPathComponent("relay\(suffix).sock"), relayToken: { "relay-secret" },
+                driverSocket: socketFolder.appendingPathComponent("driver\(suffix).sock"), driverPort: driverPort,
                 authorities: { authorities }, assets: assets,
                 pins: AssetsTests.pins(), backend: machines, configuration: { self.configuration.withLock { $0 } },
                 placedSessions: { self.placed.withLock { $0 } }, now: { self.clock.withLock { $0 } },
@@ -114,6 +121,36 @@ import VisorProtocol
         #expect(ContainerStatus(json: status.json) == status)
         #expect(status.cpus == 4 && status.memoryGiB == 8 && status.image == AssetsTests.image.value && status.relayPort == 7438)
         _ = await engine.stop()
+    }
+
+    /// The admin container: its own name (the VM's, and its agents'
+    /// runner), its own folder for its root filesystem and logs (the kernel,
+    /// store and template shared), its own sockets; booted beside the
+    /// Sessions container, each stopped on its own.
+    @Test func anotherContainerHasItsOwnNameFolderAndSockets() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let sessions = rig.engine()
+        let admin = rig.engine(name: ContainerEngine.adminName, container: ContainerLayout.admin)
+        #expect(await sessions.start().state == .running)
+        let status = await admin.start()
+        #expect(status.state == .running, "\(status.errors)")
+        let spec = try #require(await rig.machines.last).spec
+        let layout = rig.layout(ContainerLayout.admin)
+        #expect(spec.name == "visor-admin")
+        #expect(spec.rootfs == layout.rootfs && layout.rootfs.path.hasSuffix("/Containers/admin/rootfs.ext4"))
+        #expect(spec.rootfs != rig.layout.rootfs)
+        #expect(spec.kernel == rig.layout.kernel, "the kernel shared")
+        #expect(spec.bootLog == layout.bootLog && spec.mainLog.path.contains("/admin/logs/"))
+        #expect(spec.sockets.map(\.host) == [rig.socketFolder.appendingPathComponent("relay-a.sock").path,
+                                             rig.socketFolder.appendingPathComponent("driver-a.sock").path])
+        #expect(FileManager.default.fileExists(atPath: layout.rootfs.path) && FileManager.default.fileExists(atPath: rig.layout.rootfs.path))
+        // Stopping one leaves the other running.
+        _ = await admin.stop()
+        #expect(await sessions.status().state == .running)
+        #expect(!FileManager.default.fileExists(atPath: rig.socketFolder.appendingPathComponent("relay-a.sock").path))
+        #expect(FileManager.default.fileExists(atPath: rig.socketFolder.appendingPathComponent("relay.sock").path))
+        _ = await sessions.stop()
     }
 
     /// agent-proxy's authorities (GitHub's, Anthropic's): staged, shared

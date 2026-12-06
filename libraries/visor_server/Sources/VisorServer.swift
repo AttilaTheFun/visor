@@ -79,7 +79,8 @@ public final class VisorServer {
                 fillMCPSwitches()
                 broadcastSessions()
             }
-            if settings.container != oldValue.container || settings.agentProxy != oldValue.agentProxy { containerSettingsChanged() }
+            if settings.container != oldValue.container || settings.adminContainer != oldValue.adminContainer
+                || settings.agentProxy != oldValue.agentProxy { containerSettingsChanged() }
         }
     }
     /// The Sessions container's engine (VisorServer+Container), given by a
@@ -94,6 +95,13 @@ public final class VisorServer {
             // Their files, on its Sessions volume, to page back in.
             for record in sessions where isInContainer(record) { indexForPaging(record) }
         }
+    }
+    /// The admin container's engine (VisorServer+Container, docs/containers.md,
+    /// "The admin container"), beside the Sessions container's: given by a
+    /// Mac's background server; none elsewhere. No session is placed in it
+    /// yet (approval comes first); it's started and stopped from Settings.
+    public var adminContainer: (any SessionsContainer)? {
+        didSet { containerSettingsChanged() }
     }
     /// What each client connected here last said it is connected to, by
     /// the client's id (VisorServer+Directory.swift).

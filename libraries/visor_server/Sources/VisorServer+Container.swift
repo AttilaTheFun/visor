@@ -5,7 +5,9 @@
 // for it, and its accounts (`POST` and `DELETE /api/container/claude`, and
 // `POST /api/container/claude/settings`: VisorServer+ContainerCredential); and turning it on giving agent-proxy a
 // relay port, its way out, where none is set. Without an engine (Linux, the
-// app's own server, a test), it's off, and says why.
+// app's own server, a test), it's off, and says why. The admin container's
+// the same at `/api/container/admin`, `…/admin/start`, `/stop` and
+// `/restart`: its own VM and relay token, on the same relay port.
 
 import Foundation
 import VisorProtocol
@@ -15,25 +17,51 @@ extension VisorServer {
     static let noContainerEngine = "The Sessions container runs in Visor's background server on a Mac with macOS 26 or later; "
         + "this server has none."
 
-    /// `/api/container…`, answered once the engine has.
+    /// What a server without the admin container's engine says of it.
+    static let noAdminContainerEngine = "The admin container runs in Visor's background server on a Mac with macOS 26 or later; "
+        + "this server has none."
+
+    /// `/api/container…`, answered once the engine has; `/api/container/admin…`
+    /// the admin container's, as the Sessions container's.
     func routeContainer(_ request: HTTPRequest, parts: [String], respond: @escaping (HTTPResponse) -> Void) {
         if parts.count >= 2, parts[1] == "claude" {
             return routeClaudeCredential(request, rest: Array(parts.dropFirst(2)), respond: respond)
         }
-        let action = parts.count == 2 ? parts[1] : nil
-        switch (request.method, parts.count, action) {
+        let admin = parts.count >= 2 && parts[1] == "admin"
+        let rest = admin ? [parts[0]] + parts.dropFirst(2) : parts
+        let action = rest.count == 2 ? rest[1] : nil
+        switch (request.method, rest.count, action) {
         case ("GET", 1, nil), ("POST", 2, "start"), ("POST", 2, "stop"), ("POST", 2, "restart"): break
         default: return respond(HTTPResponse(404, "{\"error\":\"not found\"}"))
         }
         Task {
-            let status = switch action {
-            case "start": await containerStatus { await $0.start() }
-            case "stop": await containerStatus { await $0.stop() }
-            case "restart": await containerStatus { await $0.restart() }
-            default: await containerStatus { await $0.status() }
+            let act: (any SessionsContainer) async -> ContainerStatus = switch action {
+            case "start": { await $0.start() }
+            case "stop": { await $0.stop() }
+            case "restart": { await $0.restart() }
+            default: { await $0.status() }
             }
+            let status = admin ? await adminContainerStatus(act) : await containerStatus(act)
             respond(.json(status.json.encoded()))
         }
+    }
+
+    /// The admin container as `act` leaves it, with the Claude accounts
+    /// (agent-proxy's, the same for both); off, saying why, without an
+    /// engine.
+    func adminContainerStatus(_ act: (any SessionsContainer) async -> ContainerStatus) async -> ContainerStatus {
+        var status: ContainerStatus
+        if let engine = adminContainer {
+            status = await act(engine)
+        } else {
+            status = ContainerStatus(state: .off, enabled: settings.adminContainer?.enabled ?? false,
+                                     relayPort: settings.agentProxy?.relayPort, errors: [Self.noAdminContainerEngine])
+        }
+        let claude = claudeAccountStatuses
+        status.claudeCredential = !claude.accounts.isEmpty
+        status.claudeAccounts = claude.accounts
+        status.claudeFailover = claude.failover
+        return status
     }
 
     /// How the container stands, as `act` leaves it, and whether agent-proxy
@@ -53,23 +81,27 @@ extension VisorServer {
         return status
     }
 
-    /// The engine told of the settings, after agent-proxy is given a relay
-    /// port if the container is on and it has none.
+    /// The engines told of the settings, after agent-proxy is given a relay
+    /// port if a container is on and it has none: one port for both, each
+    /// stream's header naming its container.
     func containerSettingsChanged() {
-        guard let engine = sessionsContainer else { return }
-        if settings.container?.enabled == true, settings.agentProxy?.relayPort == nil {
+        let engines = [sessionsContainer, adminContainer].compactMap { $0 }
+        guard let engine = engines.first else { return }
+        let on = settings.container?.enabled == true && sessionsContainer != nil
+            || settings.adminContainer?.enabled == true && adminContainer != nil
+        if on, settings.agentProxy?.relayPort == nil {
             let mcp = settings.agentProxy?.mcp?.port
             if let port = RelayPortChoice.choose(alsoAvoided: mcp.map { [$0] } ?? [], isFree: { engine.loopbackPortIsFree($0) }) {
                 var proxy = settings.agentProxy ?? AgentProxySettings()
                 proxy.relayPort = port
-                Self.log("the Sessions container is on: agent-proxy's relay port is \(port), its way out")
+                Self.log("a container is on: agent-proxy's relay port is \(port), its way out")
                 settings.agentProxy = proxy
                 settings.keep(at: Self.settingsURL)
-                engine.settingsChanged(settings)
+                for engine in engines { engine.settingsChanged(settings) }
                 return
             }
-            Self.log("the Sessions container is on, but no loopback port is free for agent-proxy's relay: it has no egress")
+            Self.log("a container is on, but no loopback port is free for agent-proxy's relay: it has no egress")
         }
-        engine.settingsChanged(settings)
+        for engine in engines { engine.settingsChanged(settings) }
     }
 }

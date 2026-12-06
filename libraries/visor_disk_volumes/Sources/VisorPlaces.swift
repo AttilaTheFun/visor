@@ -38,6 +38,9 @@ public struct VisorPlaces: Equatable, Sendable {
     /// The Sessions container's relay's and driver link's sockets' names.
     public static let relaySocketName = "relay.sock"
     public static let driverSocketName = "driver.sock"
+    /// The admin container's: as short, so the folder's room is the same.
+    public static let adminRelaySocketName = "relay-a.sock"
+    public static let adminDriverSocketName = "driver-a.sock"
     /// An agent host's socket's prefix: `h-<8 hex>.sock`.
     public static let hostSocketPrefix = "h-"
 
@@ -72,7 +75,7 @@ public struct VisorPlaces: Equatable, Sendable {
     /// Every name a socket in the folder may have, the longest among them:
     /// what the folder must leave room for.
     static var longestName: Int {
-        [serverSocketName, relaySocketName, driverSocketName, hostSocketName(0)].map(\.utf8.count).max() ?? 0
+        [serverSocketName, relaySocketName, driverSocketName, adminRelaySocketName, adminDriverSocketName, hostSocketName(0)].map(\.utf8.count).max() ?? 0
     }
 
     /// The sockets' folder, `r/` in the group's container; nil without the
@@ -90,6 +93,9 @@ public struct VisorPlaces: Equatable, Sendable {
     public var relaySocket: String? { socket(Self.relaySocketName) }
     /// The Sessions container's driver link's socket there.
     public var driverSocket: String? { socket(Self.driverSocketName) }
+    /// The admin container's relay's and driver link's sockets there.
+    public var adminRelaySocket: String? { socket(Self.adminRelaySocketName) }
+    public var adminDriverSocket: String? { socket(Self.adminDriverSocketName) }
 
     /// An agent host's socket there, by its tag.
     public func hostSocket(_ tag: UInt32) -> String? { socket(Self.hostSocketName(tag)) }

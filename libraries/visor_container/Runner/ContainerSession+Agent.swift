@@ -9,9 +9,11 @@ import VisorContainerCore
 import VisorServer
 
 extension ContainerSession {
-    public init(agent: ContainerAgent) {
+    /// `runner`: the container's name (AGENT_RUNNER).
+    public init(agent: ContainerAgent, runner: String = ContainerEngine.name) {
         self.init(id: agent.agent, dispatcherURL: ContainerEngine.driverURL, title: agent.title, harness: agent.harness, model: agent.model,
                   effort: agent.effort, workingDirectory: agent.workingDirectory, resumeSessionID: agent.resumeSessionID,
-                  skipPermissions: agent.skipPermissions, token: agent.token, environment: agent.environment)
+                  skipPermissions: agent.skipPermissions, token: agent.token, runner: runner,
+                  environment: agent.environment)
     }
 }
