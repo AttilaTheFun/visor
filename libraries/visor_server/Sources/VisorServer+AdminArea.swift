@@ -25,7 +25,7 @@ extension VisorServer {
 
     /// The admin container's managed CLAUDE.md, written by Visor at each
     /// boot: `admin` is its Admin volume's path.
-    nonisolated static func adminClaudeInstructions(admin: String) -> String {
+    public nonisolated static func adminClaudeInstructions(admin: String) -> String {
         """
         # Visor's admin container
 
