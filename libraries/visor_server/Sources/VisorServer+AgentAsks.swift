@@ -46,7 +46,6 @@ extension VisorServer {
         case "send", "read": route(envelope, from: caller, reply: reply)
         case "inbox": reply(readInbox(envelope, caller: caller))
         case "outbox": reply(readOutbox(envelope, caller: caller))
-        case "requestAdmin": reply(requestAdmin(envelope, caller: caller))
         case "releaseAdmin": reply(releaseAdmin(envelope, caller: caller))
         // A message sent elsewhere: the relay knows most of it; one sent
         // here, the outbox.

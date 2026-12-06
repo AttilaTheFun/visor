@@ -123,15 +123,6 @@ extension ServerTests {
         #expect(unreadable.status == 400 && unreadable.body.contains("adminContainerCPUs"), "\(unreadable.body)")
     }
 
-    /// An agent's reason, as its push shows it on a lock screen: one line,
-    /// cut short.
-    @Test func anAdminRequestsPushIsOneShortLine() {
-        #expect(VisorServer.lockScreenText("merge #12\nthen\trelease") == "merge #12 then release")
-        let long = VisorServer.lockScreenText(String(repeating: "a", count: 500))
-        #expect(long.count == 120 && long.hasSuffix("…"))
-        #expect(VisorServer.lockScreenText(String(repeating: "b", count: 120)).count == 120)
-    }
-
     @Test func itsChangesRoundTripAsJSON() throws {
         let change = ServerControlsChange.adminContainer(enabled: true, cpus: .to(3), memoryGiB: .byDefault, idleMinutes: .to(15))
         #expect(ServerControlsChange(json: try #require(parseJSON(change.json.encoded()))) == change)

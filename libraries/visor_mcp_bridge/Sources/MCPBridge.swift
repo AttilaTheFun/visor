@@ -211,12 +211,12 @@ package actor MCPBridge {
         fields["session"] = session
         fields["server"] = given("server", "server_id")
         fields["messageID"] = given("message_id", "messageID")
-        fields["text"] = given("text", "message", "reason")
+        fields["text"] = given("text", "message")
         // read_inbox's read messages too: said to the server as `text`.
         if mode == "inbox", let unreadOnly = arguments["unread_only"], unreadOnly.bool == false || unreadOnly.string == "false" {
             fields["text"] = .string("all")
         }
-        if let count = arguments["count"] ?? arguments["minutes"] {
+        if let count = arguments["count"] {
             // As JavaScript's Math.round(Number(count)): a number that isn't
             // one goes as null.
             let number = count.double ?? count.string.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }

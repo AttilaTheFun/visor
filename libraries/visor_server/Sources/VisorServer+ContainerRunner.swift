@@ -66,14 +66,14 @@ extension VisorServer {
     /// can't take sessions (off, no egress). Answered once its agent has
     /// started there (or the session is back, saying why not).
     /// `into`: the Sessions container, unless the admin container is asked
-    /// for: only an approval does (no route asks for it yet).
+    /// for: only moveIntoAdmin does, with a placement kept first.
     package func moveToContainer(_ id: String, into target: PlacedContainer = .sessions) async -> Result<Void, AgentJobRefusal> {
         guard let container = engine(for: target), drivenProcess != nil else {
             return .failure(AgentJobRefusal(target == .sessions ? Self.noContainerEngine : Self.noAdminContainerEngine))
         }
         guard let record = session(id) else { return .failure(AgentJobRefusal("No such session.")) }
         if target == .admin, !mayRunInAdmin(id) {
-            return .failure(AgentJobRefusal("“\(record.info.title)” has no admin approval: it can't move into the admin container."))
+            return .failure(AgentJobRefusal("“\(record.info.title)” has no admin placement: it can't move into the admin container."))
         }
         // Its agent under agent-wrapper here goes first: it moves from the
         // host path, as a host's agent does.
@@ -224,11 +224,11 @@ extension VisorServer {
         }
         let id = record.info.id
         let agent = ContainerRunner.key(move.agent)
-        // Never an agent in the admin container without an approval that
+        // Never an agent in the admin container without a placement that
         // hasn't ended, whatever placed it there.
         if placed == .admin, !mayRunInAdmin(id) {
-            Self.log("admin: no agent started in the admin container for \(record.info.title) (\(id)): it has no admin approval")
-            return .failure(AgentJobRefusal("“\(record.info.title)” has no admin approval: it can't run in the admin container."))
+            Self.log("admin: no agent started in the admin container for \(record.info.title) (\(id)): it has no admin placement")
+            return .failure(AgentJobRefusal("“\(record.info.title)” has no admin placement: it can't run in the admin container."))
         }
         guard let box = engine(for: placed) else {
             containerRunner.waiting.insert(id)
@@ -388,7 +388,7 @@ extension VisorServer {
         for id in waiting.sorted() {
             guard let record = session(id), let placed = container(of: record), !record.info.archived,
                   record.info.agentState != .stopped else { continue }
-            // In the admin container without an approval: takeUpAdmin takes
+            // In the admin container without a placement: takeUpAdmin takes
             // it out, rather than starting it there.
             if placed == .admin, !mayRunInAdmin(id) { continue }
             // Its container's engine not given yet: it waits on for it.

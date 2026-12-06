@@ -106,6 +106,7 @@ extension ServerTests {
           "skipPermissions":true,"archived":false,"created":1764000020.5,"queued":[],"delivered":[],"background":[],"side":[],
           "subagents":[],"mcp":[],"unreadMail":0,"notifications":true,"system":"linux","inContainer":true,"placement":"container","adminContainer":true,
           "adminRequest":{"id":"r1","session":"container","title":"Container","reason":"to merge","asked":1764000021,"state":"pending"},
+          "adminPlacement":{"id":"p1","session":"container","title":"Container","movedBy":"a signed-in client","at":1764000022,"state":"inside"},
           "contextUsed":4200,"contextLimit":1000000,
           "turnOrigin":"user"},
          "entries":[],"resumeID":"conv-k","shape":2}
