@@ -36,19 +36,30 @@ struct MigratePlaces {
     /// Into the container: a Claude Code session on the computer itself,
     /// while its container takes sessions.
     var intoContainer: Bool { placement == .host && session.agent == .claude && !session.archived && host.takesContainerSessions }
-    /// Back onto the computer, from the container or a runner.
-    var back: Bool { placement != .host }
+    /// Back onto the computer, from the container or a runner (from the
+    /// admin container, Move Out says it).
+    var back: Bool { placement != .host && !inAdmin }
+    /// In the computer's admin container now.
+    var inAdmin: Bool { session.adminContainer == true }
+    /// Into the admin container (docs/containers.md, "Admin sessions"): a
+    /// Claude Code session on the computer or in its Sessions container,
+    /// while its admin container takes sessions.
+    var intoAdmin: Bool {
+        !inAdmin && session.agent == .claude && !session.archived && placement != .runner && host.takesAdminSessions
+    }
+    /// The admin container's place, as offered.
+    var adminName: String { "\(name)'s Admin Container" }
     /// Other computers, where it can migrate (or could, once it's back).
     var elsewhere: [AgentServerConnection] { host.migrates ? others : [] }
     /// Whether the other computers wait for it to move back first.
     var elsewhereWaits: Bool { placement == .container }
     /// Whether there is anywhere to go.
-    var offers: Bool { intoContainer || back || !elsewhere.isEmpty }
+    var offers: Bool { intoContainer || back || intoAdmin || inAdmin || !elsewhere.isEmpty }
 
     /// Where it is now, said.
     var here: String {
         switch placement {
-        case .container: "It's in \(containerName)."
+        case .container: inAdmin ? "It's in \(adminName), where GitHub and Nimbus calls act with your rights." : "It's in \(containerName)."
         case .runner: "It's on a runner of \(name)'s."
         case .host: "It's on \(name)."
         }
