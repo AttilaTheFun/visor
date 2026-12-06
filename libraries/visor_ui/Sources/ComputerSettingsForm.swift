@@ -15,6 +15,7 @@ struct ComputerSettingsForm: View {
     @State private var name = ""
     @State private var address = ""
     @State private var password = ""
+    @State private var showingAdmin = false
     @State private var authentication = PasswordAuthenticator.name
     /// The connection log as it was when this page opened.
     @State private var log = ""
@@ -116,6 +117,14 @@ struct ComputerSettingsForm: View {
             }
             if host.backsUp, host.state == .connected { BackupSection(host: host) }
             if host.state == .connected { ContainerCredentialSection(host: host) }
+            // Its admin sessions (0.79): the requests, Deny and Revoke, the trail.
+            if host.state == .connected, host.container != nil {
+                Section {
+                    Button("Admin Sessions…") { showingAdmin = true }
+                        .accessibilityIdentifier("admin-sessions")
+                        .sheet(isPresented: $showingAdmin) { AdminSessionsView(host: host) }
+                }
+            }
             ConnectionCodeSection(host: host)
             // What the client did about its connections, to send to
             // whoever is finding out why one was slow.
