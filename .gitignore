@@ -7,8 +7,6 @@ bazel-*
 # Generated: bazel run //:xcodeproj
 *.xcodeproj
 .DS_Store
-# Release disk images (tools/release_mac.sh).
-dist/
 .proof/
 # CI's downloader config, written for a run (tools/ci/container_build.sh).
 .ci/

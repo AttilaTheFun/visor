@@ -3,7 +3,7 @@ load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 
 # container.json for a release's Visor.app (docs/containers.md): the agent
 # image's digest, with the kernel and init filesystem this commit pins.
-# tools/release_mac.sh runs it, and tools/ci/mac_app_linux_programs.sh
+# CI's alpha and release jobs run it, and tools/ci/mac_app_linux_programs.sh
 # seals what it wrote:
 #
 #   bazel run //tools/container_manifest -- --workflow .github/workflows/ci.yml --out container.json

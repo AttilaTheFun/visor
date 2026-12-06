@@ -1,6 +1,6 @@
 #!/bin/bash
-# Seals Visor's own Linux programs into a Mac app's .zip, as
-# tools/release_mac.sh puts them in the app it signs: in
+# Seals Visor's own Linux programs into a Mac app's .zip (CI's alpha and
+# release jobs; the only release path): in
 # Contents/Resources/Linux, visor-server and visor-agent-host (a link to
 # it, kept a link), the programs a Visor server mounts read-only into the
 # containers it makes, and relay-client (a link to it too), agent-proxy's
