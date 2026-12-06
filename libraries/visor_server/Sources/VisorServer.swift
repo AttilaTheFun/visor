@@ -433,13 +433,14 @@ public final class VisorServer {
     /// Where jobs for runners go (`POST /api/jobs`): VisorDriver's
     /// dispatcher. None where no dispatcher runs.
     package var jobs: (any AgentJobQueue)?
-    /// Who the Sessions container's agents commit as, asked of the
-    /// agent-proxy in this process (VisorServer+ContainerGitIdentity): the
-    /// GitHub App's bot. None, or nil from it: no git identity is given.
+    /// Who a container's agents commit as, asked of the agent-proxy in this
+    /// process (VisorServer+ContainerGitIdentity): the Sessions container's,
+    /// the GitHub App's bot; the admin container's, the owner. None, or nil
+    /// from it: no git identity is given.
     /// Set once agent-proxy is folded in, after the server's start: an
     /// agent started before then waits for it, with
     /// `containerGitIdentityExpected`.
-    @ObservationIgnored public var containerGitIdentity: (@Sendable () async -> ContainerGitIdentity?)? {
+    @ObservationIgnored public var containerGitIdentity: (@Sendable (PlacedContainer) async -> ContainerGitIdentity?)? {
         didSet { if let containerGitIdentity { containerGitIdentityGiven(containerGitIdentity) } }
     }
     /// Whether `containerGitIdentity` is to come: said before the server

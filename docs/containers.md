@@ -879,6 +879,37 @@ by agent-proxy on the admin lease's streams alone, never the guest's).
   start. `visor-admin` and `visor-sessions` are reserved: no job, runner or
   move from outside names them.
 
+### GitHub as the owner
+
+The admin container's streams to GitHub's hosts (`api.github.com`,
+`github.com`'s git, `uploads.github.com`) go on with the owner's own token,
+attached by agent-proxy on the admin lease alone (the relay proves the
+lease: its PROXY header is written on this computer, with that lease's own
+relay token). Every other egress from the admin container follows the
+Sessions container's rules.
+
+- **The token:** the owner's apps' shared GitHub sign-in (an OAuth sign-in
+  by device flow, `repo workflow`), read from the data protection keychain
+  with the access group Visor.app's entitlements already list. Visor never
+  signs in or out of it; signing out there signs the admin container out
+  within a minute. It never reaches the guest, a file, an environment or a
+  log; what's said of it is "present, scope ok" or why not.
+- **No gate rules:** whatever its scopes allow goes on (pushes to any ref,
+  `.github/` files, pull request reviews and merges): the owner's decision of
+  2026-12-06. The owner relies on instructions: agents there ask before each
+  admin action.
+- **Never the bot's:** without the owner's token (signed out, a scope
+  missing, a build without the shared sign-in) the admin container's GitHub
+  requests are refused, saying why, never sent with the gate's token.
+- **Commits as the owner:** the admin container's agents get the owner's
+  name and the account's noreply email as git's identity (GitHub's `/user`);
+  the Sessions container's keep the bot's.
+- **Every write in the trail:** each REST call other than a read, each
+  GraphQL mutation and each push's ref updates, with GitHub's status, is a
+  `githubWrite` line of the trail, naming the sessions placed in the admin
+  container then (a stream can't be pinned to one of them). Never a header,
+  a body or the token.
+
 ### The admin area
 
 The admin container shares nothing writable with the Sessions container: a

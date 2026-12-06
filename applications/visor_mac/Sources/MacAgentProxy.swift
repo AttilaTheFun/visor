@@ -17,6 +17,7 @@
 //   asks it who those agents commit as (the GitHub App's bot).
 
 import Foundation
+import VisorAgentProxy
 import VisorAgentProxyHost
 import VisorServer
 import VisorServerApple
@@ -56,6 +57,17 @@ enum MacAgentProxy {
     /// keys (VisorServer.passThroughTokenCheck) before that is waited on.
     private static var agentSession: (@Sendable (String) async -> String?)?
     private static var agentTokenCheck: (@Sendable (String) -> Bool)?
+    /// The owner's GitHub for the admin container's streams (OwnerGitHub),
+    /// each write it makes kept in the server's admin trail.
+    private static var adminGitHub: AdminGitHub?
+
+    /// The owner's GitHub, its writes said to `server`'s admin trail.
+    static func adminGitHub(for server: VisorServer) -> AdminGitHub {
+        AdminGitHub(token: { try await OwnerGitHub.token() }, wrote: { write in
+            let summary = write.summary, repository = write.repository
+            Task { @MainActor in server.adminGitHubWrote(summary, repository: repository) }
+        })
+    }
 
     /// In the server: the job gone (its ports are the proxy's here),
     /// then the proxy started in this process, with the server's secrets,
@@ -70,6 +82,8 @@ enum MacAgentProxy {
         agentSession = session
         let check = server.passThroughTokenCheck
         agentTokenCheck = check
+        let admin = adminGitHub(for: server)
+        adminGitHub = admin
         if let settings = server.settings.agentProxy {
             // Off the main actor: it reads the login keychain and binds its
             // ports, and a stall there (a keychain dialog waiting behind
@@ -88,7 +102,7 @@ enum MacAgentProxy {
             }
             folded = await Task.detached {
                 AgentProxyHost.start(settings, places: places, secrets: secrets, version: version, agentSession: session,
-                                     agentTokenCheck: check, log: log)
+                                     agentTokenCheck: check, admin: admin, log: log)
             }.value
             watchdog.cancel()
         } else {
@@ -98,7 +112,11 @@ enum MacAgentProxy {
         // one. Given once it's there (or isn't to be), for the container
         // agents carried on at the server's start, which wait for it
         // (MacServer.run: expected).
-        server.containerGitIdentity = { await MacAgentProxy.gitIdentity() }
+        // The admin container's agents commit as the owner (OwnerGitHub);
+        // the Sessions container's as the gate's bot.
+        server.containerGitIdentity = { container in
+            container == .admin ? await OwnerGitHub.gitIdentity() : await MacAgentProxy.gitIdentity()
+        }
     }
 
     /// In the server, once folded in: started again with `settings`
@@ -112,7 +130,7 @@ enum MacAgentProxy {
         guard let settings else { return }
         ServerPlatform.current.log("agent-proxy: its settings changed: started again")
         folded = AgentProxyHost.start(settings, places: places, secrets: ServerPlatform.current.secrets, version: VisorMacApp.bundleVersion,
-                                      agentSession: agentSession, agentTokenCheck: agentTokenCheck,
+                                      agentSession: agentSession, agentTokenCheck: agentTokenCheck, admin: adminGitHub,
                                       log: { ServerPlatform.current.log("agent-proxy: \($0)") })
     }
 

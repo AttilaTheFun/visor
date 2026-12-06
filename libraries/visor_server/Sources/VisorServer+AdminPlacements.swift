@@ -317,6 +317,23 @@ extension VisorServer {
         broadcastSessions()
     }
 
+    /// A write the admin container made to GitHub as the owner
+    /// (agent-proxy's AdminGitHub), kept in the trail with the sessions
+    /// placed there then: a stream of the container's can't be pinned to one
+    /// of them, so none is named alone. `summary` is the write's line (its
+    /// method and path, or its refs, and GitHub's status): never a header, a
+    /// body or the token.
+    public func adminGitHubWrote(_ summary: String, repository: String) {
+        let inside = adminPlacements.inside
+        let titles = inside.map(\.title).joined(separator: ", ")
+        adminPlacements.record(AdminAuditEntry(at: Date().timeIntervalSince1970, event: .githubWrite, request: "",
+                                               session: inside.map(\.session).joined(separator: ","),
+                                               title: titles.isEmpty ? "no session placed" : titles,
+                                               by: "the admin container", detail: summary))
+        Self.log("admin: GitHub as the owner: \(summary)" + (repository.isEmpty ? "" : " (\(repository))")
+            + ", with \(inside.isEmpty ? "no session" : titles) in the admin container")
+    }
+
     func auditAdmin(_ event: AdminAuditEntry.Event, _ placement: AdminPlacement, by: String, detail: String = "") {
         adminPlacements.record(AdminAuditEntry(at: Date().timeIntervalSince1970, event: event, request: placement.id,
                                                session: placement.session, title: placement.title, by: by, detail: detail))

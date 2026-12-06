@@ -141,6 +141,7 @@ struct AdminSessionsView: View {
         case .withdrawn: "Withdrawn"
         case .movedIn: "Into the admin container"
         case .movedOut: "Out of the admin container"
+        case .githubWrite: "GitHub as you"
         }
     }
 

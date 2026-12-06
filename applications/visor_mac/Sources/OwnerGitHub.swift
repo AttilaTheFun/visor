@@ -1,0 +1,112 @@
+// The owner's GitHub, for the admin container alone (docs/containers.md,
+// "GitHub as the owner"): the token of the GitHub sign-in the owner's apps
+// share (shireworks_kit's GitHubSharedSignIn: one OAuth sign-in by device
+// flow, kept in the data protection keychain's group that Visor.app's
+// entitlements already list, its place in the GitHubShared… keys of its
+// Info.plist, stamped by CI: tools/shared_sign_in). Visor never signs in or
+// out of it; a token that's about to run out is renewed as every app of the
+// sign-in renews it (under its shared lock). Signing out where it was signed
+// in signs the admin container out within a minute. Taken only when its
+// scopes cover `repo workflow`. Given to agent-proxy for the admin
+// container's streams alone (AdminGitHub), never written anywhere, never
+// logged: what's said of it is "present, scope ok" or why not.
+
+import Foundation
+import GitHubAuth
+import Synchronization
+import VisorAgentProxy
+import VisorServer
+
+enum OwnerGitHub {
+    /// The scopes the admin container needs: its pushes, pull requests,
+    /// merges and `.github/` files.
+    static let wanted = "repo workflow"
+
+    /// What was read, and when: read again after a minute.
+    private static let held = Mutex<(at: Date, read: Result<String, AdminGitHub.Unavailable>)?>(nil)
+
+    /// The token now, or why there's none.
+    static func token() async throws -> String {
+        let now = Date()
+        if let held = held.withLock({ $0 }), now.timeIntervalSince(held.at) < 60 { return try held.read.get() }
+        let read = await read(GitHubSharedSignIn.main)
+        held.withLock { $0 = (now, read) }
+        return try read.get()
+    }
+
+    /// As Settings and the log say it: never the token, its length or its start.
+    static func status() async -> String {
+        do {
+            _ = try await token()
+            return "present, scope ok"
+        } catch {
+            return "\(error)"
+        }
+    }
+
+    static func read(_ signIn: GitHubSharedSignIn?) async -> Result<String, AdminGitHub.Unavailable> {
+        guard let signIn else { return .failure(.init("this build of Visor has no shared GitHub sign-in")) }
+        guard let kept = signIn.store.token(for: signIn.clientID) else {
+            return .failure(.init("no one is signed in to GitHub in the owner's apps (Shireworks)"))
+        }
+        return await judged(kept) { try await renewed(signIn) }
+    }
+
+    /// Its token renewed as the sign-in's apps renew it: under their lock.
+    @MainActor
+    private static func renewed(_ signIn: GitHubSharedSignIn) async throws -> String {
+        guard let credentials = signIn.credentials(scope: wanted) else {
+            throw AdminGitHub.Unavailable("the shared GitHub sign-in's renewal lock can't be reached")
+        }
+        return try await credentials.access()
+    }
+
+    /// The kept token taken, or why not: its scopes, then (renewed first if
+    /// it's about to run out) its access token.
+    static func judged(_ kept: GitHubToken, renew: () async throws -> String) async -> Result<String, AdminGitHub.Unavailable> {
+        guard kept.covers(wanted) else {
+            return .failure(.init("the shared GitHub sign-in doesn't cover the repo and workflow scopes: sign in again in Shireworks"))
+        }
+        guard kept.expiresSoon(), kept.refresh != nil else { return .success(kept.access) }
+        do {
+            return .success(try await renew())
+        } catch {
+            return .failure(.init("the shared GitHub sign-in's token couldn't be renewed: open Shireworks to sign in again"))
+        }
+    }
+
+    // MARK: Who the admin container commits as
+
+    /// The owner, as GitHub says with the token, kept for the token it was
+    /// asked with (held in memory, never written or logged).
+    private static let identity = Mutex<(for: String, identity: ContainerGitIdentity)?>(nil)
+
+    /// The admin container's git identity: the owner's name (else login)
+    /// and the noreply email of the account. Nil without the token or an
+    /// answer from GitHub.
+    static func gitIdentity() async -> ContainerGitIdentity? {
+        guard let token = try? await token() else { return nil }
+        if let kept = identity.withLock({ $0 }), kept.for == token { return kept.identity }
+        var request = URLRequest(url: URL(string: "https://api.github.com/user")!)
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let found = gitIdentity(fromUser: data) else {
+            ServerPlatform.current.log("agent-proxy: github: the owner's account couldn't be read: the admin container commits with no identity")
+            return nil
+        }
+        identity.withLock { $0 = (token, found) }
+        return found
+    }
+
+    /// From GitHub's `/user`: the name (else the login), and
+    /// `<id>+<login>@users.noreply.github.com`.
+    static func gitIdentity(fromUser data: Data) -> ContainerGitIdentity? {
+        guard let user = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let login = user["login"] as? String, !login.isEmpty, let id = (user["id"] as? NSNumber)?.intValue else { return nil }
+        let name = (user["name"] as? String).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? login
+        return ContainerGitIdentity(name: name, email: "\(id)+\(login)@users.noreply.github.com")
+    }
+}
