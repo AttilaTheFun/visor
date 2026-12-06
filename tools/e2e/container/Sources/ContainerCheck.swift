@@ -89,7 +89,7 @@ struct ContainerCheck {
         let secrets = MemorySecrets()
         let places = AgentProxyHost.Places(dataDirectory: scratch.data)
         guard let running = AgentProxyHost.start(AgentProxySettings(relayPort: port), places: places, secrets: secrets, version: "e2e",
-                                                 log: { Self.say("agent-proxy: \($0)") }), running.relay != nil else {
+                                                 log: { ClaudeReach.heard($0); Self.say("agent-proxy: \($0)") }), running.relay != nil else {
             throw CheckError("agent-proxy's relay listener didn't start on port \(port)")
         }
         let proxy = StopOnce { running.stop() }
@@ -218,7 +218,7 @@ struct ContainerCheck {
     private func sessionChecks(relayPort: Int, secrets: MemorySecrets, places: AgentProxyHost.Places, token: String?,
                                images: ContainerizationBackend, configuration: ContainerEngineConfiguration, _ checks: inout Checks) async {
         guard let running = AgentProxyHost.start(AgentProxySettings(relayPort: relayPort), places: places, secrets: secrets, version: "e2e",
-                                                 log: { Self.say("agent-proxy: \($0)") }), running.relay != nil else {
+                                                 log: { ClaudeReach.heard($0); Self.say("agent-proxy: \($0)") }), running.relay != nil else {
             checks.fail("the session check", "agent-proxy's relay listener didn't start again on port \(relayPort)")
             return
         }
