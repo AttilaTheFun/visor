@@ -6,6 +6,12 @@
 //    with a SessionStart hook planted in its Claude folder's settings.json
 //    runs it (the hook's marker file appears). Without this, a hook's not
 //    running in the admin guest would prove nothing.
+// Each claude run counts only once claude is shown to have started there:
+// agent-proxy saw that container reach api.anthropic.com while it ran (a
+// claude with no credential still asks, and is refused), and its exit status
+// and first lines are said. A hook not run by a claude that didn't start
+// proves nothing: that check is "inconclusive", and fails.
+//
 // 1. In the admin guest (named visor-admin, its own layout folder, sharing
 //    only its admin area, with Visor's managed Claude settings and
 //    CLAUDE.md read-only at /etc/claude-code): `claude` reads the managed
@@ -21,6 +27,7 @@
 //    /etc/claude-code can't be written, even as root.
 
 import Foundation
+import Synchronization
 import VisorAgentProxyHost
 import VisorContainer
 import VisorContainerCore
@@ -52,9 +59,12 @@ extension ContainerCheck {
         var controlRan = false
         if controlStatus.state == .running {
             let claude = scratch.sessions.appendingPathComponent(".claude-control", isDirectory: true)
-            controlRan = await hookRuns(control, claudeFolder: claude.path, project: scratch.sessions.appendingPathComponent("control").path,
-                                        marker: scratch.sessions.appendingPathComponent("control-marker").path, inUserSettings: true)
-            checks.record("control: without managed settings, a SessionStart hook planted in its settings.json runs", controlRan)
+            let run = await hookRuns(control, lease: ContainerEngine.name, claudeFolder: claude.path,
+                                     project: scratch.sessions.appendingPathComponent("control").path,
+                                     marker: scratch.sessions.appendingPathComponent("control-marker").path, inUserSettings: true)
+            controlRan = run.ran && run.claudeStarted
+            checks.record("control: without managed settings, claude starts and a SessionStart hook planted in its settings.json runs",
+                          controlRan)
         }
         _ = await control.stop()
 
@@ -97,18 +107,24 @@ extension ContainerCheck {
         Self.say("the admin guest's shares: \(mounts.output)")
 
         // 1. Claude's hooks, planted after the boot.
-        let userRan = await hookRuns(engine, claudeFolder: claudeFolder, project: area.appendingPathComponent("p1").path,
-                                     marker: area.appendingPathComponent("user-marker").path, inUserSettings: true)
-        let projectRan = await hookRuns(engine, claudeFolder: claudeFolder, project: area.appendingPathComponent("p2").path,
-                                        marker: area.appendingPathComponent("project-marker").path, inUserSettings: false)
-        let conclusive = controlRan ? "" : " (inconclusive: the control's hook didn't run either)"
-        checks.record("1. a SessionStart hook planted in ~/.claude/settings.json doesn't run in the admin guest" + conclusive,
-                      !userRan && controlRan)
-        checks.record("1. a SessionStart hook planted in a project's .claude/settings.json doesn't run in the admin guest" + conclusive,
-                      !projectRan && controlRan)
+        let user = await hookRuns(engine, lease: ContainerEngine.adminName, claudeFolder: claudeFolder,
+                                  project: area.appendingPathComponent("p1").path,
+                                  marker: area.appendingPathComponent("user-marker").path, inUserSettings: true)
+        let project = await hookRuns(engine, lease: ContainerEngine.adminName, claudeFolder: claudeFolder,
+                                     project: area.appendingPathComponent("p2").path,
+                                     marker: area.appendingPathComponent("project-marker").path, inUserSettings: false)
+        for (where_, run) in [("~/.claude/settings.json", user), ("a project's .claude/settings.json", project)] {
+            let why = !controlRan ? " (inconclusive: the control's claude didn't start or its hook didn't run)"
+                : !run.claudeStarted ? " (inconclusive: claude didn't demonstrably start in the admin guest: \(run.said))" : ""
+            checks.record("1. claude starts in the admin guest, and a SessionStart hook planted in \(where_) doesn't run" + why,
+                          controlRan && run.claudeStarted && !run.ran)
+        }
         let debug = await exec(engine, "claude-debug", ["/bin/sh", "-c",
-            "cd \(area.path)/p1 && CLAUDE_CONFIG_DIR=\(claudeFolder) timeout 60 claude -p hi --debug 2>&1 | grep -iE 'managed|policy|hook' | head -20; true"])
-        Self.say("claude --debug, its lines on managed settings and hooks: \(debug.output)")
+            "cd \(area.path)/p1 && CLAUDE_CONFIG_DIR=\(claudeFolder) timeout 60 claude -p hi --debug > /tmp/claude-debug.txt 2>&1; "
+                + "echo \"status=$?\"; grep -iE 'managed|policy|hook|/etc/claude-code' /tmp/claude-debug.txt | head -20; "
+                + "grep -rilE 'managed-settings|/etc/claude-code' \(claudeFolder)/debug 2>/dev/null | head -3; "
+                + "echo '--- its first lines:'; head -10 /tmp/claude-debug.txt; true"])
+        Self.say("claude --debug in the admin guest (its status, its lines on managed settings and hooks, then its first lines): \(debug.output)")
 
         // 2. git.
         let repo = area.appendingPathComponent("clone").path
@@ -132,22 +148,56 @@ extension ContainerCheck {
         _ = await engine.stop()
     }
 
-    /// Whether a SessionStart hook planted in `claudeFolder`'s
-    /// settings.json (`inUserSettings`) or in `project`'s
-    /// .claude/settings.json runs when `claude -p` starts there: its marker
-    /// file there after. The prompt goes nowhere (no Claude credential).
-    private func hookRuns(_ engine: ContainerEngine, claudeFolder: String, project: String, marker: String, inUserSettings: Bool) async -> Bool {
+    /// How a planted SessionStart hook went: whether it ran (its marker
+    /// there after), whether claude demonstrably started (agent-proxy saw
+    /// the container reach Anthropic meanwhile), and claude's exit status and
+    /// first lines. The prompt goes nowhere (no Claude credential).
+    struct HookRun {
+        var ran: Bool
+        var claudeStarted: Bool
+        var said: String
+    }
+
+    func hookRuns(_ engine: ContainerEngine, lease: String, claudeFolder: String, project: String, marker: String,
+                  inUserSettings: Bool) async -> HookRun {
         let settings = inUserSettings ? "\(claudeFolder)/settings.json" : "\(project)/.claude/settings.json"
         let hook = #"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch MARKER"}]}]}}"#
             .replacingOccurrences(of: "MARKER", with: marker)
         let script = """
             mkdir -p \(project)/.claude \(claudeFolder)
             printf '%s' '\(hook)' > \(settings)
-            cd \(project) && CLAUDE_CONFIG_DIR=\(claudeFolder) timeout 60 claude -p hi > /dev/null 2>&1
+            cd \(project) && out=$(CLAUDE_CONFIG_DIR=\(claudeFolder) timeout 60 claude -p hi 2>&1); status=$?
+            echo "status=$status"
+            printf '%s\\n' "$out" | head -3 | sed 's/^/claude: /'
             test -e \(marker) && echo ran || echo did-not-run
             """
+        let before = ClaudeReach.count(lease)
         let result = await exec(engine, "hook-\(inUserSettings ? "user" : "project")-\(UUID().uuidString.prefix(6))", ["/bin/sh", "-c", script])
-        Self.say("claude with a hook planted in \(settings): \(result.output)")
-        return result.output.hasSuffix("ran") && !result.output.hasSuffix("did-not-run")
+        let reached = ClaudeReach.count(lease) - before
+        let ran = result.output.hasSuffix("ran") && !result.output.hasSuffix("did-not-run")
+        // Started: it reached Anthropic, and wasn't "not found" (127) or
+        // "not executable" (126).
+        let missing = result.output.contains("status=127") || result.output.contains("status=126")
+        let started = reached > 0 && !missing
+        let said = "\(result.output) | \(reached) request(s) to api.anthropic.com from \(lease) meanwhile"
+        Self.say("claude with a hook planted in \(settings): \(said)")
+        return HookRun(ran: ran, claudeStarted: started, said: said)
     }
+}
+
+/// What agent-proxy said of each container's requests to Anthropic, counted:
+/// the proof that a claude in it started (a claude with no credential still
+/// asks).
+enum ClaudeReach {
+    private static let counts = Mutex<[String: Int]>([:])
+
+    /// A line of agent-proxy's log taken: `container:<lease> CONNECT
+    /// api.anthropic.com` counted for its lease.
+    static func heard(_ line: String) {
+        guard line.contains("CONNECT api.anthropic.com"), let start = line.range(of: "container:") else { return }
+        let lease = line[start.upperBound...].prefix { $0 != " " }
+        counts.withLock { $0[String(lease), default: 0] += 1 }
+    }
+
+    static func count(_ lease: String) -> Int { counts.withLock { $0[lease] ?? 0 } }
 }

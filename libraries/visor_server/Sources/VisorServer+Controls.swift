@@ -47,6 +47,7 @@ extension VisorServer {
         controls.listening = listening
         controls.lastError = lastError
         controls.updateNotice = updateNotice
+        controls.turnsAtRisk = turnsAtRisk
         controls.passwordUnreadable = passwordUnreadable != nil
         controls.reachableAddress = reachableAddress
         controls.codes = connectionCodes
@@ -118,5 +119,17 @@ extension VisorServer {
             Self.log("the password was changed")
         }
         return nil
+    }
+
+    /// The sessions whose turn a relaunch would cut now, by title
+    /// (ServerControls.turnsAtRisk): mid-turn in a container, or with an
+    /// agent of the server's own (the old host path). Dial-in and runners'
+    /// agents go on across a relaunch, and redial.
+    var turnsAtRisk: [String] {
+        sessions.filter { record in
+            guard record.info.busy, !record.info.archived else { return false }
+            if container(of: record) != nil { return true }
+            return !record.driven
+        }.map(\.displayName)
     }
 }
