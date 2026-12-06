@@ -169,6 +169,11 @@ public struct ServerSettings: Codable, Equatable, Sendable {
         if container != nil || adminContainer != nil {
             try c.encode(Containers(default: container, admin: adminContainer), forKey: .containers)
         }
+        // The default's under the old key too, for a release or two: a
+        // server rolled back to 0.78 or before reads `container` alone, and
+        // without it would take the Sessions container for off (its placed
+        // sessions not started).
+        try c.encodeIfPresent(container, forKey: .container)
     }
 
     public static func kept(at url: URL) -> ServerSettings {
