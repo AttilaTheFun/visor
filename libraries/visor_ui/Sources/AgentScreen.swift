@@ -463,6 +463,10 @@ struct AgentScreen: View {
                 if let previous = info?.continuedFrom {
                     continuation("Continued from", previous, id: "continued-from")
                 }
+                // Its admin request, pending or approved: Deny or Revoke.
+                if let request = info?.adminRequest {
+                    AdminRequestBanner(request: request, host: host)
+                }
             }
             .padding(.top, 6)
         }

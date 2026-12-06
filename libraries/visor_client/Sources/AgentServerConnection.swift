@@ -1575,6 +1575,16 @@ public final class AgentServerConnection: Identifiable {
         container = try await server.setContainerClaudeAccount(name, token: token)
     }
 
+    /// The admin requests and their trail (0.79 and later).
+    public func adminSessions() async throws -> AdminSessions { try await server.adminSessions() }
+
+    /// The admin request `id` revoked (pending or approved; its session
+    /// leaves the admin container at once), or denied (pending).
+    @discardableResult
+    public func endAdminRequest(_ id: String, deny: Bool, why: String? = nil) async throws -> AdminRequest {
+        try await server.endAdminRequest(id, deny: deny, why: why)
+    }
+
     /// The account preferred, and whether agent-proxy fails over at a limit.
     public func chooseContainerClaudeAccount(active: String? = nil, failover: Bool? = nil) async throws {
         container = try await server.chooseContainerClaudeAccount(active: active, failover: failover)
