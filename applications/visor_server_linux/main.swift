@@ -6,7 +6,8 @@
 // once.
 //
 // agent_protocol beside it, from the environment:
-// - VISOR_AGENT_PROTOCOL_PORT: the driver and dispatcher on that port
+// - VISOR_AGENT_PROTOCOL_PORT: the driver and dispatcher on that port, 7434
+//   (or the next free) unless given, `0` for none
 //   (VISOR_AGENT_PROTOCOL_HOST, 127.0.0.1 unless given), known to wrappers
 //   and runners as VISOR_AGENT_PROTOCOL_URL (http://<host>:<port> unless
 //   given), and to containers as VISOR_AGENT_PROTOCOL_CONTAINER_URL when
@@ -46,13 +47,8 @@ if programName == "relay-client" { exit(await RelayClientCommand.main(CommandLin
 #endif
 
 let environment = ProcessInfo.processInfo.environment
-let agentProtocol = environment["VISOR_AGENT_PROTOCOL_PORT"].flatMap(Int.init).flatMap { port -> VisorDriver.Listening? in
-    guard port > 0 else { return nil }
-    let host = environment["VISOR_AGENT_PROTOCOL_HOST"] ?? "127.0.0.1"
-    return VisorDriver.Listening(host: host, port: port, url: environment["VISOR_AGENT_PROTOCOL_URL"] ?? "http://\(host):\(port)",
-                                 containerURL: environment["VISOR_AGENT_PROTOCOL_CONTAINER_URL"],
-                                 harness: environment["VISOR_JOB_HARNESS"] ?? "claude", socket: VisorDriver.Listening.defaultSocket)
-}
+// On by default (VisorDriver+Environment): its native sessions' agents dial in.
+let agentProtocol = VisorDriver.Listening.fromEnvironment(environment, log: { VisorServer.log($0) })
 // The driver's port open before the sessions are read (the wrappers and
 // runners of sessions moved to runners redial it), then the server served.
 let status = await ServerCommand(system: LinuxSystem(), beforeServer: { agentProtocol?.listen() }, onServer: { server in
