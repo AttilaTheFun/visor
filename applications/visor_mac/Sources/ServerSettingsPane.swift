@@ -64,6 +64,11 @@ struct ServerSettingsPane: View {
 
     private func form(_ controls: ServerControls) -> some View {
         Form {
+            // An update waiting for sessions to finish their turns: said
+            // first, with whom it waits for.
+            if let wait = UpdateWait.shared.said {
+                Section("Update") { Text(wait).accessibilityIdentifier("update-wait") }
+            }
             connectSection(controls)
             passwordSection(controls)
             adminTokenSection(controls)

@@ -20,6 +20,7 @@
 
 import Foundation
 import Security
+import Observation
 import ShireworksKit
 import VisorUpdateInstall
 
@@ -27,6 +28,10 @@ import VisorUpdateInstall
 enum VisorUpdates {
     /// How often an install waiting for a quiet moment looks again.
     static let quietCheck: Duration = .seconds(30)
+    /// The longest an install waits for the sessions whose turn it would
+    /// cut: past it, it goes ahead, and each of them picks its turn up with
+    /// the restart's nudge when the server is back.
+    static let quietCeiling: TimeInterval = 30 * 60
 
     /// At launch, after the server has started: the handler and the install
     /// hook, which win over Shireworks Kit's update sheet; then the kit
@@ -96,9 +101,23 @@ enum VisorUpdates {
         while LocalServer.shared.mode == .handingBack {
             try? await Task.sleep(for: .seconds(2))
         }
-        while await LocalServer.shared.busy() {
+        // Only for the sessions whose turn a relaunch would cut (in a
+        // container, or on the old host path): a native agent under
+        // agent-wrapper goes on, and redials. At most `quietCeiling`, then
+        // it goes ahead. The wait is said in the menu bar and Settings.
+        let since = Date()
+        while true {
+            let waiting = await LocalServer.shared.turnsAtRisk()
+            if waiting.isEmpty { break }
+            if Date().timeIntervalSince(since) >= quietCeiling {
+                NSLog("Visor update %@: installing past its half-hour wait; cut short and nudged when back: %@", offer.version,
+                      waiting.joined(separator: ", "))
+                break
+            }
+            UpdateWait.shared.waiting(version: offer.version, since: since, until: since.addingTimeInterval(quietCeiling), for: waiting)
             try? await Task.sleep(for: quietCheck)
         }
+        UpdateWait.shared.done()
         // Just before it's installed: copied out of the group's container
         // and checked, or refused, this build staying.
         let checked = HandedOverBuild(run: HandedOverBuild.processes)
@@ -118,5 +137,41 @@ enum VisorUpdates {
         if let problem = await UpdateRelaunch.run(attempt: { await LocalServer.shared.install(path) }) {
             await AppUpdates.installFailed(problem)
         }
+    }
+}
+
+/// An update waiting for sessions to finish their turns, as the menu bar and
+/// Settings say it: which version, since and until when, and for which
+/// sessions. Nil while nothing waits.
+@MainActor
+@Observable
+final class UpdateWait {
+    static let shared = UpdateWait()
+
+    struct Waiting: Equatable {
+        var version: String
+        var since: Date
+        var until: Date
+        var sessions: [String]
+    }
+
+    private(set) var current: Waiting?
+
+    func waiting(version: String, since: Date, until: Date, for sessions: [String]) {
+        current = Waiting(version: version, since: since, until: until, sessions: sessions)
+    }
+
+    func done() { current = nil }
+
+    /// "Update 0.80.1 waits for 3 sessions to finish their turns (Manager,
+    /// …), installing by 21:40 at the latest."
+    var said: String? {
+        guard let current else { return nil }
+        let count = current.sessions.count
+        let names = current.sessions.prefix(3).joined(separator: ", ") + (count > 3 ? ", …" : "")
+        let format = DateFormatter()
+        format.timeStyle = .short
+        return "Update \(current.version) waits for \(count == 1 ? "1 session" : "\(count) sessions") to finish \(count == 1 ? "its turn" : "their turns") "
+            + "(\(names)), installing by \(format.string(from: current.until)) at the latest."
     }
 }
