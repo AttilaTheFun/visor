@@ -100,6 +100,9 @@ extension VisorServer {
         // Its agent heard from: one started for the question is the
         // session's, as one started for a message is.
         if !record.isBound { bind(record) }
+        // Its agent not running yet: started under agent-wrapper first, as
+        // a message starts it; the question goes to it there.
+        if record.process is IdleProcess { _ = startsNativeAgent(record) }
         let process = record.process
         Task {
             var answer: String?
