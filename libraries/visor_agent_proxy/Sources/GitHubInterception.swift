@@ -57,13 +57,13 @@ extension GitHubInterceptor {
             let tokens = PreferredGitHubToken(app: appTokens, appSecrets: app, configured: ConfiguredGitHubToken(current: token))
             let interceptor = try GitHubInterceptor(gate: GitHubGate(rules: rules), ca: ca, tokens: tokens, egress: egress, admin: admin, log: log)
             let appSecrets = app()
+            log(admin != nil ? "github: the admin container's requests go on with the owner's GitHub token, past the gate"
+                : "github: no owner's GitHub here: the admin container's requests are refused")
             log("github: GitHub's hosts are opened with the authority in \(caCertificate), "
                 + "by \(gateRules.map { "the rules of \($0)" } ?? "the standard rules")"
                 + (appSecrets != nil ? ", with the GitHub App's installation tokens"
                     : token()?.isEmpty == false ? ", with the auth token"
                     : "; no auth token yet (agent-proxy secret-set github-token, or github-app/key and github-app/id): what needs one is refused"))
-            log(admin != nil ? "github: the admin container's requests go on with the owner's GitHub token, past the gate"
-                : "github: no owner's GitHub here: the admin container's requests are refused")
             // The App's lines (its bot's too), or what's wrong with its secrets, said now rather than at the first request.
             if let appSecrets { Task { await appTokens.prepare(appSecrets) } }
             return interceptor
