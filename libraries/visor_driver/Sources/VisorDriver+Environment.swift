@@ -22,10 +22,10 @@ extension VisorDriver.Listening {
 
     /// The driver `environment` asks for (on unless its port is `0`); nil
     /// for none, or no free port.
-    /// `socket`: the driver's socket file too (the system's place unless
-    /// given; nil for none).
+    /// `socket`: the driver's socket file too: the system's place unless
+    /// given (`.some(nil)`: none).
     public static func fromEnvironment(_ environment: [String: String], isFree: (Int) -> Bool = LoopbackPorts.isFree,
-                                       socket: @autoclosure () -> String? = VisorDriver.Listening.defaultSocket,
+                                       socket: String?? = nil,
                                        log: (String) -> Void = { _ in }) -> VisorDriver.Listening? {
         let port: Int
         if let given = environment["VISOR_AGENT_PROTOCOL_PORT"] {
@@ -44,7 +44,7 @@ extension VisorDriver.Listening {
         let host = environment["VISOR_AGENT_PROTOCOL_HOST"] ?? "127.0.0.1"
         return VisorDriver.Listening(host: host, port: port, url: environment["VISOR_AGENT_PROTOCOL_URL"] ?? "http://\(host):\(port)",
                                      containerURL: environment["VISOR_AGENT_PROTOCOL_CONTAINER_URL"],
-                                     harness: environment["VISOR_JOB_HARNESS"] ?? "claude", socket: socket())
+                                     harness: environment["VISOR_JOB_HARNESS"] ?? "claude", socket: socket ?? Self.defaultSocket)
     }
 }
 
