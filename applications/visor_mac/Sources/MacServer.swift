@@ -100,8 +100,8 @@ enum MacServer {
         server.start()
         let container = MacSessionsContainer(settings: server.settings, placed: { await server.placedInContainer })
         server.sessionsContainer = container
-        // The admin container beside it: its own VM, none placed in it yet.
-        let admin = MacSessionsContainer(settings: server.settings, admin: true, placed: { 0 })
+        // The admin container beside it: its own VM, for approved sessions.
+        let admin = MacSessionsContainer(settings: server.settings, admin: true, placed: { await server.placedInAdminContainer })
         server.adminContainer = admin
         Task {
             await MacAgentProxy.foldIn(server)

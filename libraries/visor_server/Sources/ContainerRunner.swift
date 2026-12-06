@@ -12,12 +12,28 @@
 
 import Foundation
 
+/// Which of this computer's containers a session is placed in: its move's
+/// runner (AgentJobMove.runsOn), and the container's name (its VM's, and
+/// the lease its relay's header names). The server's own record of where
+/// it put the session's agent, never the agent's word.
+package enum PlacedContainer: String, CaseIterable, Sendable {
+    case sessions = "visor-sessions"
+    case admin = "visor-admin"
+
+    /// As a sentence says it ("the Sessions container").
+    package var named: String { self == .sessions ? "the Sessions container" : "the admin container" }
+    /// As a sentence starts with it.
+    package var Named: String { self == .sessions ? "The Sessions container" : "The admin container" }
+    /// Its folder on the Visor volume, under Containers/.
+    package var folder: String { self == .sessions ? "sessions" : "admin" }
+}
+
 @MainActor
 package final class ContainerRunner: DrivenAgentDirectory {
     /// A session placed in the Sessions container: its move's runner
     /// (AgentJobMove.runsOn), and its agents' AGENT_RUNNER (the container's
     /// name).
-    package static let runsOn = "visor-sessions"
+    package static let runsOn = PlacedContainer.sessions.rawValue
     /// How soon after its start an agent that ends is taken for one that
     /// didn't get going.
     static let quickEnd: TimeInterval = 60
@@ -35,6 +51,9 @@ package final class ContainerRunner: DrivenAgentDirectory {
         let cwd: String
         /// When it was started.
         let started: Date
+        /// The container it was started in: the server's record, what a
+        /// credential for its container is given by (never its word).
+        var container: PlacedContainer = .sessions
         /// Its process in the container, once started.
         var run: (any ContainerAgentRun)?
         /// Wanted no more: its end starts nothing.
@@ -67,8 +86,14 @@ package final class ContainerRunner: DrivenAgentDirectory {
 
     /// `agent` known as one of `session`'s, before it's started: its
     /// wrapper may dial in as soon as it starts.
-    func place(_ agent: String, session: String, resume: String, cwd: String) {
-        agents[Self.key(agent)] = Placed(session: session, resume: resume, cwd: cwd, started: now())
+    func place(_ agent: String, session: String, resume: String, cwd: String, in container: PlacedContainer = .sessions) {
+        agents[Self.key(agent)] = Placed(session: session, resume: resume, cwd: cwd, started: now(), container: container)
+    }
+
+    /// The container `agent` was started in by this server; nil for an
+    /// agent it didn't start.
+    package func container(of agent: String) -> PlacedContainer? {
+        agents[Self.key(agent)]?.container
     }
 
     /// `agent`'s process, once started.

@@ -104,7 +104,7 @@ extension ServerTests {
     private static let container = #"""
         {"info":{"id":"container","agent":"claude","cwd":"/workspaces/fixture","title":"Container","busy":false,"ended":false,
           "skipPermissions":true,"archived":false,"created":1764000020.5,"queued":[],"delivered":[],"background":[],"side":[],
-          "subagents":[],"mcp":[],"unreadMail":0,"notifications":true,"system":"linux","inContainer":true,"placement":"container",
+          "subagents":[],"mcp":[],"unreadMail":0,"notifications":true,"system":"linux","inContainer":true,"placement":"container","adminContainer":true,
           "contextUsed":4200,"contextLimit":1000000,
           "turnOrigin":"user"},
          "entries":[],"resumeID":"conv-k","shape":2}
