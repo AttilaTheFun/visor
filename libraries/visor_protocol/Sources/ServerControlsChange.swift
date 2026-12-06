@@ -26,6 +26,11 @@ public struct ServerControlsChange: Equatable, Sendable {
     /// Minutes with nothing in it before it's stopped
     /// (ContainerSettings.idleMinutes): taken at once.
     public var containerIdleMinutes: Amount?
+    /// The admin container's, as the Sessions container's above.
+    public var adminContainerEnabled: Bool?
+    public var adminContainerCPUs: Amount?
+    public var adminContainerMemoryGiB: Amount?
+    public var adminContainerIdleMinutes: Amount?
 
     /// A number of the container's, changed: set, or back to its default
     /// (`null` or `"default"` in JSON). Anything else (a word, a fraction)
@@ -55,5 +60,16 @@ public struct ServerControlsChange: Equatable, Sendable {
         self.containerCPUs = containerCPUs
         self.containerMemoryGiB = containerMemoryGiB
         self.containerIdleMinutes = containerIdleMinutes
+    }
+
+    /// A change of the admin container's alone.
+    public static func adminContainer(enabled: Bool? = nil, cpus: Amount? = nil, memoryGiB: Amount? = nil,
+                                      idleMinutes: Amount? = nil) -> ServerControlsChange {
+        var change = ServerControlsChange()
+        change.adminContainerEnabled = enabled
+        change.adminContainerCPUs = cpus
+        change.adminContainerMemoryGiB = memoryGiB
+        change.adminContainerIdleMinutes = idleMinutes
+        return change
     }
 }

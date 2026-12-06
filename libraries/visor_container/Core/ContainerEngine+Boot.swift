@@ -66,7 +66,7 @@ extension ContainerEngine {
         configuration.claudeMCP?.write(log: context.log)
         configuration.claudeInstructions?.write(log: context.log)
         try FileManager.default.createDirectory(at: layout.logs, withIntermediateDirectories: true)
-        let relay = HostRelay(socketPath: context.relaySocket.path, port: port, token: context.relayToken, log: context.log)
+        let relay = HostRelay(socketPath: context.relaySocket.path, port: port, lease: context.name, token: context.relayToken, log: context.log)
         try relay.start()
         let driverLink = Self.driverLink(context)
         do {
@@ -76,7 +76,7 @@ extension ContainerEngine {
             throw error
         }
         let spec = ContainerBootSpec(
-            name: Self.name, kernel: assets.kernel, initfs: assets.initfs, rootfs: rootfs, image: image.reference(), store: layout.store,
+            name: context.name, kernel: assets.kernel, initfs: assets.initfs, rootfs: rootfs, image: image.reference(), store: layout.store,
             cpus: configuration.cpus, memoryBytes: UInt64(configuration.memoryGiB) << 30,
             shares: shares(tools, configuration) + (trusted ? [ContainerBootSpec.Share(source: layout.trust.path, destination: Self.trustInGuest,
                                                                                        readOnly: true)] : []),
@@ -139,12 +139,12 @@ extension ContainerEngine {
     /// room), made beside it and moved into place once whole.
     func prepareRootfs(_ layout: ContainerLayout, template: URL, image: ImageDigest) throws -> URL {
         let files = FileManager.default
-        try files.createDirectory(at: layout.sessionsFolder, withIntermediateDirectories: true)
+        try files.createDirectory(at: layout.ownFolder, withIntermediateDirectories: true)
         if files.fileExists(atPath: layout.rootfs.path), RootfsRecord.read(layout.rootfsRecord)?.image == image.value {
             return layout.rootfs
         }
         context.log("container: a new root filesystem, cloned from \(template.lastPathComponent)")
-        let partial = layout.sessionsFolder.appendingPathComponent(".rootfs.partial-\(UUID().uuidString).ext4")
+        let partial = layout.ownFolder.appendingPathComponent(".rootfs.partial-\(UUID().uuidString).ext4")
         defer { try? files.removeItem(at: partial) }
         try files.copyItem(at: template, to: partial)
         try? files.removeItem(at: layout.rootfsRecord)

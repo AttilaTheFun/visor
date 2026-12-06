@@ -70,6 +70,7 @@ struct ServerSettingsPane: View {
             pathsSection(controls)
             agentsSection(controls)
             ContainerSettingsSection(settings: controls.settings, limits: controls.containerLimits, client: local.client, send: send)
+            ContainerSettingsSection(settings: controls.settings, admin: true, limits: controls.containerLimits, client: local.client, send: send)
             devicesSection(controls)
             pushSection(controls)
             whereItRunsSection

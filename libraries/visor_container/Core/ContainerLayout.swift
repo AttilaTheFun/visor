@@ -14,6 +14,7 @@
 //   sessions/logs/<process>.log         each process exec'd in it
 //   sessions/trust/                     agent-proxy's authorities' certificates, staged
 //                                       each boot (public; never a key)
+//   admin/…                             the admin container's own, as sessions/ is
 
 import DiskVolumes
 import Foundation
@@ -22,18 +23,28 @@ public struct ContainerLayout: Equatable, Sendable {
     /// The container's folder on the Visor volume.
     public static let folderName = VisorFolders.containersName
 
-    public var root: URL
+    /// The Sessions container's own folder's name, and the admin one's.
+    public static let sessions = "sessions"
+    public static let admin = "admin"
 
-    public init(root: URL) {
+    public var root: URL
+    /// The folder of this container's own (`sessions`, `admin`); what's
+    /// shared (the kernel, store, templates, tools) is the root's.
+    public var container: String
+
+    public init(root: URL, container: String = ContainerLayout.sessions) {
         self.root = root
+        self.container = container
     }
 
-    /// The container's folder on the Visor volume as Visor finds it, or an
-    /// error naming Visor Disk Utility when it isn't mounted.
-    public static func locate(_ volumes: DiskVolumes) throws -> ContainerLayout {
+    /// The containers' folder on the Visor volume as Visor finds it, for
+    /// `container`, or an error naming Visor Disk Utility when it isn't
+    /// mounted.
+    public static func locate(_ volumes: DiskVolumes, container: String = ContainerLayout.sessions) throws -> ContainerLayout {
         let visor = volumes.visor
         guard visor.isReady else { throw ContainerAssetsError.noVisorVolume(visor.path) }
-        return ContainerLayout(root: URL(fileURLWithPath: visor.path, isDirectory: true).appendingPathComponent(folderName, isDirectory: true))
+        return ContainerLayout(root: URL(fileURLWithPath: visor.path, isDirectory: true).appendingPathComponent(folderName, isDirectory: true),
+                               container: container)
     }
 
     public var kernelFolder: URL { root.appendingPathComponent("kernel", isDirectory: true) }
@@ -65,17 +76,17 @@ public struct ContainerLayout: Equatable, Sendable {
         return toolsRoot.appendingPathComponent(version, isDirectory: true)
     }
 
-    /// The Sessions container's own: its root filesystem, its record, its
-    /// boot log and its processes' logs.
-    public var sessionsFolder: URL { root.appendingPathComponent("sessions", isDirectory: true) }
-    public var rootfs: URL { sessionsFolder.appendingPathComponent("rootfs.ext4") }
+    /// This container's own: its root filesystem, its record, its boot log
+    /// and its processes' logs.
+    public var ownFolder: URL { root.appendingPathComponent(container, isDirectory: true) }
+    public var rootfs: URL { ownFolder.appendingPathComponent("rootfs.ext4") }
     /// Which image the root filesystem was cloned from (RootfsRecord).
-    public var rootfsRecord: URL { sessionsFolder.appendingPathComponent("rootfs.json") }
-    public var bootLog: URL { sessionsFolder.appendingPathComponent("boot.log") }
-    public var logs: URL { sessionsFolder.appendingPathComponent("logs", isDirectory: true) }
+    public var rootfsRecord: URL { ownFolder.appendingPathComponent("rootfs.json") }
+    public var bootLog: URL { ownFolder.appendingPathComponent("boot.log") }
+    public var logs: URL { ownFolder.appendingPathComponent("logs", isDirectory: true) }
     /// agent-proxy's authorities' certificates, shared read-only at
     /// ContainerEngine.trustInGuest.
-    public var trust: URL { sessionsFolder.appendingPathComponent("trust", isDirectory: true) }
+    public var trust: URL { ownFolder.appendingPathComponent("trust", isDirectory: true) }
 
     /// A process's log, by its id (letters, digits, `-`, `_` and `.`; any
     /// other character a `_`).

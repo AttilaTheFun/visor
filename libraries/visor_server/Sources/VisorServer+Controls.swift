@@ -61,6 +61,11 @@ extension VisorServer {
                                                     containerImageDigest: settings.container?.imageDigest ?? "",
                                                     containerCPUs: settings.container?.cpus, containerMemoryGiB: settings.container?.memoryGiB,
                                                     containerIdleMinutes: settings.container?.idleMinutes ?? ContainerSettings.defaultIdleMinutes)
+        let admin = settings.adminContainer ?? ContainerSettings()
+        controls.settings.adminContainerEnabled = admin.enabled
+        controls.settings.adminContainerCPUs = admin.cpus
+        controls.settings.adminContainerMemoryGiB = admin.memoryGiB
+        controls.settings.adminContainerIdleMinutes = admin.idleMinutes
         controls.detachingSet = Self.detachingSet()
         let key = apnsKey
         controls.apnsKeyID = key.keyID
@@ -98,6 +103,13 @@ extension VisorServer {
             if let containerEnabled = change.containerEnabled { container.enabled = containerEnabled }
             if let problem = applyContainerResources(change, to: &container) { return problem }
             next.container = container
+        }
+        if change.adminContainerEnabled != nil || change.adminContainerCPUs != nil || change.adminContainerMemoryGiB != nil
+            || change.adminContainerIdleMinutes != nil {
+            var admin = next.adminContainer ?? ContainerSettings()
+            if let enabled = change.adminContainerEnabled { admin.enabled = enabled }
+            if let problem = applyAdminContainerResources(change, to: &admin) { return problem }
+            next.adminContainer = admin
         }
         if next != settings { settings = next }
         if let tlsPassword = change.tlsPassword, !tlsPassword.isEmpty { setTLSPassword(tlsPassword) }

@@ -819,6 +819,39 @@ release with #17, pinned in Package.swift and
 third_party/swift_packages): 0.5's ignores `AGENT_TOKEN_FD`, so its agents
 would start with no token, and the driver would refuse them.
 
+## The admin container (0.79)
+
+A second VM beside the Sessions container, for the sessions Logan approves
+to act with admin credentials (the admin-container design; approval and the
+credentials come later). Settings › Admin Container has its own switch,
+CPUs, memory and idle stop; either container may be on, or both (the Mini
+has room for one VM at a time, so the admin one alone must work).
+
+- **Its own VM:** named `visor-admin` (the hostname, Containerization's, and
+  its agents' `AGENT_RUNNER`), its root filesystem, boot log and logs in
+  `Containers/admin/` on the Visor volume; the kernel, image store,
+  templates and Linux programs are shared with the Sessions container's.
+  Its image and checkouts' folder are the Sessions container's unless it
+  names its own.
+- **Its own relay:** sockets `relay-a.sock` and `driver-a.sock` beside the
+  Sessions container's; its HostRelay stamps `visor-admin` in each stream's
+  PROXY v2 header, with its own relay token
+  (`agent-proxy/relay-token/visor-admin`, in the data-protection keychain).
+  agent-proxy admits a stream only with the token of the lease it names, so
+  a stream from the Sessions container can't pass for the admin one. One
+  relay port serves both; turning either container on gives agent-proxy one.
+- **Settings:** `containers.default` and `containers.admin` in the server's
+  settings (a file from before, with `container`, reads it as the default's
+  and is written the new way). Over `PUT /api/settings`:
+  `adminContainerEnabled`, `adminContainerCPUs`, `adminContainerMemoryGiB`,
+  `adminContainerIdleMinutes`, as the Sessions container's are.
+- **Its status:** `GET /api/container/admin`, and `POST
+  /api/container/admin/start`, `/stop` and `/restart`, as the Sessions
+  container's. Claude's accounts are agent-proxy's, for both.
+- **No session is placed in it yet:** it starts from Settings and stops after
+  its idle minutes. Approval, the moves in and out, and the credentials
+  attached to its streams alone follow.
+
 ## Still open
 
 - **Case sensitivity of the Mini's volumes today.** Its Sessions and

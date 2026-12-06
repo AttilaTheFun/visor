@@ -8,6 +8,9 @@
 // and whether its agents' Claude credential is set (agent-proxy's: its
 // presence alone), with Sign In to Claude… and Sign Out (docs/containers.md,
 // "Claude's credential").
+// The admin container has a section of its own, the same but for the Claude
+// row (agent-proxy's accounts serve both): its own switch, CPUs, memory and
+// status (`/api/container/admin`). Either may be on, or both.
 // The switch is off, and can't be turned on, unless this Mac can run it.
 // The readiness is read here, as files and this Mac's own facts: nothing is
 // fetched (the container engine does that when it first starts).
@@ -24,6 +27,8 @@ import VisorUI
 @MainActor
 struct ContainerSettingsSection: View {
     var settings: ServerControls.Settings
+    /// The admin container's section, rather than the Sessions container's.
+    var admin = false
     /// What the CPUs and memory may be set to on this Mac; nil from a
     /// server that doesn't say, which shows no pickers.
     var limits: ServerControls.ContainerLimits?
@@ -39,9 +44,16 @@ struct ContainerSettingsSection: View {
     var body: some View {
         Section {
             let readiness = readiness ?? Self.look(override: settings.containerImageDigest).readiness
-            Toggle("Run sessions in a container", isOn: Binding(get: { readiness.isEnabled(setting: settings.containerEnabled) },
-                                                                set: { send(ServerControlsChange(containerEnabled: $0)) }))
+            Toggle(admin ? "Run approved sessions in an admin container" : "Run sessions in a container",
+                   isOn: Binding(get: { readiness.isEnabled(setting: enabled) },
+                                 set: { send(admin ? .adminContainer(enabled: $0) : ServerControlsChange(containerEnabled: $0)) }))
                 .disabled(!readiness.canEnable)
+                .accessibilityIdentifier(admin ? "admin-container-enabled" : "container-enabled")
+            if admin {
+                Text("A VM of its own, beside the Sessions container or alone. Only sessions you approve will be placed in it; "
+                     + "until approvals arrive, none is.")
+                    .font(.caption).foregroundColor(.secondary)
+            }
             resourcesRows
             ForEach(readiness.checks) { check in
                 HStack(alignment: .firstTextBaseline) {
@@ -53,20 +65,20 @@ struct ContainerSettingsSection: View {
                     }
                 }
             }
-            claudeRow
+            if !admin { claudeRow }
             Text(imageLine)
                 .font(.caption).foregroundColor(.secondary)
                 .textSelection(.enabled)
             statusRow
         } header: {
-            Text("Sessions Container")
+            Text(admin ? "Admin Container" : "Sessions Container")
         }
         .task(id: settings.containerImageDigest) {
             let look = Self.look(override: settings.containerImageDigest)
             readiness = look.readiness
             image = look.image
         }
-        .task(id: settings.containerEnabled) {
+        .task(id: enabled) {
             // While Settings is open, as the server's engine has it.
             while !Task.isCancelled {
                 await refresh()
@@ -79,29 +91,36 @@ struct ContainerSettingsSection: View {
     /// each sent as it's picked; and when they're taken.
     @ViewBuilder private var resourcesRows: some View {
         if let limits {
-            Picker("CPUs", selection: Binding(get: { settings.containerCPUs }, set: { cpus in
-                send(ServerControlsChange(containerCPUs: cpus.map(ServerControlsChange.Amount.to) ?? .byDefault))
+            Picker("CPUs", selection: Binding(get: { cpus }, set: { cpus in
+                let amount = cpus.map(ServerControlsChange.Amount.to) ?? .byDefault
+                send(admin ? .adminContainer(cpus: amount) : ServerControlsChange(containerCPUs: amount))
             })) {
                 Text("Default (\(limits.defaultCPUs))").tag(Int?.none)
-                ForEach(Self.choices(limits.minimumCPUs, limits.maximumCPUs, set: settings.containerCPUs), id: \.self) { cpus in
+                ForEach(Self.choices(limits.minimumCPUs, limits.maximumCPUs, set: cpus), id: \.self) { cpus in
                     Text("\(cpus)").tag(Int?.some(cpus))
                 }
             }
-            .accessibilityIdentifier("container-cpus")
-            Picker("Memory", selection: Binding(get: { settings.containerMemoryGiB }, set: { gib in
-                send(ServerControlsChange(containerMemoryGiB: gib.map(ServerControlsChange.Amount.to) ?? .byDefault))
+            .accessibilityIdentifier(admin ? "admin-container-cpus" : "container-cpus")
+            Picker("Memory", selection: Binding(get: { memoryGiB }, set: { gib in
+                let amount = gib.map(ServerControlsChange.Amount.to) ?? .byDefault
+                send(admin ? .adminContainer(memoryGiB: amount) : ServerControlsChange(containerMemoryGiB: amount))
             })) {
                 Text("Default (half of what's free at its start, \(limits.minimumMemoryGiB)–\(limits.defaultMemoryCapGiB) GiB)")
                     .tag(Int?.none)
-                ForEach(Self.choices(limits.minimumMemoryGiB, limits.maximumMemoryGiB, set: settings.containerMemoryGiB),
+                ForEach(Self.choices(limits.minimumMemoryGiB, limits.maximumMemoryGiB, set: memoryGiB),
                         id: \.self) { gib in
                     Text("\(gib) GiB").tag(Int?.some(gib))
                 }
             }
-            .accessibilityIdentifier("container-memory")
+            .accessibilityIdentifier(admin ? "admin-container-memory" : "container-memory")
             Text(resourcesNote).font(.caption).foregroundColor(.secondary)
         }
     }
+
+    /// This section's container's switch, CPUs and memory as set.
+    private var enabled: Bool { admin ? settings.adminContainerEnabled : settings.containerEnabled }
+    private var cpus: Int? { admin ? settings.adminContainerCPUs : settings.containerCPUs }
+    private var memoryGiB: Int? { admin ? settings.adminContainerMemoryGiB : settings.containerMemoryGiB }
 
     /// What a picker offers: `least` to `most` (none where `most` is less),
     /// and what's set if the settings file holds another.
@@ -118,7 +137,7 @@ struct ContainerSettingsSection: View {
             + "Visor doesn't restart it for them."
         guard let status, status.state == .running || status.state == .noEgress, let cpus = status.cpus,
               let memory = status.memoryGiB else { return note }
-        let changed = (settings.containerCPUs ?? cpus) != cpus || (settings.containerMemoryGiB ?? memory) != memory
+        let changed = (self.cpus ?? cpus) != cpus || (memoryGiB ?? memory) != memory
         return changed ? note + " It runs with \(cpus) CPUs and \(memory) GiB until then." : note
     }
 
@@ -167,10 +186,10 @@ struct ContainerSettingsSection: View {
                 }
                 Spacer()
                 if status.state == .running || status.state == .noEgress || status.state == .starting {
-                    Button("Stop") { act { try await client.stopContainer() } }.disabled(busy || status.state == .starting)
+                    Button("Stop") { act { try await client.stopContainer(admin: admin) } }.disabled(busy || status.state == .starting)
                 }
                 if status.state == .stopped || status.state == .noEgress {
-                    Button(status.state == .noEgress ? "Check Again" : "Start") { act { try await client.startContainer() } }.disabled(busy)
+                    Button(status.state == .noEgress ? "Check Again" : "Start") { act { try await client.startContainer(admin: admin) } }.disabled(busy)
                 }
             }
         }
@@ -179,7 +198,7 @@ struct ContainerSettingsSection: View {
 
     private func refresh() async {
         do {
-            status = try await client.containerStatus()
+            status = try await client.containerStatus(admin: admin)
             problem = nil
         } catch {
             problem = VisorAgentServer.problem(error)

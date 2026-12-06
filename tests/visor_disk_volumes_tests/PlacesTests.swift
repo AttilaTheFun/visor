@@ -14,7 +14,8 @@ import Testing
     }
 
     private func everySocket(_ places: VisorPlaces) -> [String?] {
-        [places.serverSocket, places.relaySocket, places.driverSocket, places.hostSocket(0), places.hostSocket(.max)]
+        [places.serverSocket, places.relaySocket, places.driverSocket, places.adminRelaySocket, places.adminDriverSocket, places.hostSocket(0),
+         places.hostSocket(.max)]
     }
 
     @Test func theSocketsAreInRInTheGroupsContainer() {
@@ -24,6 +25,7 @@ import Testing
         #expect(places.serverSocket == root + "server.sock")
         #expect(places.relaySocket == root + "relay.sock")
         #expect(places.driverSocket == root + "driver.sock")
+        #expect(places.adminRelaySocket == root + "relay-a.sock" && places.adminDriverSocket == root + "driver-a.sock")
         #expect(places.hostSocket(0x00c0_ffee) == root + "h-00c0ffee.sock")
     }
 
