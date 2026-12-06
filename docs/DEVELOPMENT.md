@@ -70,13 +70,9 @@ fails when the copy differs from what the protos make.
 4. Agents, each configured on its own — Visor holds no keys: `claude`
    (Claude Code CLI, logged in), `codex` (`codex login`; Visor drives
    `codex app-server`), Node 22+ for the probes.
-5. Build and install the server: `tools/deploy_server.sh` needs a running
-   server; the first time, `bazel build //applications/visor_menubar`,
-   unzip the bundle from `bazel cquery --output=files`, sign it
-   (`tools/sign_mac_app.sh`), copy it to `/Applications/Visor Server.app`,
-   open it: Settings opens on its
-   own and a password MUST be saved before it serves (a generated one is
-   offered). Then the clients: `tools/deploy_clients.sh [iPhone UDID]`.
+5. Install Visor.app, which runs the server (0.72.1 and later), from a
+   release (Applications installs it): Settings opens on its own and a
+   password MUST be saved before it serves (a generated one is offered). Then the clients: `tools/deploy_clients.sh [iPhone UDID]`.
    Clients add a Mac with its connection code: the menu bar's "Copy
    Connection Code", or the QR code in its Settings scanned with a
    phone's camera (opens `visor://connect?code=…`).
@@ -107,7 +103,7 @@ fails when the copy differs from what the protos make.
 
 ## 3. Architecture, as built
 
-**Server** (`libraries/visor_server`, `applications/visor_menubar`). One
+**Server** (`libraries/visor_server`, run by Visor.app). One
 type per file: `VisorServer.swift` is the class and its state, and what it
 does is in `VisorServer+<Topic>.swift` (Access, Persistence, Listening,
 REST, Messages, Agents, Broadcast, Lifecycle, Links, Commands, Push);
@@ -1183,12 +1179,12 @@ same way. The platforms:
   POSIX and FoundationNetworking. Linux's sends no pushes yet
   (`pushSigning` is nil), pictures are measured from their headers
   (`HeaderImageMeasuring`), files are polled (`PollingFileWatching`), and
-  the password is in a file only its user reads (`FileSecrets`). The Mac's
-  (`//applications/visor_server_mac:visor-server`, no menu bar app) is
-  POSIX with the Mac's own fetching, push signing, picture measuring and
-  file watching, its data in `$VISOR_DATA_DIR` or
-  `~/Library/Application Support/visor-server`; it does not take the SSH
-  socket file from a server already answering there.
+  the password is in a file only its user reads (`FileSecrets`). (The Mac's
+  command-line server, `applications/visor_server_mac`, was retired in
+  0.80 with the menu bar app: on a Mac, Visor.app runs the server.) Its
+  driver is on by default (VisorDriver+Environment: port 7434, or the next
+  free one; `VISOR_AGENT_PROTOCOL_PORT=0` for none), so its native
+  sessions' agents run under agent-wrapper.
 
 The command-line server keeps its sessions, secrets, pid file
 (`<pid> <port>`) and background log in `$XDG_DATA_HOME/visor`
@@ -1370,29 +1366,11 @@ container agents.
   platform (isomer#228 and #231); FEATURE_MAP.md's "Not wired yet" has
   what still fails on the iPhone.
 - Try a server build against real agents without touching the installed
-  one: `bazel run //tools/staging_server -- [port] [password]` (7533,
-  `staging`) runs a `VisorServer` of its own — its own ports, a scratch
-  folder for what it keeps, the password in memory, loopback only, nothing
-  put in front of it — and the probes take its port:
-  `VISOR_PORT=7533 VISOR_ADMIN_TOKEN=staging node tools/probes/order.mjs`
-  (a staging server's password stands for its admin token: both are REST
-  credentials; the probes stop, saying so, when `VISOR_ADMIN_TOKEN` is
-  unset).
-  Ctrl-C ends it, its agents first. Its agents get Visor's MCP server
-  from the source tree (`VISOR_MCP_SCRIPT`, which the menu bar app has no
-  use for: its copy is in its bundle). Do this before deploying a change to
-  the agent processes: a deploy that cannot start agents cannot resume
-  the session that deployed it.
-- Deploy the server from inside a session: `tools/deploy_server.sh`, with
-  the server's admin token in `$VISOR_ADMIN_TOKEN` (Visor Server ›
-  Settings › Create Admin Token…, or `visor-server admin-token`; it stops,
-  saying so, without one). A session's own `$VISOR_TOKEN` (and the file
-  `$VISOR_TOKEN_FILE` names) is that session's token, for its own actions
-  over Visor's socket only: the REST side refuses it. The
-  current turn is cut; the new server resumes the session with the nudge;
-  carry on from there. Verify with `shasum` of the installed binary vs
-  the staged one and exactly one `claude -p` per session. Never `pkill`
-  the menu bar app (endAll kills every agent).
+  one: the Linux `visor-server` in a Nimbus container lease, on its own
+  port (`visor-server run --port 7533`), and the probes take its port:
+  `VISOR_PORT=7533 VISOR_ADMIN_TOKEN=… node tools/probes/order.mjs`. (The
+  Mac's staging server, `tools/staging_server`, was retired in 0.80:
+  builds run in leased machines, not on the Mac itself.)
 - Before an update that might lose sessions (a server swapped, a
   container made again), back them up: `curl -X POST
   http://127.0.0.1:7433/api/backups -H "Authorization: Bearer

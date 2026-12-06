@@ -16,6 +16,7 @@ swift_library(
     deps = [
         "//:foundation",
         "@swiftpkg_agent_protocol//:AgentProtocol",
+        "//libraries/visor_agent_proxy:agent_proxy_c",
         "//libraries/claude_transcript",
         "//libraries/visor_agent",
         "//libraries/visor_mcp_bridge",
