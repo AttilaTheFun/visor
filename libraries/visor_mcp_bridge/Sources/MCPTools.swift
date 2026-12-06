@@ -23,7 +23,7 @@ package enum MCPTools {
             // computer, its Claude Code drops the passed-on tools it had
             // and calls that "MCP server disconnected" (pilot 4, 18 Nov:
             // the agent believed it, and didn't send its mail).
-            lines.append("Visor's own tools (list_sessions, send_message, read_messages, message_status, read_inbox, read_outbox, request_admin, release_admin) are here. "
+            lines.append("Visor's own tools (list_sessions, send_message, read_messages, message_status, read_inbox, read_outbox, release_admin, move_into_admin, move_out_of_admin) are here. "
                 + "The computer's other MCP servers aren't passed on to you here: a notice that mcp__visor__ tools went away, or that the server "
                 + "disconnected, means those, not these.")
         }
@@ -32,7 +32,8 @@ package enum MCPTools {
 
     /// The tool a call to the server is, by the tool's name.
     static let modes = ["list_sessions": "sessions", "send_message": "send", "read_messages": "read", "message_status": "status",
-                        "read_inbox": "inbox", "read_outbox": "outbox", "request_admin": "requestAdmin", "release_admin": "releaseAdmin"]
+                        "read_inbox": "inbox", "read_outbox": "outbox", "release_admin": "releaseAdmin",
+                        "move_into_admin": "moveIntoAdmin", "move_out_of_admin": "moveOutOfAdmin"]
 
     /// The session tools, every agent's.
     static let sessions: [JSONValue] = parseJSON(#"""
@@ -101,21 +102,32 @@ package enum MCPTools {
         }
       },
       {
-        "name": "request_admin",
-        "description": "Asks the computer's owner for admin rights for this session: once approved, it carries on in Visor's admin container, where GitHub and Nimbus calls act with the owner's own rights (merging, releases, settings), for the minutes approved. The owner approves or denies it in Visor, and this session is told either way; until then, carry on without them. Ask only when a task truly needs the owner's rights, say exactly what for, and ask the owner before each admin action once approved. Asking again replaces a pending request.",
+        "name": "release_admin",
+        "description": "Moves this session out of Visor's admin container, where GitHub and Nimbus calls act with the owner's rights: it carries on in the Sessions container (or on the computer), without them. Use it as soon as the admin task is done. Only the owner (or an admin session) moves a session in; nothing here asks for it.",
+        "inputSchema": { "type": "object", "properties": {} }
+      },
+      {
+        "name": "move_into_admin",
+        "description": "Moves another session on this computer into Visor's admin container, where GitHub and Nimbus calls act with the owner's rights. Only an agent already in the admin container can; ask the owner first, saying which session and why. Refused for a session that is working.",
         "inputSchema": {
           "type": "object",
           "properties": {
-            "reason": { "type": "string", "description": "What this session needs admin rights for, said for the owner who approves it." },
-            "minutes": { "type": "number", "description": "How long, 1 to 10080 (a week). Defaults to 60." }
+            "session": { "type": "string", "description": "The session's id, from list_sessions." },
+            "hours": { "type": "number", "description": "Moved back by itself after this many hours (1 to 168). Left out: until it is moved out." }
           },
-          "required": ["reason"]
+          "required": ["session"]
         }
       },
       {
-        "name": "release_admin",
-        "description": "Gives up this session's admin rights (it leaves the admin container now), or withdraws its pending request. Use it as soon as the admin task is done.",
-        "inputSchema": { "type": "object", "properties": {} }
+        "name": "move_out_of_admin",
+        "description": "Moves another session out of Visor's admin container: it carries on in the Sessions container (or on the computer), without the owner's rights. Only an agent in the admin container can; refused for a session that is working. To move this session out, call release_admin.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "session": { "type": "string", "description": "The session's id, from list_sessions." }
+          },
+          "required": ["session"]
+        }
       }
     ]
     """#)?.array ?? []

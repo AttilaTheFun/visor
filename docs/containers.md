@@ -851,6 +851,38 @@ room for one VM at a time runs the admin one alone).
   its idle minutes. Approval, the moves in and out, and the credentials
   attached to its streams alone follow.
 
+### Admin sessions
+
+A session is **moved** into the admin container; nothing asks for it. Its
+agent's GitHub and Nimbus calls there act with the owner's rights (attached
+by agent-proxy on the admin lease's streams alone, never the guest's).
+
+- **Movers:** the owner's signed-in clients (the password, or a token from
+  it), the admin token, and an agent already in the admin container, with
+  Visor's `move_into_admin` and `move_out_of_admin` tools: the server takes
+  it as a mover only if it started that agent (by the token its wrapper
+  dialled in with) in the admin container for a session with a current
+  placement, never by anything the agent says, and never for a session that
+  is working. The trail names it "an admin session (<title>)". Agent and
+  runner tokens are refused on every REST route. There is no technical
+  barrier against a native agent that holds the password: the owner relies on
+  instructions there (a decision of 2026-12-06).
+- **In:** `POST /api/sessions/<id>/moveToContainer {"container": "admin",
+  "hours": n}`, from this computer or from the Sessions container (its
+  conversation copied into the admin area as data). `hours` (1 to 168,
+  optional): moved back by itself after that long.
+- **Out:** `POST /api/sessions/<id>/moveOutOfAdmin` by any mover, or the
+  session's own `release_admin`, or its hours running out: its agent there
+  let go at once, then it carries on in the Sessions container if that takes
+  sessions, else on this computer with its conversation taken from the
+  admin area by the server.
+- **The record:** each placement (who moved it in, when, until) in the data
+  folder's `admin.json`, each move in `admin-audit.jsonl` (append-only);
+  `GET /api/admin-sessions` lists both. No agent starts in the admin
+  container without a current placement, at a move, a restart or a server's
+  start. `visor-admin` and `visor-sessions` are reserved: no job, runner or
+  move from outside names them.
+
 ### The admin area
 
 The admin container shares nothing writable with the Sessions container: a

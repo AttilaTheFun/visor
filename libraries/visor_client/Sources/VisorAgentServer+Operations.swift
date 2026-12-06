@@ -75,6 +75,11 @@ extension VisorAgentServer {
             reply = try await call("POST", base + "/moveToRunner", e)
         case .moveToContainer: reply = try await call("POST", base + "/moveToContainer")
         case .moveBack: reply = try await call("POST", base + "/moveBack")
+        case .moveIntoAdmin(let hours):
+            var body: [String: JSONValue] = ["container": .string("admin")]
+            if let hours { body["hours"] = .number(Double(hours)) }
+            reply = try await adminMove(base + "/moveToContainer", body: JSONValue.object(body).encoded())
+        case .moveOutOfAdmin: reply = try await adminMove(base + "/moveOutOfAdmin", body: "")
         }
         return reply.sessions ?? []
     }

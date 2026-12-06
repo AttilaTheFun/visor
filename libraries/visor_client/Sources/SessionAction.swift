@@ -62,4 +62,10 @@ public enum SessionAction: Equatable, Sendable {
     /// Back on its computer from the container (or a runner), with its
     /// conversation handed back.
     case moveBack
+    /// Into its computer's admin container (docs/containers.md, "Admin
+    /// sessions"), moved back by itself after `hours` when given.
+    case moveIntoAdmin(hours: Int?)
+    /// Out of the admin container: into the Sessions container if it takes
+    /// sessions, else back on its computer.
+    case moveOutOfAdmin
 }

@@ -99,11 +99,11 @@ public final class VisorServer {
     /// The admin container's engine (VisorServer+Container, docs/containers.md,
     /// "The admin container"), beside the Sessions container's: given by a
     /// Mac's background server; none elsewhere. A session is placed in it
-    /// only once its owner approves it (no route moves one in yet).
+    /// only by a move into it (VisorServer+AdminPlacements).
     public var adminContainer: (any SessionsContainer)? {
         didSet {
             containerSettingsChanged()
-            // Its sessions' approvals looked at first (one ended while the
+            // Its sessions' placements looked at first (one ended while the
             // server was down is taken out), then those placed in it, read
             // before it was given, started.
             if adminContainer != nil {
@@ -264,11 +264,9 @@ public final class VisorServer {
     package var handBackReceiveWait: Duration = .seconds(300)
     /// How much a returned conversation may bring: a move's caps.
     package var handBackLimits = HandBackLimits()
-    /// The admin requests and their trail (AdminApprovals), in the data
+    /// The admin placements and their trail (AdminPlacements), in the data
     /// folder beside the settings.
-    @ObservationIgnored package lazy var adminApprovals = AdminApprovals(folder: VisorServer.settingsURL.deletingLastPathComponent())
-    /// How often an approved session that can't be placed yet is tried again.
-    @ObservationIgnored package var adminPlacementRetry: Duration = .seconds(5)
+    @ObservationIgnored package lazy var adminPlacements = AdminPlacements(folder: VisorServer.settingsURL.deletingLastPathComponent())
     /// The runners' own tokens, which agent_protocol's Claim asks
     /// (RunnerTokens): kept with the secrets.
     package let runnerTokens: RunnerTokens
