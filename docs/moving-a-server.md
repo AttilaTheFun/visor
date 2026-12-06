@@ -165,6 +165,12 @@ item, and agent-proxy runs inside the server (no launchd job of its own).
   "running" with "relay-client check passed".
 - [ ] A container session's `gh auth status` and a `git ls-remote` through
   the relay: the bot's identity, from agent-proxy's GitHub App.
+- [ ] Sessions placed where they were: each session that ran in the Sessions
+  container or the admin container is in it again after the first start
+  (their placement moves with the data). The sessions that act as the
+  owner (authoring pull requests in the owner's name) go in the admin
+  container, three or so in a 16 GB one; every other agent in the Sessions
+  container; no native sessions.
 
 ## 6. agent-proxy and its upstreams
 
