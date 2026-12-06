@@ -1,6 +1,6 @@
 // container.json: what a release pins for the Sessions container, in
 // Visor.app's Contents/Resources (written at release by
-// //tools/container_manifest: tools/release_mac.sh,
+// //tools/container_manifest in CI's alpha and release jobs, sealed by
 // tools/ci/mac_app_linux_programs.sh). The image's digest is the release's;
 // the kernel and init filesystem are the build's own (ContainerPins), kept
 // beside it so the file says everything the container boots.

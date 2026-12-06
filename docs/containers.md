@@ -185,9 +185,8 @@ What a release pins, in `Visor.app/Contents/Resources`:
 `//tools/container_manifest` writes it, with this commit's kernel and init
 filesystem pins and the image given (`--image`), or the image CI builds
 Visor's Linux programs in (`--workflow .github/workflows/ci.yml`: the
-linux-programs job's `container:`). tools/release_mac.sh runs it for the
-app that carries the Linux programs (`VISOR_AGENT_IMAGE` names another
-image); tools/ci/mac_app_linux_programs.sh seals a container.json given as
+linux-programs job's `container:`). CI's alpha and release jobs run it for
+the app that carries the Linux programs; tools/ci/mac_app_linux_programs.sh seals a container.json given as
 its third argument into the app beside them. A build without one (a build
 to run here) has no image pinned unless Settings names one.
 
@@ -216,8 +215,7 @@ package (`swift build --product agent-wrapper`, the same static SDK and
 flags, the dependencies' build shared), strips it, checks it's static and
 that it runs (`--help`: 0.5.0 has no `--help` or `--version`, so it answers
 its usage and status 2); tools/ci/linux_programs.sh puts it in the tar,
-and tools/ci/mac_app_linux_programs.sh and tools/release_mac.sh seal it
-into the app. When agent_protocol exports its wrapper's main, it can become
+and tools/ci/mac_app_linux_programs.sh seals it into the app. When agent_protocol exports its wrapper's main, it can become
 a link to visor-server too (the link rule takes either).
 
 A relay-client that doesn't resolve inside the mount would leave the
