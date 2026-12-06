@@ -215,13 +215,13 @@ public protocol AgentServer: AnyObject {
 
     // MARK: Admin sessions (`/api/admin-sessions`)
 
-    /// The admin requests (pending and approved first, then the latest
-    /// ended) and the trail's latest steps; the server's refusal thrown
-    /// (`unsupported` from a server before 0.79).
+    /// The sessions in the admin container, then the latest moved out, and
+    /// the trail's latest steps; the server's refusal thrown (`unsupported`
+    /// from a server before 0.80).
     func adminSessions() async throws -> AdminSessions
-    /// The request `id` revoked (pending or approved), or denied (pending):
-    /// the request after; the server's refusal in its words.
-    func endAdminRequest(_ id: String, deny: Bool, why: String?) async throws -> AdminRequest
+    /// How its admin container stands: nil from a server that has none, or
+    /// doesn't say (before 0.79).
+    func adminContainer() async -> ContainerStatus?
 
     // MARK: The Sessions container (`/api/container`)
 
@@ -341,7 +341,7 @@ public extension AgentServer {
     func importFinish(_ token: String) async throws -> SessionBackup { throw AgentServerError.unsupported }
     func sessionsContainer() async -> ContainerStatus? { nil }
     func adminSessions() async throws -> AdminSessions { throw AgentServerError.unsupported }
-    func endAdminRequest(_ id: String, deny: Bool, why: String?) async throws -> AdminRequest { throw AgentServerError.unsupported }
+    func adminContainer() async -> ContainerStatus? { nil }
     func startSessionInContainer(title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
         throw AgentServerError.unsupported
     }
