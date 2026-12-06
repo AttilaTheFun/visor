@@ -2,8 +2,9 @@
 // end to end: `/fork <prompt>` and `/branch [name]` make sessions of their
 // own from the conversation its wrapper said (this computer's, as the
 // host's agent keeps it). Each carries that conversation on, on a copy of
-// its own (`--fork-session`), as the host path's does; the parent's own
-// conversation goes on untouched.
+// its own (`--fork-session`), made by its own wrapper from its first agent
+// (agent-wrapper 0.16's fork_session): never on the old host path. The
+// parent's own conversation goes on untouched.
 
 import Foundation
 @testable import VisorDriver
@@ -38,6 +39,7 @@ extension EndToEndTests {
         #expect(forkReply != nil, "the fork carried the conversation on: its turn 2\n\(said)")
         let forked = await eventually { server.localConversation(of: fork).flatMap { $0 != conversation ? $0 : nil } }
         #expect(forked != nil, "on a copy of its own, not the parent's \(conversation)")
+        #expect(server.isDialIn(fork) && fork.pendingFork == nil, "its first agent under the wrapper, which made the copy")
 
         // /branch: a session that waits for its first words.
         client.send(.send(session: session, text: "/branch side"))
@@ -45,6 +47,7 @@ extension EndToEndTests {
         #expect(branch.info.title == "side")
         client.send(.subscribe(session: branch.info.id))
         _ = try await turn(branch.info.id, says: "on the branch", turn: 2)
+        #expect(server.isDialIn(branch) && branch.pendingFork == nil, "the branch's first agent under the wrapper too")
 
         // The parent goes on from its own conversation, untouched by both.
         _ = try await turn(session, says: "second", turn: 2)
