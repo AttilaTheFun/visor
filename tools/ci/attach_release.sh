@@ -7,16 +7,27 @@
 # Applications lists (docs/RELEASE_ASSETS.md).
 #
 #   tools/ci/attach_release.sh <tag> <dir>
+#   tools/ci/attach_release.sh --extra <tag> <dir>
+#
+# `--extra`: every file in <dir> attached beside the builds (the e2e
+# container tool, say), none of them a build: no builds.json is needed, and
+# the release's own is never touched.
 #
 # From the job's environment: GH_TOKEN, the job's, with `contents: write`;
 # GITHUB_REPOSITORY. bash, curl and gh (gh_ready.sh, beside this file).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-tag="${1:?usage: tools/ci/attach_release.sh <tag> <dir>}"
-dir="${2:?usage: tools/ci/attach_release.sh <tag> <dir>}"
+extra=""
+if [ "${1:-}" = "--extra" ]; then extra=1; shift; fi
+tag="${1:?usage: tools/ci/attach_release.sh [--extra] <tag> <dir>}"
+dir="${2:?usage: tools/ci/attach_release.sh [--extra] <tag> <dir>}"
 repo="${GITHUB_REPOSITORY:?}"
 : "${GH_TOKEN:?GH_TOKEN, the job token with contents: write}"
-[ -f "$dir/builds.json" ] || { echo "attach_release: $dir has no builds.json" >&2; exit 1; }
+if [ -n "$extra" ]; then
+  [ ! -e "$dir/builds.json" ] || { echo "attach_release: --extra never attaches a builds.json" >&2; exit 1; }
+else
+  [ -f "$dir/builds.json" ] || { echo "attach_release: $dir has no builds.json" >&2; exit 1; }
+fi
 # shellcheck source=tools/ci/gh_ready.sh
 . "$ROOT/tools/ci/gh_ready.sh"
 
@@ -58,4 +69,4 @@ for file in "$dir"/*; do
   case "$(basename "$file")" in builds.json|builds.lines|builds.lines.new) continue ;; esac
   [ -f "$file" ] && attach "$file"
 done
-attach "$dir/builds.json"
+[ -n "$extra" ] || attach "$dir/builds.json"
