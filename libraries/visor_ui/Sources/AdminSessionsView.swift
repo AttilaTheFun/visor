@@ -144,10 +144,6 @@ struct AdminSessionsView: View {
         }
     }
 
-    static func time(_ seconds: Double) -> String {
-        let format = DateFormatter()
-        format.dateStyle = .medium
-        format.timeStyle = .short
-        return format.string(from: Date(timeIntervalSince1970: seconds))
-    }
+    /// When, as the rest of Settings says it: "2 hr ago".
+    static func time(_ seconds: Double) -> String { UsageWords.ago(Date().timeIntervalSince1970 - seconds) }
 }
