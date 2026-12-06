@@ -4,8 +4,8 @@ load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 package(default_visibility = ["//visibility:public"])
 
 # The command-line server (`visor-server` and its commands), given a
-# system: Linux's through SwiftPM (Package.swift), the
-# Mac's here (applications/visor_server_mac).
+# system: Linux's (applications/visor_server_linux, and SwiftPM's
+# Package.swift). The Mac's command-line server was retired in 0.80.
 swift_library(
     name = "visor_server_cli",
     copts = STRICT_SWIFT,
