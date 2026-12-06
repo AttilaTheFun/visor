@@ -9,18 +9,14 @@
 /.github/ @AttilaTheFun
 
 # Publishing, versions and signing.
-/tools/build_packages.sh @AttilaTheFun
 /tools/containers/publish_agent_image.sh @AttilaTheFun
 /tools/deploy_clients.sh @AttilaTheFun
-/tools/deploy_server.sh @AttilaTheFun
 /tools/isomer/ci/publish_proof.py @AttilaTheFun
 /tools/isomer/package_site.sh @AttilaTheFun
 /tools/isomer/snapshots/publish_review.py @AttilaTheFun
 /tools/mint_profile/ @AttilaTheFun
-/tools/release_mac.sh @AttilaTheFun
 /tools/sign_mac_app.sh @AttilaTheFun
 /tools/signing/ @AttilaTheFun
-/tools/store_notary_credentials.sh @AttilaTheFun
 # What versions, signs (in CI's own jobs, with the signers copied from
 # AttilaTheFun/shireworks) and attaches builds to releases (from
 # AttilaTheFun/applications, docs/RELEASE_ASSETS.md), and CI's Bazel

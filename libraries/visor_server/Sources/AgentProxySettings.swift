@@ -204,8 +204,23 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
     /// The native sessions' token, which a call shows in `X-Visor-Proxy`.
     public static let mcpTokenName = "mcp/token"
     /// The relay's token, which each relayed stream's header carries:
-    /// agent-proxy's to make.
+    /// agent-proxy's to make. The Sessions container's; another
+    /// container's lease has its own (`relayTokenName(lease:)`).
     public static let relayTokenName = "relay-token"
+
+    /// The Sessions container's lease (HostRelay names its streams so).
+    public static let sessionsLease = "visor-sessions"
+    /// The admin container's lease (docs: the admin containers' design):
+    /// its streams carry a token of its own, never the sessions' one.
+    public static let adminLease = "visor-admin"
+    /// The leases agent-proxy makes a relay token for.
+    public static let relayLeases = [sessionsLease, adminLease]
+
+    /// The relay token a lease's streams carry: the sessions' one is
+    /// `relay-token`, as it always was; any other is `relay-token/<lease>`.
+    public static func relayTokenName(lease: String) -> String {
+        lease == sessionsLease ? relayTokenName : relayTokenName + "/" + lease
+    }
 
     /// Where `name` is kept with the server's secrets.
     public static func secretKey(_ name: String) -> String { secretPrefix + name }

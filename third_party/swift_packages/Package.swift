@@ -16,16 +16,19 @@ let package = Package(
         // its release's tag: its own dependencies are by revision and branch,
         // so SwiftPM won't take it by version (tools/released_pins.sh allows
         // this one).
-        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.58.1"),
+        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.65.1"),
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
-            // 0.55.0: AgentView's catchUp, so history caught up on goes to
-            // the thread's end in one jump (agent_ui#108), on 0.54.0's
+            // 0.56.0: the transcript's column centred in the pane, with the
+            // composer's width and centre, on a Mac whose scrollers take room
+            // (agent_ui#109); 0.55.0's AgentView catchUp, so history caught
+            // up on goes to the thread's end in one jump (agent_ui#108), on
+            // 0.54.0's
             // MarkdownPreview for the sidebar's previews (agent_ui#102,
             // visor#560), the composer's suggestions in a 320 pt window
             // (agent_ui#106) and the composer centred in its pane on a Mac
             // (agent_ui#107).
-            exact: "0.55.0"
+            exact: "0.56.0"
         ),
         // agent_protocol: its services' Swift (VisorDriver, the native
         // runner) and agent-wrapper (the Mac app's Helpers), by release.
@@ -51,9 +54,11 @@ let package = Package(
         // agent_protocol#30).
         // 0.15.0: a driver at a socket file (unix:///path, agent_protocol#31)
         // and the wrapper's version (WrapperHello.version, #32).
+        // 0.16.0: forks and branches made by the wrapper
+        // (AgentSpec.fork_session, fork_at; agent_protocol#33).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.15.0"
+            exact: "0.16.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),

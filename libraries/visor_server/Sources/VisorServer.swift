@@ -79,7 +79,8 @@ public final class VisorServer {
                 fillMCPSwitches()
                 broadcastSessions()
             }
-            if settings.container != oldValue.container || settings.agentProxy != oldValue.agentProxy { containerSettingsChanged() }
+            if settings.container != oldValue.container || settings.adminContainer != oldValue.adminContainer
+                || settings.agentProxy != oldValue.agentProxy { containerSettingsChanged() }
         }
     }
     /// The Sessions container's engine (VisorServer+Container), given by a
@@ -93,6 +94,22 @@ public final class VisorServer {
             if sessionsContainer != nil { resumeContainerSessions() }
             // Their files, on its Sessions volume, to page back in.
             for record in sessions where isInContainer(record) { indexForPaging(record) }
+        }
+    }
+    /// The admin container's engine (VisorServer+Container, docs/containers.md,
+    /// "The admin container"), beside the Sessions container's: given by a
+    /// Mac's background server; none elsewhere. A session is placed in it
+    /// only once its owner approves it (no route moves one in yet).
+    public var adminContainer: (any SessionsContainer)? {
+        didSet {
+            containerSettingsChanged()
+            // Its sessions' approvals looked at first (one ended while the
+            // server was down is taken out), then those placed in it, read
+            // before it was given, started.
+            if adminContainer != nil {
+                takeUpAdmin()
+                resumeContainerSessions()
+            }
         }
     }
     /// What each client connected here last said it is connected to, by
@@ -247,6 +264,11 @@ public final class VisorServer {
     package var handBackReceiveWait: Duration = .seconds(300)
     /// How much a returned conversation may bring: a move's caps.
     package var handBackLimits = HandBackLimits()
+    /// The admin requests and their trail (AdminApprovals), in the data
+    /// folder beside the settings.
+    @ObservationIgnored package lazy var adminApprovals = AdminApprovals(folder: VisorServer.settingsURL.deletingLastPathComponent())
+    /// How often an approved session that can't be placed yet is tried again.
+    @ObservationIgnored package var adminPlacementRetry: Duration = .seconds(5)
     /// The runners' own tokens, which agent_protocol's Claim asks
     /// (RunnerTokens): kept with the secrets.
     package let runnerTokens: RunnerTokens
@@ -300,21 +322,6 @@ public final class VisorServer {
     /// The runners' agents' random tokens #438 kept before they were JWTs
     /// (never deployed): nothing reads them.
     static let retiredRunnerAgentTokensKey = "runnerAgentTokens"
-
-    /// A server apart from the user's own: its own port, a folder of its
-    /// own for what it keeps, the password given and held in memory, and
-    /// reached from this computer only. For trying a build against real
-    /// agents without touching the installed server's sessions or its
-    /// keychain (tools/staging_server).
-    public static func staging(port: UInt16, root: URL, password: String) -> VisorServer {
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        storeRoot = root
-        secrets = MemorySecrets()
-        ServerCache.shared = .inMemory()
-        let server = VisorServer(port: port)
-        server.password = password
-        return server
-    }
 
     /// The connection code a client takes to add this computer in one
     /// step: its name, its address, the password. Nil until there is an

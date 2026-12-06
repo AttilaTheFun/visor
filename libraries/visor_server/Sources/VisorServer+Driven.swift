@@ -80,7 +80,7 @@ extension VisorServer {
                 }
                 continue
             }
-            if record.move == nil, let kept = jobs?.kept(session: record.info.id) {
+            if record.move == nil, let kept = jobs?.kept(session: record.info.id), !PlacedContainer.isReserved(kept.runsOn) {
                 record.move = kept
                 Self.log("driven session \(record.info.title) (\(record.info.id)): its move taken from the dispatcher's jobs (agent \(kept.agent))")
             }
@@ -96,8 +96,11 @@ extension VisorServer {
         }
         jobs?.adopt(moves, expected: expected)
         if !moves.isEmpty || sessions.contains(where: \.driven) { saveArchiveNow() }
-        // The engine given already (a test's, or a server that had it first).
-        if sessionsContainer != nil { resumeContainerSessions() }
+        // The admin requests as they stand (an approval ended meanwhile
+        // expired), then an engine given already (a test's, or a server
+        // that had it first).
+        takeUpAdmin()
+        if sessionsContainer != nil || adminContainer != nil { resumeContainerSessions() }
     }
 
     /// A job for a runner, from a client (an envelope as for a session: its
@@ -125,6 +128,7 @@ extension VisorServer {
     /// resumes; the session keeps its id. Refused for a session that is
     /// mid-turn, has no conversation, or has work not yet pushed.
     package func moveToRunner(_ id: String, runsOn: String) async -> Result<Void, AgentJobRefusal> {
+        guard !PlacedContainer.isReserved(runsOn) else { return .failure(AgentJobRefusal(PlacedContainer.reservedRefusal(runsOn))) }
         guard let jobs, let drivenProcess else { return .failure(AgentJobRefusal("No runners take jobs here.")) }
         guard let record = session(id) else { return .failure(AgentJobRefusal("No such session.")) }
         // Its agent under agent-wrapper here goes first: it moves from the
@@ -207,9 +211,10 @@ extension VisorServer {
         // In the Sessions container, its wrapper is always Visor's own
         // (protocol 2): one not running is started to hand the session
         // back, as its turns there are in the container's Claude folder.
-        let inContainer = isInContainer(record)
-        if handBack, inContainer, !containerRunner.runningSessions.contains(record.info.id), sessionsContainer != nil {
-            resumeInContainer(record, why: "starting, to hand it back, the agent in the Sessions container of")
+        let placed = container(of: record)
+        let inContainer = placed != nil
+        if handBack, let placed, !containerRunner.runningSessions.contains(record.info.id), engine(for: placed) != nil {
+            resumeInContainer(record, why: "starting, to hand it back, the agent in \(placed.named) of")
         }
         if handBack, let process = record.process as? HandingBackProcess, process.takesHandBack || inContainer,
            !(record.move?.agent ?? "").isEmpty {

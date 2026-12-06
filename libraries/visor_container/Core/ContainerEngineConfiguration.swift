@@ -19,6 +19,9 @@ public struct ContainerEngineConfiguration: Equatable, Sendable {
     public var claudeMCP: ContainerClaudeMCP?
     /// Its Claude's CLAUDE.md, made at a boot when there's none; nil: never.
     public var claudeInstructions: ContainerClaudeInstructions?
+    /// Claude Code's managed settings and CLAUDE.md, written afresh at each
+    /// boot and shared read-only (the admin container's); nil: none.
+    public var managedClaude: ContainerManagedClaude?
 
     public init(enabled: Bool, cpus: Int, memoryGiB: Int, idleMinutes: Int, image: ImageDigest?, relayPort: Int?, checkouts: String? = nil,
                 claudeMCP: ContainerClaudeMCP? = nil, claudeInstructions: ContainerClaudeInstructions? = nil) {

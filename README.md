@@ -23,20 +23,9 @@ server as a command for Linux.)
 - **applications/visor_disk_utility** — Visor Disk Utility: creates the
   Sessions, Sources and Visor volumes (case-sensitive APFS) and checks
   they're as they should be, and writes volumes.json for Visor.
-- **applications/visor_menubar** — the older host, Visor Server
-  (`com.LoganShire.VisorServer.macOS`), whose sources Visor.app shares.
-  A menu bar app (`LSUIElement`)
-  running `VisorServer`: one listener (port 7433) for the WebSocket at `/`
-  and the REST side under `/api`, on loopback alone or on every interface
-  when opened to the network, plain or over TLS with a PKCS#12 identity.
-  A password (required — Settings opens on first launch until one is
-  set) is what every client signs in with. The menu shows the address
-  clients take, the password, a copy of the connection code leading with
-  each kind of path (HTTP, HTTPS, SSH), the connected clients and the
-  sessions; Settings shows the connection code as a QR code, and takes
-  the network setting, the address a front of your own
-  gives, and the TLS identity. The server knows nothing of what reaches
-  it: a LAN, a VPN, a reverse proxy and a tunnel are all the same to it.
+- **Visor Server** (`applications/visor_menubar`), the older menu bar
+  host, was retired in 0.80; Visor.app runs the server, with the same
+  listener, password and connection codes.
 - **applications/visor_ios** — Visor on the iPhone and iPad, on host
   sources Visor.app on the Mac shares: an inset grouped sidebar with a section per
   computer (its connection state in the header, its sessions, its

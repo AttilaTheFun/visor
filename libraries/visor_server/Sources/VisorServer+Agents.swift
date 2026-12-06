@@ -309,7 +309,7 @@ extension VisorServer {
     /// same picture is one copy). Its row's picture is the copy, which this
     /// computer reads at the same path. A path not copied stays as it was.
     func readable(_ paths: [String], by record: SessionRecord) -> [String] {
-        guard isInContainer(record), let sessions = sessionsContainer?.sharedFolders.first else { return paths }
+        guard let placed = container(of: record), let sessions = engine(for: placed)?.sharedFolders.first else { return paths }
         let shared = URL(fileURLWithPath: sessions, isDirectory: true).appendingPathComponent(".visor/images", isDirectory: true)
         return paths.map { path in
             // Already where it can see it.

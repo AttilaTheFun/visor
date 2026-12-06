@@ -86,7 +86,7 @@ enum MacServer {
     }
 
     /// The server listening, with what runs beside it in its process: the
-    /// Sessions container's engine (docs/containers.md: its VM in this
+    /// Sessions container's engine and the admin container's (docs/containers.md: its VM in this
     /// process, so a crash or an update of the server takes it down, and
     /// the next start brings its placed sessions back) and agent-proxy,
     /// folded in (MacAgentProxy.foldIn: the separate launchd job removed).
@@ -100,9 +100,13 @@ enum MacServer {
         server.start()
         let container = MacSessionsContainer(settings: server.settings, placed: { await server.placedInContainer })
         server.sessionsContainer = container
+        // The admin container beside it: its own VM, for approved sessions.
+        let admin = MacSessionsContainer(settings: server.settings, admin: true, placed: { await server.placedInAdminContainer })
+        server.adminContainer = admin
         Task {
             await MacAgentProxy.foldIn(server)
             await container.engine.serverStarted()
+            await admin.engine.serverStarted()
         }
     }
 

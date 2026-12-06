@@ -4,8 +4,9 @@
 // socket's host end. Each connection the guest opens on it is one here: a
 // TCP stream is opened to agent-proxy's relay listener on loopback
 // (`relayPort`, in this same server), started with the PROXY v2 header
-// naming the container (TLV 0xE1, `visor-sessions`) and proving the relay
-// (TLV 0xE2, the relay's token, re-read as its reader says: each minute
+// naming the container (TLV 0xE1, `visor-sessions`, or `visor-admin` for
+// the admin container) and proving the relay (TLV 0xE2, that container's
+// relay token, re-read as its reader says: each minute
 // from the server's secrets), and then the bytes are carried both ways
 // until both ends have ended. relay-client in the guest sends the guest's
 // traffic here; agent-proxy reads the header, then the guest's request (a
@@ -22,7 +23,8 @@ import Synchronization
 import VisorAgentProxy
 
 public final class HostRelay: Sendable {
-    /// The lease id the header names the container by (TLV 0xE1).
+    /// The lease id the header names the Sessions container by (TLV 0xE1);
+    /// another container's is its name, given.
     public static let lease = "visor-sessions"
     /// Where the guest finds it.
     public static let guestPath = "/run/agent-proxy/relay.sock"
@@ -37,8 +39,10 @@ public final class HostRelay: Sendable {
 
     /// `token` is the relay's token as it is now (nil or empty: none, and
     /// every connection is closed).
+    /// `lease` names the container in each header: which VM a stream came
+    /// from is which socket it arrived on, never the guest's say.
     public init(socketPath: String, host: String = "127.0.0.1", port: Int, maxConnections: Int = HostRelay.defaultMaxConnections,
-                token: @escaping @Sendable () -> String?, log: @escaping @Sendable (String) -> Void = { _ in }) {
+                lease: String = HostRelay.lease, token: @escaping @Sendable () -> String?, log: @escaping @Sendable (String) -> Void = { _ in }) {
         let first = Mutex(true)
         bridge = UnixBridge(name: "relay", target: "agent-proxy", socketPath: socketPath, host: host, port: port, maxConnections: maxConnections,
                             opening: {
@@ -47,13 +51,13 @@ public final class HostRelay: Sendable {
                                     log("relay: its first stream framed " + (given.isEmpty ? "with no relay token (none set): refused"
                                                                                             : "with the relay's token (\(given.count) characters)"))
                                 }
-                                guard !given.isEmpty else { return .refused("no relay token (agent-proxy/relay-token)") }
-                                return .header(HostRelay.header(token: given))
+                                guard !given.isEmpty else { return .refused("no relay token for \(lease)") }
+                                return .header(HostRelay.header(lease: lease, token: given))
                             }, log: log)
     }
 
     /// The header each relayed stream starts with.
-    public static func header(token: String) -> [UInt8] {
+    public static func header(lease: String = HostRelay.lease, token: String) -> [UInt8] {
         ProxyProtocolHeader.relayed(lease: lease, relayToken: token).encoded()
     }
 

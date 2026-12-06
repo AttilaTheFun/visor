@@ -32,8 +32,11 @@ import VisorProtocol
 public actor ContainerEngine {
     public nonisolated let context: Context
 
-    /// Its name in the guest (the hostname) and to Containerization.
+    /// The Sessions container's name in the guest (the hostname), to
+    /// Containerization and in its relay's header; the admin container's
+    /// is `adminName`. An engine's own is its context's.
     public static let name = "visor-sessions"
+    public static let adminName = "visor-admin"
     /// Where Visor's Linux programs are in the guest.
     public static let toolsInGuest = "/opt/visor/bin"
     /// relay-client in the guest.

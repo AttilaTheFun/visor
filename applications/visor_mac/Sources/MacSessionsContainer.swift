@@ -16,6 +16,12 @@
 // The sessions placed in it (the server's
 // container runner) have their agent-wrappers started in it, and keep it
 // from its idle stop.
+// The admin container is another of these (`admin`): its own name
+// (`visor-admin`, the lease its relay's header names), its own folder
+// (Containers/admin), relay and driver sockets and relay token
+// (agent-proxy/relay-token/visor-admin), and its own settings
+// (ServerSettings.adminContainer, its image and checkouts the Sessions
+// container's unless it names its own); the same relay port and driver.
 
 import DiskVolumes
 import Foundation
@@ -29,13 +35,16 @@ import VisorServer
 
 final class MacSessionsContainer: SessionsContainer {
     let engine: ContainerEngine
+    /// The admin container's, rather than the Sessions container's.
+    let admin: Bool
     /// The server's settings as last told.
     private let settings: KeptSettings
 
     /// `placed`: how many sessions are placed in it now, whose agents
     /// should run (the server's).
     @MainActor
-    init(settings: ServerSettings, placed: @escaping @Sendable () async -> Int) {
+    init(settings: ServerSettings, admin: Bool = false, placed: @escaping @Sendable () async -> Int) {
+        self.admin = admin
         let kept = KeptSettings(settings)
         self.settings = kept
         let data = MacPlaces.data
@@ -44,22 +53,31 @@ final class MacSessionsContainer: SessionsContainer {
         // In the app group's container instead, when the sockets go there.
         let group = MacPlaces.groupPlaces
         let volumes = DiskVolumes.locate(dataDirectory: status)
-        let sessionsFolder = volumes.sessions.path
+        // The admin container's own volume in place of Sessions: it shares
+        // nothing writable with the Sessions container.
+        let sessionsFolder = admin ? volumes.admin.path : volumes.sessions.path
         let images = ContainerizationBackend()
-        let token = KeptSecret(AgentProxySettings.relayTokenName, in: ServerPlatform.current.secrets)
+        let name = admin ? ContainerEngine.adminName : ContainerEngine.name
+        let token = KeptSecret(AgentProxySettings.relayTokenName(lease: name), in: ServerPlatform.current.secrets)
         let resources = Bundle.main.resourceURL
         let linux = resources?.appendingPathComponent("Linux", isDirectory: true)
         let manifest = ContainerManifest.inResources(resources)
         let proxyPlaces = MacAgentProxy.places
+        let folder = admin ? ContainerLayout.admin : ContainerLayout.sessions
+        let relaySocket = admin ? group?.adminRelaySocket : group?.relaySocket
+        let driverSocket = admin ? group?.adminDriverSocket : group?.driverSocket
+        let relayName = admin ? VisorPlaces.adminRelaySocketName : VisorPlaces.relaySocketName
+        let driverName = admin ? VisorPlaces.adminDriverSocketName : VisorPlaces.driverSocketName
         engine = ContainerEngine(context: ContainerEngine.Context(
+            name: name,
             host: .current,
-            locate: { try ContainerLayout.locate(DiskVolumes.locate(dataDirectory: status)) },
+            locate: { try ContainerLayout.locate(DiskVolumes.locate(dataDirectory: status), container: folder) },
             linuxPrograms: linux.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil },
             version: VisorMacApp.bundleVersion,
-            sessions: volumes.sessions.path,
-            relaySocket: group?.relaySocket.map { URL(fileURLWithPath: $0) } ?? run.appendingPathComponent("relay.sock"),
+            sessions: sessionsFolder,
+            relaySocket: relaySocket.map { URL(fileURLWithPath: $0) } ?? run.appendingPathComponent(relayName),
             relayToken: { token.value },
-            driverSocket: group?.driverSocket.map { URL(fileURLWithPath: $0) } ?? run.appendingPathComponent("driver.sock"),
+            driverSocket: driverSocket.map { URL(fileURLWithPath: $0) } ?? run.appendingPathComponent(driverName),
             driverPort: MacServer.agentProtocolPort,
             authorities: {
                 [kept.current.agentProxy?.caCertificate ?? proxyPlaces.caCertificate, proxyPlaces.anthropicCertificate]
@@ -68,8 +86,8 @@ final class MacSessionsContainer: SessionsContainer {
             assets: images,
             backend: ContainerizationMachines(images: images),
             configuration: {
-                Self.configuration(kept.current, manifest: manifest, sources: DiskVolumes.locate(dataDirectory: status).sources.readyPath,
-                                   sessions: sessionsFolder)
+                Self.configuration(kept.current, admin: admin, manifest: manifest,
+                                   sources: DiskVolumes.locate(dataDirectory: status).sources.readyPath, sessions: sessionsFolder)
             },
             placedSessions: placed,
             log: { ServerPlatform.current.log($0) }))
@@ -80,12 +98,29 @@ final class MacSessionsContainer: SessionsContainer {
     /// (`sources`), shared at the same path; and agent-proxy's MCP
     /// pass-through's servers for the Claude folder on Sessions (`sessions`),
     /// and its CLAUDE.md, importing the checkouts' AGENTS.md.
-    static func configuration(_ settings: ServerSettings, manifest: ContainerManifest?, sources: String?,
+    static func configuration(_ settings: ServerSettings, admin: Bool = false, manifest: ContainerManifest?, sources: String?,
                               sessions: String) -> ContainerEngineConfiguration {
-        let container = settings.container ?? ContainerSettings()
-        let checkouts = container.checkouts ?? sources
+        let container = admin ? Self.adminSettings(settings) : settings.container ?? ContainerSettings()
         let claudeFolder = VisorServer.containerClaudeFolder(sessions: sessions)
         let info = ProcessInfo.processInfo
+        if admin {
+            // Its Admin volume alone (`sessions`): no checkouts' folder, no
+            // Sources; its Claude steered by Visor alone, its MCP servers
+            // Visor's alone.
+            var configuration = ContainerEngineConfiguration(
+                enabled: container.enabled,
+                cpus: container.resolvedCPUs(cores: info.activeProcessorCount),
+                memoryGiB: container.resolvedMemoryGiB(availableBytes: HostMemory.availableBytes, physicalBytes: HostMemory.physicalBytes),
+                idleMinutes: container.idleMinutes,
+                image: ContainerAssets.image(manifest: manifest, override: container.imageDigest),
+                relayPort: settings.agentProxy?.relayPort,
+                checkouts: nil,
+                claudeMCP: ContainerClaudeMCP(folder: claudeFolder, servers: VisorServer.containerMCPServers(settings.agentProxy), strict: true))
+            configuration.managedClaude = ContainerManagedClaude(instructions: VisorServer.adminClaudeInstructions(admin: sessions),
+                                                                 userFolder: claudeFolder)
+            return configuration
+        }
+        let checkouts = container.checkouts ?? sources
         return ContainerEngineConfiguration(
             enabled: container.enabled,
             cpus: container.resolvedCPUs(cores: info.activeProcessorCount),
@@ -96,6 +131,16 @@ final class MacSessionsContainer: SessionsContainer {
             checkouts: checkouts,
             claudeMCP: ContainerClaudeMCP(folder: claudeFolder, servers: VisorServer.containerMCPServers(settings.agentProxy)),
             claudeInstructions: ContainerClaudeInstructions(folder: claudeFolder, checkouts: checkouts))
+    }
+
+    /// The admin container's settings: its own, its image digest the
+    /// Sessions container's where it names none (never a checkouts'
+    /// folder: it shares only the Admin volume).
+    static func adminSettings(_ settings: ServerSettings) -> ContainerSettings {
+        var admin = settings.adminContainer ?? ContainerSettings()
+        admin.imageDigest = admin.imageDigest ?? settings.container?.imageDigest
+        admin.checkouts = nil
+        return admin
     }
 
     func status() async -> ContainerStatus { await engine.status() }
@@ -116,8 +161,9 @@ final class MacSessionsContainer: SessionsContainer {
     func settingsChanged(_ settings: ServerSettings) {
         let before = self.settings.replace(with: settings)
         // A relay port given (the container turned on): agent-proxy, in
-        // this process, listens on it.
-        if before.agentProxy != settings.agentProxy { MacAgentProxy.refold(settings.agentProxy) }
+        // this process, listens on it. The Sessions container's tells it,
+        // for both.
+        if !admin, before.agentProxy != settings.agentProxy { MacAgentProxy.refold(settings.agentProxy) }
         let engine = engine
         Task { await engine.configurationChanged() }
     }

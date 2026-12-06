@@ -11,20 +11,22 @@ import VisorProtocol
 import VisorServices
 
 extension VisorAgentServer {
-    /// How it stands.
-    public func containerStatus() async throws -> ContainerStatus {
-        try Self.containerStatus(from: try await callText("GET", "/container", body: ""))
+    /// How it stands (`admin`: the admin container, `/api/container/admin`).
+    public func containerStatus(admin: Bool = false) async throws -> ContainerStatus {
+        try Self.containerStatus(from: try await callText("GET", Self.containerPath(admin: admin), body: ""))
     }
 
     /// Started (with no egress, its check run again): how it stands after.
-    public func startContainer() async throws -> ContainerStatus {
-        try Self.containerStatus(from: try await callText("POST", "/container/start", body: ""))
+    public func startContainer(admin: Bool = false) async throws -> ContainerStatus {
+        try Self.containerStatus(from: try await callText("POST", Self.containerPath(admin: admin) + "/start", body: ""))
     }
 
     /// Stopped: how it stands after.
-    public func stopContainer() async throws -> ContainerStatus {
-        try Self.containerStatus(from: try await callText("POST", "/container/stop", body: ""))
+    public func stopContainer(admin: Bool = false) async throws -> ContainerStatus {
+        try Self.containerStatus(from: try await callText("POST", Self.containerPath(admin: admin) + "/stop", body: ""))
     }
+
+    static func containerPath(admin: Bool) -> String { admin ? "/container/admin" : "/container" }
 
     /// How it stands, or nil from a server that doesn't say (before 0.64,
     /// or not reached).

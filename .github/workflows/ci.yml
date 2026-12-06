@@ -70,10 +70,14 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: "verify: the tests and the proof. prerelease: Alphas and a draft pre-release. release: verify, then Alphas and a draft release. agent-image: Visor's toolchain image, built and pushed. populate: the Apple apps built into the caches (populate-apple), as the nightly run does. container-apple: the Apple apps built on this branch, as a pull request's check once did."
+        description: "verify: the tests and the proof. prerelease: Alphas and a draft pre-release. release: verify, then Alphas and a draft release. agent-image: Visor's toolchain image, built and pushed. populate: the Apple apps built into the caches (populate-apple), as the nightly run does. container-apple: the Apple apps built on this branch, as a pull request's check once did. e2e-container-tool: the e2e container tool built from this branch and attached to the published release `tag`."
         type: choice
-        options: [verify, prerelease, release, agent-image, populate, container-apple]
+        options: [verify, prerelease, release, agent-image, populate, container-apple, e2e-container-tool]
         default: verify
+      tag:
+        description: "e2e-container-tool: the published release (v0.79.1, say) its build is attached to."
+        type: string
+        default: ""
   # Logan's Release in Reviews publishes the draft, which makes its v* tag.
   release:
     types: [published]
@@ -1291,3 +1295,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFIED: ${{ needs.release.outputs.verified }}
+
+  # The e2e container tool (//tools/e2e/container), built for a Mac and
+  # attached to a published release, so the admin area's checks (--admin)
+  # run as a prebuilt binary on a bare-metal Mac: never compiled there. On
+  # every release (from its tag), and by hand from main for a release made
+  # before the tool's --admin mode (run: e2e-container-tool, tag: v…). On
+  # GitHub's standard hosted Mac, as every Apple job here (free for a public
+  # repository), never a larger runner.
+  e2e-container-tool:
+    if: >-
+      (github.event_name == 'release' && !github.event.release.prerelease && startsWith(github.ref, 'refs/tags/v'))
+      || (github.event_name == 'workflow_dispatch' && inputs.run == 'e2e-container-tool' && startsWith(inputs.tag, 'v'))
+    runs-on: xcode-27
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      VISOR_GIT_AUTH: "1"
+      TAG: ${{ github.event_name == 'release' && github.ref_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/bazel_cache
+        with:
+          group: apple
+      - name: Build
+        run: bazel build --config=apple_cross_mac --compilation_mode=opt //tools/e2e/container
+      - name: Packed
+        run: |
+          name="visor-e2e-container-${TAG#v}-macos-arm64"
+          mkdir -p "$RUNNER_TEMP/e2e/$name"
+          # (no bazel-out link in the checkout: the file by the execution root's path)
+          root="$(bazel info --config=apple_cross_mac --compilation_mode=opt execution_root 2>/dev/null)"
+          cp "$root/$(bazel cquery --config=apple_cross_mac --compilation_mode=opt --output=files //tools/e2e/container 2>/dev/null)" "$RUNNER_TEMP/e2e/$name/container"
+          (cd "$RUNNER_TEMP/e2e" && zip -qr "$name.zip" "$name" && rm -rf "$name" && shasum -a 256 "$name.zip" > "$name.zip.sha256")
+      - name: Attached to the release
+        run: tools/ci/attach_release.sh --extra "$TAG" "$RUNNER_TEMP/e2e"
+        env:
+          GH_TOKEN: ${{ github.token }}

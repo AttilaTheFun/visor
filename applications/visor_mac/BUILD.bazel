@@ -68,7 +68,7 @@ shared_sign_in_infoplist(name = "shared_sign_in_plist")
 # window is Visor's client, with the Mac's Visor server in its own process
 # (0.72.1: Sources/LocalServer.swift), started at login and again after a
 # crash by the app's own launchd agent (Sources/MacAppInstance.swift). It
-# took over from Visor Server (applications/visor_menubar) and the Mac's own
+# took over from Visor Server (the menu bar app, retired in 0.80) and the Mac's own
 # client app in 0.46, and keeps what it has in places of its own
 # (Sources/MacPlaces.swift). The same executable is the server agent with
 # `--server` (Sources/MacServerAgent.swift: the server headless, until
@@ -81,7 +81,6 @@ swift_library(
     copts = STRICT_SWIFT,
     srcs = glob(["Sources/*.swift"]) + [
         "//applications/visor_ios:host_srcs",
-        "//applications/visor_menubar:shared_srcs",
     ],
     module_name = "VisorMac",
     deps = [

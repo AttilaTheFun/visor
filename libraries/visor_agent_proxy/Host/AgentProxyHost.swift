@@ -183,11 +183,18 @@ public enum AgentProxyHost {
         // minute, so one asked before the token was made would refuse every
         // relayed stream for that minute (a container booted within it had
         // no egress).
-        if case .absent = secrets.lookup(AgentProxySettings.secretKey(AgentProxySettings.relayTokenName)) {
-            secrets.set(AgentProxySettings.secretKey(AgentProxySettings.relayTokenName), SecretToken.mint())
-            log("the relay's token made (agent-proxy/relay-token)")
+        // One for each container's lease (the Sessions container's and the
+        // admin container's), so a stream proves which it is: a lease's
+        // token admits that lease alone (RelayListener).
+        var relayTokens: [String: KeptSecret] = [:]
+        for lease in AgentProxySettings.relayLeases {
+            let name = AgentProxySettings.relayTokenName(lease: lease)
+            if case .absent = secrets.lookup(AgentProxySettings.secretKey(name)) {
+                secrets.set(AgentProxySettings.secretKey(name), SecretToken.mint())
+                log("the relay's token for container:\(lease) made (agent-proxy/\(name))")
+            }
+            relayTokens[lease] = KeptSecret(name, in: secrets)
         }
-        let relayToken = KeptSecret(AgentProxySettings.relayTokenName, in: secrets)
         let egressPath = settings.egressLog ?? places.egressLog
         try? FileManager.default.createDirectory(atPath: (egressPath as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
         let egress = EgressLog(file: URL(fileURLWithPath: egressPath))
@@ -245,7 +252,8 @@ public enum AgentProxyHost {
         // The pass-through's own, as it was started (a port changed takes a restart, as the pass-through's does).
         let own = passThroughDialIn(settings).map { [$0] } ?? []
         let settingsFile = places.settingsFile
-        guard let relay = RelayListener(port: port, relayToken: { relayToken.value }, proxy: proxy, dns: resolver,
+        let leaseTokens = relayTokens
+        guard let relay = RelayListener(port: port, relayTokens: { leaseTokens[$0]?.value }, proxy: proxy, dns: resolver,
                                         dialIns: { ((try? configured(at: settingsFile)).flatMap { $0 }.map { Self.dialIns($0, log: nil) } ?? initial) + own },
                                         maxConnections: maxConnections, maxConnectionsPerLease: maxConnectionsPerLease, log: log) else {
             log("loopback port \(port) can't be had for the relay listener (another listener on it?)")

@@ -59,27 +59,27 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     public static func maximumMemoryGiB(physicalBytes: UInt64) -> Int { Int(physicalBytes >> 30) - 4 }
 
     /// Why `cpus` can't be set on a Mac of `cores`; nil when it can.
-    public static func refusal(cpus: Int, cores: Int) -> String? {
-        if cpus < minimumCPUs { return "The Sessions container needs at least \(minimumCPUs) CPU." }
+    public static func refusal(cpus: Int, cores: Int, named: String = "The Sessions container") -> String? {
+        if cpus < minimumCPUs { return "\(named) needs at least \(minimumCPUs) CPU." }
         let most = maximumCPUs(cores: cores)
-        if cpus > most { return "The Sessions container can have at most \(most) CPUs, this computer's cores." }
+        if cpus > most { return "\(named) can have at most \(most) CPUs, this computer's cores." }
         return nil
     }
 
     /// Why `memoryGiB` can't be set on a Mac of `physicalBytes`; nil when it can.
-    public static func refusal(memoryGiB: Int, physicalBytes: UInt64) -> String? {
-        if memoryGiB < minimumMemoryGiB { return "The Sessions container needs at least \(minimumMemoryGiB) GiB of memory." }
+    public static func refusal(memoryGiB: Int, physicalBytes: UInt64, named: String = "The Sessions container") -> String? {
+        if memoryGiB < minimumMemoryGiB { return "\(named) needs at least \(minimumMemoryGiB) GiB of memory." }
         let most = maximumMemoryGiB(physicalBytes: physicalBytes)
         if memoryGiB > most {
-            return "The Sessions container can have at most \(max(most, 0)) GiB of memory, this computer's \(physicalBytes >> 30) GiB less 4."
+            return "\(named) can have at most \(max(most, 0)) GiB of memory, this computer's \(physicalBytes >> 30) GiB less 4."
         }
         return nil
     }
 
     /// Why `idleMinutes` can't be set; nil when it can.
-    public static func refusal(idleMinutes: Int) -> String? {
+    public static func refusal(idleMinutes: Int, named: String = "The Sessions container") -> String? {
         guard !idleMinutesRange.contains(idleMinutes) else { return nil }
-        return "The Sessions container's idle minutes are \(idleMinutesRange.lowerBound) to \(idleMinutesRange.upperBound)."
+        return "\(named)'s idle minutes are \(idleMinutesRange.lowerBound) to \(idleMinutesRange.upperBound)."
     }
 
     /// The default memory: half of what's free (and reclaimable) now, so

@@ -45,7 +45,6 @@ if [ $# -eq 0 ]; then
         set -- --macos_cpus=arm64 --ios_multi_cpus=sim_arm64 \
             //applications/visor_ios \
             //applications/visor_mac \
-            //applications/visor_menubar \
             //applications/visor_disk_utility \
             //tests/visor_server_tests \
             //tests/visor_client_tests \
@@ -97,7 +96,7 @@ fi
 echo "::group::The Mac: libraries, staging server, command-line server"
 mac=0
 bazel build --keep_going --platforms=@apple_support//platforms:macos_arm64 \
-    //libraries/... //tools/staging_server //applications/visor_server_mac:visor-server || mac=$?
+    //libraries/... || mac=$?
 echo "::endgroup::"
 [ $apps -ne 0 ] && exit $apps
 exit $mac

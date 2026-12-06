@@ -185,9 +185,8 @@ What a release pins, in `Visor.app/Contents/Resources`:
 `//tools/container_manifest` writes it, with this commit's kernel and init
 filesystem pins and the image given (`--image`), or the image CI builds
 Visor's Linux programs in (`--workflow .github/workflows/ci.yml`: the
-linux-programs job's `container:`). tools/release_mac.sh runs it for the
-app that carries the Linux programs (`VISOR_AGENT_IMAGE` names another
-image); tools/ci/mac_app_linux_programs.sh seals a container.json given as
+linux-programs job's `container:`). CI's alpha and release jobs run it for
+the app that carries the Linux programs; tools/ci/mac_app_linux_programs.sh seals a container.json given as
 its third argument into the app beside them. A build without one (a build
 to run here) has no image pinned unless Settings names one.
 
@@ -216,8 +215,7 @@ package (`swift build --product agent-wrapper`, the same static SDK and
 flags, the dependencies' build shared), strips it, checks it's static and
 that it runs (`--help`: 0.5.0 has no `--help` or `--version`, so it answers
 its usage and status 2); tools/ci/linux_programs.sh puts it in the tar,
-and tools/ci/mac_app_linux_programs.sh and tools/release_mac.sh seal it
-into the app. When agent_protocol exports its wrapper's main, it can become
+and tools/ci/mac_app_linux_programs.sh seals it into the app. When agent_protocol exports its wrapper's main, it can become
 a link to visor-server too (the link rule takes either).
 
 A relay-client that doesn't resolve inside the mount would leave the
@@ -818,6 +816,69 @@ The token is the session's alone, for an hour, and only for the driver
 release with #17, pinned in Package.swift and
 third_party/swift_packages): 0.5's ignores `AGENT_TOKEN_FD`, so its agents
 would start with no token, and the driver would refuse them.
+
+## The admin container (0.79)
+
+A second VM beside the Sessions container, for the sessions its owner approves
+to act with admin credentials (the admin-container design; approval and the
+credentials come later). Settings › Admin Container has its own switch,
+CPUs, memory and idle stop; either container may be on, or both (a Mac with
+room for one VM at a time runs the admin one alone).
+
+- **Its own VM:** named `visor-admin` (the hostname, Containerization's, and
+  its agents' `AGENT_RUNNER`), its root filesystem, boot log and logs in
+  `Containers/admin/` on the Visor volume; the kernel, image store,
+  templates and Linux programs are shared with the Sessions container's.
+  Its image and checkouts' folder are the Sessions container's unless it
+  names its own.
+- **Its own relay:** sockets `relay-a.sock` and `driver-a.sock` beside the
+  Sessions container's; its HostRelay stamps `visor-admin` in each stream's
+  PROXY v2 header, with its own relay token
+  (`agent-proxy/relay-token/visor-admin`, in the data-protection keychain).
+  agent-proxy admits a stream only with the token of the lease it names, so
+  a stream from the Sessions container can't pass for the admin one. One
+  relay port serves both; turning either container on gives agent-proxy one.
+- **Settings:** `containers.default` and `containers.admin` in the server's
+  settings (a file from before, with `container`, reads it as the default's).
+  The default's is written under `container` too, for a release or two, so a
+  server rolled back to 0.78 still finds its Sessions container on. Over `PUT /api/settings`:
+  `adminContainerEnabled`, `adminContainerCPUs`, `adminContainerMemoryGiB`,
+  `adminContainerIdleMinutes`, as the Sessions container's are.
+- **Its status:** `GET /api/container/admin`, and `POST
+  /api/container/admin/start`, `/stop` and `/restart`, as the Sessions
+  container's. Claude's accounts are agent-proxy's, for both.
+- **No session is placed in it yet:** it starts from Settings and stops after
+  its idle minutes. Approval, the moves in and out, and the credentials
+  attached to its streams alone follow.
+
+### The admin area
+
+The admin container shares nothing writable with the Sessions container: a
+non-admin session can't plant code that runs with the admin credentials
+(a Claude hook, a CLAUDE.md, an MCP server, a git hook) in anything an admin
+session uses.
+
+- **Its own volume,** Admin (`/Volumes/Admin`, case-sensitive, made by Visor
+  Disk Utility, 100 GB quota by default): its sessions' folders
+  (`/Volumes/Admin/Claude/<id>`), their own clones, and its Claude folder
+  (`/Volumes/Admin/.claude`). The admin VM mounts it alone, never Sessions or
+  Sources; no other VM mounts it.
+- **Its Claude, configured by Visor alone:** Claude Code's managed settings
+  (no hooks, none allowed but managed ones) and CLAUDE.md, written afresh at
+  each boot into `Containers/admin/claude-code/` on the Visor volume and
+  shared read-only at `/etc/claude-code`. At each boot its own Claude folder
+  loses its settings, CLAUDE.md, commands, agents, hooks, skills, plugins and
+  output styles, and its MCP servers are rewritten to Visor's alone.
+- **Its git:** `core.hooksPath=/dev/null` and `core.fsmonitor=false` in its
+  agents' environment (`GIT_CONFIG_COUNT`), over any repository's own config.
+- **What comes in with a session:** its conversation alone, as data (the
+  transcript and its subagents' files, plain files only, never a link, never
+  the project's memory). From this computer the driver sends it, without the
+  memory; from the Sessions container the server copies it. Work comes in
+  through GitHub: a non-admin session pushes a branch, and the admin session
+  fetches it into its own clone.
+- **Going out** (revoke, expiry): the conversation is copied out to where
+  the session carries on. Its folder and clones stay on the Admin volume.
 
 ## Still open
 

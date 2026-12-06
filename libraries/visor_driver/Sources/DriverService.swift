@@ -225,7 +225,9 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
             VisorServer.log("driver: \(request.agent.uuid) asked for a conversation, but it wasn't moved here")
             return
         }
-        let files = ConversationFiles.of(resume: move.resume, cwd: move.cwd, for: request.workingDirectory, log: { VisorServer.log($0) })
+        let memory = await agents.takesMemory(request.agent.uuid)
+        let files = ConversationFiles.of(resume: move.resume, cwd: move.cwd, for: request.workingDirectory, memory: memory,
+                                         log: { VisorServer.log($0) })
         var sent = 0
         for file in files {
             guard let handle = try? FileHandle(forReadingFrom: file.url) else { continue }

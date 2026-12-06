@@ -351,6 +351,29 @@ import Testing
     /// A job queued again while its agent was in fact alive (its runner
     /// slow to come back) is that agent's again when it renews or its
     /// wrapper dials in: never given to a second agent.
+    /// This computer's own containers' names are no job's kind: a client's
+    /// job or a resume naming one is refused, however it's written, and one
+    /// kept from before (its jobs file) isn't taken as its kind.
+    @Test func noJobNamesOneOfThisComputersContainers() async throws {
+        let jobs = queue()
+        for kind in ["visor-admin", "Visor-Admin ", "visor-sessions"] {
+            var asked = start("Sneaky")
+            asked.runsOn = kind
+            guard case .failure(let refusal) = jobs.queueStart(asked) else { Issue.record("\(kind) queued"); continue }
+            #expect(refusal.reason.contains("one of this computer's own containers"))
+            let resumed = jobs.queueResume(AgentJobMove(agent: "r-\(kind)", session: "s-r", title: "A", resume: "c-r", cwd: "/tmp", runsOn: kind))
+            #expect(resumed != .success("s-r"))
+        }
+        #expect(jobs.waiting.isEmpty, "nothing queued")
+        #expect(PlacedContainer.isReserved(" VISOR-ADMIN") && !PlacedContainer.isReserved("container") && !PlacedContainer.isReserved("visor-native"))
+        // Kept from before, with the admin container's kind on its job (a
+        // jobs file written by hand): the default's kind, never the admin one.
+        _ = jobs.queueResume(AgentJobMove(agent: "k1", session: "s-k", title: "A", resume: "c-k", cwd: "/tmp", runsOn: "container"))
+        jobs.waiting[0].labels = ["runs-on:visor-admin"]
+        let kept = try #require(jobs.kept(session: "s-k"))
+        #expect(kept.runsOn == "container")
+    }
+
     @Test func aJobQueuedAgainIsTakenBackByItsLiveAgent() async throws {
         let jobs = queue()
         jobs.adopt([AgentJobMove(agent: "d1", session: "s24", title: "A", resume: "c-24", cwd: "/tmp", runsOn: "container")], expected: ["d1"])

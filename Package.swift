@@ -97,7 +97,7 @@ let system: [Target] = [
     // that pulls from a dispatcher and runs agent-wrapper: on Linux and the
     // Mac (the server library itself has neither).
     .target(name: "VisorDriver",
-            dependencies: ["VisorServer", "VisorAgent", "VisorMCPBridge", "VisorProtocol", "VisorSystem",
+            dependencies: ["VisorServer", "VisorAgent", "VisorMCPBridge", "VisorProtocol", "VisorSystem", "CAgentProxyPOSIX",
                            .product(name: "AgentProtocol", package: "agent_protocol"),
                            .product(name: "GRPCCore", package: "grpc-swift-2"),
                            .product(name: "GRPCNIOTransportHTTP2", package: "grpc-swift-nio-transport")],
@@ -150,7 +150,7 @@ let agentHost: [Product] = [.executable(name: "visor-agent-host", targets: ["Vis
 /// gRPC; and the protobuf runtimes of the client link's protos.
 let runnerPackages: [Package.Dependency] = [
     // As third_party/swift_packages pins it.
-    .package(url: "https://github.com/AttilaTheFun/agent_protocol.git", exact: "0.15.0"),
+    .package(url: "https://github.com/AttilaTheFun/agent_protocol.git", exact: "0.16.0"),
     .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
     .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", from: "2.12.0"),
     // The client link's protos: the runtimes of the plugins that make
