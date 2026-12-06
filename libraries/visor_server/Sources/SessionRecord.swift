@@ -132,14 +132,14 @@ public final class SessionRecord {
     /// Run under agent_protocol's wrapper, with this server as its driver
     /// (VisorDriver): its rows come over the wrapper's stream.
     package var driven = false {
-        didSet { info.placement = Self.placement(driven: driven, move: move) }
+        didSet { placed() }
     }
     /// A driven session's move to a runner: the agent that carries it on
     /// there, its conversation and folder here, where it works there. Kept
     /// with the session (the sessions' store) while it is driven; only moveBack
     /// clears it.
     package var move: AgentJobMove? {
-        didSet { info.placement = Self.placement(driven: driven, move: move) }
+        didSet { placed() }
     }
     /// Whether a driven session's agent runs in a container (its job asks
     /// for one, or a container runner took it: VisorDriver's
@@ -402,11 +402,18 @@ public final class SessionRecord {
 
     /// Where a session's agent runs: this computer, unless driven; then the
     /// Sessions container (Visor's own), or a dispatcher's runner.
+    /// Its info's placement, and whether that's the admin container, as
+    /// its driving and move say.
+    private func placed() {
+        info.placement = Self.placement(driven: driven, move: move)
+        info.adminContainer = driven && move?.runsOn == PlacedContainer.admin.rawValue ? true : nil
+    }
+
     static func placement(driven: Bool, move: AgentJobMove?) -> SessionPlacement {
         guard driven else { return .host }
         // A native session whose agent dials in is this computer's still.
         if move?.runsOn == NativeWrappers.runsOn { return .host }
-        return move?.runsOn == ContainerRunner.runsOn ? .container : .runner
+        return move.flatMap { PlacedContainer(rawValue: $0.runsOn) } != nil ? .container : .runner
     }
 
     static func system(of info: SessionInfo) -> String? {

@@ -98,10 +98,14 @@ public final class VisorServer {
     }
     /// The admin container's engine (VisorServer+Container, docs/containers.md,
     /// "The admin container"), beside the Sessions container's: given by a
-    /// Mac's background server; none elsewhere. No session is placed in it
-    /// yet (approval comes first); it's started and stopped from Settings.
+    /// Mac's background server; none elsewhere. A session is placed in it
+    /// only once its owner approves it (no route moves one in yet).
     public var adminContainer: (any SessionsContainer)? {
-        didSet { containerSettingsChanged() }
+        didSet {
+            containerSettingsChanged()
+            // The sessions placed in it, read before it was given.
+            if adminContainer != nil { resumeContainerSessions() }
+        }
     }
     /// What each client connected here last said it is connected to, by
     /// the client's id (VisorServer+Directory.swift).

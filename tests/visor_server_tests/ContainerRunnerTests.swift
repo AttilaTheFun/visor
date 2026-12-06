@@ -865,6 +865,50 @@ extension ServerTests {
         #expect(next.agent.agent != started.agent.agent)
     }
 
+    /// A session placed in the admin container (only an approval asks for
+    /// it): its agent started in the admin container's engine, never the
+    /// Sessions container's; the server's own record of which container
+    /// each agent is in; its placement `container` with the admin flag; and
+    /// each container's placed count apart. Without that engine: refused.
+    @Test func aSessionCanBePlacedInTheAdminContainerApart() async throws {
+        let (record, _) = try hostSession("a1")
+        let none = await server.moveToContainer("a1", into: .admin)
+        #expect(refusal(none) == VisorServer.noAdminContainerEngine)
+        #expect(!record.driven && record.info.placement == .host)
+        let admin = FakeContainer(shared: [sessions.path])
+        server.adminContainer = admin
+        let result = await server.moveToContainer("a1", into: .admin)
+        if let refused = refusal(result) { Issue.record("refused: \(refused)") }
+        let started = try #require(admin.all.last { $0.agent.session == "a1" })
+        #expect(container.all.isEmpty, "nothing started in the Sessions container")
+        #expect(record.move?.runsOn == "visor-admin" && server.container(of: record) == .admin)
+        #expect(server.containerRunner.container(of: started.agent.agent) == .admin, "the server's record of where it started it")
+        #expect(record.info.placement == .container && record.info.adminContainer == true)
+        let json = record.info.json
+        #expect(json["placement"].string == "container" && json["adminContainer"].bool == true, "a client before 0.79 sees a container")
+        #expect(server.placedInAdminContainer == 1 && server.placedInContainer == 0)
+        let wrapper = dial(started)
+        #expect(await eventually { record.info.agentState == .running ? true : nil } == true)
+        let again = await server.moveToContainer("a1")
+        #expect(refusal(again) == "“Here a1” is in the admin container already.")
+        // A Sessions container session alongside: its own engine, no flag.
+        let (_, _, other) = try await placed("s1")
+        #expect(other.info.adminContainer == nil && server.container(of: other) == .sessions)
+        #expect(server.placedInAdminContainer == 1 && server.placedInContainer == 1)
+        wrapper.finish()
+    }
+
+    /// The admin container off: refused, saying where to turn it on.
+    @Test func aMoveIntoTheAdminContainerIsRefusedWhileItsOff() async throws {
+        let (record, _) = try hostSession("a-off")
+        let admin = FakeContainer(shared: [sessions.path])
+        admin.standing.withLock { $0 = ContainerStatus(state: .off, enabled: false, canRun: true) }
+        server.adminContainer = admin
+        let result = await server.moveToContainer("a-off", into: .admin)
+        #expect(refusal(result) == "The admin container is off: turn it on in Settings › Admin Container.")
+        #expect(!record.driven && admin.all.isEmpty)
+    }
+
     @Test func aMoveIsRefusedWhileTheContainerCantTakeSessions() async throws {
         let (record, agent) = try hostSession("off")
         container.standing.withLock { $0 = ContainerStatus(state: .off, enabled: false, canRun: true) }

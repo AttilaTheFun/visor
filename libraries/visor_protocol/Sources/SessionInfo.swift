@@ -143,6 +143,10 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// container, or a runner's. Nil from a server before 0.64, which a
     /// client takes as the computer's own (or `inContainer`'s).
     public var placement: SessionPlacement?
+    /// True when its placement is the computer's admin container rather
+    /// than its Sessions container (placement `container` either way, so
+    /// a client before 0.79 sees it in a container); nil otherwise.
+    public var adminContainer: Bool?
     /// Pinned to the top of its computer's list: pinned sessions list
     /// first. The session's, kept by its server (in its row of the
     /// sessions' store), so every device lists the same. False from a
@@ -228,5 +232,6 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
         continuedFrom = try c.decodeIfPresent(String.self, forKey: .continuedFrom)
         // A placement a later build wrote, which this one has not heard of, is none.
         placement = (try? c.decodeIfPresent(SessionPlacement.self, forKey: .placement)) ?? nil
+        adminContainer = try c.decodeIfPresent(Bool.self, forKey: .adminContainer)
     }
 }

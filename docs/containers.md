@@ -821,11 +821,11 @@ would start with no token, and the driver would refuse them.
 
 ## The admin container (0.79)
 
-A second VM beside the Sessions container, for the sessions Logan approves
+A second VM beside the Sessions container, for the sessions its owner approves
 to act with admin credentials (the admin-container design; approval and the
 credentials come later). Settings › Admin Container has its own switch,
-CPUs, memory and idle stop; either container may be on, or both (the Mini
-has room for one VM at a time, so the admin one alone must work).
+CPUs, memory and idle stop; either container may be on, or both (a Mac with
+room for one VM at a time runs the admin one alone).
 
 - **Its own VM:** named `visor-admin` (the hostname, Containerization's, and
   its agents' `AGENT_RUNNER`), its root filesystem, boot log and logs in

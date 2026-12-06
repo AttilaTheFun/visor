@@ -96,8 +96,8 @@ extension VisorServer {
         }
         jobs?.adopt(moves, expected: expected)
         if !moves.isEmpty || sessions.contains(where: \.driven) { saveArchiveNow() }
-        // The engine given already (a test's, or a server that had it first).
-        if sessionsContainer != nil { resumeContainerSessions() }
+        // An engine given already (a test's, or a server that had it first).
+        if sessionsContainer != nil || adminContainer != nil { resumeContainerSessions() }
     }
 
     /// A job for a runner, from a client (an envelope as for a session: its
@@ -207,9 +207,10 @@ extension VisorServer {
         // In the Sessions container, its wrapper is always Visor's own
         // (protocol 2): one not running is started to hand the session
         // back, as its turns there are in the container's Claude folder.
-        let inContainer = isInContainer(record)
-        if handBack, inContainer, !containerRunner.runningSessions.contains(record.info.id), sessionsContainer != nil {
-            resumeInContainer(record, why: "starting, to hand it back, the agent in the Sessions container of")
+        let placed = container(of: record)
+        let inContainer = placed != nil
+        if handBack, let placed, !containerRunner.runningSessions.contains(record.info.id), engine(for: placed) != nil {
+            resumeInContainer(record, why: "starting, to hand it back, the agent in \(placed.named) of")
         }
         if handBack, let process = record.process as? HandingBackProcess, process.takesHandBack || inContainer,
            !(record.move?.agent ?? "").isEmpty {
