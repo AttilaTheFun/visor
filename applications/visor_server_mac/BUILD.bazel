@@ -15,6 +15,8 @@ swift_library(
     module_name = "VisorServerMacMain",
     deps = [
         "//:foundation",
+        "//libraries/visor_driver",
+        "//libraries/visor_server",
         "//libraries/visor_server_cli",
         "//libraries/visor_server_mac",
     ],
