@@ -61,6 +61,5 @@ xcodeproj(
             ],
         ),
         "//applications/visor_mac",
-        "//applications/visor_menubar",
     ],
 )
