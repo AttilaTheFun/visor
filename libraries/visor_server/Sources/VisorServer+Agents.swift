@@ -20,7 +20,13 @@ extension VisorServer {
         // and a terminal can resume it from there.
         if let resume { harness.adoptHistory(id: resume, cwd: info.cwd) }
         // A contained session's agent always auto-approves (VisorServer+Permissions).
-        let process = harness.makeProcess(cwd: info.cwd, skipPermissions: withPermissions(info).skipPermissions, resume: resume)
+        // Where native agents dial in, no CLI of the server's own: its agent
+        // starts under agent-wrapper (IdleProcess until then). Elsewhere,
+        // the server's own adapter (the old host path), until it's removed.
+        let skip = withPermissions(info).skipPermissions
+        let process: AgentProcess = dialsInNatively && [AgentKind.claude, .codex].contains(info.agent)
+            ? IdleProcess(agent: info.agent, cwd: info.cwd, skipPermissions: skip, resume: resume)
+            : harness.makeProcess(cwd: info.cwd, skipPermissions: skip, resume: resume)
         // No model chosen is the default the session shows (this computer's
         // agent's own), said explicitly: the same agent signed in another
         // way may take another model for its default.
