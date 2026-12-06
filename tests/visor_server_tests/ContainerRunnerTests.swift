@@ -440,7 +440,7 @@ extension ServerTests {
 
         // agent-proxy has none.
         let asked = Asked()
-        server.containerGitIdentity = {
+        server.containerGitIdentity = { _ in
             asked.add()
             return nil
         }
@@ -450,7 +450,7 @@ extension ServerTests {
         second.finish()
 
         // The App's bot.
-        server.containerGitIdentity = {
+        server.containerGitIdentity = { _ in
             asked.add()
             return bot
         }
@@ -725,7 +725,7 @@ extension ServerTests {
         #expect(engine.all.isEmpty, "waiting for agent-proxy")
         // agent-proxy folded in.
         let asked = Asked()
-        again.containerGitIdentity = {
+        again.containerGitIdentity = { _ in
             asked.add()
             return bot
         }
@@ -1248,6 +1248,38 @@ extension ServerTests {
         wrapper.finish()
         aWrapper.finish()
         bWrapper.finish()
+    }
+
+    /// The admin container's agents commit as the owner, the Sessions
+    /// container's as the gate's bot: agent-proxy asked for each container.
+    @Test func theAdminContainersAgentsCommitAsTheOwner() async throws {
+        let admin = adminBeside()
+        let owner = ContainerGitIdentity(name: "The Owner", email: "1+owner@users.noreply.github.com")
+        let bot = ContainerGitIdentity(name: "a-bot[bot]", email: "2+a-bot[bot]@users.noreply.github.com")
+        server.containerGitIdentity = { container in container == .admin ? owner : bot }
+        let (wrapper, _, first, inAdmin) = try await movedIntoAdmin("gw1", admin)
+        #expect(first.agent.environment["GIT_AUTHOR_NAME"] == bot.name && first.agent.environment["GIT_COMMITTER_EMAIL"] == bot.email)
+        #expect(inAdmin.agent.environment["GIT_AUTHOR_NAME"] == owner.name && inAdmin.agent.environment["GIT_AUTHOR_EMAIL"] == owner.email)
+        #expect(inAdmin.agent.environment["GIT_COMMITTER_NAME"] == owner.name && inAdmin.agent.environment["GIT_COMMITTER_EMAIL"] == owner.email)
+        server.containerGitIdentity = nil
+        wrapper.finish()
+    }
+
+    /// A write the admin container made to GitHub as the owner is a line
+    /// of the trail, naming the sessions placed there then (never one alone).
+    @Test func anAdminWriteToGitHubIsInTheTrailWithTheSessionsPlacedThen() async throws {
+        let admin = adminBeside()
+        let (wrapper, record, _, _) = try await movedIntoAdmin("gw2", admin)
+        server.adminGitHubWrote("PUT api.github.com/repos/o/r/pulls/3/merge → 200", repository: "o/r")
+        let entry = try #require(server.adminPlacements.recent(10).last)
+        #expect(entry.event == .githubWrite && entry.by == "the admin container")
+        #expect(entry.detail == "PUT api.github.com/repos/o/r/pulls/3/merge → 200" && entry.title == record.info.title && entry.session == "gw2")
+        _ = server.moveOutOfAdmin("gw2", by: "a signed-in client")
+        server.adminGitHubWrote("POST api.github.com/repos/o/r/issues/1/comments → 201", repository: "o/r")
+        #expect(server.adminPlacements.recent(10).last?.title == "no session placed")
+        let json = try #require(server.adminPlacements.recent(10).last?.json)
+        #expect(AdminAuditEntry(json: json)?.event == .githubWrite, "kept and read back")
+        wrapper.finish()
     }
 
     /// The hours its mover chose run out: moved out by itself, said so.

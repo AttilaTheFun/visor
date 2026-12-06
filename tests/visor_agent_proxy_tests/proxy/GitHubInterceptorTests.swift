@@ -167,7 +167,9 @@ private final class EchoGitHub: Sendable {
                 var headers = HTTPHeaders()
                 headers.add(name: "content-type", value: "application/json")
                 headers.add(name: "content-length", value: "\(body.count)")
-                context.write(wrapOutboundOut(.head(HTTPResponseHead(version: .http1_1, status: .ok, headers: headers))), promise: nil)
+                // A path with `/fail` in it is turned down, as GitHub turns a write down.
+                let status: HTTPResponseStatus = head.uri.contains("/fail") ? .unprocessableEntity : .ok
+                context.write(wrapOutboundOut(.head(HTTPResponseHead(version: .http1_1, status: status, headers: headers))), promise: nil)
                 var buffer = context.channel.allocator.buffer(capacity: body.count)
                 buffer.writeBytes(body)
                 context.write(wrapOutboundOut(.body(.byteBuffer(buffer))), promise: nil)
@@ -240,7 +242,7 @@ final class GitHubInterceptorTests: XCTestCase {
     private func launch(host: String = "api.github.com", delay: TimeAmount = .zero, unreachable: Bool = false,
                         tokens: any GitHubTokenSource = FixedTokens(),
                         reader: @escaping @Sendable (String) -> any GitHubReading = { _ in DefaultBranchMain() },
-                        gate: GitHubGate = GitHubGate()) throws {
+                        gate: GitHubGate = GitHubGate(), admin: AdminGitHub? = nil) throws {
         relay?.stop()
         interceptor?.stop()
         github?.stop()
@@ -252,7 +254,7 @@ final class GitHubInterceptorTests: XCTestCase {
         let lines = self.lines
         interceptor = try GitHubInterceptor(gate: gate, ca: proxyCA, tokens: tokens, reader: reader,
                                             upstream: .init(address: { _ in ("127.0.0.1", githubPort) }, tls: trust, delay: delay),
-                                            egress: egress, log: { lines.add($0) })
+                                            egress: egress, admin: admin, log: { lines.add($0) })
         let proxy = EgressProxy(connect: { agent_proxy_connect_tcp($0.host, $0.port) }, interceptor: interceptor, egress: egress,
                                 log: { lines.add($0) })
         relay = nil
@@ -281,11 +283,11 @@ final class GitHubInterceptorTests: XCTestCase {
     /// placeholder token (`authorization`). The answer's status and body.
     private func agent(_ method: HTTPMethod, _ path: String, host: String = "api.github.com", body: [UInt8] = [],
                        contentType: String = "application/json", authorization: String = "token placeholder", extraHeaders: [String] = [],
-                       relayToken: String = GitHubInterceptorTests.relayToken) throws
+                       relayToken: String = GitHubInterceptorTests.relayToken, lease: String = "lease-7") throws
         -> (status: Int, body: String) {
         let socket = agent_proxy_connect_tcp("127.0.0.1", UInt16(port))
         guard socket >= 0 else { throw XCTSkip("the relay listener can't be reached") }
-        let connect = ProxyProtocolHeader.relayed(lease: "lease-7", relayToken: relayToken).encoded()
+        let connect = ProxyProtocolHeader.relayed(lease: lease, relayToken: relayToken).encoded()
             + Array("CONNECT \(host):443 HTTP/1.1\r\nX-Agent-ID: 0B5E7A52-1C1B-4E2A-9C3D-5F6A7B8C9D0E\r\n\r\n".utf8)
         _ = connect.withUnsafeBytes { write(socket, $0.baseAddress, $0.count) }
         // The CONNECT's answer, byte by byte: nothing of TLS's taken with it.
@@ -844,5 +846,128 @@ final class GitHubInterceptorTests: XCTestCase {
         await source.forget(session: "s", repository: "o/r")
         let second = try await source.token(session: "s", repository: "o/r")
         XCTAssertEqual(second, "github_pat_2", "a new one taken at once")
+    }
+    // MARK: The admin container: GitHub as the owner (AdminGitHub)
+
+    /// The owner's GitHub as the host gives it: `token` (or why not), each
+    /// write kept.
+    private func owner(_ token: String? = "gho_ownertoken") -> (AdminGitHub, Locked<[AdminGitHubWrite]>) {
+        let writes = Locked<[AdminGitHubWrite]>([])
+        let admin = AdminGitHub(token: {
+            guard let token else { throw AdminGitHub.Unavailable("no one is signed in to GitHub in the owner's apps") }
+            return token
+        }, wrote: { write in writes.withLock { $0.append(write) } })
+        return (admin, writes)
+    }
+
+    /// Waits for `count` writes (each is given once GitHub has answered).
+    private func written(_ writes: Locked<[AdminGitHubWrite]>, _ count: Int) -> [AdminGitHubWrite] {
+        for _ in 0..<100 {
+            let now = writes.withLock { $0 }
+            if now.count >= count { return now }
+            usleep(20_000)
+        }
+        return writes.withLock { $0 }
+    }
+
+    /// The Sessions container's streams never get the owner's token, even
+    /// with one given: the gate's rules and its token, as before.
+    func testTheSessionsContainerNeverGetsTheOwnersToken() throws {
+        let (admin, writes) = owner()
+        try launch(admin: admin)
+        let read = try agent(.GET, "/repos/AttilaTheFun/shireworks/pulls/3", lease: "visor-sessions")
+        XCTAssertEqual(read.status, 200, read.body)
+        let sha = String(repeating: "a", count: 40)
+        let merge = try agent(.PUT, "/repos/AttilaTheFun/shireworks/pulls/3/merge", body: json("{\"sha\":\"\(sha)\"}"), lease: "visor-sessions")
+        XCTAssertEqual(merge.status, 403, "the gate's rules: \(merge.body)")
+        XCTAssertEqual(github.requests, ["GET /repos/AttilaTheFun/shireworks/pulls/3 Bearer ghs_fixedtoken"])
+        XCTAssertFalse(lines.all.joined().contains("gho_ownertoken"))
+        XCTAssertTrue(writes.withLock { $0 }.isEmpty, "the Sessions container's requests are no admin writes")
+    }
+
+    /// The admin container's streams go on with the owner's token past the
+    /// gate's rules (a merge, a push to main), each write given to the trail
+    /// once GitHub has answered; a read is no write.
+    func testTheAdminContainerGoesOnAsTheOwnerPastTheGate() throws {
+        let (admin, writes) = owner()
+        try launch(admin: admin)
+        let read = try agent(.GET, "/repos/AttilaTheFun/visor/pulls/3", lease: "visor-admin")
+        XCTAssertEqual(read.status, 200, read.body)
+        XCTAssertFalse(read.body.contains("gho_ownertoken"), "masked on its way back: \(read.body)")
+        let sha = String(repeating: "a", count: 40)
+        let merge = try agent(.PUT, "/repos/AttilaTheFun/visor/pulls/3/merge?x=1", body: json("{\"sha\":\"\(sha)\"}"), lease: "visor-admin")
+        XCTAssertEqual(merge.status, 200, "past the gate: \(merge.body)")
+        let query = try agent(.POST, "/graphql", body: json(#"{"query":"query { viewer { login } }"}"#), lease: "visor-admin")
+        XCTAssertEqual(query.status, 200, query.body)
+        let mutation = try agent(.POST, "/graphql", body: json(
+            #"{"query":"mutation M($input:MergePullRequestInput!){mergePullRequest(input:$input){clientMutationId}}","operationName":"M","variables":{"input":{"pullRequestId":"PR_1"}}}"#),
+            lease: "visor-admin")
+        XCTAssertEqual(mutation.status, 200, mutation.body)
+        XCTAssertEqual(github.requests, ["GET /repos/AttilaTheFun/visor/pulls/3 Bearer gho_ownertoken",
+                                         "PUT /repos/AttilaTheFun/visor/pulls/3/merge?x=1 Bearer gho_ownertoken",
+                                         "POST /graphql Bearer gho_ownertoken", "POST /graphql Bearer gho_ownertoken"])
+        let kept = written(writes, 2)
+        XCTAssertEqual(kept.map(\.summary), ["PUT api.github.com/repos/AttilaTheFun/visor/pulls/3/merge → 200",
+                                              "GraphQL mergePullRequest → 200"], "the query and the read aren't writes")
+        XCTAssertEqual(kept.first?.repository, "AttilaTheFun/visor")
+        let decisions = egress.entries().filter { $0.method != nil }.map { "\($0.lease) \($0.decision ?? "")" }
+        XCTAssertEqual(Set(decisions), ["visor-admin owner"], "\(decisions)")
+    }
+
+    /// A push from the admin container: as the owner, to any ref (main
+    /// too), its ref updates in the trail.
+    func testAnAdminPushIsTheOwnersWithItsRefsInTheTrail() throws {
+        let (admin, writes) = owner()
+        try launch(host: "github.com", admin: admin)
+        let zero = String(repeating: "0", count: 40), old = String(repeating: "1", count: 40), new = String(repeating: "2", count: 40)
+        let commands = "\(old) \(new) refs/heads/main\0report-status side-band-64k\n"
+        let second = "\(old) \(zero) refs/heads/gone\n"
+        let body = Array((String(format: "%04x", commands.utf8.count + 4) + commands + String(format: "%04x", second.utf8.count + 4) + second
+            + "0000PACK").utf8) + [1, 2, 3]
+        let pushed = try agent(.POST, "/AttilaTheFun/visor.git/git-receive-pack", host: "github.com", body: body,
+                               contentType: "application/x-git-receive-pack-request", lease: "visor-admin")
+        XCTAssertEqual(pushed.status, 200, pushed.body)
+        XCTAssertEqual(github.requests, ["POST /AttilaTheFun/visor.git/git-receive-pack Basic "
+            + Data("x-access-token:gho_ownertoken".utf8).base64EncodedString()])
+        XCTAssertEqual(written(writes, 1).map(\.summary),
+                       ["push AttilaTheFun/visor: refs/heads/main 1111111..2222222, refs/heads/gone deleted → 200"])
+        let fetch = try agent(.POST, "/AttilaTheFun/visor.git/git-upload-pack", host: "github.com", body: Array("0000".utf8),
+                              contentType: "application/x-git-upload-pack-request", lease: "visor-admin")
+        XCTAssertEqual(fetch.status, 200, fetch.body)
+        XCTAssertEqual(written(writes, 2).count, 1, "a fetch is no write")
+    }
+
+    /// Without the owner's token, or with no owner's GitHub here at all, the
+    /// admin container's requests are refused, saying why, and never sent
+    /// with the gate's token (the bot's).
+    func testWithoutTheOwnersTokenTheAdminContainerIsRefusedNeverTheBots() throws {
+        let (signedOut, writes) = owner(nil)
+        try launch(admin: signedOut)
+        let read = try agent(.GET, "/repos/AttilaTheFun/visor/pulls/3", lease: "visor-admin")
+        XCTAssertEqual(read.status, 403, read.body)
+        XCTAssertTrue(read.body.contains("no one is signed in to GitHub in the owner's apps"), read.body)
+        try launch()
+        let unset = try agent(.POST, "/repos/AttilaTheFun/visor/issues/3/comments", body: json(#"{"body":"x"}"#), lease: "visor-admin")
+        XCTAssertEqual(unset.status, 403, unset.body)
+        XCTAssertTrue(unset.body.contains("GitHub as the computer's owner isn't set up"), unset.body)
+        XCTAssertEqual(github.requests, [], "nothing reached GitHub, with no token at all")
+        XCTAssertTrue(writes.withLock { $0 }.isEmpty)
+    }
+
+    /// A write's line in the trail, and the egress log, never hold the
+    /// Authorization header or the token, even when GitHub turns it down.
+    func testATurnedDownWritesLinesHoldNoTokenOrHeader() throws {
+        let (admin, writes) = owner()
+        try launch(admin: admin)
+        let turnedDown = try agent(.POST, "/repos/AttilaTheFun/visor/fail/comments?token=x", body: json(#"{"body":"Bearer gho_ownertoken"}"#),
+                                   authorization: "token gho_guessed", lease: "visor-admin")
+        XCTAssertEqual(turnedDown.status, 422, turnedDown.body)
+        let kept = written(writes, 1)
+        XCTAssertEqual(kept.map(\.summary), ["POST api.github.com/repos/AttilaTheFun/visor/fail/comments → 422"], "no query, no body")
+        let lines = kept.map(\.summary).joined() + (try String(contentsOf: folder.appendingPathComponent("egress.log"), encoding: .utf8))
+        for secret in ["gho_ownertoken", "gho_guessed", "Bearer", "authorization", "Authorization", "token=x"] {
+            XCTAssertFalse(lines.contains(secret), "\(secret) in: \(lines)")
+        }
+        XCTAssertFalse(self.lines.all.joined().contains("gho_ownertoken"), "nor in agent-proxy's log")
     }
 }

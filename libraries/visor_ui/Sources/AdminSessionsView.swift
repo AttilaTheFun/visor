@@ -128,6 +128,7 @@ struct AdminSessionsView: View {
         case .denied: "Denied"
         case .revoked: "Revoked"
         case .withdrawn: "Withdrawn"
+        case .githubWrite: "GitHub as you"
         }
     }
 

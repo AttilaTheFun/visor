@@ -136,10 +136,12 @@ public enum AgentProxyHost {
     /// the pass-through takes the sessions' token alone. `agentTokenCheck`:
     /// whether a token may be one at all, said at once (the server's keys:
     /// VisorServer.passThroughTokenCheck), before `agentSession` is waited
-    /// on.
+    /// on. `admin`: the owner's GitHub, for the admin container's streams
+    /// alone (AdminGitHub: the Mac's shared sign-in); none: they're refused.
     public static func start(_ settings: AgentProxySettings, places: Places, secrets: any SecretStore, version: String,
                              agentSession: (@Sendable (String) async -> String?)? = nil,
                              agentTokenCheck: (@Sendable (String) -> Bool)? = nil,
+                             admin: AdminGitHub? = nil,
                              log: @escaping @Sendable (String) -> Void) -> Running? {
         guard settings.relayPort != nil || settings.mcp != nil else {
             log("agentProxy has neither `mcp` nor `relayPort`: nothing to serve")
@@ -153,7 +155,7 @@ public enum AgentProxyHost {
         var failed = false
         if let port = settings.relayPort {
             log("the relay listener: its token, GitHub's and Anthropic's interception and its keychain items, then port \(port)")
-            (relay, interceptor, anthropic) = startRelay(settings, port: port, places: places, secrets: secrets, store: store, log: log)
+            (relay, interceptor, anthropic) = startRelay(settings, port: port, places: places, secrets: secrets, store: store, admin: admin, log: log)
             failed = relay == nil
         }
         var nativeMCP: NativeMCPProxy?
@@ -171,7 +173,7 @@ public enum AgentProxyHost {
     /// The relay listener, its egress proxy, GitHub's and Anthropic's
     /// interception and DNS.
     private static func startRelay(_ settings: AgentProxySettings, port: Int, places: Places, secrets: any SecretStore,
-                                   store: ProxySecretStore, log: @escaping @Sendable (String) -> Void)
+                                   store: ProxySecretStore, admin: AdminGitHub?, log: @escaping @Sendable (String) -> Void)
         -> (RelayListener?, LateInterceptor<GitHubInterceptor>?, LateInterceptor<AnthropicInterceptor>?) {
         let maxConnections = settings.maxConnections ?? RelayListener.defaultMaxConnections
         let maxConnectionsPerLease = settings.maxConnectionsPerLease ?? RelayListener.defaultMaxConnectionsPerLease
@@ -214,7 +216,7 @@ public enum AgentProxyHost {
         let gitHubCertificate = settings.caCertificate ?? places.caCertificate
         let makeGitHub: @Sendable (@escaping @Sendable (String) -> Void) -> GitHubInterceptor? = { said in
             GitHubInterceptor.make(secrets: store, caCertificate: gitHubCertificate, gateRules: gateRules, token: { githubToken.value },
-                                   app: app, egress: egress, log: said)
+                                   app: app, egress: egress, admin: admin, log: said)
         }
         log("reading the Claude accounts")
         let claude = ClaudeAccountsSource(secrets: secrets).pool(report: ClaudeAccountsReport.file(in: places.dataDirectory), log: log)

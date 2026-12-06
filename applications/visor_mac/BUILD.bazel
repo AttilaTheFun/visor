@@ -86,7 +86,10 @@ swift_library(
     deps = [
         "//:foundation",
         "@swiftpkg_shireworks_kit//:ShireworksKit",
+        # The owner's shared GitHub sign-in, for the admin container (OwnerGitHub).
+        "@swiftpkg_shireworks_kit//:GitHubAuth",
         "//libraries/message_cache",
+        "//libraries/visor_agent_proxy",
         "//libraries/visor_agent_proxy:visor_agent_proxy_host",
         "//libraries/visor_client",
         # The Sessions container's readiness in Settings, on Apple's

@@ -16,7 +16,7 @@ import Foundation
 /// runner (AgentJobMove.runsOn), and the container's name (its VM's, and
 /// the lease its relay's header names). The server's own record of where
 /// it put the session's agent, never the agent's word.
-package enum PlacedContainer: String, CaseIterable, Sendable {
+public enum PlacedContainer: String, CaseIterable, Sendable {
     case sessions = "visor-sessions"
     case admin = "visor-admin"
 
