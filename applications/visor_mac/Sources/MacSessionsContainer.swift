@@ -53,7 +53,9 @@ final class MacSessionsContainer: SessionsContainer {
         // In the app group's container instead, when the sockets go there.
         let group = MacPlaces.groupPlaces
         let volumes = DiskVolumes.locate(dataDirectory: status)
-        let sessionsFolder = volumes.sessions.path
+        // The admin container's own volume in place of Sessions: it shares
+        // nothing writable with the Sessions container.
+        let sessionsFolder = admin ? volumes.admin.path : volumes.sessions.path
         let images = ContainerizationBackend()
         let name = admin ? ContainerEngine.adminName : ContainerEngine.name
         let token = KeptSecret(AgentProxySettings.relayTokenName(lease: name), in: ServerPlatform.current.secrets)
@@ -72,7 +74,7 @@ final class MacSessionsContainer: SessionsContainer {
             locate: { try ContainerLayout.locate(DiskVolumes.locate(dataDirectory: status), container: folder) },
             linuxPrograms: linux.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil },
             version: VisorMacApp.bundleVersion,
-            sessions: volumes.sessions.path,
+            sessions: sessionsFolder,
             relaySocket: relaySocket.map { URL(fileURLWithPath: $0) } ?? run.appendingPathComponent(relayName),
             relayToken: { token.value },
             driverSocket: driverSocket.map { URL(fileURLWithPath: $0) } ?? run.appendingPathComponent(driverName),
@@ -99,9 +101,26 @@ final class MacSessionsContainer: SessionsContainer {
     static func configuration(_ settings: ServerSettings, admin: Bool = false, manifest: ContainerManifest?, sources: String?,
                               sessions: String) -> ContainerEngineConfiguration {
         let container = admin ? Self.adminSettings(settings) : settings.container ?? ContainerSettings()
-        let checkouts = container.checkouts ?? sources
         let claudeFolder = VisorServer.containerClaudeFolder(sessions: sessions)
         let info = ProcessInfo.processInfo
+        if admin {
+            // Its Admin volume alone (`sessions`): no checkouts' folder, no
+            // Sources; its Claude steered by Visor alone, its MCP servers
+            // Visor's alone.
+            var configuration = ContainerEngineConfiguration(
+                enabled: container.enabled,
+                cpus: container.resolvedCPUs(cores: info.activeProcessorCount),
+                memoryGiB: container.resolvedMemoryGiB(availableBytes: HostMemory.availableBytes, physicalBytes: HostMemory.physicalBytes),
+                idleMinutes: container.idleMinutes,
+                image: ContainerAssets.image(manifest: manifest, override: container.imageDigest),
+                relayPort: settings.agentProxy?.relayPort,
+                checkouts: nil,
+                claudeMCP: ContainerClaudeMCP(folder: claudeFolder, servers: VisorServer.containerMCPServers(settings.agentProxy), strict: true))
+            configuration.managedClaude = ContainerManagedClaude(instructions: VisorServer.adminClaudeInstructions(admin: sessions),
+                                                                 userFolder: claudeFolder)
+            return configuration
+        }
+        let checkouts = container.checkouts ?? sources
         return ContainerEngineConfiguration(
             enabled: container.enabled,
             cpus: container.resolvedCPUs(cores: info.activeProcessorCount),
@@ -114,12 +133,13 @@ final class MacSessionsContainer: SessionsContainer {
             claudeInstructions: ContainerClaudeInstructions(folder: claudeFolder, checkouts: checkouts))
     }
 
-    /// The admin container's settings: its own, its image digest and
-    /// checkouts' folder the Sessions container's where it names none.
+    /// The admin container's settings: its own, its image digest the
+    /// Sessions container's where it names none (never a checkouts'
+    /// folder: it shares only the Admin volume).
     static func adminSettings(_ settings: ServerSettings) -> ContainerSettings {
         var admin = settings.adminContainer ?? ContainerSettings()
         admin.imageDigest = admin.imageDigest ?? settings.container?.imageDigest
-        admin.checkouts = admin.checkouts ?? settings.container?.checkouts
+        admin.checkouts = nil
         return admin
     }
 

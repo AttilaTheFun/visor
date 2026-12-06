@@ -24,6 +24,7 @@ swift_test(
         "EngineTests.swift",
         "EngineTests+ClaudeInstructions.swift",
         "EngineTests+ClaudeMCP.swift",
+        "EngineTests+ManagedClaude.swift",
         "EngineTests+Runner.swift",
         "EngineTests+Wrapper.swift",
         "FakeBackend.swift",

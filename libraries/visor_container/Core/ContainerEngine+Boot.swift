@@ -65,6 +65,12 @@ extension ContainerEngine {
         let trusted = stageAuthorities(layout)
         configuration.claudeMCP?.write(log: context.log)
         configuration.claudeInstructions?.write(log: context.log)
+        var managed: [ContainerBootSpec.Share] = []
+        if let claude = configuration.managedClaude {
+            let folder = layout.ownFolder.appendingPathComponent("claude-code", isDirectory: true)
+            try claude.write(into: folder, log: context.log)
+            managed = [ContainerBootSpec.Share(source: folder.path, destination: ContainerManagedClaude.inGuest, readOnly: true)]
+        }
         try FileManager.default.createDirectory(at: layout.logs, withIntermediateDirectories: true)
         let relay = HostRelay(socketPath: context.relaySocket.path, port: port, lease: context.name, token: context.relayToken, log: context.log)
         try relay.start()
@@ -78,7 +84,7 @@ extension ContainerEngine {
         let spec = ContainerBootSpec(
             name: context.name, kernel: assets.kernel, initfs: assets.initfs, rootfs: rootfs, image: image.reference(), store: layout.store,
             cpus: configuration.cpus, memoryBytes: UInt64(configuration.memoryGiB) << 30,
-            shares: shares(tools, configuration) + (trusted ? [ContainerBootSpec.Share(source: layout.trust.path, destination: Self.trustInGuest,
+            shares: shares(tools, configuration) + managed + (trusted ? [ContainerBootSpec.Share(source: layout.trust.path, destination: Self.trustInGuest,
                                                                                        readOnly: true)] : []),
             sockets: [ContainerBootSpec.Socket(host: context.relaySocket.path, guest: HostRelay.guestPath),
                       ContainerBootSpec.Socket(host: context.driverSocket.path, guest: Self.driverInGuest)],

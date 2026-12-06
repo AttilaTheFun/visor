@@ -35,9 +35,9 @@ and the old one is revoked.
 Visor Disk Utility makes the volumes (Visor, Sessions, Sources) and records
 them in `volumes.json`; the data is on them, not in the home folder.
 
-- [ ] On the new Mac, make the three volumes with Visor Disk Utility, at the
+- [ ] On the new Mac, make the volumes with Visor Disk Utility, at the
   same mount points (`/Volumes/Visor`, `/Volumes/Sessions`,
-  `/Volumes/Sources`). Sessions and Sources keep their paths, so every
+  `/Volumes/Sources`, and `/Volumes/Admin` if the admin container is used). Sessions and Sources keep their paths, so every
   session's working folder and every transcript's paths stay right. Give the
   Visor volume a quota that fits (its default is 200 GB).
 - [ ] Without Visor Disk Utility, the same by hand, as an administrator. The
@@ -50,7 +50,8 @@ them in `volumes.json`; the data is on them, not in the home folder.
   diskutil apfs addVolume disk3 "Case-sensitive APFS" Visor -quota 400g
   diskutil apfs addVolume disk3 "Case-sensitive APFS" Sessions -reserve 20g
   diskutil apfs addVolume disk3 "Case-sensitive APFS" Sources
-  for v in Visor Sessions Sources; do
+  diskutil apfs addVolume disk3 "Case-sensitive APFS" Admin -quota 100g   # with the admin container
+  for v in Visor Sessions Sources Admin; do
     sudo chown "$USER":staff /Volumes/$v && sudo chmod 775 /Volumes/$v
   done
   sudo mdutil -i off /Volumes/Visor   # nothing on it to search
@@ -71,6 +72,10 @@ them in `volumes.json`; the data is on them, not in the home folder.
     made again.
   - `/Volumes/Sessions`: every session's folder, and the containers' Claude
     folder (its `.claude.json` holds URLs only, never a token).
+  - `/Volumes/Admin`: the admin sessions' folders, their clones and the
+    admin container's Claude folder. Its Claude config is Visor's,
+    written afresh at each boot: nothing in it needs keeping but the
+    transcripts.
   - `/Volumes/Sources`: the checkouts. Push every branch before the move. A
     checkout with work that isn't pushed is copied with the rest, but
     pushing first means nothing is lost if the copy is.
@@ -194,7 +199,7 @@ Only once the new Mac has run for a day with nothing missing:
 - [ ] Delete its keychain items: the `com.LoganShire.Visor.server` and
   `com.LoganShire.Visor` services and the shared sign-in, then the login
   keychain itself as the wipe does.
-- [ ] Erase the volumes (Visor, Sessions, Sources) with Visor Disk Utility or
+- [ ] Erase the volumes (Visor, Sessions, Sources, Admin) with Visor Disk Utility or
   Disk Utility, then the Mac itself: Erase All Content and Settings, which
   also signs it out of the Apple Account and turns off Find My, so the next
   owner can activate it.

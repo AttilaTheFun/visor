@@ -31,4 +31,12 @@ package protocol DrivenAgentDirectory: AnyObject, Sendable {
     /// passes on (a Sessions container's agent reaches those from
     /// agent-proxy's pass-through, with a token of its own).
     func runsInContainer(_ agent: String) -> Bool
+    /// Whether `agent`'s conversation goes with the project's memory: not
+    /// to the admin container's, which takes the conversation as data
+    /// alone (no instructions another session kept).
+    func takesMemory(_ agent: String) -> Bool
+}
+
+extension DrivenAgentDirectory {
+    package func takesMemory(_ agent: String) -> Bool { true }
 }
