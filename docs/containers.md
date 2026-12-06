@@ -858,9 +858,13 @@ agent's GitHub and Nimbus calls there act with the owner's rights (attached
 by agent-proxy on the admin lease's streams alone, never the guest's).
 
 - **Movers:** the owner's signed-in clients (the password, or a token from
-  it), the admin token, and (with the admin container's own Visor credential,
-  attached by its agent-proxy) an agent already in the admin container. Agent
-  and runner tokens are refused on every REST route. There is no technical
+  it), the admin token, and an agent already in the admin container, with
+  Visor's `move_into_admin` and `move_out_of_admin` tools: the server takes
+  it as a mover only if it started that agent (by the token its wrapper
+  dialled in with) in the admin container for a session with a current
+  placement, never by anything the agent says, and never for a session that
+  is working. The trail names it "an admin session (<title>)". Agent and
+  runner tokens are refused on every REST route. There is no technical
   barrier against a native agent that holds the password: the owner relies on
   instructions there (a decision of 2026-12-06).
 - **In:** `POST /api/sessions/<id>/moveToContainer {"container": "admin",

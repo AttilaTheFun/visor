@@ -1,9 +1,10 @@
 // Admin sessions (docs/containers.md, "Admin sessions"): a session moved
 // into the admin container, whose relayed streams alone have the admin
 // credentials attached (never the guest's), by the computer's owner from a
-// signed-in client, by the admin token, or (with the admin container's own
-// credential, attached by its agent-proxy) by an agent already there. Agents
-// can't ask for it; agent and runner tokens are refused on every REST route.
+// signed-in client, by the admin token, or by an agent already there, with
+// move_into_admin (answerAdminMove: keyed on the agent its token named, as
+// this server started it there). Agents can't ask for it; agent and runner
+// tokens are refused on every REST route.
 // It's moved out by any of those, by its own agent (release_admin), or by
 // its time running out (the hours its mover chose, if any): its agent there
 // let go at once, then the session placed in the Sessions container if
@@ -85,6 +86,65 @@ extension VisorServer {
         case .failure: reply.text = "This session isn't in the admin container."
         }
         return reply
+    }
+
+    // MARK: Admin agents as movers
+
+    /// The admin session `agent` is, as a mover: the session `session` only
+    /// if this server started `agent` in the admin container for it, it
+    /// carries the session on still, and the session has a current
+    /// placement. `session` and `agent` are the driver's, from the token
+    /// the agent's wrapper presented (DriverService), never what the agent
+    /// says; an agent ended, replaced or moved out is no mover.
+    func adminMover(session: String, agent: String) -> SessionRecord? {
+        guard let record = self.session(session), !record.info.archived, !agent.isEmpty,
+              adminPlacements.active(for: session) != nil, container(of: record) == .admin,
+              let move = record.move, move.agent.lowercased() == agent.lowercased(),
+              containerRunner.container(of: agent) == .admin else { return nil }
+        return record
+    }
+
+    /// An admin session as the trail names it.
+    static func adminMoverLabel(_ record: SessionRecord) -> String { "an admin session (\(record.info.title))" }
+
+    /// move_into_admin or move_out_of_admin (`mode`), asked by the agent
+    /// `agent` of `session`: another session (`fields["session"]`) moved,
+    /// if the asker is an admin session (adminMover) and that session isn't
+    /// working; `hours` as a client's.
+    package func answerAdminMove(_ mode: String, fields: [String: JSONValue], session: String, agent: String?) async -> (ok: Bool, text: String) {
+        guard let agent, let mover = adminMover(session: session, agent: agent) else {
+            Self.log("admin: \(mode) asked by \(session)'s agent, which isn't in the admin container: refused")
+            return (false, "Only an agent in Visor's admin container moves sessions into or out of it, and this session isn't there.")
+        }
+        guard let target = fields["session"]?.string, !target.isEmpty, let record = self.session(target) else {
+            return (false, "No such session here: name it by its id, from list_sessions.")
+        }
+        if record === mover {
+            return (false, mode == "moveIntoAdmin" ? "This session is in the admin container already."
+                : "To leave the admin container, call release_admin.")
+        }
+        if record.info.busy { return (false, "“\(record.info.title)” is working: move it once its turn has ended.") }
+        let by = Self.adminMoverLabel(mover)
+        if mode == "moveIntoAdmin" {
+            var hours: Int?
+            if let given = fields["hours"], !given.isNull {
+                guard let number = given.double ?? given.string.flatMap({ Double($0.trimmingCharacters(in: .whitespaces)) }),
+                      number == number.rounded() else {
+                    return (false, "`hours` is a whole number of hours, or left out for until moved out.")
+                }
+                hours = Int(number)
+            }
+            switch await moveIntoAdmin(target, by: by, hours: hours) {
+            case .success(let placement):
+                return (true, "“\(record.info.title)” is in the admin container now, "
+                    + (placement.until.map { "until \(Self.adminTime($0))." } ?? "until it's moved out."))
+            case .failure(let refusal): return (false, refusal.reason)
+            }
+        }
+        switch moveOutOfAdmin(target, by: by) {
+        case .success: return (true, "“\(record.info.title)” is out of the admin container now.")
+        case .failure(let refusal): return (false, refusal.reason)
+        }
     }
 
     /// `placement` ended (moved out, or its time ran out): kept and said,
