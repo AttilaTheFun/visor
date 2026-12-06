@@ -69,7 +69,7 @@ package final class AdminApprovals {
         let manager = FileManager.default
         if !manager.fileExists(atPath: trail.path) {
             try? manager.createDirectory(at: trail.deletingLastPathComponent(), withIntermediateDirectories: true)
-            manager.createFile(atPath: trail.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            _ = manager.createFile(atPath: trail.path, contents: nil, attributes: [.posixPermissions: 0o600])
         }
         guard let handle = try? FileHandle(forWritingTo: trail) else { return }
         defer { try? handle.close() }
