@@ -225,6 +225,16 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
     /// Where `name` is kept with the server's secrets.
     public static func secretKey(_ name: String) -> String { secretPrefix + name }
 
+    /// The admin container's Nimbus key (docs/containers.md, "Nimbus as the
+    /// admin"): an admin-scope API key of Nimbus's, its value the key alone,
+    /// sent as `Authorization: Bearer <key>` on the admin container's agents'
+    /// calls to `/mcp/nimbus` alone. Kept, as every `admin/` secret, in the
+    /// data-protection keychain where the build can (never the login
+    /// keychain another process of the user's may ask for).
+    public static let adminNimbusKeyName = "admin/nimbus/authorization"
+    /// The secrets for the admin container alone: `admin/…`.
+    public static func isAdminSecret(_ key: String) -> Bool { key.hasPrefix(secretPrefix + "admin/") }
+
     /// An upstream's secret header's name (`mcp/<upstream>/<header>`), the
     /// header lower-cased: HTTP's names have no case.
     public static func mcpSecretName(upstream: String, header: String) -> String { "mcp/\(upstream)/\(header.lowercased())" }
@@ -237,7 +247,8 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
     /// 64 each).
     public static func importableName(_ given: String) -> String? {
         let name = given.hasPrefix(secretPrefix) ? String(given.dropFirst(secretPrefix.count)) : given
-        if [githubTokenName, claudeTokenName, githubAppKeyName, githubAppIDName, githubAppInstallationName, mcpTokenName].contains(name) { return name }
+        if [githubTokenName, claudeTokenName, githubAppKeyName, githubAppIDName, githubAppInstallationName, mcpTokenName,
+            adminNimbusKeyName].contains(name) { return name }
         let parts = name.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0] == "mcp" else { return nil }
         let valid = parts.dropFirst().allSatisfy { part in

@@ -394,6 +394,30 @@ extension VisorServer {
             + ", with \(inside.isEmpty ? "no session" : titles) in the admin container")
     }
 
+    /// A tool call an admin container agent made to Nimbus with the admin
+    /// key (agent-proxy's AdminMCP), kept in the trail as its session's: the
+    /// token said whose it is. `summary` is the call's line (the server, its
+    /// tools, the status): never its arguments, a header or the key.
+    public func adminNimbusCalled(session: String, summary: String) {
+        let title = self.session(session)?.info.title ?? session
+        adminPlacements.record(AdminAuditEntry(at: Date().timeIntervalSince1970, event: .nimbusCall,
+                                               request: adminPlacements.active(for: session)?.id ?? "", session: session,
+                                               title: title, by: "an admin session (\(title))",
+                                               detail: summary))
+        Self.log("admin: Nimbus as the admin: \(summary), by \(title) (\(session))")
+    }
+
+    /// Whether the admin container's Nimbus calls carry the admin key: the
+    /// key kept (AgentProxySettings.adminNimbusKeyName), or why not. Said
+    /// where this server has an admin container.
+    var adminNimbusStanding: OwnerGitHubStanding {
+        if case .found(let key) = Self.secrets.lookup(AgentProxySettings.secretKey(AgentProxySettings.adminNimbusKeyName)), !key.isEmpty {
+            return OwnerGitHubStanding(acting: true, said: "present")
+        }
+        return OwnerGitHubStanding(acting: false, said: "no Nimbus admin key (agent-proxy secret-set admin/nimbus/authorization): "
+            + "the admin container's Nimbus calls go on with the ordinary credential")
+    }
+
     func auditAdmin(_ event: AdminAuditEntry.Event, _ placement: AdminPlacement, by: String, detail: String = "") {
         adminPlacements.record(AdminAuditEntry(at: Date().timeIntervalSince1970, event: event, request: placement.id,
                                                session: placement.session, title: placement.title, by: by, detail: detail))
@@ -421,13 +445,16 @@ extension VisorServer {
     func routeAdminSessions(_ request: HTTPRequest, parts: [String], respond: @escaping (HTTPResponse) -> Void) {
         guard request.method == "GET", parts.count == 1 else { return respond(HTTPResponse(404, "{\"error\":\"not found\"}")) }
         let placements = adminPlacements.inside + adminPlacements.placements.filter { !$0.isActive }.suffix(50).reversed()
-        let body: [String: JSONValue] = ["placements": .array(placements.map(\.json)),
+        var body: [String: JSONValue] = ["placements": .array(placements.map(\.json)),
                                          "audit": .array(adminPlacements.recent(200).map(\.json))]
+        // Whether its Nimbus calls carry the admin key, where it has an admin container.
+        if adminContainer != nil { body["nimbus"] = adminNimbusStanding.json }
+        let listed = body
         // Who the admin container's GitHub acts as, where this server can
         // say (the Mac's shared sign-in: `ownerGitHub`); asked off the reply.
-        guard let ownerGitHub else { return respond(.json(JSONValue.object(body).encoded())) }
+        guard let ownerGitHub else { return respond(.json(JSONValue.object(listed).encoded())) }
         Task {
-            var answer = body
+            var answer = listed
             answer["github"] = await ownerGitHub().json
             respond(.json(JSONValue.object(answer).encoded()))
         }
