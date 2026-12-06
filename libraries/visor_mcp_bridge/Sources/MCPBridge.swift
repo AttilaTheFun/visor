@@ -212,6 +212,8 @@ package actor MCPBridge {
         fields["server"] = given("server", "server_id")
         fields["messageID"] = given("message_id", "messageID")
         fields["text"] = given("text", "message")
+        // move_into_admin's hours, as given: the server checks them.
+        if mode == "moveIntoAdmin" { fields["hours"] = given("hours") }
         // read_inbox's read messages too: said to the server as `text`.
         if mode == "inbox", let unreadOnly = arguments["unread_only"], unreadOnly.bool == false || unreadOnly.string == "false" {
             fields["text"] = .string("all")

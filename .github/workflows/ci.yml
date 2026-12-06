@@ -1325,7 +1325,9 @@ jobs:
         run: |
           name="visor-e2e-container-${TAG#v}-macos-arm64"
           mkdir -p "$RUNNER_TEMP/e2e/$name"
-          cp bazel-bin/tools/e2e/container/container "$RUNNER_TEMP/e2e/$name/container"
+          # (no bazel-out link in the checkout: the file by the execution root's path)
+          root="$(bazel info --config=apple_cross_mac --compilation_mode=opt execution_root 2>/dev/null)"
+          cp "$root/$(bazel cquery --config=apple_cross_mac --compilation_mode=opt --output=files //tools/e2e/container 2>/dev/null)" "$RUNNER_TEMP/e2e/$name/container"
           (cd "$RUNNER_TEMP/e2e" && zip -qr "$name.zip" "$name" && rm -rf "$name" && shasum -a 256 "$name.zip" > "$name.zip.sha256")
       - name: Attached to the release
         run: tools/ci/attach_release.sh --extra "$TAG" "$RUNNER_TEMP/e2e"

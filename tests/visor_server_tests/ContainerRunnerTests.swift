@@ -1165,6 +1165,91 @@ extension ServerTests {
         wrapper.finish()
     }
 
+    /// What an agent asks to move `target` (move_into_admin's or
+    /// move_out_of_admin's), as its driver passes it on: as `session`'s
+    /// agent `agent`, the agent its token named.
+    private func adminMove(_ mode: String, _ target: String, as session: String, agent: String?, hours: Int? = nil) async -> (ok: Bool, text: String) {
+        var fields: [String: JSONValue] = ["mode": .string(mode), "session": .string(target)]
+        if let hours { fields["hours"] = .number(Double(hours)) }
+        return await server.answerDrivenAgent(session, agent: agent, fields: fields)
+    }
+
+    /// An agent in the admin container moves another session in and out,
+    /// the trail naming it as an admin session; never one that's working,
+    /// and never itself (release_admin does that).
+    @Test func anAdminAgentMovesAnotherSessionInAndOut() async throws {
+        let admin = adminBeside()
+        let (moverWrapper, mover, _, moverAgent) = try await movedIntoAdmin("am1", admin)
+        let (_, wrapper, target) = try await placedSaying("am2")
+        let by = "an admin session (\(mover.info.title))"
+
+        target.info.busy = true
+        let busy = await adminMove("moveIntoAdmin", "am2", as: "am1", agent: moverAgent.agent.agent)
+        #expect(!busy.ok && busy.text.contains("is working"), "\(busy.text)")
+        target.info.busy = false
+        let itself = await adminMove("moveOutOfAdmin", "am1", as: "am1", agent: moverAgent.agent.agent)
+        #expect(!itself.ok && itself.text.contains("release_admin"), "\(itself.text)")
+
+        let moved = await adminMove("moveIntoAdmin", "am2", as: "am1", agent: moverAgent.agent.agent, hours: 2)
+        #expect(moved.ok, "\(moved.text)")
+        #expect(server.container(of: target) == .admin && target.info.adminPlacement?.movedBy == by)
+        #expect(server.adminPlacements.recent(10).last?.by == by)
+
+        target.info.busy = true
+        let busyOut = await adminMove("moveOutOfAdmin", "am2", as: "am1", agent: moverAgent.agent.agent)
+        #expect(!busyOut.ok && busyOut.text.contains("is working") && server.adminPlacements.active(for: "am2") != nil)
+        target.info.busy = false
+        let out = await adminMove("moveOutOfAdmin", "am2", as: "am1", agent: moverAgent.agent.agent)
+        #expect(out.ok, "\(out.text)")
+        #expect(server.adminPlacements.active(for: "am2") == nil && server.adminPlacements.recent(10).last?.by == by)
+        wrapper.finish()
+        moverWrapper.finish()
+    }
+
+    /// Nothing but an agent this server started in the admin container, for
+    /// a session placed there, moves one: not a Sessions container agent,
+    /// not a session on this computer, not an agent naming another admin
+    /// session as its own, not an admin agent since moved out (its agent
+    /// ended), and never on the path where nothing says which agent asks.
+    @Test func onlyAnAgentTheServerStartedInTheAdminContainerMovesOne() async throws {
+        let admin = adminBeside()
+        let (aWrapper, a, _, aAgent) = try await movedIntoAdmin("am3", admin)
+        let (bWrapper, _, _, bAgent) = try await movedIntoAdmin("am4", admin)
+        let (sessionsAgent, wrapper, _) = try await placedSaying("am5")
+        _ = try hostSession("am6")
+        func refused(_ answer: (ok: Bool, text: String), _ why: String) {
+            #expect(!answer.ok, "\(why): \(answer.text)")
+        }
+        // A Sessions container agent, as itself and naming an admin session.
+        refused(await adminMove("moveOutOfAdmin", "am3", as: "am5", agent: sessionsAgent.agent.agent), "a Sessions container agent")
+        refused(await adminMove("moveOutOfAdmin", "am4", as: "am3", agent: sessionsAgent.agent.agent), "a Sessions agent as an admin session")
+        // An admin agent naming the other admin session as its own.
+        refused(await adminMove("moveIntoAdmin", "am5", as: "am3", agent: bAgent.agent.agent), "am4's agent as am3")
+        refused(await adminMove("moveIntoAdmin", "am5", as: "am4", agent: aAgent.agent.agent), "am3's agent as am4")
+        // A session on this computer: no agent of its own to name.
+        refused(await server.answerAdminMove("moveIntoAdmin", fields: ["session": .string("am5")], session: "am6", agent: "x"), "a host session")
+        refused(await adminMove("moveIntoAdmin", "am5", as: "am3", agent: nil), "no agent named")
+        // On the path that knows no agent: refused, whoever the caller.
+        var ask = Envelope(type: "agent")
+        ask.mode = "moveIntoAdmin"
+        ask.session = "am5"
+        var said: Envelope?
+        server.answerAgent(ask, caller: a) { said = $0 }
+        #expect(said?.error?.contains("Only an agent in Visor's admin container") == true, "\(said?.error ?? said?.text ?? "")")
+        #expect(server.adminPlacements.active(for: "am5") == nil)
+        // am4 moved out: its admin agent ended, and is no mover any more.
+        _ = server.moveOutOfAdmin("am4", by: "a signed-in client")
+        #expect(await eventually { bAgent.run.hasEnded ? true : nil } == true)
+        refused(await adminMove("moveIntoAdmin", "am5", as: "am4", agent: bAgent.agent.agent), "an ended admin agent")
+        #expect(server.adminPlacements.active(for: "am5") == nil, "nothing moved in")
+        // Its rightful agent still is.
+        let moved = await adminMove("moveIntoAdmin", "am5", as: "am3", agent: aAgent.agent.agent)
+        #expect(moved.ok, "\(moved.text)")
+        wrapper.finish()
+        aWrapper.finish()
+        bWrapper.finish()
+    }
+
     /// The hours its mover chose run out: moved out by itself, said so.
     @Test func itsHoursRunOutByThemselves() async throws {
         let admin = adminBeside()
@@ -1318,6 +1403,29 @@ extension ServerTests {
         try await Task.sleep(for: .milliseconds(200))
         #expect(adminEngine.all.isEmpty, "nothing ever started in the admin container")
         #expect(again.mayRunInAdmin("ad10") == false)
+    }
+
+    /// What an update waits for (ServerControls.turnsAtRisk): a session
+    /// mid-turn in a container, or with an agent of the server's own; never
+    /// one whose agent dials in under agent-wrapper (it outlives a
+    /// relaunch), nor one not mid-turn.
+    @Test func anUpdateWaitsOnlyForTurnsARelaunchWouldCut() async throws {
+        let (_, wrapper, contained) = try await placed("risk-container")
+        let (hosted, _) = try hostSession("risk-host")
+        let (dialIn, _) = try hostSession("risk-dial-in")
+        dialIn.driven = true
+        dialIn.move = AgentJobMove(agent: "w1", session: "risk-dial-in", title: "Dial-in", resume: conversation, cwd: "/tmp",
+                                   runsOn: NativeWrappers.runsOn)
+        #expect(server.turnsAtRisk.isEmpty, "none mid-turn")
+        for record in [contained, hosted, dialIn] { record.info.busy = true }
+        #expect(Set(server.turnsAtRisk) == [contained.displayName, hosted.displayName], "\(server.turnsAtRisk)")
+        #expect(server.controls.turnsAtRisk.count == 2)
+        let json = server.controls.json
+        #expect(ServerControls(json: json)?.turnsAtRisk.count == 2, "said to the app")
+        contained.info.busy = false
+        hosted.info.busy = false
+        #expect(server.turnsAtRisk.isEmpty, "the dial-in's turn goes on across a relaunch")
+        wrapper.finish()
     }
 }
 }
