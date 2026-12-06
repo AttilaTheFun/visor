@@ -364,7 +364,17 @@ final class LocalServer {
     /// host path); a server before 0.80, which doesn't say, every session
     /// mid-turn.
     func turnsAtRisk() async -> [String] {
-        guard let controls = try? await client.controls() else { return [] }
+        let controls: ServerControls
+        do {
+            controls = try await client.controls()
+        } catch {
+            // Down or not answering: nothing is mid-turn there, so nothing is
+            // waited for. Said, so an install at this moment has its reason
+            // in the log.
+            ServerPlatform.current.log("update: the server didn't say which turns a relaunch would cut "
+                + "(\(VisorAgentServer.problem(error))): none waited for")
+            return []
+        }
         if controls.version.hasPrefix("0.7") {
             return ((try? await client.sessions()) ?? []).filter(\.busy).map(\.title)
         }
