@@ -74,12 +74,13 @@ extension ServerTests {
         try JSONDecoder().decode(ServerSettings.self, from: Data(json.utf8))
     }
 
-    @Test func anOldFilesContainerIsTheDefaultAndWrittenTheNewWay() throws {
+    @Test func anOldFilesContainerIsTheDefaultAndWrittenBothWays() throws {
         let old = try decoded(#"{"container":{"enabled":true,"cpus":6}}"#)
         #expect(old.container?.enabled == true && old.container?.cpus == 6)
         #expect(old.adminContainer == nil, "no admin container in a file from before it")
         let written = try #require(parseJSON(String(decoding: try JSONEncoder().encode(old), as: UTF8.self)))
-        #expect(written.object?["container"] == nil, "the old key not written")
+        #expect(written["container"]["cpus"].int == 6 && written["container"]["enabled"].bool == true,
+                "the old key written too, for a server rolled back")
         #expect(written["containers"]["default"]["cpus"].int == 6 && written["containers"]["default"]["enabled"].bool == true)
         #expect(written["containers"].object?["admin"] == nil)
         // Both, read back as written.
@@ -90,6 +91,9 @@ extension ServerTests {
         both.adminContainer = admin
         let again = try JSONDecoder().decode(ServerSettings.self, from: JSONEncoder().encode(both))
         #expect(again.container == old.container && again.adminContainer == admin)
+        // A server before 0.79 reads `container` alone: the default's, never the admin's.
+        let both2 = try #require(parseJSON(String(decoding: try JSONEncoder().encode(both), as: UTF8.self)))
+        #expect(both2["container"]["memoryGiB"].isNull && both2["container"]["cpus"].int == 6)
         // `containers` wins over a leftover `container`; one unreadable is none.
         let newer = try decoded(#"{"container":{"cpus":2},"containers":{"default":{"cpus":4},"admin":{"enabled":true}}}"#)
         #expect(newer.container?.cpus == 4 && newer.adminContainer?.enabled == true)
