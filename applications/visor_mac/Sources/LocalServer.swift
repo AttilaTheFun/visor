@@ -263,8 +263,8 @@ final class LocalServer {
                 case .never: return
                 case .now: break
                 }
-                // As an update waits (VisorUpdates): no session cut mid-turn.
-                if await busy() { continue }
+                // As an update waits (VisorUpdates): no turn a relaunch would cut.
+                if await !turnsAtRisk().isEmpty { continue }
                 log("the update's watch has ended: Visor hands itself to launchd (a restart through its agent)")
                 tries += 1
                 guard let problem = await restartServer() else { return }
@@ -359,9 +359,26 @@ final class LocalServer {
 
     // MARK: Updates
 
-    /// Whether any session is mid-turn, as the server says.
-    func busy() async -> Bool {
-        ((try? await client.sessions()) ?? []).contains { $0.busy }
+    /// The sessions whose turn a relaunch would cut now, as the server says
+    /// (ServerControls.turnsAtRisk: mid-turn in a container, or on the old
+    /// host path); a server before 0.80, which doesn't say, every session
+    /// mid-turn.
+    func turnsAtRisk() async -> [String] {
+        let controls: ServerControls
+        do {
+            controls = try await client.controls()
+        } catch {
+            // Down or not answering: nothing is mid-turn there, so nothing is
+            // waited for. Said, so an install at this moment has its reason
+            // in the log.
+            ServerPlatform.current.log("update: the server didn't say which turns a relaunch would cut "
+                + "(\(VisorAgentServer.problem(error))): none waited for")
+            return []
+        }
+        if controls.version.hasPrefix("0.7") {
+            return ((try? await client.sessions()) ?? []).filter(\.busy).map(\.title)
+        }
+        return controls.turnsAtRisk
     }
 
     /// The verified build at `path` installed by the server

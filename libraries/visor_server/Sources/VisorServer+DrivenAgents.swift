@@ -139,6 +139,9 @@ extension VisorServer {
         guard let record = self.session(session), record.driven, !conversation.isEmpty,
               record.move?.agent.lowercased() == agent.lowercased(), record.move?.conversation != conversation else { return }
         record.move?.conversation = conversation
+        // A fork's copy, made by its wrapper (agent-wrapper's fork_session):
+        // the session is a conversation of its own now.
+        record.forkMade(as: conversation)
         // A dial-in's resume command, now that it has a conversation.
         record.refreshResume()
         saveArchive()

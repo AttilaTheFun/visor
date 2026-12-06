@@ -22,9 +22,9 @@ extension VisorServer {
             continueSubagent(envelope, of: parent, from: client)
             return
         }
-        // A dial-in's is the one its wrapper said; the fork itself starts on
-        // the host path, and dials in only once its copy is made
-        // (startsNativeAgent waits for a pending fork).
+        // A dial-in's is the one its wrapper said; the fork's first agent
+        // dials in too, its wrapper making the copy (startNativeWrapper's
+        // forkSession).
         guard let from = localConversation(of: parent) else {
             client?.send(.error("Nothing to fork yet: \(parent.displayName) has not begun its conversation."))
             return
@@ -100,6 +100,9 @@ extension VisorServer {
         // Its agent heard from: one started for the question is the
         // session's, as one started for a message is.
         if !record.isBound { bind(record) }
+        // Its agent not running yet: started under agent-wrapper first, as
+        // a message starts it; the question goes to it there.
+        if record.process is IdleProcess { _ = startsNativeAgent(record) }
         let process = record.process
         Task {
             var answer: String?
