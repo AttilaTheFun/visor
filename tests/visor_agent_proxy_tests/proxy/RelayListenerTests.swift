@@ -36,6 +36,7 @@ final class RelayListenerTests: XCTestCase {
                        headTimeout: Int = RelayListener.defaultHeadTimeout,
                        headerTimeout: Double = RelayListener.defaultHeaderTimeout,
                        bodyWithin: TimeInterval = RelayListener.defaultBodyWithin,
+                       relayTokens: (@Sendable (String) -> String?)? = nil,
                        connect: @escaping @Sendable (EgressProxy.Destination) -> Int32 = { agent_proxy_connect_tcp($0.host, $0.port) })
         throws -> (RelayListener, Int, EgressLog, Lines) {
         let lines = Lines()
@@ -43,7 +44,7 @@ final class RelayListenerTests: XCTestCase {
         let proxy = EgressProxy(connect: connect, egress: egress, log: { lines.add($0) })
         for _ in 0..<20 {
             let port = Int.random(in: 20000...45000)
-            guard let relay = RelayListener(port: port, relayToken: { Self.relayToken }, proxy: proxy, dns: dns, mcp: mcp,
+            guard let relay = RelayListener(port: port, relayTokens: relayTokens ?? { _ in Self.relayToken }, proxy: proxy, dns: dns, mcp: mcp,
                                             dialIns: { dialIns },
                                             maxConnections: maxConnections, maxConnectionsPerLease: maxConnectionsPerLease,
                                             maxUnnamed: maxUnnamed, headTimeout: headTimeout, headerTimeout: headerTimeout,
@@ -196,6 +197,27 @@ final class RelayListenerTests: XCTestCase {
         XCTAssertFalse(DialIn.isOwn("evilmultipass.internal"))
     }
 
+    /// Each lease has a token of its own (the admin container's apart from
+    /// the Sessions container's): a stream is let in only with the token of
+    /// the lease it names, so the sessions' token never admits a stream as
+    /// the admin container, and a lease with no token admits none.
+    func testEachLeaseIsLetInWithItsOwnTokenAlone() throws {
+        let tokens = ["visor-sessions": "sessions-token", "visor-admin": "admin-token"]
+        let (relay, port, _, lines) = try relay(relayTokens: { tokens[$0] })
+        defer { relay.stop() }
+        let health = Array("GET / HTTP/1.1\r\nHost: relay\r\n\r\n".utf8)
+        func asked(_ lease: String, _ token: String) -> String {
+            send(ProxyProtocolHeader.relayed(lease: lease, relayToken: token).encoded() + health, to: port)
+        }
+        XCTAssertTrue(asked("visor-sessions", "sessions-token").hasPrefix("HTTP/1.1 200"), "the sessions' own")
+        XCTAssertTrue(asked("visor-admin", "admin-token").hasPrefix("HTTP/1.1 200"), "the admin container's own")
+        XCTAssertEqual(asked("visor-admin", "sessions-token"), "", "the sessions' token is never the admin container's")
+        XCTAssertEqual(asked("visor-sessions", "admin-token"), "")
+        XCTAssertEqual(asked("visor-other", "sessions-token"), "", "a lease with no token admits none")
+        XCTAssertTrue(lines.all.contains("relay: a stream naming container:visor-admin without that lease's own relay token: closed"),
+                      "\(lines.all)")
+    }
+
     func testAStreamWithoutTheRelaysTokenOrHeaderIsClosedUnanswered() throws {
         let (relay, port, egress, lines) = try relay()
         defer { relay.stop() }
@@ -204,7 +226,8 @@ final class RelayListenerTests: XCTestCase {
         XCTAssertEqual(send(stranger + connect, to: port), "")
         XCTAssertEqual(send(ProxyProtocolHeader(command: .local).encoded() + connect, to: port), "", "the relay's own LOCAL")
         XCTAssertEqual(send(connect, to: port), "", "no header")
-        XCTAssertTrue(lines.all.contains("relay: a stream without the relay's token: closed"), "\(lines.all)")
+        XCTAssertTrue(lines.all.contains("relay: a stream naming container:lease-42 without that lease's own relay token: closed"),
+                      "\(lines.all)")
         XCTAssertEqual(egress.entries(), [], "nothing went anywhere")
     }
 

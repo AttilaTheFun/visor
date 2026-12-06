@@ -295,6 +295,12 @@ import VisorServer
         }
         let proxy = try #require(running)
         defer { proxy.stop() }
+        // The sessions' token kept as it was; the admin container's lease
+        // given one of its own, made at the start (the admin containers'
+        // design), never the sessions' one.
+        #expect(secrets.get("agent-proxy/relay-token") == "relay-secret")
+        let admin = try #require(secrets.get("agent-proxy/relay-token/visor-admin"), "the admin lease's token made")
+        #expect(!admin.isEmpty && admin != "relay-secret")
         let body = #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#
         func call(_ token: String?, _ server: String = "nimbus") -> String {
             "POST /mcp/\(server) HTTP/1.1\r\nHost: mcp.agent.internal\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\n"
