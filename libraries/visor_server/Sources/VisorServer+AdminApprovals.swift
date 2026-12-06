@@ -55,7 +55,7 @@ extension VisorServer {
         adminApprovals.keep(request)
         auditAdmin(.requested, request, by: "its agent", detail: "\(minutes) minutes: \(request.reason)")
         adminRequestChanged(id)
-        push(Self.pushName(for: caller.info), "Asks for admin: \(request.reason)", session: id, kind: "waiting")
+        push(Self.pushName(for: caller.info), "Asks for admin: " + Self.lockScreenText(request.reason), session: id, kind: "waiting")
         Self.log("admin: \(caller.info.title) (\(id)) asks for admin for \(minutes) minutes (request \(request.id))")
         reply.text = "Asked (request \(request.id)), for \(minutes) minutes. The computer's owner approves or denies it in Visor; "
             + "you're told either way. Until then, carry on without admin rights. Once approved, this session carries on in the admin "
@@ -420,6 +420,14 @@ extension VisorServer {
     func tellAdmin(_ record: SessionRecord, _ words: String) {
         record.enqueue("[Visor: \(words)]", origin: .system)
         deliverQueued(record)
+    }
+
+    /// An agent's words as a push shows them on a lock screen: one line,
+    /// no control characters, at most `limit` characters (cut with "…").
+    nonisolated static func lockScreenText(_ text: String, limit: Int = 120) -> String {
+        let line = String(text.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : Character($0) })
+            .split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+        return line.count <= limit ? line : String(line.prefix(limit - 1)) + "…"
     }
 
     static func adminTime(_ seconds: Double) -> String {
