@@ -206,7 +206,7 @@ extension ServerTests {
 
     @Test func testTheSessionFollowsTheLatestMarks() {
         let record = SessionRecord(info: SessionInfo(id: "S", agent: .claude, cwd: "/tmp", title: "", created: 0),
-                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                                   process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
         record.replaceEntriesForTesting([TranscriptEntry(id: "goal-file-1", role: .tool, text: "Ship it", toolName: "goal"),
                                          TranscriptEntry(id: "loop-file-1", role: .tool, text: "wake 1790000600", toolName: "loop")])
         #expect(record.info.goal == "Ship it")

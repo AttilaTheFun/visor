@@ -56,7 +56,7 @@ extension ServerTests {
         #expect(!ClaudeProcess.startedOtherwise(asked: "auto", reported: "auto"))
         // The session becomes Manual, and says why.
         let record = SessionRecord(info: SessionInfo(id: "M", agent: .claude, cwd: "/tmp", title: "Claude", created: 0),
-                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true), entries: [])
+                                   process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true), entries: [])
         _ = record.apply(.manual("Claude started in its default mode."))
         #expect(!record.info.skipPermissions)
         #expect(!record.process.skipPermissions)

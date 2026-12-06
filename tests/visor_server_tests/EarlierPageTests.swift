@@ -42,7 +42,7 @@ extension ServerTests {
         }
         let rows = try #require(loaded).rows
         let record = SessionRecord(info: SessionInfo(id: "S", agent: .claude, cwd: "/tmp", title: "", created: 0),
-                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: rows)
+                                   process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: rows)
         record.indexer = indexer
         record.moreBefore = true
 

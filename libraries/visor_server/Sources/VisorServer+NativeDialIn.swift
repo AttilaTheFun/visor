@@ -52,7 +52,7 @@ extension VisorServer {
     /// Whether a native agent started now dials in: set so, with a driver
     /// serving this server and a wrapper to run.
     var dialsInNatively: Bool {
-        Self.nativeAgentsDialIn(settings) && drivenProcess != nil && nativeWrappers.driverURL != nil && nativeWrappers.program != nil
+        drivenProcess != nil && nativeWrappers.driverURL != nil && nativeWrappers.program != nil
     }
 
     /// Whether `record` is a native session whose agent dials in.

@@ -47,7 +47,7 @@ extension ServerTests {
     init() { TestPlatform.install() }
 
     private func working() throws -> (ClaudeProcess, SilentClaude) {
-        let process = ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil)
+        let process = IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil)
         process.interruptGrace = .milliseconds(200)
         let child = SilentClaude()
         process.adopt(child, carried: [:])

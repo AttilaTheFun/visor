@@ -312,7 +312,7 @@ extension ServerTests {
         try FileManager.default.createDirectory(at: first.deletingLastPathComponent(), withIntermediateDirectories: true)
         try (line("user", "p1", nil, "Remember APPLE") + line("assistant", "a1", "p1", "OK-APPLE")).write(to: first, atomically: true, encoding: .utf8)
         let native = server.takeDriven(SessionInfo(id: "h5", agent: .claude, cwd: began.path, title: "Moved", created: 0),
-                                       process: ClaudeProcess(cwd: began.path, skipPermissions: true, resume: before))
+                                       process: IdleProcess(agent: .claude, cwd: began.path, skipPermissions: true, resume: before))
         native.followFile()
         await native.waitForFile(past: 0)
         #expect(native.entries.map(\.text) == ["Remember APPLE", "OK-APPLE"], "followed before it moved")
