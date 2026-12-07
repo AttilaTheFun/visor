@@ -100,7 +100,7 @@ extension ContainerCheck {
             let commenters = await api.logins(of: "/repos/\(repository)/issues/\(number)/comments")
             checks.record("1. the comment is the owner's: \(commenters)", commenters == [owner.login])
         }
-        let trail = writes.withLock { $0 }
+        let trail = writes.all
         Self.say("the trail's writes: \(trail)")
         checks.record("1. the push and its ref are a write in the trail", trail.contains { $0.hasPrefix("push \(repository):") && $0.contains("refs/heads/\(branch)") })
         checks.record("1. the pull request is a write in the trail", trail.contains { $0.hasPrefix("POST api.github.com/repos/\(repository)/pulls ") })
@@ -144,7 +144,7 @@ extension ContainerCheck {
             checks.record("2. its branch isn't on GitHub", landed == nil)
         }
         _ = await sessions.stop()
-        checks.record("2. the trail has no write of the Sessions guest's", writes.withLock { $0 }.count == trail.count)
+        checks.record("2. the trail has no write of the Sessions guest's", writes.all.count == trail.count)
 
         // 3. No token anywhere it could show.
         let egress = (try? String(contentsOfFile: places.egressLog, encoding: .utf8)) ?? ""

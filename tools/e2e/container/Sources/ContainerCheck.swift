@@ -52,7 +52,7 @@ struct ContainerCheck {
     /// The owner's GitHub token (`--owner-token-stdin`), in memory alone.
     let ownerToken: String?
     /// The admin container's GitHub writes, as agent-proxy gave them (GitHubCheck).
-    let writes = Mutex<[String]>([])
+    let writes = WriteList()
     /// Every line said, to check no token is in any (GitHubCheck).
     static let said = Mutex<[String]>([])
 
@@ -102,7 +102,7 @@ struct ContainerCheck {
         // `--github`: the owner's GitHub for the admin lease's streams, its writes kept here.
         let writes = self.writes
         let admin = ownerToken.map { token in
-            AdminGitHub(token: { token }, wrote: { write in writes.withLock { $0.append(write.summary) } })
+            AdminGitHub(token: { token }, wrote: { write in writes.add(write.summary) })
         }
         guard let running = AgentProxyHost.start(AgentProxySettings(relayPort: port), places: places, secrets: secrets, version: "e2e",
                                                  admin: admin,
@@ -350,4 +350,12 @@ private final class StopOnce: Sendable {
         }
         action?()
     }
+}
+
+/// The admin container's writes agent-proxy gave, kept for GitHubCheck.
+final class WriteList: Sendable {
+    private let held = Mutex<[String]>([])
+
+    func add(_ write: String) { held.withLock { $0.append(write) } }
+    var all: [String] { held.withLock { $0 } }
 }
