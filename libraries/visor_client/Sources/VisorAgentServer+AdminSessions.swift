@@ -10,17 +10,25 @@ import VisorServices
 public struct AdminSessions: Equatable, Sendable {
     public var placements: [AdminPlacement]
     public var audit: [AdminAuditEntry]
+    /// Who the admin container's GitHub acts as, or why it can't; nil from
+    /// a server that doesn't say (before 0.80, or not a Mac).
+    public var github: OwnerGitHubStanding?
 
-    public init(placements: [AdminPlacement] = [], audit: [AdminAuditEntry] = []) {
+    public init(placements: [AdminPlacement] = [], audit: [AdminAuditEntry] = [], github: OwnerGitHubStanding? = nil) {
         self.placements = placements
         self.audit = audit
+        self.github = github
     }
 
     public init?(json: JSONValue) {
         guard let placements = json["placements"].array else { return nil }
         self.init(placements: placements.compactMap(AdminPlacement.init(json:)),
-                  audit: (json["audit"].array ?? []).compactMap(AdminAuditEntry.init(json:)))
+                  audit: (json["audit"].array ?? []).compactMap(AdminAuditEntry.init(json:)),
+                  github: OwnerGitHubStanding(json: json["github"]))
     }
+
+    /// The admin container's writes to GitHub as the owner, latest first.
+    public var githubWrites: [AdminAuditEntry] { audit.filter { $0.event == .githubWrite }.reversed() }
 }
 
 extension VisorAgentServer {

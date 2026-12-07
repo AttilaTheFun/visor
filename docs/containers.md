@@ -902,6 +902,11 @@ Sessions container's rules.
   `.github/` files, pull request reviews and merges): the owner's decision of
   2026-12-06. The owner relies on instructions: agents there ask before each
   admin action.
+- **Any path on those hosts:** an admin agent's calls go on to whatever path
+  of them it asks for. A browser's sign-in flow (`github.com/login/…`,
+  `/session`, OAuth authorizations) isn't something an admin agent should
+  drive, and gains it nothing: the token is attached on the way out and
+  never shown to the guest (masked should GitHub's answer echo it).
 - **Never the bot's:** without the owner's token (signed out, a scope
   missing, a build without the shared sign-in) the admin container's GitHub
   requests are refused, saying why, never sent with the gate's token.
@@ -913,6 +918,9 @@ Sessions container's rules.
   `githubWrite` line of the trail, naming the sessions placed in the admin
   container then (a stream can't be pinned to one of them). Never a header,
   a body or the token.
+- **In Settings › Admin Sessions:** "GitHub as You" says whom the admin
+  container acts as (`GET /api/admin-sessions`' `github`: the account, or
+  why it can't) and lists its latest writes.
 
 ### The admin area
 

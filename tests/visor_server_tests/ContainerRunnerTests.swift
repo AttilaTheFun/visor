@@ -1282,6 +1282,23 @@ extension ServerTests {
         wrapper.finish()
     }
 
+    /// `GET /api/admin-sessions` says who the admin container's GitHub acts
+    /// as where the server can say, and nothing of it where it can't.
+    @Test func theAdminSessionsSayWhoGitHubActsAs() async throws {
+        server.password = "pw"
+        func listed() async -> JSONValue? {
+            let request = HTTPRequest(method: "GET", path: "/api/admin-sessions", headers: ["authorization": "Bearer pw"], body: "", trusted: false)
+            let answer = await withCheckedContinuation { done in server.route(request) { done.resume(returning: $0) } }
+            return parseJSON(answer.body)
+        }
+        #expect(await listed()?["github"].isNull == true, "no one to ask: nothing said")
+        server.ownerGitHub = { OwnerGitHubStanding(acting: true, login: "owner", said: "present, scope ok") }
+        let said = try #require(await listed())
+        #expect(OwnerGitHubStanding(json: said["github"]) == OwnerGitHubStanding(acting: true, login: "owner", said: "present, scope ok"))
+        #expect(said["placements"].array != nil && said["audit"].array != nil)
+        server.ownerGitHub = nil
+    }
+
     /// The hours its mover chose run out: moved out by itself, said so.
     @Test func itsHoursRunOutByThemselves() async throws {
         let admin = adminBeside()

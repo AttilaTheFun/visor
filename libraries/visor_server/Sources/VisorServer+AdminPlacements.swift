@@ -421,9 +421,16 @@ extension VisorServer {
     func routeAdminSessions(_ request: HTTPRequest, parts: [String], respond: @escaping (HTTPResponse) -> Void) {
         guard request.method == "GET", parts.count == 1 else { return respond(HTTPResponse(404, "{\"error\":\"not found\"}")) }
         let placements = adminPlacements.inside + adminPlacements.placements.filter { !$0.isActive }.suffix(50).reversed()
-        let body: JSONValue = .object(["placements": .array(placements.map(\.json)),
-                                       "audit": .array(adminPlacements.recent(200).map(\.json))])
-        respond(.json(body.encoded()))
+        let body: [String: JSONValue] = ["placements": .array(placements.map(\.json)),
+                                         "audit": .array(adminPlacements.recent(200).map(\.json))]
+        // Who the admin container's GitHub acts as, where this server can
+        // say (the Mac's shared sign-in: `ownerGitHub`); asked off the reply.
+        guard let ownerGitHub else { return respond(.json(JSONValue.object(body).encoded())) }
+        Task {
+            var answer = body
+            answer["github"] = await ownerGitHub().json
+            respond(.json(JSONValue.object(answer).encoded()))
+        }
     }
 
     /// `POST /api/sessions/<id>/moveToContainer {"container": "admin", "hours": n}`:

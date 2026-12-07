@@ -440,6 +440,10 @@ public final class VisorServer {
     /// Set once agent-proxy is folded in, after the server's start: an
     /// agent started before then waits for it, with
     /// `containerGitIdentityExpected`.
+    /// Whether the admin container's GitHub acts as the owner now, and as
+    /// whom (the Mac's shared sign-in, asked of the app: OwnerGitHub); nil
+    /// where this server can't say. Said in `GET /api/admin-sessions`.
+    @ObservationIgnored public var ownerGitHub: (@Sendable () async -> OwnerGitHubStanding)?
     @ObservationIgnored public var containerGitIdentity: (@Sendable (PlacedContainer) async -> ContainerGitIdentity?)? {
         didSet { if let containerGitIdentity { containerGitIdentityGiven(containerGitIdentity) } }
     }
