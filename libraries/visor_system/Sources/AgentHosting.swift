@@ -1,3 +1,5 @@
+import Foundation
+
 /// Where native sessions' agents run apart from the server, so it can
 /// restart (or crash) and they work on: each under agent-wrapper, started
 /// by the server as the leader of a session of its own, dialling the

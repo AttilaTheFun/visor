@@ -65,7 +65,7 @@ extension ServerTests {
         let helpers = root.appendingPathComponent("Helpers", isDirectory: true)
         try FileManager.default.createDirectory(at: helpers, withIntermediateDirectories: true)
         let wrapper = helpers.appendingPathComponent("agent-wrapper")
-        FileManager.default.createFile(atPath: wrapper.path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+        _ = FileManager.default.createFile(atPath: wrapper.path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
         hosting = RecordingHosting(program: helpers.appendingPathComponent("visor-agent-host").path)
     }
 
@@ -166,13 +166,13 @@ extension ServerTests {
         let hosts = AgentChildren.folder
         let files = FileManager.default
         try files.createDirectory(at: hosts.appendingPathComponent("s1"), withIntermediateDirectories: true)
-        files.createFile(atPath: hosts.appendingPathComponent("s1/token").path, contents: Data("jwt".utf8))
+        _ = files.createFile(atPath: hosts.appendingPathComponent("s1/token").path, contents: Data("jwt".utf8))
         try files.createDirectory(at: hosts.appendingPathComponent("s2"), withIntermediateDirectories: true)
-        files.createFile(atPath: hosts.appendingPathComponent("s2/token").path, contents: Data("jwt".utf8))
-        files.createFile(atPath: hosts.appendingPathComponent("s2/other").path, contents: Data())
-        files.createFile(atPath: hosts.appendingPathComponent("abcd1234-9f.sock").path, contents: Data())
-        files.createFile(atPath: hosts.appendingPathComponent("driver.sock").path, contents: Data())
-        files.createFile(atPath: hosts.appendingPathComponent("hosts.log").path, contents: Data())
+        _ = files.createFile(atPath: hosts.appendingPathComponent("s2/token").path, contents: Data("jwt".utf8))
+        _ = files.createFile(atPath: hosts.appendingPathComponent("s2/other").path, contents: Data())
+        _ = files.createFile(atPath: hosts.appendingPathComponent("abcd1234-9f.sock").path, contents: Data())
+        _ = files.createFile(atPath: hosts.appendingPathComponent("driver.sock").path, contents: Data())
+        _ = files.createFile(atPath: hosts.appendingPathComponent("hosts.log").path, contents: Data())
         let server = VisorServer(port: ServerTestCase.freePort())
         defer { server.stop() }
         #expect(!files.fileExists(atPath: hosts.appendingPathComponent("s1").path), "a token's folder, emptied, goes")
