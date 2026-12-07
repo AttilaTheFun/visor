@@ -47,11 +47,17 @@ if programName == "relay-client" { exit(await RelayClientCommand.main(CommandLin
 #endif
 
 let environment = ProcessInfo.processInfo.environment
-// On by default (VisorDriver+Environment): its native sessions' agents dial in.
-let agentProtocol = VisorDriver.Listening.fromEnvironment(environment, log: { VisorServer.log($0) })
+// On by default (VisorDriver+Environment): its native sessions' agents dial
+// in. Made once the platform is given (its socket file is in the data
+// folder, which the platform says): never before, nor for a command that
+// serves nothing (`status`, `stop`).
+var agentProtocol: VisorDriver.Listening?
 // The driver's port open before the sessions are read (the wrappers and
 // runners of sessions moved to runners redial it), then the server served.
-let status = await ServerCommand(system: LinuxSystem(), beforeServer: { agentProtocol?.listen() }, onServer: { server in
+let status = await ServerCommand(system: LinuxSystem(), beforeServer: {
+    agentProtocol = VisorDriver.Listening.fromEnvironment(environment, log: { VisorServer.log($0) })
+    agentProtocol?.listen()
+}, onServer: { server in
     if let settings = server.settings.agentProxy {
         let places = AgentProxyHost.Places(dataDirectory: ServerPlatform.current.host.dataDirectory)
         // Its listeners run on threads of their own, holding what they use.
