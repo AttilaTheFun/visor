@@ -54,7 +54,11 @@ request's commits. A rule that matters and can be checked goes there too.
   and it fails once the committed version is published, naming the next
   line's `.1`, so the first change after a publish says so at once);
   a proposal of a version already released or tagged at another commit
-  fails before anything is built (tools/ci/version_from_tags.sh).
+  fails before anything is built (tools/ci/version_from_tags.sh). What
+  makes each proposal's builds newer to Applications at the same version
+  is their build number, the run's (GITHUB_RUN_NUMBER): CFBundleVersion,
+  and Android's versionCode MAJOR×100,000,000 + MINOR×100,000 + run
+  (stamp_android.sh), stamped in the checkout, never committed.
   A branch in development may pin a revision of something not yet
   released; a release may not: CI's `pins` job (tools/released_pins.sh)
   fails on main's commits until every pin is a released version, and
