@@ -23,10 +23,7 @@ extension VisorServer {
         // No CLI of the server's own: its agent starts under agent-wrapper
         // (IdleProcess until then), and only there; a server without a
         // driver or agent-wrapper says so at the start, never falling back.
-        let skip = withPermissions(info).skipPermissions
-        let process: AgentProcess = [AgentKind.claude, .codex].contains(info.agent)
-            ? IdleProcess(agent: info.agent, cwd: info.cwd, skipPermissions: skip, resume: resume)
-            : harness.makeProcess(cwd: info.cwd, skipPermissions: skip, resume: resume)
+        let process = harness.makeProcess(cwd: info.cwd, skipPermissions: withPermissions(info).skipPermissions, resume: resume)
         // No model chosen is the default the session shows (this computer's
         // agent's own), said explicitly: the same agent signed in another
         // way may take another model for its default.

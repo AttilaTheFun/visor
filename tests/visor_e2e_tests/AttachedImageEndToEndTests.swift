@@ -198,7 +198,7 @@ extension EndToEndTests {
         #expect(contained.told.hasPrefix(sessions.path + "/.visor/images/"), "told a copy on Sessions: \(contained.told)")
         #expect(FileManager.default.contents(atPath: contained.told) == Self.dot)
 
-        for id in [hosted, wrapped, placed] {
+        for id in [wrapped, placed] {
             if let session = server.session(id) { server.stopAgent(session) }
         }
     }

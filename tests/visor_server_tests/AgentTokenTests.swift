@@ -71,7 +71,7 @@ extension ServerTests {
 
     private func record(_ id: String, _ title: String) -> SessionRecord {
         SessionRecord(info: SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: title, created: 0),
-                      process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                      process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
     }
 
     private func ask(from caller: String, token: String, mode: String = "sessions") -> Envelope {
