@@ -10,17 +10,15 @@ exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
 # playing a recorded turn from fixtures/ as every `claude`. One session
 # native, then on a runner under the wrapper, then back: its turn states
 # and replies each time, in a folder with a space. Then a native session
-# both ways (ServerSettings.nativeAgentsDialIn): on the host path, then
 # under the real agent-wrapper dialling the driver, through a restart of
 # the server that the wrapper survives; and a native Codex session under
 # the wrapper, fake-codex (//tests/fake_codex) playing
 # fixtures/codex_turn.json as its `codex`. And a server started on an
 # older data folder (sessions.json, no server.sqlite): its sessions
 # imported, listed and resumed. And a turn with thinking, a picture's
-# result and Bash (fixtures/thinking_tool_image.jsonl) on the host path and
-# under the wrapper: the same rows. And a turn's live state on both paths
-# (TurnStateEndToEndTests.swift): the same states as long on the host and
-# under the wrapper; Agent Simulator's turns
+# result and Bash (fixtures/thinking_tool_image.jsonl) under the wrapper:
+# its rows. And a turn's live state (TurnStateEndToEndTests.swift): its
+# states under the wrapper; Agent Simulator's turns
 # (fixtures/agent_simulator_turns.jsonl: a turn Claude begins itself, 22
 # tool calls) with every tool shown for at least its hold; and a server
 # restarted under a running tool (fixtures/long_tool.jsonl). In a process

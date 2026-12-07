@@ -22,7 +22,6 @@ extension EndToEndTests {
         setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
         defer { unsetenv("VISOR_AGENT_WRAPPER") }
         try await start()
-        server.settings.nativeAgentsDialIn = true
         let session = UUID().uuidString.lowercased()
         client.send(.start(id: session, agent: .claude, cwd: "~", title: "Forked", skipPermissions: true))
         let record = try #require(await eventually { server.session(session) }, "the session started")

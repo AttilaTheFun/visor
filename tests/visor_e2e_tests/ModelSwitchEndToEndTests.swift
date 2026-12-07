@@ -19,7 +19,6 @@ extension EndToEndTests {
         setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
         defer { unsetenv("VISOR_AGENT_WRAPPER") }
         try await start()
-        server.settings.nativeAgentsDialIn = true
         let session = UUID().uuidString.lowercased()
         client.send(.start(id: session, agent: .claude, cwd: "~", title: "Model switch", skipPermissions: true))
         let record = try #require(await eventually { server.session(session) }, "the session started")
@@ -50,7 +49,6 @@ extension EndToEndTests {
         try body.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         try await start()
-        server.settings.nativeAgentsDialIn = true
         let session = UUID().uuidString.lowercased()
         client.send(.start(id: session, agent: .codex, cwd: "~", title: "Codex model switch", skipPermissions: true))
         let record = try #require(await eventually { server.session(session) }, "the session started")

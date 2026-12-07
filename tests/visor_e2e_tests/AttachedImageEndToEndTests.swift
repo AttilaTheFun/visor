@@ -1,6 +1,5 @@
-// A picture sent to a session, end to end, on every placement: on the host
-// path, under the real agent-wrapper (dial-in), and in the Sessions
-// container (a stand-in that runs the wrapper here, sharing only its
+// A picture sent to a session, end to end, on every placement: under the
+// real agent-wrapper (dial-in), and in the Sessions container (a stand-in that runs the wrapper here, sharing only its
 // Sessions folder, as the real one shares the Sessions volume at the same
 // path). fake-claude plays fixtures/attached_image.jsonl, whose reply says
 // each attached file as it reads it, so each test sees:
@@ -162,18 +161,7 @@ extension EndToEndTests {
         try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
         let pictures = AgentImages.directory.path + "/"
 
-        // 1. The host path: the data folder's picture, as it was saved.
-        server.settings.nativeAgentsDialIn = false
-        let hosted = UUID().uuidString.lowercased()
-        client.send(.start(id: hosted, agent: .claude, cwd: "~", title: "A picture on the host", skipPermissions: true))
-        let hostRecord = try #require(await eventually { server.session(hosted) }, "the host session started")
-        client.send(.subscribe(session: hosted))
-        let onHost = try await sendPicture(hosted, turn: 1)
-        #expect(!hostRecord.driven)
-        #expect(onHost.told.hasPrefix(pictures), "told the data folder's: \(onHost.told)")
-
-        // 2. Under the wrapper, dialled in: the same.
-        server.settings.nativeAgentsDialIn = true
+        // 1. Under the wrapper, dialled in: the data folder's picture, as it was saved.
         let wrapped = UUID().uuidString.lowercased()
         client.send(.start(id: wrapped, agent: .claude, cwd: "~", title: "A picture under the wrapper", skipPermissions: true))
         _ = try #require(await eventually { server.session(wrapped) }, "the wrapped session started")
@@ -183,7 +171,7 @@ extension EndToEndTests {
         #expect(await dialledIn(wrapped) != nil, "the wrapper dialled the driver\n\(said)")
         #expect(dialled.told.hasPrefix(pictures), "told the data folder's: \(dialled.told)")
 
-        // 3. In the Sessions container, which shares only Sessions: a copy
+        // 2. In the Sessions container, which shares only Sessions: a copy
         // there, which its agent reads and its row shows.
         let container = LocalSessionsContainer(sessions: sessions.path, wrapper: try Self.runfile("AGENT_WRAPPER"),
                                                claude: try Self.runfile("FAKE_CLAUDE"), driver: "http://127.0.0.1:\(port)",
