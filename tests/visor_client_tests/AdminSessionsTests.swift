@@ -42,6 +42,16 @@ final class AdminSessionsTests: XCTestCase {
         XCTAssertEqual(read.githubWrites, [second, first])
         let without = try XCTUnwrap(AdminSessions(json: .object(["placements": .array([])])))
         XCTAssertNil(without.github, "a server that doesn't say")
+        XCTAssertNil(without.nimbus)
+        // Nimbus as the admin: whether its key is kept, and the calls, latest first.
+        let call = AdminAuditEntry(at: 400, event: .nimbusCall, request: "p1", session: "s1", title: "Releases", by: "an admin session (Releases)",
+                                   detail: "nimbus: secret_set → 200")
+        let nimbus = OwnerGitHubStanding(acting: true, said: "present")
+        let withNimbus = try XCTUnwrap(AdminSessions(json: .object(["placements": .array([]), "audit": .array([first.json, call.json]),
+                                                                     "nimbus": nimbus.json])))
+        XCTAssertEqual(withNimbus.nimbus, nimbus)
+        XCTAssertEqual(withNimbus.nimbusCalls, [call])
+        XCTAssertEqual(withNimbus.githubWrites, [first])
         let refused = OwnerGitHubStanding(acting: false, said: "no one is signed in to GitHub in the owner's apps (Shireworks)")
         XCTAssertEqual(OwnerGitHubStanding(json: refused.json), refused)
         XCTAssertNil(refused.json["login"].string)

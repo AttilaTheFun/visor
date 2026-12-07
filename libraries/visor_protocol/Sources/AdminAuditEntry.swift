@@ -14,6 +14,10 @@ public struct AdminAuditEntry: Codable, Hashable, Sendable {
         /// `detail` says what (never a header, a body or the token), its
         /// `title` the sessions placed there then.
         case githubWrite
+        /// A tool call the admin container's agent made to Nimbus with the
+        /// admin key: its `session` the one whose token made it (exact), its
+        /// `detail` the tools and the status, never their arguments.
+        case nimbusCall
     }
 
     /// When (seconds since 1970).

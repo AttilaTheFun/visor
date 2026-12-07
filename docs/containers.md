@@ -922,6 +922,29 @@ Sessions container's rules.
   container acts as (`GET /api/admin-sessions`' `github`: the account, or
   why it can't) and lists its latest writes.
 
+### Nimbus as the admin
+
+The admin container's agents reach Nimbus as every container agent does,
+through agent-proxy's MCP pass-through (`/mcp/nimbus`), each call with its
+agent's own token. Where that token is an admin container agent's (the agent
+this server started in the admin container for a session placed there now:
+never what the guest says), its calls to the MacBook's `nimbus` go on with
+Nimbus' admin key in place of the ordinary credential.
+
+- **The key:** an admin-scope Nimbus API key minted for Visor, revocable on
+  its own, piped into `Visor agent-proxy secret-set admin/nimbus/authorization`
+  (its value the key alone; sent as `Authorization: Bearer <key>`). On a Mac
+  it's kept in the data-protection keychain alone (refused on a build that
+  has none), read on this computer at a call, never shown to the guest, an
+  environment, a file or a log.
+- **Without it:** an admin agent's Nimbus calls go on with the ordinary
+  credential, as any container agent's, and Settings says there's no key.
+- **Every admin call in the trail:** each tool called with the admin key is a
+  `nimbusCall` line of the trail, the session whose token made it (exact),
+  the tools' names and Nimbus' status. Never the arguments (a secret's value
+  goes as one), a header or the key. Settings › Admin Sessions shows them
+  under "Nimbus as Admin".
+
 ### The admin area
 
 The admin container shares nothing writable with the Sessions container: a

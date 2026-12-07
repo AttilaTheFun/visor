@@ -19,6 +19,15 @@ extension VisorServer {
         containerRunner.passThroughSession(for: token)
     }
 
+    /// Whether a pass-through call's token is an admin container agent's
+    /// (AdminMCP): the agent it names one this server placed in the admin
+    /// container, still its session's agent there, the session with a
+    /// current placement (adminMover). Never what the guest says.
+    public func passThroughIsAdmin(for token: String) -> Bool {
+        guard let caller = containerRunner.passThroughAgent(for: token), caller.container == .admin else { return false }
+        return adminMover(session: caller.session, agent: caller.agent) != nil
+    }
+
     /// What agent-proxy's pass-through asks first, on its own thread, with
     /// no wait on this server: whether `token` may be a runner's agent's of
     /// this server's (signed with a live key of its own, for

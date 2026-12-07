@@ -1299,6 +1299,54 @@ extension ServerTests {
         server.ownerGitHub = nil
     }
 
+    /// The pass-through's admin check: a token the server minted for MCP is an
+    /// admin container agent's only while that agent is its session's there,
+    /// placed; a Sessions container agent's never; one of an agent since
+    /// moved out no longer. Each admin call is its session's line of the trail.
+    @Test func onlyAnAdminContainerAgentsTokenGetsTheNimbusAdminKey() async throws {
+        let admin = adminBeside()
+        let (wrapper, record, first, inAdmin) = try await movedIntoAdmin("nm1", admin)
+        let (sessionsAgent, otherWrapper, _) = try await placedSaying("nm2")
+        let adminToken = try #require(server.containerRunner.passThroughToken(for: inAdmin.agent.agent))
+        let sessionsToken = try #require(server.containerRunner.passThroughToken(for: sessionsAgent.agent.agent))
+        #expect(server.passThroughIsAdmin(for: adminToken))
+        #expect(!server.passThroughIsAdmin(for: sessionsToken), "a Sessions container agent's")
+        #expect(server.containerRunner.passThroughToken(for: first.agent.agent).map { server.passThroughIsAdmin(for: $0) } != true,
+                "its agent in the Sessions container before, let go")
+        #expect(!server.passThroughIsAdmin(for: "not.a.token"))
+
+        server.adminNimbusCalled(session: "nm1", summary: "nimbus: secret_set → 200")
+        let entry = try #require(server.adminPlacements.recent(10).last)
+        #expect(entry.event == .nimbusCall && entry.session == "nm1" && entry.title == record.info.title)
+        #expect(entry.detail == "nimbus: secret_set → 200" && entry.by == "an admin session (\(record.info.title))")
+
+        _ = server.moveOutOfAdmin("nm1", by: "a signed-in client")
+        #expect(!server.passThroughIsAdmin(for: adminToken), "moved out: its admin agent's token no longer")
+        wrapper.finish()
+        otherWrapper.finish()
+    }
+
+    /// `GET /api/admin-sessions` says whether the admin container's Nimbus
+    /// calls carry the admin key, where there's an admin container.
+    @Test func theAdminSessionsSayWhetherNimbusHasTheAdminKey() async throws {
+        server.password = "pw"
+        func listed() async -> JSONValue? {
+            let request = HTTPRequest(method: "GET", path: "/api/admin-sessions", headers: ["authorization": "Bearer pw"], body: "", trusted: false)
+            let answer = await withCheckedContinuation { done in server.route(request) { done.resume(returning: $0) } }
+            return parseJSON(answer.body)
+        }
+        #expect(await listed()?["nimbus"].isNull == true, "no admin container: nothing said")
+        _ = adminBeside()
+        let first = try #require(await listed())
+        let without = try #require(OwnerGitHubStanding(json: first["nimbus"]))
+        #expect(!without.acting && without.said.contains("secret-set admin/nimbus/authorization"))
+        VisorServer.secrets.set(AgentProxySettings.secretKey(AgentProxySettings.adminNimbusKeyName), "admin-key")
+        defer { VisorServer.secrets.set(AgentProxySettings.secretKey(AgentProxySettings.adminNimbusKeyName), nil) }
+        let second = try #require(await listed())
+        let with = try #require(OwnerGitHubStanding(json: second["nimbus"]))
+        #expect(with.acting && with.said == "present" && !with.json.encoded().contains("admin-key"))
+    }
+
     /// The hours its mover chose run out: moved out by itself, said so.
     @Test func itsHoursRunOutByThemselves() async throws {
         let admin = adminBeside()

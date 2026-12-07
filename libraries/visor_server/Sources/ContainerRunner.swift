@@ -206,13 +206,20 @@ package final class ContainerRunner: DrivenAgentDirectory {
     /// Nil for any other: another server's, forged, expired, a native
     /// session's, another session's, or one of an agent that has gone.
     package func passThroughSession(for token: String, now: Date = Date()) -> String? {
+        passThroughAgent(for: token, now: now)?.session
+    }
+
+    /// The same, with the agent the token names (verified: one this runner
+    /// placed, not let go, its session live) and the container it was placed
+    /// in: what the admin container's calls are known by (AdminMCP).
+    package func passThroughAgent(for token: String, now: Date = Date()) -> (session: String, agent: String, container: PlacedContainer)? {
         guard let parts = JWT.parts(of: token), let named = try? JSONDecoder().decode(AgentTokenClaims.self, from: parts.payload),
               let agent = named.agent else { return nil }
         let id = Self.key(agent)
         guard let placed = agents[id], !placed.released,
               case .success(let claims) = tokens.verify(token, as: .runnerAgent, agent: id, scope: .mcp, now: now),
               claims.sub == placed.session, liveSession(claims.sub) == true else { return nil }
-        return claims.sub
+        return (claims.sub, id, placed.container)
     }
 
     package var tokenRefreshLead: TimeInterval { tokens.runnerAgentLifetime / 6 }
