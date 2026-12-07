@@ -67,13 +67,21 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
         public var headers: [String: String]
         public var secretHeaders: [String]
         public var withheldTools: [String]
+        /// The host (and port) container agents reach this server's own
+        /// URLs at, through a dial-in (`nimbus.agent.internal:7481`): sent
+        /// as X-Forwarded-Host, with X-Forwarded-Proto `http`, on their calls
+        /// alone, so the URLs it gives them (a grant's, a download's) work
+        /// inside the guest. Nil: none sent.
+        public var containerHost: String?
 
-        public init(name: String, url: String, headers: [String: String] = [:], secretHeaders: [String] = [], withheldTools: [String] = []) {
+        public init(name: String, url: String, headers: [String: String] = [:], secretHeaders: [String] = [], withheldTools: [String] = [],
+                    containerHost: String? = nil) {
             self.name = name
             self.url = url
             self.headers = headers
             self.secretHeaders = secretHeaders
             self.withheldTools = withheldTools
+            self.containerHost = containerHost
         }
 
         public init(from decoder: Decoder) throws {
@@ -83,21 +91,27 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
             headers = try c.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
             secretHeaders = try c.decodeIfPresent([String].self, forKey: .secretHeaders) ?? []
             withheldTools = try c.decodeIfPresent([String].self, forKey: .withheldTools) ?? []
+            containerHost = try c.decodeIfPresent(String.self, forKey: .containerHost)
         }
     }
 
     /// A server's port containers reach as `<name>.agent.internal:<port>`,
-    /// joined to `hostPort` on this computer's loopback (the same port
-    /// unless said).
+    /// joined to `hostPort` (the same port unless said) on this computer's
+    /// loopback, or on `address` where one is given: a host this computer
+    /// reaches (another Mac's tailnet name, say), named here alone, so
+    /// guests reach that one host and port and nothing else of its network.
     public struct DialIn: Codable, Equatable, Sendable {
         public var name: String
         public var port: Int
         public var hostPort: Int
+        /// The host it's joined to; nil: this computer's loopback.
+        public var address: String?
 
-        public init(name: String, port: Int, hostPort: Int? = nil) {
+        public init(name: String, port: Int, hostPort: Int? = nil, address: String? = nil) {
             self.name = name
             self.port = port
             self.hostPort = hostPort ?? port
+            self.address = address
         }
 
         public init(from decoder: Decoder) throws {
@@ -105,6 +119,7 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
             name = try c.decode(String.self, forKey: .name)
             port = try c.decode(Int.self, forKey: .port)
             hostPort = try c.decodeIfPresent(Int.self, forKey: .hostPort) ?? port
+            address = try c.decodeIfPresent(String.self, forKey: .address)
         }
     }
 

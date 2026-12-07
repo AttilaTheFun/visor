@@ -182,6 +182,36 @@ final class RelayListenerTests: XCTestCase {
         XCTAssertTrue(loopback.hasPrefix("HTTP/1.1 403 "), "loopback itself still goes by the egress proxy: \(loopback)")
     }
 
+    /// A dial-in joined to a host settings name (another Mac's, say) rather
+    /// than this computer's loopback: reached under its name and port, and
+    /// said in the log with that host.
+    func testADialInWithAnAddressReachesThatHost() throws {
+        guard let pong = Pong() else { throw XCTSkip("no port for the server") }
+        defer { pong.stop() }
+        let dialIn = DialIn(name: "nimbus", port: 7481, hostPort: Int(pong.port), address: "localhost")
+        let (relay, port, _, lines) = try relay(dialIns: [dialIn], connect: { _ in
+            errno = EACCES
+            return -1
+        })
+        defer { relay.stop() }
+        let answer = send(Self.header + Array("CONNECT nimbus.agent.internal:7481 HTTP/1.1\r\n\r\n".utf8), to: port)
+        XCTAssertTrue(answer.hasPrefix("HTTP/1.1 200 "), answer)
+        XCTAssertTrue(lines.all.contains("relay: container:lease-42 CONNECT nimbus.agent.internal:7481 dial-in to localhost port \(pong.port)"), "\(lines.all)")
+        let other = send(Self.header + Array("CONNECT nimbus.agent.internal:7480 HTTP/1.1\r\n\r\n".utf8), to: port)
+        XCTAssertTrue(other.hasPrefix("HTTP/1.1 403 "), "only its own port: \(other)")
+    }
+
+    func testADialInsAddressIsAHostAlone() {
+        XCTAssertTrue(DialIn.isAddress("mac.example.ts.net"))
+        XCTAssertTrue(DialIn.isAddress("100.111.54.56"))
+        XCTAssertFalse(DialIn.isAddress("http://host"))
+        XCTAssertFalse(DialIn.isAddress("host:7480"))
+        XCTAssertFalse(DialIn.isAddress("host/path"))
+        XCTAssertFalse(DialIn.isAddress(""))
+        XCTAssertFalse(DialIn.isAddress("-host"))
+        XCTAssertEqual(DialIn(name: "n", port: 1, hostPort: 1).target, "127.0.0.1")
+    }
+
     func testADialInsNameIsOneDNSLabel() {
         XCTAssertTrue(DialIn.isName("visor"))
         XCTAssertTrue(DialIn.isName("visor-2"))

@@ -244,6 +244,11 @@ import VisorServer
         let lines = Lines()
         let settings = AgentProxySettings(dialIns: [.init(name: "mcp", port: 80, hostPort: 7433), .init(name: "visor", port: 7434)])
         #expect(AgentProxyHost.dialIns(settings, log: { lines.add($0) }) == [DialIn(name: "visor", port: 7434, hostPort: 7434)])
+        // One joined to another host: kept with it; a malformed address: passed over, said.
+        let remote = AgentProxySettings(dialIns: [.init(name: "nimbus", port: 7481, address: "mac.example.ts.net"),
+                                                  .init(name: "bad", port: 7480, address: "http://mac:7480")])
+        #expect(AgentProxyHost.dialIns(remote, log: { lines.add($0) }) == [DialIn(name: "nimbus", port: 7481, hostPort: 7481, address: "mac.example.ts.net")])
+        #expect(lines.all.contains { $0.contains("dial-in bad:7480 passed over: its address") })
         #expect(lines.all.contains { $0.contains("the MCP pass-through's own") }, "\(lines.all)")
         #expect(DialIn.passThrough(to: 7439).host == AgentProxySettings.passThroughHost)
         #expect(AgentProxySettings.containerURL(of: "gh") == "http://mcp.agent.internal/mcp/gh")

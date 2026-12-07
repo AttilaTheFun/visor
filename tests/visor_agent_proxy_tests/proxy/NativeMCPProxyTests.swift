@@ -494,4 +494,29 @@ final class NativeMCPProxyTests: XCTestCase {
         XCTAssertEqual(AdminMCPCall.tools(in: Data("not json".utf8)), ["(unreadable)"])
         XCTAssertEqual(NativeMCPProxy.status(of: Data("HTTP/1.1 403 Forbidden\r\n".utf8)), 403)
     }
+    /// Where container agents reach an upstream's own URLs (containerHost, a dial-in's): told it in X-Forwarded-Host and
+    /// X-Forwarded-Proto on their calls alone; a caller's own X-Forwarded-* never go on, a guest's or a native session's.
+    func testAContainerAgentsCallSaysWhereTheGuestReachesTheServer() throws {
+        let endpoint = try XCTUnwrap(FakeEndpoint())
+        defer { endpoint.stop() }
+        var proxy: NativeMCPProxy?
+        for _ in 0..<20 where proxy == nil {
+            proxy = NativeMCPProxy(port: UInt16.random(in: 20000...45000),
+                                   endpoints: { [NativeMCPProxy.Endpoint(name: "nimbus", url: "http://127.0.0.1:\(endpoint.port)/mcp",
+                                                                         containerHost: "nimbus.agent.internal:7481")] },
+                                   admits: { $0 == "one-token" }, secret: { _, _ in nil },
+                                   agentSession: { $0 == "agent.own.token" ? "s-container" : nil })
+        }
+        let running = try XCTUnwrap(proxy, "no free port")
+        running.start()
+        defer { running.stop() }
+        let spoofed = ["X-Forwarded-Host: evil.example", "X-Forwarded-Proto: https", "Forwarded: host=evil.example"]
+        XCTAssertEqual(try ask(running.port, "/mcp/nimbus", token: "agent.own.token", extra: spoofed).status, "200")
+        XCTAssertEqual(try ask(running.port, "/mcp/nimbus", token: "one-token", extra: spoofed).status, "200")
+        let sent = endpoint.requests.withLock { $0 }.map { request in
+            request.split(separator: "\r\n").map(String.init).filter { $0.lowercased().hasPrefix("x-forwarded-") || $0.lowercased().hasPrefix("forwarded:") }
+        }
+        XCTAssertEqual(sent, [["X-Forwarded-Host: nimbus.agent.internal:7481", "X-Forwarded-Proto: http"], []],
+                       "the container agent's call says the dial-in's host; neither carries the caller's own")
+    }
 }

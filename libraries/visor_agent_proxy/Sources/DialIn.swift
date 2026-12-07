@@ -37,13 +37,27 @@ public struct DialIn: Codable, Equatable, Sendable {
     public var name: String
     /// The port containers ask for.
     public var port: Int
-    /// The server's port on this computer's loopback.
+    /// The server's port on this computer's loopback, or on `address`.
     public var hostPort: Int
+    /// The host it's joined to (a name settings give, another Mac's tailnet
+    /// name, say); nil: this computer's loopback.
+    public var address: String?
 
-    public init(name: String, port: Int, hostPort: Int) {
+    public init(name: String, port: Int, hostPort: Int, address: String? = nil) {
         self.name = name
         self.port = port
         self.hostPort = hostPort
+        self.address = address
+    }
+
+    /// Where it's joined to, as connected and logged.
+    public var target: String { address ?? "127.0.0.1" }
+
+    /// An address a dial-in may be joined to: a host name or an IPv4
+    /// address, letters, digits, dots and hyphens, no scheme, port or path.
+    public static func isAddress(_ address: String) -> Bool {
+        !address.isEmpty && address.count <= 253 && !address.hasPrefix(".") && !address.hasPrefix("-")
+            && address.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }
     }
 
     /// The name containers dial: `visor.agent.internal`.

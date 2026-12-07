@@ -296,7 +296,7 @@ public enum AgentProxyHost {
         }
         let upstreams = mcp.upstreams.filter { $0.name != "gh" }.map { given in
             NativeMCPProxy.Endpoint(name: given.name, url: given.url, headers: given.headers, secretHeaders: given.secretHeaders,
-                                    withheldTools: given.withheldTools)
+                                    withheldTools: given.withheldTools, containerHost: given.containerHost)
         }
         let token = KeptSecret(AgentProxySettings.mcpTokenName, in: secrets)
         // The admin container's Nimbus key, read here (a minute at most), never the guest's.
@@ -336,7 +336,11 @@ public enum AgentProxyHost {
                 log?("dial-in \(given.name):\(given.port) passed over: \(given.name).\(DialIn.domain) is the MCP pass-through's own")
                 return nil
             }
-            return DialIn(name: given.name, port: given.port, hostPort: given.hostPort)
+            if let address = given.address, !DialIn.isAddress(address) {
+                log?("dial-in \(given.name):\(given.port) passed over: its address, \(address), isn't a host name or an IPv4 address")
+                return nil
+            }
+            return DialIn(name: given.name, port: given.port, hostPort: given.hostPort, address: given.address)
         }
     }
 
