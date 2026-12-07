@@ -171,12 +171,20 @@ extension VisorServer {
     @concurrent
     static func endOrphan(pid: Int32, resume: String?) async {
         let processes = ServerPlatform.current.processes
-        guard pid > 1, processes.isRunning(pid) else { return }
-        guard let command = await processes.commandLine(of: pid) else { return }
-        guard command.contains("claude") || command.contains("codex") else { return }
-        if let resume, !resume.isEmpty, !command.contains(resume) { return }
+        guard await isOldAgent(pid: pid, resume: resume) else { return }
         processes.terminate(pid)
         if await !Command.exited(pid, within: .seconds(2)) { processes.kill(pid) }
+    }
+
+    /// Whether `pid` is still the agent it was: running, its command line
+    /// Claude's or Codex's, and (with one) on conversation `resume`. Not a
+    /// pid the system has since given another process.
+    static func isOldAgent(pid: Int32, resume: String?) async -> Bool {
+        let processes = ServerPlatform.current.processes
+        guard pid > 1, processes.isRunning(pid), let command = await processes.commandLine(of: pid) else { return false }
+        guard command.contains("claude") || command.contains("codex") else { return false }
+        if let resume, !resume.isEmpty, !command.contains(resume) { return false }
+        return true
     }
 
     /// Writes the sessions down soon: once, `archiveSaveDelay` after the

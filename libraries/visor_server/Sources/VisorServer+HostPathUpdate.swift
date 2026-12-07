@@ -71,10 +71,11 @@ extension VisorServer {
     @concurrent
     static func waitForHostPathTurn(pid: Int32, agent: AgentKind, resume: String?, cwd: String,
                                     within limit: Duration, every poll: Duration) async -> Bool {
-        let processes = ServerPlatform.current.processes
         let until = ContinuousClock.now + limit
         while ContinuousClock.now < until {
-            guard pid > 1, processes.isRunning(pid) else { return false }
+            // Still that agent, not a pid since given to another process
+            // (which would hold the session the whole wait).
+            guard await isOldAgent(pid: pid, resume: resume) else { return false }
             if let resume, let log = AgentLog.locate(agent: agent, id: resume, cwd: cwd), turnEnded(log.url, agent: agent) { return true }
             try? await Task.sleep(for: poll)
         }
