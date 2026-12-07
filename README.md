@@ -72,13 +72,14 @@ server as a command for Linux.)
   secrets, pushes, picture headers, file watching, tool paths.
 - **libraries/visor_system** — what the server and the agents' code below
   it share: the agents' tools and the commands run, processes by id,
-  this computer and its folders, pictures' sizes, a connection's bytes,
-  the agents' hosts. Its `SystemPlatform` is the part of the server's
+  this computer and its folders, pictures' sizes, a connection's bytes.
+  Its `SystemPlatform` is the part of the server's
   `ServerPlatform` it needs, installed with it.
 - **libraries/visor_agent** — the agents' code, between the two: so far
-  the process layer that starts Claude Code and Codex, talks to them and
-  stops them (their arguments, environment and MCP server, their output,
-  their children on pipes or under an agent host), and the harnesses, the
+  the process layer for Claude Code and Codex (their arguments,
+  environment and MCP server, their output; each runs under
+  agent_protocol's agent-wrapper, which dials the server's driver), and
+  the harnesses, the
   agents' logs read into transcripts, and the catalogs of their sessions
   and models.
 - **libraries/visor_server_apple**, **…_posix** — the Mac's platform (the

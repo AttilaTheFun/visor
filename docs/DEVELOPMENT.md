@@ -112,19 +112,18 @@ REST, Messages, Agents, Broadcast, Lifecycle, Links, Commands, Push);
 (`restHello`, `performSend`), named in the dispatch table of `route` or
 `perform`.
 `VisorServer` (@MainActor) holds `SessionRecord`s. Each record owns an
-`AgentProcess` — driven on the main actor; what the agent says is read
-and parsed off it (`PipedChild.swift`, `AsyncStream+Lines.swift`) and reaches the record as one
+`AgentProcess` — driven on the main actor: for a Claude or Codex session
+the driver's `DrivenProcess`, its agent run under agent_protocol's
+agent-wrapper, which dials the server's driver (an `IdleProcess` until
+the agent starts). What the agent says reaches the record as one
 `AsyncStream` of `AgentEvent`s, in the order said. An agent is ended with
 `stop()` (asked, then made to, not waited for) or `await end(within:)`;
 one is never started on a session while the one before is still going
 (`SessionRecord.held`), and quitting waits for all of them
 (`applicationShouldTerminate` → `endAll`). Processes are made by an
-`AgentHarness` (`AgentHarnesses.standard`:
-`ClaudeHarness` → `ClaudeProcess` (`claude -p --input-format stream-json
---output-format stream-json --include-partial-messages`, one process per
-session, `--resume`), `CodexHarness` → `CodexAppServerProcess` (`codex
-app-server`, JSON-RPC over stdio, thread/start|resume, turn/start,
-turn/interrupt)). A session kept under an agent Visor no longer offers
+`AgentHarness` (`AgentHarnesses.standard`: `ClaudeHarness`,
+`CodexHarness`), each started under agent-wrapper. A server with no
+driver or no agent-wrapper starts no agent, and says so. A session kept under an agent Visor no longer offers
 (`AgentKind.unavailable`: OpenRouter's, removed in 0.73, or any name
 this build does not know) still loads with its transcript, but its
 process is an `UnavailableAgentProcess`, which starts nothing and says
@@ -660,7 +659,7 @@ and its windows are the clients."). Visor's server runs in Visor.app's own
 process: the menu bar app (LSUIElement, with a Dock icon only while one of
 its windows is open), whose window, menu and Settings are the server's
 clients at its socket file, as before (LocalServer, MacServer): the
-sessions and their agents' hosts, the native runner, the driver on 7434,
+sessions and their agents (each under agent-wrapper), the native runner, the driver on 7434,
 REST and WebSocket on 7433, the socket file, pushes, MCP, agent-proxy
 folded in (MacAgentProxy.foldIn: its separate launchd job is removed), and
 the Sessions container's engine, whose VM is in this process
@@ -675,8 +674,8 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   SMAppService.agent: BundleProgram and ProgramArguments the app's own
   executable with no argument (the app itself, menu bar and all), RunAtLoad,
   `KeepAlive {SuccessfulExit: false}`, LimitLoadToSessionType Aqua,
-  ProcessType Interactive, AbandonProcessGroup (the agents' hosts and the
-  update's watcher outlive it), and `VISOR_APP_AGENT=1` in its environment,
+  ProcessType Interactive, AbandonProcessGroup (the update's watcher
+  outlives it; the agents' wrappers, each a session of its own, do anyway), and `VISOR_APP_AGENT=1` in its environment,
   so the app knows launchd started it (and takes it out of its own
   environment at once). launchd starts Visor at login, and again after a
   crash (a signal, or an exit that isn't 0); never after Quit Visor, which
@@ -746,15 +745,15 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   the server ends its agents (`/api/quit`), then the app exits 0, which the
   agent leaves stopped until the next login or the next time Visor is
   opened.
-- **A crash** restarts the app through launchd: the agents' hosts outlive
-  it and are picked up; the Sessions container's VM, in the process, goes
+- **A crash** restarts the app through launchd: the agents' wrappers outlive
+  it and redial its driver; the Sessions container's VM, in the process, goes
   with it and its placed sessions' agents start again on their latest
   conversations (docs/containers.md, A server's start).
 - **Updates and rollback** (AppRelauncher, its watcher's script
   AppRelaunchWatch, tested on Linux): `POST /api/restart {path}` (Visor's
   own updates through Shireworks Kit, VisorUpdates, the only update path)
-  checks the bundle and starts a detached watcher; the server lets its
-  hosts go and the app exits 0. The watcher, once it has gone, moves the
+  checks the bundle and starts a detached watcher; the server leaves
+  its agents' wrappers running and the app exits 0. The watcher, once it has gone, moves the
   running bundle aside (`Previous/<token>/`), copies the new one in, and
   starts it through launchd: `<new executable> app-agent start` registers
   the agent afresh from the bundle in place (its launch constraint is the
@@ -852,11 +851,12 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   a crash and rolled back; the app opened meanwhile runs where it is,
   handing itself to launchd only after: One instance, above), unregisters
   the agent and boots it out of
-  launchd (TERM: it steps aside, leaving the agents' hosts running; not
+  launchd (TERM: it steps aside, leaving the agents' wrappers running; not
   `/api/quit` first, which ends them), removes 0.64's plist, and waits up to
   40 seconds for the socket file and the port to be free; a server still
   answering is then asked to quit (`/api/quit`, as the app's client), the
-  last resort. Then the server starts in the app and picks the hosts up.
+  last resort. Then the server starts in the app, and the wrappers redial
+  its driver.
   Each step is logged (`hand-back: …`). A copy outside /Applications, which
   may not remove the agent, and an app that finds a server still answering
   after all that, are its clients and serve nothing themselves. The
@@ -976,7 +976,7 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
     `groupSockets`). VisorPlaces (libraries/visor_disk_volumes) puts them
     in `~/Library/Group Containers/group.com.LoganShire.Visor/r/`:
     `server.sock`, the Sessions container's `relay.sock` and `driver.sock`,
-    and the agents' hosts' `h-<8 hex>.sock`, every path under the 104 bytes
+    every path under the 104 bytes
     a socket's may have (PlacesTests); with no container, or a home too
     long for them, they stay where they were. The volume's
     `run/server.sock` and `~/.visor/server.sock` are links to it for a
@@ -1004,13 +1004,6 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
     since 24 Nov 2026); sandboxed Visor can't read or delete them.
     The server's own items keep #502's move. Without the group (signed ad
     hoc) the client's stay where they are.
-  - **The agent hosts' spawner** (AgentHostSpawner): AgentChildren and
-    HostedChild start a host through one, given an AgentHostSpawnRequest
-    (libraries/agent_host_wire: the session, folder, harness, command,
-    environment, JWT or token file, socket; JSON, documented there).
-    The one there is is the server's own (ProcessAgentHostSpawner, as
-    before): the server runs native sessions itself, and no other takes
-    its place.
 - **No Uninstall… (Logan, 24 Nov 2026):** "as long as everything is self
   contained they can just delete the volumes in Disk Utility". Visor Disk
   Utility's Uninstall… (libraries/visor_uninstall) and `Visor server-agent
@@ -1072,28 +1065,21 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   privacy grants (Files and Folders) follow the app's signature, to be
   checked on a signed build.
 
-**Agents apart from the server.** Unless turned off — Visor Server's
-"Run agents apart from the server" (`ServerSettings.detachAgents`, on by
-default), or `VISOR_DETACH_AGENT_HOST=0` in a server's environment, which
-overrides the setting — every chat agent runs under a host of its own,
-`visor-agent-host`. An agent that is to be detached and cannot be (no host
-program, one that does not run) is not started some other way: it fails,
-saying how to turn detaching off, and the menu says so too. The host is libraries/visor_agent_host (in the bundle at
-`Contents/Helpers`, signed with the app by tools/sign_mac_app.sh). The
-server starts the host as its child — so the agent keeps the app's
-privacy grants (a launchd job would not: a job reading ~/Downloads is
-refused) — and the host calls `setsid`, so it outlives the server. The
-agent's adapter drives a `HostedChild` as it would a `PipedChild`: lines
-in, lines out, an exit. `relaunch` lets the hosts go (`leaveAgents`) and
-writes each socket and the next line not yet heard into the sessions'
-store (`StoredSession.host`); the next launch picks each up (`pickUp`, while the
-session is held) and is sent what it missed, Codex's turn in flight
-carried by the adapter (`HostableProcess.carried`). A host that is gone
-leaves the session as a restart used to: resumed with the nudge. A quit
-ends the agents. A host with no server for a day ends its agent; one
-whose agent has gone waits ten minutes for a server to tell. The host's
-memory guard holds the agent's tree to `AgentChildren.memoryLimit` (half
-the computer's memory) by stopping its largest process, with a notice;
+**Agents under agent-wrapper.** Every native Claude or Codex agent runs
+under agent_protocol's agent-wrapper, which the server starts as its
+child, the leader of a session of its own (setsid): so the agent keeps the
+app's privacy grants (a launchd job would not: a job reading ~/Downloads
+is refused) and outlives the server. The wrapper dials the server's
+driver (its socket file, `driver.sock`, or `d.sock` where the binary
+places sockets; or loopback port 7434), and the session is driven (the
+driver's `DrivenProcess`; an `IdleProcess` until its agent starts). A
+server with no driver or no agent-wrapper starts no agent, and says so:
+there is no fallback. A relaunch or an update (`leaveAgents`) leaves the
+wrappers running, and they redial the next launch's driver; a quit ends
+them (told to stop, then TERM, then KILL); a server killed outright
+leaves them to redial. Each wrapper's job carries the memory guard's
+limit (`AgentChildren.memoryLimit`, half the computer's memory): past it,
+the largest process in the agent's tree is stopped, with a notice;
 the session's `memory` is shown in the inspector. A session's agent
 has a state (`SessionInfo.agentState`, kept with the session), and its
 menu and inspector offer what that state allows (AgentStateButtons):
@@ -1103,7 +1089,15 @@ session's agent and starts a new one at once (`AgentProcess.start`), a
 turn it was working on carried on by a nudge. Stop (`stopAgent`) ends
 it and keeps it ended, through a launch too, what is sent meanwhile
 waiting in the queue (`SessionRecord.waits`) until Start (`startAgent`).
-Hosts log to `hosts/hosts.log` in the data folder.
+Sessions an earlier release left on the old host path (a stored `host`
+or `agentPID`) are moved onto agent-wrapper at the first start of this
+one (VisorServer+HostPathUpdate): an idle one's old agent is ended once
+(if it is still the agent it was) and the session started under
+agent-wrapper on its conversation; a busy one's is left to finish its
+turn (at most 30 minutes), then ended and started the same way, a cut
+turn carried on with the resume nudge. Until then what is said to it
+waits. Old session token files (`hosts/<session>/token`) and host sockets
+are removed at every start.
 
 **Sessions on runners across a restart** (visor#424). A session moved to
 a runner (`moveToRunner`) is `driven`, and keeps its move on its record in
@@ -1158,7 +1152,7 @@ directory, relaunching, the path in — is a protocol (`LoopbackListening`,
 `ServerLifecycle`, `ServerExposure`), gathered in a `ServerPlatform` the
 binary sets as `ServerPlatform.current` before anything else. Those the
 code below the server shares (`libraries/visor_system`: the tools,
-processes, host, pictures, file watching, agents' hosts and the log) are
+processes, host, pictures, file watching and the log) are
 its `SystemPlatform`, which setting `ServerPlatform.current` installs as
 `SystemPlatform.current`; that library, and `libraries/visor_agent` (the
 agents' processes, harnesses and transcripts) between it and the server, hold to the same rule. HTTP and the WebSocket
@@ -1604,9 +1598,9 @@ container agents.
   another (a staging server), with `VISOR_ADMIN_TOKEN`: the server's admin
   token (taken by its REST side and its socket's login), or a staging
   server's password. Without it they stop, saying so. From inside a Visor
-  session, `VISOR_TOKEN` (and `VISOR_TOKEN_FILE`) is the session's own
-  token, for its own actions only: neither the REST side nor the socket's
-  login takes it (docs/protocol.md, "Agents' tokens").
+  session, the session's own token is its wrapper's (never in the agent's
+  environment), for its own actions only: neither the REST side nor the
+  socket's login takes it (docs/protocol.md, "Agents' tokens").
 - `node tools/probes/ephemeral.mjs <visor session id>` — the snapshot a
   subscribing client gets (busy, activity, status count, held streams).
   Stale streams here = a bug.
