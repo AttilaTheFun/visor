@@ -71,6 +71,13 @@ if [ -n "${VISOR_CI_PACKAGE:-}" ]; then
 fi
 
 cd "$ROOT"
+if [ "$full" = 1 ]; then
+    # Every place the version is committed says the same, MAJOR.MINOR.N
+    # with N from 1: what a release builds (//tools/ci/bump_version).
+    echo "::group::The committed version"
+    bazel run //tools/ci/bump_version -- --check
+    echo "::endgroup::"
+fi
 echo "::group::The apps ($platform)"
 apps=0
 bazel build --keep_going "$@" || apps=$?

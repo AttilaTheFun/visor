@@ -42,11 +42,17 @@ request's commits. A rule that matters and can be checked goes there too.
   version in third_party/swift_packages/Package.swift + Package.resolved
   (re-resolve with `swift package resolve`, delete `.build`), swift_sql in
   the root Package.swift too (the SwiftPM server). Versions are
-  `MAJOR.MINOR.BUILD` (from 0.38; no point releases): the plists and
-  MODULE.bazel say `0.81.0` (every app's Info.plist as MODULE.bazel's,
-  which tools/check_rules.py checks), CI stamps each build's own (`0.81.N`, build
-  number 1; Android's versionCode MAJOR×1,000,000 + MINOR×1,000 + BUILD),
-  and a release is tagged `v0.81.N`, the build it releases.
+  `MAJOR.MINOR.BUILD` (from 0.38; no point releases), and the committed
+  version is the next release's, exactly (from 0.81.1, as Isomer's): a
+  new line's commit sets `x.y.1`, each further proposal on that line moves
+  it on (`x.y.2`, …) in a small commit of its own, merged before its run,
+  and a release builds what's committed, so its tag's MODULE.bazel says
+  its version. Every place (MODULE.bazel, each app's Info.plist, Android's
+  version_name and versionCode MAJOR×1,000,000 + MINOR×1,000 + BUILD, the
+  web client's) is moved with `bazel run //tools/ci/bump_version --
+  <version>` and checked with `-- --check` (the PR container job runs it);
+  a proposal of a version already released or tagged at another commit
+  fails before anything is built (tools/ci/version_from_tags.sh).
   A branch in development may pin a revision of something not yet
   released; a release may not: CI's `pins` job (tools/released_pins.sh)
   fails on main's commits until every pin is a released version, and
