@@ -90,6 +90,8 @@ public final class NativeMCPProxy: Sendable {
     private let agentServers: Set<String>
     /// The admin container's agents' calls (AdminMCP): the admin key on its endpoints, each tool call to the trail.
     private let admin: AdminMCP?
+    /// Whether a late answer to `isAdmin` was said in the log since the last one in time.
+    private let adminTimeoutSaid = Locked(false)
     /// How long a call waits to hear whether a token is a container agent's.
     static let agentSessionWithin: DispatchTimeInterval = .seconds(10)
     /// The most calls waiting at once to hear whether a token is a container agent's; another is refused with 503.
@@ -319,7 +321,15 @@ public final class NativeMCPProxy: Sendable {
             found.withLock { $0 = said }
             done.signal()
         }
-        guard done.wait(timeout: .now() + Self.agentSessionWithin) == .success else { return false }
+        guard done.wait(timeout: .now() + Self.agentSessionWithin) == .success else {
+            // The safe way, but never silently: said once, until the server answers in time again.
+            if adminTimeoutSaid.withLock({ said in defer { said = true }; return !said }) {
+                log?("the MCP pass-through didn't use the admin key on an admin container agent's call: the server didn't say in time "
+                     + "whether its token is an admin agent's (the ordinary credential went instead; said once until it answers in time)")
+            }
+            return false
+        }
+        adminTimeoutSaid.withLock { $0 = false }
         return found.withLock { $0 }
     }
 
