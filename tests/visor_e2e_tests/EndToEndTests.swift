@@ -219,7 +219,9 @@ import Testing
         let first = try await turn(session, says: "have a look", turn: 1)
         #expect(wentThroughItsStates(first), "natively: thinking, responding, the tool, idle: \(first)")
         #expect(!client.replies(session, containing: "Let me look at the folder.").isEmpty, "its words before the tool, as a row")
-        let conversation = try #require(record.process.resumeID, "Claude's session, said in its init")
+        // Its conversation, as its wrapper said it.
+        let conversation = server.nativeConversation(of: record)
+        try #require(!conversation.isEmpty, "Claude's session, said by its wrapper\n\(said)")
 
         // 2. On a runner, under the real agent-wrapper.
         let runnerRoot = root.appendingPathComponent("runner", isDirectory: true)
@@ -611,6 +613,6 @@ import Testing
         client.send(.subscribe(session: live))
         let seen = try await turn(live, says: "after the upgrade", turn: 2)
         #expect(wentThroughItsStates(seen), "resumed: thinking, responding, the tool, idle: \(seen)")
-        #expect(server.session(live)?.process.resumeID == conversation, "the same conversation, resumed")
+        #expect(server.session(live).map { server.nativeConversation(of: $0) } == conversation, "the same conversation, resumed under the wrapper")
     }
 }
