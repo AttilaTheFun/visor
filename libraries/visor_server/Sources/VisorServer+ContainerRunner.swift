@@ -218,7 +218,7 @@ extension VisorServer {
         }
         // Who it commits as, asked of agent-proxy first (found once, then
         // kept): the guards below see the session as it is once answered.
-        let git = await containerGitIdentityForStart()
+        let git = await containerGitIdentityForStart(in: placed)
         guard record.move?.agent == move.agent, container(of: record) == placed else {
             return .failure(AgentJobRefusal("“\(record.info.title)” isn't placed in \(placed.named)."))
         }

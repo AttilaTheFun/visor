@@ -10,6 +10,10 @@ public struct AdminAuditEntry: Codable, Hashable, Sendable {
         case requested, approved, denied, revoked, expired, withdrawn
         /// The session placed in the admin container, or taken out of it.
         case movedIn, movedOut
+        /// A write the admin container made to GitHub as the owner: its
+        /// `detail` says what (never a header, a body or the token), its
+        /// `title` the sessions placed there then.
+        case githubWrite
     }
 
     /// When (seconds since 1970).

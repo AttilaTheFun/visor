@@ -41,6 +41,9 @@ public final class GitHubInterceptor: GitHubIntercepting, Sendable {
     let log: @Sendable (String) -> Void
     /// Where each request is logged (none: the lines of `log` alone).
     let egress: EgressLog?
+    /// The owner's GitHub, for the admin container's streams alone
+    /// (AdminGitHub); none: they're refused.
+    let admin: AdminGitHub?
     let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
     let upstreamContext: NIOSSLContext
     private let ca: AgentProxyCA
@@ -50,13 +53,15 @@ public final class GitHubInterceptor: GitHubIntercepting, Sendable {
 
     init(gate: GitHubGate, ca: AgentProxyCA, tokens: any GitHubTokenSource,
          reader: @escaping @Sendable (String) -> any GitHubReading = { GitHubAPIReader(token: $0) },
-         upstream: Upstream = .github, egress: EgressLog? = nil, log: @escaping @Sendable (String) -> Void) throws {
+         upstream: Upstream = .github, egress: EgressLog? = nil, admin: AdminGitHub? = nil,
+         log: @escaping @Sendable (String) -> Void) throws {
         self.gate = gate
         self.ca = ca
         self.tokens = tokens
         self.reader = reader
         self.upstream = upstream
         self.egress = egress
+        self.admin = admin
         self.log = log
         upstreamContext = try NIOSSLContext(configuration: upstream.tls)
     }
@@ -128,9 +133,30 @@ public final class GitHubInterceptor: GitHubIntercepting, Sendable {
     /// One request, as it went, in the egress log: no body, header or token.
     func record(_ caller: EgressProxy.Caller, host: String, method: String, uri: String, decision: GateDecision?,
                 _ outcome: EgressLog.Outcome) {
+        // The admin container's requests are no gate's: said as the owner's.
+        let kind = Self.isAdmin(caller) ? "owner" : decision.map(\.kind) ?? "refuse"
         egress?.record(EgressLog.Entry(host: host, port: 443, lease: caller.lease, agentClaimed: caller.agent, route: .github,
-                                       outcome: outcome, method: method, pathClass: GitHubGate.pathClass(uri),
-                                       decision: decision.map(\.kind) ?? "refuse"))
+                                       outcome: outcome, method: method, pathClass: GitHubGate.pathClass(uri), decision: kind))
+    }
+
+    /// Whether a stream is the admin container's: its lease, as the relay
+    /// proved it (never what the guest says).
+    static func isAdmin(_ caller: EgressProxy.Caller) -> Bool { caller.lease == AdminGitHub.lease }
+
+    /// The admin container's request: on with the owner's token, past the
+    /// gate's rules; refused, saying why, without it. Never the gate's token.
+    func settleAdmin(_ request: GateRequest) async -> Settled {
+        guard let admin else {
+            return .refuse("GitHub as the computer's owner isn't set up in this agent-proxy: the admin container's requests to GitHub are refused")
+        }
+        do {
+            let token = try await admin.token()
+            guard !token.isEmpty else { return .refuse("the owner's GitHub token is empty") }
+            let path = request.target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+            return .forward(repository: AdminGitHubWrite.repository(host: request.host.lowercased(), path: path), token: token, rewrite: nil)
+        } catch {
+            return .refuse("no GitHub as the owner: \(error)")
+        }
     }
 
     /// What became of a decision once its checks have run.
