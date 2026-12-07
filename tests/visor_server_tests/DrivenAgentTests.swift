@@ -556,7 +556,7 @@ extension ServerTests {
 
         // A native session, through Visor's MCP as it runs one here.
         let native = SessionRecord(info: SessionInfo(id: "native-session", agent: .claude, cwd: "/tmp", title: "Native", created: 0),
-                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                                   process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
         server.sessions.append(native)
         let said = NativeSaid()
         let bridge = MCPBridge(link: NativeLink(session: native.info.id, server: server), output: said, approvals: false, contained: false)

@@ -45,7 +45,7 @@ extension ServerTests {
         let rows = try #require(loaded).rows
         #expect(rows.count == 600)
         let record = SessionRecord(info: SessionInfo(id: "S", agent: .claude, cwd: "/tmp", title: "", created: 0),
-                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil))
+                                   process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil))
         record.indexer = indexer
         record.replaceEntriesForTesting(rows)
         return (record, rows)

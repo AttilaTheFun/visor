@@ -59,7 +59,7 @@ extension ServerTests {
 
     private func record(_ id: String) -> SessionRecord {
         let record = SessionRecord(info: SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: id, created: 0),
-                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                                   process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
         server.sessions.append(record)
         return record
     }

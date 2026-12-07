@@ -97,7 +97,7 @@ extension ServerTests {
     /// each session.
     private func offerAndPlan(cwd: String) async throws -> (MigrationOffer, MigrationPlan) {
         let info = SessionInfo(id: "S", agent: .claude, cwd: cwd, title: "Moving", created: 0)
-        server.sessions = [SessionRecord(info: info, process: ClaudeProcess(cwd: cwd, skipPermissions: true, resume: conversation))]
+        server.sessions = [SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: cwd, skipPermissions: true, resume: conversation))]
         var ask = Envelope(type: "migration")
         ask.session = "S"
         let offered = await server.migrationOffer(ask)

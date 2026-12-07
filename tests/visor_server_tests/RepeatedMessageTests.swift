@@ -14,7 +14,7 @@ extension ServerTests {
 
     @Test func testSentWordsWaitForTheLog() {
         let info = SessionInfo(id: "s", agent: .claude, cwd: "/tmp", title: "t", created: 0)
-        let r = SessionRecord(info: info, process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil))
+        let r = SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil))
         let first = TranscriptEntry(id: "user-file-a", role: .user, text: "go on")
         let reply = TranscriptEntry(id: "msg_1", role: .assistant, text: "Done.")
         r.replaceEntriesForTesting([first, reply])

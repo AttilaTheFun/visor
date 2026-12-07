@@ -252,7 +252,7 @@ extension ServerTests {
         // A native session, whose agent holds a token of its own: never a
         // REST credential.
         server.sessions.append(SessionRecord(info: SessionInfo(id: "N", agent: .claude, cwd: "/tmp", title: "Native", created: 0),
-                                             process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: []))
+                                             process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: []))
         let native = server.agentToken(for: "N")
         #expect(rest("GET", "/api/sessions", bearer: native).status == 401, "a session's token isn't REST's")
         for (method, path, body) in calls {

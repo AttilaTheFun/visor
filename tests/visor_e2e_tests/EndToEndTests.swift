@@ -18,19 +18,17 @@
 //    server puts it under Claude's folder for the native folder (with its
 //    space: visor#592) and resumes it there. A message is answered as turn 3.
 //
-// Then a native session both ways (ServerSettings.nativeAgentsDialIn): on
-// the host path, then under the real agent-wrapper dialling the driver
-// (the session driven, still this computer's), through a restart of the
-// server that its wrapper survives and is taken back from, Stop Agent, and
-// on the host path again. A session's effort as Claude's `--effort` on
-// both paths, and a change of it restarting the agent with the new one.
-// And a native Codex session under the wrapper,
-// fake-codex (//tests/fake_codex) as its `codex`.
+// Then a native session under the real agent-wrapper dialling the driver
+// (the session driven, still this computer's; the server starts no agent
+// of its own), through a restart of the server that its wrapper survives
+// and is taken back from, Stop Agent, and Start Agent. A session's effort
+// as Claude's `--effort`, and a change of it restarting the agent with the
+// new one. And a native Codex session under the wrapper, fake-codex
+// (//tests/fake_codex) as its `codex`.
 //
-// And a turn's detail both ways: a native Claude session on the host path
-// and another under the wrapper, fake-claude playing the same turn (it
-// thinks, reads a picture, runs Bash and replies): their rows the same,
-// the picture's included (agent_protocol 0.10.0's TranscriptEntry detail).
+// And a turn's detail under the wrapper, fake-claude playing a turn that
+// thinks, reads a picture, runs Bash and replies: its rows, the picture's
+// included (agent_protocol 0.10.0's TranscriptEntry detail).
 //
 // And paging back in a driven session: a native session with a long
 // conversation in Claude's file (60 turns) dials in under the wrapper,
@@ -83,9 +81,9 @@ import Testing
         setenv("FAKE_CLAUDE_RECORDING", try Self.runfile("RECORDING"), 1)
         setenv("FAKE_CLAUDE_LOG", fakeLog.path, 1)
         ClaudeSessionFiles.home = root.appendingPathComponent("home", isDirectory: true)
-        // Agents as the server's own children: no hosts of their own
-        // (a host is the program beside the server's binary).
-        setenv("VISOR_DETACH_AGENT_HOST", "0", 1)
+        // Every native session's agent under the real agent-wrapper, dialling
+        // the driver: the server starts no agent of its own.
+        setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
 
         VisorServer.storeRoot = store
         VisorServer.secrets = MemorySecrets()
@@ -221,7 +219,9 @@ import Testing
         let first = try await turn(session, says: "have a look", turn: 1)
         #expect(wentThroughItsStates(first), "natively: thinking, responding, the tool, idle: \(first)")
         #expect(!client.replies(session, containing: "Let me look at the folder.").isEmpty, "its words before the tool, as a row")
-        let conversation = try #require(record.process.resumeID, "Claude's session, said in its init")
+        // Its conversation, as its wrapper said it.
+        let conversation = server.nativeConversation(of: record)
+        try #require(!conversation.isEmpty, "Claude's session, said by its wrapper\n\(said)")
 
         // 2. On a runner, under the real agent-wrapper.
         let runnerRoot = root.appendingPathComponent("runner", isDirectory: true)
@@ -250,7 +250,8 @@ import Testing
         var back = Envelope(type: "moveBack")
         back.cwd = native
         try await client.post("/sessions/\(session)/moveBack", back)
-        let home = await eventually { !record.driven ? true : nil }
+        // Back on this computer: its next agent dials in under a wrapper here.
+        let home = await eventually { record.info.cwd == native && (!record.driven || server.isDialIn(record)) ? true : nil }
         try #require(home == true, "back on this computer\n\(said)")
         #expect(record.info.cwd == native)
         #expect(await runner.ended(within: 10), "the wrapper ended once it handed the session back")
@@ -276,41 +277,28 @@ import Testing
         await eventually(seconds) { kill(pid, 0) != 0 ? true : nil } == true
     }
 
-    /// A native session both ways (ServerSettings.nativeAgentsDialIn):
-    /// 1. setting off, its agent the server's own child (the host path);
-    /// 2. setting on, the agent already running keeps that path;
-    /// 3. Restart Agent starts it under the real agent-wrapper, which dials
+    /// A native session under the real agent-wrapper:
+    /// 1. its first message starts its agent under the wrapper, which dials
     ///    the driver: its turn states and reply come over the wrapper's
     ///    stream, the session driven but this computer's;
-    /// 4. the server restarts (as a relaunch leaves it): the same wrapper
+    /// 2. the server restarts (as a relaunch leaves it): the same wrapper
     ///    survives, dials the new server's driver, and is taken back by its
     ///    agent's id; a turn carries on in it;
-    /// 5. Stop Agent ends the wrapper;
-    /// 6. setting off again, Start Agent carries the conversation on the
-    ///    host path. One conversation throughout: each reply is the turn
-    ///    after the last.
+    /// 3. Stop Agent ends the wrapper;
+    /// 4. Start Agent starts a new one, carrying the conversation on. One
+    ///    conversation throughout: each reply is the turn after the last.
     @Test func aNativeSessionDialsInUnderTheWrapperAndSurvivesARestart() async throws {
         setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
         defer { unsetenv("VISOR_AGENT_WRAPPER") }
         try await start()
-        server.settings.nativeAgentsDialIn = false
         let session = UUID().uuidString.lowercased()
         client.send(.start(id: session, agent: .claude, cwd: "~", title: "Dial in", skipPermissions: true))
         var record = try #require(await eventually { server.session(session) }, "the session started")
         client.send(.subscribe(session: session))
 
-        // 1. The host path.
-        let first = try await turn(session, says: "on the host", turn: 1)
-        #expect(wentThroughItsStates(first), "on the host path: \(first)")
-        #expect(!record.driven && record.process.processID != nil, "the server's own child runs it")
-
-        // 2. Set to dial in: the running agent keeps its path.
-        server.settings.nativeAgentsDialIn = true
-        _ = try await turn(session, says: "still on the host", turn: 2)
-        #expect(!record.driven, "an agent running on the host path keeps it until its next start")
-
-        // 3. Its next start is under agent-wrapper.
-        server.restartAgent(record)
+        // 1. Its first message starts its agent under agent-wrapper.
+        let first = try await turn(session, says: "first", turn: 1)
+        #expect(wentThroughItsStates(first), "under the wrapper: \(first)\n\(said)")
         let wrapper = try #require(await dialledIn(session), "the wrapper started and dialled the driver\n\(said)")
         // At the driver's socket file, not its port.
         let socket = root.appendingPathComponent("driver.sock").path
@@ -331,32 +319,31 @@ import Testing
         #expect(asked.terminationStatus == 0 && version.hasPrefix("agent-wrapper "), "\(version)")
         #expect(record.info.wrapperVersion.map { "agent-wrapper " + $0 } == version, "\(record.info.wrapperVersion ?? "none") vs \(version)")
         #expect(record.move?.wrapperPID == wrapper.pid, "its wrapper's pid kept with the session")
-        let third = try await turn(session, says: "under the wrapper", turn: 3)
-        #expect(wentThroughItsStates(third), "under the wrapper: thinking, responding, the tool, idle: \(third)\n\(said)")
+        let second = try await turn(session, says: "under the wrapper", turn: 2)
+        #expect(wentThroughItsStates(second), "under the wrapper: thinking, responding, the tool, idle: \(second)\n\(said)")
 
-        // 4. A restart of the server: the wrapper works on and dials back.
+        // 2. A restart of the server: the wrapper works on and dials back.
         try await restartServer()
         record = try #require(server.session(session), "the session read back")
         #expect(record.driven && server.isDialIn(record), "read back as dialling in")
         let back = try #require(await dialledIn(session), "the wrapper dialled the new server's driver\n\(said)")
         #expect(back.pid == wrapper.pid && back.agent == wrapper.agent, "the same wrapper, taken back by its agent's id: \(back) \(wrapper)")
         client.send(.subscribe(session: session))
-        let fourth = try await turn(session, says: "after the restart", turn: 4)
-        #expect(wentThroughItsStates(fourth), "re-attached: \(fourth)\n\(said)")
+        let third = try await turn(session, says: "after the restart", turn: 3)
+        #expect(wentThroughItsStates(third), "re-attached: \(third)\n\(said)")
 
-        // 5. Stop Agent ends the wrapper.
+        // 3. Stop Agent ends the wrapper.
         server.stopAgent(record)
         #expect(await gone(wrapper.pid), "Stop Agent ended the wrapper")
         #expect(record.info.agentState == .stopped)
 
-        // 6. Set otherwise again: Start Agent is on the host path.
-        server.settings.nativeAgentsDialIn = false
+        // 4. Start Agent: under a new wrapper, the conversation carried on.
         server.startAgent(record)
-        let home = await eventually { !record.driven ? true : nil }
-        try #require(home == true, "on the host path again\n\(said)")
-        let fifth = try await turn(session, says: "home again", turn: 5)
-        #expect(wentThroughItsStates(fifth), "on the host path again: \(fifth)")
-        #expect(record.process.processID != nil, "the server's own child again")
+        let again = try #require(await dialledIn(session), "a new wrapper dialled the driver\n\(said)")
+        #expect(again.pid != wrapper.pid)
+        let fourth = try await turn(session, says: "started again", turn: 4)
+        #expect(wentThroughItsStates(fourth), "under the new wrapper: \(fourth)\n\(said)")
+        server.stopAgent(record)
     }
 
     /// The effort each fake-claude was started with (`--effort`, or
@@ -367,47 +354,37 @@ import Testing
     }
 
     /// A session's effort reaches Claude as `--effort`, and a change of it
-    /// restarts the agent with the new one, on both paths:
-    /// 1. on the host path (ClaudeProcess), set before a turn: the turn's
-    ///    claude starts with it;
-    /// 2. under the real agent-wrapper (AGENT_JOB's `effort`, which its
-    ///    Claude launch passes on: agent_protocol#23), from the session;
-    /// 3. changed between turns, under the wrapper: a new wrapper, its
-    ///    claude with the new effort, carrying the conversation on.
-    @Test func aSessionsEffortReachesClaudeOnBothPathsAndAChangeRestartsIt() async throws {
+    /// restarts the agent with the new one:
+    /// 1. set before a turn, under the real agent-wrapper (AGENT_JOB's
+    ///    `effort`, which its Claude launch passes on: agent_protocol#23);
+    /// 2. changed between turns: a new wrapper, its claude with the new
+    ///    effort, carrying the conversation on.
+    @Test func aSessionsEffortReachesClaudeAndAChangeRestartsIt() async throws {
         setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
         defer { unsetenv("VISOR_AGENT_WRAPPER") }
         try await start()
-        server.settings.nativeAgentsDialIn = false
         let session = UUID().uuidString.lowercased()
         client.send(.start(id: session, agent: .claude, cwd: "~", title: "Effort", skipPermissions: true))
         let record = try #require(await eventually { server.session(session) }, "the session started")
         client.send(.subscribe(session: session))
 
-        // 1. The host path.
+        // 1. Set before its first turn, under the wrapper.
         client.send(.settings(session: session, model: nil, effort: "high"))
         let set = await eventually { record.info.effort == "high" ? true : nil }
         try #require(set == true, "the session's effort set")
-        _ = try await turn(session, says: "on the host", turn: 1)
-        #expect(!record.driven)
-        #expect(claudeEfforts.last == "high", "the host's claude started with --effort high: \(claudeEfforts)\n\(said)")
-
-        // 2. Under the wrapper.
-        server.settings.nativeAgentsDialIn = true
-        server.restartAgent(record)
+        _ = try await turn(session, says: "under the wrapper", turn: 1)
         let wrapper = try #require(await dialledIn(session), "the wrapper started and dialled the driver\n\(said)")
-        _ = try await turn(session, says: "under the wrapper", turn: 2)
         #expect(record.move?.effort == "high", "AGENT_JOB's effort, from the session")
         #expect(claudeEfforts.last == "high", "the wrapper's claude started with --effort high: \(claudeEfforts)\n\(said)")
 
-        // 3. Changed between turns: the agent restarted with it.
+        // 2. Changed between turns: the agent restarted with it.
         let before = claudeEfforts.count
         client.send(.settings(session: session, model: nil, effort: "max"))
         let restarted = await eventually { record.move.map { $0.agent != wrapper.agent } == true ? true : nil }
         try #require(restarted == true, "a new wrapper's agent for the new effort\n\(said)")
         let next = try #require(await dialledIn(session), "the new wrapper dialled the driver\n\(said)")
         #expect(next.pid != wrapper.pid)
-        _ = try await turn(session, says: "with more effort", turn: 3)
+        _ = try await turn(session, says: "with more effort", turn: 2)
         #expect(record.move?.effort == "max")
         #expect(claudeEfforts.count > before && claudeEfforts.last == "max",
                 "the new wrapper's claude started with --effort max: \(claudeEfforts)\n\(said)")
@@ -428,7 +405,6 @@ import Testing
         try body.write(to: script, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
         try await start()
-        server.settings.nativeAgentsDialIn = true
         let session = UUID().uuidString.lowercased()
         client.send(.start(id: session, agent: .codex, cwd: "~", title: "Codex dials in", skipPermissions: true))
         let record = try #require(await eventually { server.session(session) }, "the session started")
@@ -498,7 +474,6 @@ import Testing
         try sessionsJSON.write(to: store.appendingPathComponent("sessions.json"), atomically: true, encoding: .utf8)
 
         try await start()
-        server.settings.nativeAgentsDialIn = true
         client.send(.subscribe(session: live))
         _ = try await turn(live, says: "under the wrapper", turn: 61)
         let wrapper = try #require(await dialledIn(live), "the wrapper started and dialled the driver\n\(said)")
@@ -547,11 +522,11 @@ import Testing
         return try #require(rows, "the turn's rows, its picture's among them\n\(said)")
     }
 
-    /// The same turn on the host path and under the wrapper: thinking,
-    /// words, a Read whose result carries a picture, Bash, a reply. The
-    /// rows are the same, ids too (Claude's message ids, and each result
-    /// by its line's uuid), and the picture is one file, measured.
-    @Test func aTurnsDetailIsTheSameOnTheHostPathAndUnderTheWrapper() async throws {
+    /// A turn's detail under the wrapper: thinking, words, a Read whose
+    /// result carries a picture, Bash, a reply. The rows' ids are Claude's
+    /// (its message ids, and each result by its line's uuid), and the
+    /// picture is one file, measured.
+    @Test func aTurnsDetailUnderTheWrapper() async throws {
         setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
         setenv("FAKE_CLAUDE_RECORDING", try Self.runfile("PICTURE_RECORDING"), 1)
         defer {
@@ -560,24 +535,15 @@ import Testing
         }
         try await start()
 
-        server.settings.nativeAgentsDialIn = false
-        let hosted = UUID().uuidString.lowercased()
-        client.send(.start(id: hosted, agent: .claude, cwd: "~", title: "Detail on the host", skipPermissions: true))
-        let hostRecord = try #require(await eventually { server.session(hosted) }, "the host session started")
-        client.send(.subscribe(session: hosted))
-        let host = try await detailRows(hosted, says: "show me")
-        #expect(!hostRecord.driven, "the server's own child")
-
-        server.settings.nativeAgentsDialIn = true
         let wrapped = UUID().uuidString.lowercased()
         client.send(.start(id: wrapped, agent: .claude, cwd: "~", title: "Detail under the wrapper", skipPermissions: true))
         _ = try #require(await eventually { server.session(wrapped) }, "the wrapped session started")
         client.send(.subscribe(session: wrapped))
         let driven = try await detailRows(wrapped, says: "show me")
         #expect(server.session(wrapped)?.driven == true, "driven: under the wrapper")
-        print("visor-e2e: host rows \(host)\nvisor-e2e: wrapper rows \(driven)")
+        print("visor-e2e: wrapper rows \(driven)")
+        let host = driven
 
-        #expect(driven == host, "the same rows both ways\n\(said)")
         #expect(host.map(\.id) == ["msg_p1_a", "tool-file-pu1-1", "msg_p1_b", "tool-file-pu2-1", "msg_p1_c"])
         #expect(host.first?.text == "Let me look at the picture.")
         #expect(host.first?.activities == ["Read: /shots/red.png"])
@@ -648,6 +614,6 @@ import Testing
         client.send(.subscribe(session: live))
         let seen = try await turn(live, says: "after the upgrade", turn: 2)
         #expect(wentThroughItsStates(seen), "resumed: thinking, responding, the tool, idle: \(seen)")
-        #expect(server.session(live)?.process.resumeID == conversation, "the same conversation, resumed")
+        #expect(server.session(live).map { server.nativeConversation(of: $0) } == conversation, "the same conversation, resumed under the wrapper")
     }
 }

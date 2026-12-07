@@ -29,7 +29,7 @@ extension ServerTests {
 
     private func record(_ id: String) -> SessionRecord {
         SessionRecord(info: SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: id, created: 0),
-                      process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                      process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
     }
 
     /// Claude Code's list, each task by its kind and words; an empty list
@@ -68,7 +68,7 @@ extension ServerTests {
 
         server.handle(.busy(false), from: session)
         #expect(session.info.background == items, "a turn ending does not end it")
-        session.replaceProcess(ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil))
+        session.replaceProcess(IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil))
         #expect(session.info.background == [])
     }
 

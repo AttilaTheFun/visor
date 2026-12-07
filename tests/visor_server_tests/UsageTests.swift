@@ -27,7 +27,7 @@ extension ServerTests {
 
     private func record(_ id: String) -> SessionRecord {
         SessionRecord(info: SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: id, created: 0),
-                      process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                      process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
     }
 
     /// Claude Code's result carries the run's totals over every model, and
