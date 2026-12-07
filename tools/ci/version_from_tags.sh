@@ -1,21 +1,24 @@
 #!/bin/bash
-# Stamps a proposal job's builds with their version before they are built,
-# from the repository's own releases (docs/RELEASE_ASSETS.md, "Versions"),
-# with no server asked: MAJOR.MINOR.N, where MAJOR.MINOR is the committed
-# line (the first Info.plist's CFBundleShortVersionString) and N is
-# - the version of a release already on this commit (a proposal run again
-#   on it), drafts included, known by the commit the release was made at
-#   (its target_commitish: the sha CI's draft_release.sh gives; a release
-#   made at a branch's name isn't recognized, and gets the next N); else
-# - one past the highest `v<line>.N` among the repository's releases (a
-#   draft has its tag's name before its tag) and tags; else 1.
-# Every Info.plist's CFBundleShortVersionString is stamped with it, in the
-# checkout, never committed. CFBundleVersion stays as committed.
+# A proposal job's version, before its builds are made (AGENTS.md, on
+# versions): the committed version, exactly (MAJOR.MINOR.N, N from 1: the
+# first Info.plist's CFBundleShortVersionString, which
+# //tools/ci/bump_version --check holds equal to every other place). A
+# release builds what's committed, so the tag's MODULE.bazel says its own
+# version. Refused, before anything is built, when that version is already
+# a release's or a tag's at another commit: the line moves on (`bazel run
+# //tools/ci/bump_version -- <MAJOR.MINOR.N+1>`) in a commit of its own
+# first. A proposal run again on the same commit keeps its version. Every
+# Info.plist given must say it. What makes each build its own is its build
+# number: CFBundleVersion is stamped with the run's number
+# (GITHUB_RUN_NUMBER, which only grows), in the checkout, never committed,
+# so a proposal again at the same version (run again, or at a later commit
+# while its version is unpublished) is a newer build to Applications, which
+# tells builds by version and build number.
 #
 #   tools/ci/version_from_tags.sh <Info.plist>…
 #
 # From the job's environment: GH_TOKEN, the job's (drafts are listed only
-# with `contents: write`), GITHUB_REPOSITORY and GITHUB_SHA. bash, awk and
+# with `contents: write`), GITHUB_REPOSITORY, GITHUB_SHA and GITHUB_RUN_NUMBER. bash, awk and
 # gh (gh_ready.sh, beside this file).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -24,55 +27,39 @@ fail() { echo "version_from_tags: $*" >&2; exit 1; }
 [ $# -ge 1 ] || fail "usage: tools/ci/version_from_tags.sh <Info.plist>…"
 repo="${GITHUB_REPOSITORY:?}"
 commit="${GITHUB_SHA:?}"
+run="${GITHUB_RUN_NUMBER:?}"
+printf '%s' "$run" | grep -Eq '^[1-9][0-9]*$' || fail "GITHUB_RUN_NUMBER, \"$run\", isn't a number"
 : "${GH_TOKEN:?GH_TOKEN, the job token with contents: write}"
-for plist in "$@"; do
-  [ -f "$plist" ] || fail "no such file: $plist"
-  grep -q '<key>CFBundleShortVersionString</key>' "$plist" || fail "$plist is no XML Info.plist with a CFBundleShortVersionString"
-done
 
-# An Info.plist's CFBundleShortVersionString: the first <string> after its
-# key, on the key's line or a later one. Given a version: the file, with
-# that string made the version and the rest as it was.
+# An Info.plist's CFBundleShortVersionString: the first <string> after its key.
 plist_version() {
-  awk -v version="${2:-}" '
-    BEGIN { key = "<key>CFBundleShortVersionString</key>" }
-    !found && (at = index($0, key)) { found = 1; head = substr($0, 1, at + length(key) - 1); $0 = substr($0, at + length(key)) }
-    found && !done && match($0, /<string>[^<]*<\/string>/) {
-      done = 1
-      if (version == "") { print substr($0, RSTART + 8, RLENGTH - 17); exit }
-      $0 = substr($0, 1, RSTART - 1) "<string>" version "</string>" substr($0, RSTART + RLENGTH)
-    }
-    version != "" { print head $0; head = "" }
-    END { exit done ? 0 : 1 }' "$1"
+  awk 'BEGIN { key = "<key>CFBundleShortVersionString</key>" }
+    !found && (at = index($0, key)) { found = 1; $0 = substr($0, at + length(key)) }
+    found && match($0, /<string>[^<]*<\/string>/) { print substr($0, RSTART + 8, RLENGTH - 17); exit }' "$1"
 }
 
-committed="$(plist_version "$1")" || fail "$1's CFBundleShortVersionString has no <string>"
-line="$(printf '%s' "$committed" | awk -F. 'NF >= 2 && $1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ { print $1 "." $2 }')"
-[ -n "$line" ] || fail "$1's CFBundleShortVersionString, \"$committed\", is not MAJOR.MINOR.0"
+version="$(plist_version "$1")"
+printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[1-9][0-9]*$' \
+  || fail "the committed version, \"$version\", isn't MAJOR.MINOR.N with N from 1 (bazel run //tools/ci/bump_version -- --check)"
+for plist in "$@"; do
+  [ "$(plist_version "$plist")" = "$version" ] || fail "$plist says $(plist_version "$plist"), not $version (bazel run //tools/ci/bump_version -- --check)"
+done
 
 # shellcheck source=tools/ci/gh_ready.sh
 . "$ROOT/tools/ci/gh_ready.sh"
-# Apart, so a failed API call fails the script (set -e on a bare
-# assignment): every release's tag name and commit, a line each, and every
-# tag's name.
+# Apart, so a failed API call fails the script: every release's tag and
+# commit, and every tag's name and commit, a line each.
 releases="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | "\(.tag_name)\t\(.target_commitish)"')"
-tags="$(gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[].name')"
-
-version="$(printf '%s\n%s\n' "$releases" "$tags" | awk -F'\t' -v line="$line" -v commit="$commit" '
-  BEGIN { prefix = "v" line "." }
-  index($1, prefix) == 1 {
-    n = substr($1, length(prefix) + 1)
-    if (n !~ /^[0-9]+$/) next
-    n += 0
-    if (n > highest) highest = n
-    if ($2 == commit && n > mine) mine = n
-  }
-  END { print line "." (mine ? mine : highest + 1) }')"
-
-work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+tags="$(gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[] | "\(.name)\t\(.commit.sha)"')"
+elsewhere="$(printf '%s\n%s\n' "$releases" "$tags" | awk -F'\t' -v tag="v$version" -v commit="$commit" '$1 == tag && $2 != commit { print $2; exit }')"
+[ -z "$elsewhere" ] || fail "v$version is already released or tagged at $elsewhere, not $commit: move the line on first (bazel run //tools/ci/bump_version -- <the next MAJOR.MINOR.N>), in a commit of its own"
+# Each plist's CFBundleVersion: the run's number.
 for plist in "$@"; do
-  plist_version "$plist" "$version" > "$work/stamped" || fail "$plist's CFBundleShortVersionString was not stamped"
-  cat "$work/stamped" > "$plist"
+  awk -v build="$run" 'BEGIN { key = "<key>CFBundleVersion</key>" }
+    !found && (at = index($0, key)) { found = 1 }
+    found && !done && match($0, /<string>[^<]*<\/string>/) { done = 1; $0 = substr($0, 1, RSTART - 1) "<string>" build "</string>" substr($0, RSTART + RLENGTH) }
+    { print }
+    END { exit done ? 0 : 1 }' "$plist" > "$plist.stamped" || fail "$plist has no CFBundleVersion to stamp"
+  mv "$plist.stamped" "$plist"
 done
-echo "version_from_tags: $version (of the $line line, for $commit): stamped into $*"
+echo "version_from_tags: $version, as committed, build $run, for $commit"
