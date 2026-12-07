@@ -158,12 +158,12 @@ extension SessionRecord {
         for line in lines {
             if line.isPrompt, !isOurs(prompt: line.record) {
                 // A prompt this server did not send: another agent is on
-                // the session. With no agent of ours running, the file as
-                // it stands now is what the next one resumes — read it
-                // again, which tells the user if that means a fork. With
-                // ours mid-turn the row is shown like any other, and the
-                // branch is worked out when the agent restarts.
-                if process.processID == nil { followFile(); return }
+                // the session. The file followed is an idle session's (a
+                // running agent's rows come from its wrapper), so as it
+                // stands now it is what the next agent resumes — read it
+                // again, which tells the user if that means a fork.
+                followFile()
+                return
             }
             if line.isMessage, let uuid = line.uuid { leaf = uuid }
             if line.isPrompt, let uuid = line.uuid {

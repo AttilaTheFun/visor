@@ -13,11 +13,9 @@ final class UnavailableAgentProcess: AgentProcess {
     var skipPermissions = false
     var model: String?
     var effort: String?
-    var approvalEnvironment: [String: String] = [:]
     /// The agent's own id for the conversation, kept as it was stored.
     let resumeID: String?
     var resumeCommand: String? { nil }
-    var processID: Int32? { nil }
 
     init(resumeID: String?) {
         self.resumeID = resumeID

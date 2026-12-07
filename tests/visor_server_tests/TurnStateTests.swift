@@ -147,7 +147,7 @@ extension ServerTests {
         server.handle(.busy(true), from: session)
         server.handle(.toolStarted(id: "toolu_1", name: "Bash", label: "Bash: bazel test //nope", tasks: nil), from: session)
         #expect(now(session) == "waiting tool:Bash: bazel test //nope")
-        // What ClaudeProcess makes of the result: the call finished, and
+        // What a session makes of the result: the call finished, and
         // the model thinks again.
         server.handle(.toolFinished(id: "toolu_1"), from: session)
         server.handle(.thinking(true), from: session)

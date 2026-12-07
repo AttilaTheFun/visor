@@ -261,7 +261,7 @@ extension ServerTests {
         #expect(sessions[4].move?.sources.first?.name == "fixture")
         #expect(sessions[0].info.container?.size?.cpus == 2)
         #expect(sessions[0].info.continuedAs == "compacted")
-        #expect(sessions[5].host == StoredHost(socket: "/tmp/fixture/elsewhere.sock", line: 7, carried: ["turn": "t9"], ownToken: true, jwt: true))
+        #expect(sessions[5].host == HostPathAgent(socket: "/tmp/fixture/elsewhere.sock", line: 7, carried: ["turn": "t9"], ownToken: true, jwt: true))
         #expect(sessions[5].fork == PendingFork(from: "compacted", at: "r1"))
         #expect(sessions[5].info.pendingApproval?.tool == "Bash")
 

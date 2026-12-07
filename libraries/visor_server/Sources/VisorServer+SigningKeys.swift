@@ -57,8 +57,7 @@ extension VisorServer {
 
     /// A new current signing key (the one before kept for a day), or, in
     /// an emergency, every other key dropped and every agent's token with
-    /// it. The native sessions' token files are re-minted now; after an
-    /// emergency, the runners' agents are carried on by new jobs.
+    /// it. After an emergency, the runners' agents are carried on by new jobs.
     /// Whether they were: not while the kept keys can't be read, unless in
     /// an emergency, which replaces them.
     @discardableResult
@@ -67,7 +66,6 @@ extension VisorServer {
         Self.log(dropPrevious ? "signing keys: emergency rotation to \(kid); every other key, and every agent's token, dropped"
                               : "signing keys: rotated to \(kid); the one before is kept for a day, and verifies a runner's "
                                 + "Renew and Release for a day more")
-        refreshSessionTokenFiles()
         guard dropPrevious else { return true }
         for record in sessions where record.driven && !record.info.archived {
             // Told to stop now, over its stream: its runner's renewals no

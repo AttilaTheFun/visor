@@ -1,5 +1,5 @@
-// What an agent asks of the other sessions, through the Visor MCP server
-// it runs (VisorMCPScript.swift): the sessions here and on the servers
+// What an agent asks of the other sessions, through Visor's MCP server
+// (relayed by its wrapper and the driver: VisorServer+DrivenAsks): the sessions here and on the servers
 // the clients report (VisorServer+Directory.swift), a message to one or
 // its latest rows, and what became of a message sent elsewhere. Asks of
 // this server's own sessions are answered at once

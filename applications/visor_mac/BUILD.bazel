@@ -123,10 +123,9 @@ config_setting(
 
 macos_application(
     name = "visor_mac",
-    # The agents' host beside the app's own program, as in Visor Server:
-    # each session's agent runs under one.
-    # And agent_protocol's agent-wrapper, which the native runner runs each
-    # of its agents under.
+    # agent_protocol's agent-wrapper, which every session's agent runs
+    # under; and visor-agent-host beside it (only `mcp-headers` now), whose
+    # folder the server finds agent-wrapper in.
     # And the launchd plists, registered with SMAppService from the bundle,
     # so none is written outside it: the app's own agent's (AppAgentJob),
     # and the server agent's (ServerAgentJob, kept a release for the

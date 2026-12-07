@@ -498,7 +498,6 @@ extension ServerTests {
         #expect(call["result"]["isError"] == .bool(false), Comment(rawValue: text))
         #expect(text.contains("other-session"), Comment(rawValue: text))
         #expect(!text.contains(job.agent.uuid), "its own session isn't another: it asks as itself")
-        #expect(server.sessionAgentTokens[job.agent.uuid] == nil, "no session token minted for a runner's agent")
 
         let refusing = try #require(await wrapper.mcp("w4"))
         let unreadable = try #require(parseJSON(refusing.json))

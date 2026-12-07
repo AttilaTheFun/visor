@@ -3,10 +3,7 @@
 // conversation (its id, how to resume it in a terminal), its settings, and
 // a fork or branch asked for, with no CLI of the server's own behind it.
 // Its agent starts under agent-wrapper (startsNativeAgent puts a driven
-// process in its place); nothing is ever started through it. In place of
-// the server's own Claude and Codex adapters (the old host path), which
-// makeProcess makes only where native agents can't dial in, until that
-// path is removed.
+// process in its place); nothing is ever started through it.
 
 import Foundation
 import VisorProtocol
@@ -17,13 +14,11 @@ public final class IdleProcess: AgentProcess {
     public var skipPermissions: Bool
     public var model: String?
     public var effort: String?
-    public var approvalEnvironment: [String: String] = [:]
     /// The agent's own id for the conversation; nil before it has begun.
     public let resumeID: String?
     /// The folder and the command line a terminal resumes it with.
     public let cwd: String
     public let tool: String
-    public var processID: Int32? { nil }
 
     public init(agent: AgentKind, cwd: String, skipPermissions: Bool, resume: String?) {
         self.cwd = cwd

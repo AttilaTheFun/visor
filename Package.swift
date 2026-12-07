@@ -38,20 +38,19 @@ let shared: [Target] = [
         path: "libraries/message_cache/Sources",
         swiftSettings: strict
     ),
-    .target(name: "AgentHostWire", path: "libraries/agent_host_wire/Sources", swiftSettings: strict),
     // What the server and the agents' code below it share (the tools,
     // processes, folders, this computer), with a SystemPlatform of its own.
     .target(name: "VisorSystem", dependencies: ["ClaudeTranscript", "VisorProtocol"],
             path: "libraries/visor_system/Sources", swiftSettings: strict),
-    // The agents' code, between the two: the process layer that starts,
-    // talks to and stops Claude Code and Codex, and the harnesses, logs,
-    // transcripts and catalogs of their sessions.
-    .target(name: "VisorAgent", dependencies: ["AgentHostWire", "ClaudeTranscript", "MessageCache", "VisorProtocol", "VisorSystem"],
+    // The agents' code, between the two: the idle sessions' process, the
+    // agents' output parsers, and the harnesses, logs, transcripts and
+    // catalogs of their sessions.
+    .target(name: "VisorAgent", dependencies: ["ClaudeTranscript", "MessageCache", "VisorProtocol", "VisorSystem"],
             path: "libraries/visor_agent/Sources", swiftSettings: strict),
     // swift-crypto: HMAC-SHA256 for the agents' tokens (JWT), SHA-256 for
     // the admin token's hash; swift_sql: SQLite for the sessions' store.
     .target(name: "VisorServer",
-            dependencies: ["VisorProtocol", "ClaudeTranscript", "MessageCache", "AgentHostWire", "VisorSystem", "VisorAgent",
+            dependencies: ["VisorProtocol", "ClaudeTranscript", "MessageCache", "VisorSystem", "VisorAgent",
                            .product(name: "Crypto", package: "swift-crypto"),
                            .product(name: "SwiftSQL", package: "swift_sql")],
             path: "libraries/visor_server/Sources", swiftSettings: strict),
@@ -78,15 +77,13 @@ let relayClientDependency: [Target.Dependency] = []
 let grpcProto: [Target.Dependency] = ["VisorClientProto", .product(name: "GRPCCore", package: "grpc-swift-2"),
                                       .product(name: "GRPCProtobuf", package: "grpc-swift-protobuf"),
                                       .product(name: "SwiftProtobuf", package: "swift-protobuf")]
-/// Linux: POSIX signals and sockets (shared with the Mac), and the agents'
-/// host, built beside the server.
+/// Linux: POSIX signals and sockets (shared with the Mac), and
+/// visor-agent-host (mcp-headers), built beside the server.
 let system: [Target] = [
     .target(name: "CVisorPOSIX", path: "libraries/visor_server_posix/c"),
-    .target(name: "VisorAgentHost", dependencies: ["AgentHostWire", "CVisorPOSIX"],
-            path: "libraries/visor_agent_host/Sources", swiftSettings: strict),
     .target(name: "VisorMCPBridge", dependencies: ["VisorProtocol", "CVisorPOSIX"],
             path: "libraries/visor_mcp_bridge/Sources", swiftSettings: strict),
-    .executableTarget(name: "VisorAgentHostMain", dependencies: ["VisorAgentHost", "VisorMCPBridge"],
+    .executableTarget(name: "VisorAgentHostMain", dependencies: ["VisorMCPBridge"],
                       path: "applications/visor_agent_host", exclude: ["BUILD.bazel"], swiftSettings: strict),
     .target(name: "VisorServerPOSIX", dependencies: ["CVisorPOSIX", "VisorServer", "VisorSystem"],
             path: "libraries/visor_server_posix/Sources", swiftSettings: strict),
@@ -137,14 +134,14 @@ let system: [Target] = [
             dependencies: ["VisorAgentProxy", "VisorLaunchAgent", "VisorServer", .product(name: "Crypto", package: "swift-crypto")],
             path: "libraries/visor_agent_proxy/Host", swiftSettings: strict),
     .executableTarget(name: "VisorServerMain",
-                      dependencies: ["VisorServerCLI", "VisorServerLinux", "VisorAgentHost", "VisorMCPBridge", "VisorDriver", "VisorNativeRunner",
+                      dependencies: ["VisorServerCLI", "VisorServerLinux", "VisorMCPBridge", "VisorDriver", "VisorNativeRunner",
                                      "VisorAgentProxyHost"] + relayClientDependency,
                       path: "applications/visor_server_linux", exclude: ["BUILD.bazel"], swiftSettings: strict),
 ] + relayClient
 /// The tests are Bazel's swift_test targets (//tests:linux), not SwiftPM's.
 let tests: [Target] = []
-/// The agents' host, built with the server: `swift build -c release` puts
-/// both in the same folder, where the server looks for it.
+/// visor-agent-host (its `mcp-headers`), built with the server: `swift build
+/// -c release` puts both in the same folder.
 let agentHost: [Product] = [.executable(name: "visor-agent-host", targets: ["VisorAgentHostMain"])]
 /// agent_protocol (its driver, dispatcher and wrapper), by release, and its
 /// gRPC; and the protobuf runtimes of the client link's protos.

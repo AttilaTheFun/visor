@@ -13,25 +13,11 @@ extension VisorServer {
     static let containerSessionsRemoved = "Sessions in containers of their own were removed in Visor 0.50: sessions run on the computer."
 
     func handle(_ envelope: Envelope, from client: ClientConnection) {
-        // The permission shim: one request per connection, answered later.
-        if envelope.type == "approval_request" || envelope.type == "agent" { client.agent = true }
-        if envelope.type == "approval_request" {
-            guard let record = agentSession(envelope.session, presenting: envelope.token, for: .approvals), let id = envelope.id else {
-                client.sendLast(.error("Not an agent of this host"))
-                return
-            }
-            let questions = envelope.questions?.isEmpty == false ? envelope.questions : nil
-            let request = ApprovalRequest(id: id, tool: envelope.text ?? "tool", summary: envelope.prompt ?? "", questions: questions)
-            approvalWaiters[record.info.id, default: [:]][id] = client
-            record.setPendingApproval(request)
-            broadcast(.approval(session: record.info.id, request), session: record)
-            broadcastSessions()
-            return
-        }
-        // Sessions talking to each other, through the Visor MCP server each
-        // agent runs: one request per connection, answered at once.
-        if envelope.type == "agent" {
-            answerAgent(envelope) { reply in client.sendLast(reply) }
+        // An agent's own request over the socket (the old host path's MCP
+        // server and permission shim): agents ask through their wrappers
+        // and the driver now (VisorServer+DrivenAsks).
+        if envelope.type == "approval_request" || envelope.type == "agent" {
+            client.sendLast(.error("Agents ask through agent-wrapper now, not over the socket"))
             return
         }
         if !client.authenticated {
@@ -262,44 +248,16 @@ extension VisorServer {
 
     private func performApprove(_ envelope: Envelope) {
         guard let record = session(envelope.session), let id = envelope.id, let allow = envelope.allow else { return }
-        // A question the agent itself asked (Codex's): answered to it.
-        guard let waiter = approvalWaiters[record.info.id]?.removeValue(forKey: id) else {
-            guard let pending = record.info.pendingApproval, pending.id == id else { return }
-            // A driven agent's permission prompt (or its question): to its
-            // wrapper, through the driver; else a question the agent asked.
-            if !record.process.decide(id, allow: allow, answers: allow ? envelope.answers : nil) {
-                guard pending.questions != nil else { return }
-                record.process.answer(id, with: allow ? envelope.answers : nil)
-            }
-            record.setPendingApproval(nil)
-            broadcast(.approval(session: record.info.id, nil), session: record)
-            broadcastSessions()
-            return
+        guard let pending = record.info.pendingApproval, pending.id == id else { return }
+        // A driven agent's permission prompt (or its question): to its
+        // wrapper, through the driver; else a question the agent asked.
+        if !record.process.decide(id, allow: allow, answers: allow ? envelope.answers : nil) {
+            guard pending.questions != nil else { return }
+            record.process.answer(id, with: allow ? envelope.answers : nil)
         }
-        var answer = Envelope(type: "approval_result")
-        answer.id = id
-        answer.busy = allow
-        // A question's answers, for the agent's own tool input.
-        answer.answers = envelope.answers
-        waiter.sendLast(answer)
-        if record.info.pendingApproval?.id == id { record.setPendingApproval(nil) }
-        broadcast(.approval(session: record.info.id, record.info.pendingApproval), session: record)
+        record.setPendingApproval(nil)
+        broadcast(.approval(session: record.info.id, nil), session: record)
         broadcastSessions()
-    }
-
-    /// A permission prompt whose asker went before it was answered (the
-    /// agent gave up waiting, or stopped): withdrawn, so no one answers it
-    /// into nothing.
-    func withdrawApprovals(askedBy client: ClientConnection) {
-        for record in sessions {
-            let asked = (approvalWaiters[record.info.id] ?? [:]).filter { $0.value === client }.map(\.key)
-            guard !asked.isEmpty else { continue }
-            for id in asked { approvalWaiters[record.info.id]?.removeValue(forKey: id) }
-            guard let pending = record.info.pendingApproval, asked.contains(pending.id) else { continue }
-            record.setPendingApproval(nil)
-            broadcast(.approval(session: record.info.id, nil), session: record)
-            broadcastSessions()
-        }
     }
 
     private func performSettings(_ envelope: Envelope) {
@@ -419,9 +377,6 @@ extension VisorServer {
         if isDialIn(record) { nativeWrappers.release(session: record.info.id) }
         record.markEnded()
         sessions.removeAll { $0 === record }
-        forgetAgentToken(of: record.info.id)
-        // Its agent's shims waiting on approvals go with it.
-        for waiter in (approvalWaiters.removeValue(forKey: record.info.id) ?? [:]).values { waiter.close() }
         mcpProxy.forget(session: record.info.id)
         dropWaiters(for: record.info.id)
         jobs?.forget(session: record.info.id)

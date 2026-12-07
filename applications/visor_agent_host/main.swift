@@ -1,15 +1,16 @@
 import Foundation
-import VisorAgentHost
 import VisorMCPBridge
 
-// `visor-agent-host mcp`: Visor's MCP server, as each agent session is given
-// it (libraries/visor_mcp_bridge); `mcp-headers`, the headers a Sessions
-// container agent shows agent-proxy's MCP pass-through. Otherwise an agent's
-// host.
-if CommandLine.arguments.dropFirst().first == "mcp" {
-    exit(await MCPMain.run(ProcessInfo.processInfo.environment))
-}
+// `visor-agent-host mcp-headers`: the headers a Sessions container agent's
+// Claude shows agent-proxy's MCP pass-through (its headersHelper). The
+// program's name is from when it was each agent's host; it has no other
+// command now.
 if CommandLine.arguments.dropFirst().first == "mcp-headers" {
     exit(MCPHeadersMain.run(ProcessInfo.processInfo.environment))
 }
-exit(await AgentHost.main(CommandLine.arguments))
+if CommandLine.arguments.dropFirst().first == "--version" {
+    print("visor-agent-host")
+    exit(0)
+}
+FileHandle.standardError.write(Data("usage: visor-agent-host mcp-headers\n".utf8))
+exit(64)

@@ -48,7 +48,6 @@ extension VisorServer {
         // Said once listening is settled (a listen clears `lastError`).
         if passwordUnreadable != nil { watchUnreadablePassword() }
         keepModelsFresh()
-        keepSessionTokensFresh()
         resumePending()
         // A super compact the last server went away under carries on.
         resumeSuperCompaction()
@@ -206,8 +205,6 @@ extension VisorServer {
 
     public func stop() {
         stopListening()
-        sessionTokenRefresh?.cancel()
-        sessionTokenRefresh = nil
         // Whoever was waiting on a transcript gets what there is, now.
         for record in sessions { answerTranscriptWaiters(for: record) }
         for connection in connections.values { connection.close() }
@@ -264,7 +261,6 @@ extension VisorServer {
             self.clientCount = self.connections.count
             if let gone { self.logLeaving(gone) }
             for session in self.sessions { session.subscribers.remove(key) }
-            if let gone { self.withdrawApprovals(askedBy: gone) }
         }
         client.start()
     }

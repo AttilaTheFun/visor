@@ -1,7 +1,7 @@
 // The MCP servers this server passes on to its sessions' agents
 // (MCPEndpoint): a session's tools from each it has, named
 // `<endpoint>__<tool>`, and its calls passed on with its own headers. Visor's
-// MCP script (VisorMCPScript) asks for both over the agent's WebSocket; an
+// MCP server asks for both through the agent's wrapper and the driver; an
 // agent never sees an endpoint's address or its secret headers.
 //
 // A session's tools are its endpoints' last good lists (MCPListing): every

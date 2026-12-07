@@ -23,7 +23,6 @@ extension VisorServer {
     /// A connection gone: a client that signed in, or one that closed
     /// before it did (a proxy, TLS or a client that gave up).
     func logLeaving(_ client: ClientConnection) {
-        guard !client.agent else { return }
         let stayed = Self.duration(Date().timeIntervalSince(client.since))
         if client.authenticated {
             Self.log("\(describe(client)) left after \(stayed) (\(signedIn) signed in now)")

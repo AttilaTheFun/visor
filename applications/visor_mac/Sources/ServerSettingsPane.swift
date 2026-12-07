@@ -73,7 +73,6 @@ struct ServerSettingsPane: View {
             passwordSection(controls)
             adminTokenSection(controls)
             pathsSection(controls)
-            agentsSection(controls)
             ContainerSettingsSection(settings: controls.settings, limits: controls.containerLimits, client: local.client, send: send)
             ContainerSettingsSection(settings: controls.settings, admin: true, limits: controls.containerLimits, client: local.client, send: send)
             devicesSection(controls)
@@ -234,22 +233,6 @@ struct ServerSettingsPane: View {
             if let error = controls.lastError { Text(error).font(.caption).foregroundColor(.red) }
         } header: {
             Text("Network paths")
-        }
-    }
-
-    private func agentsSection(_ controls: ServerControls) -> some View {
-        Section {
-            // Set in the server's environment, the environment's word stands.
-            let given = controls.detachingSet
-            Toggle("Run agents apart from the server", isOn: Binding(get: { given ?? controls.settings.detachAgents },
-                                                                      set: { send(ServerControlsChange(detachAgents: $0)) }))
-                .disabled(given != nil)
-            Text(given != nil
-                 ? "Set by VISOR_DETACH_AGENT_HOST in the server's environment."
-                 : "Each session's agent runs under a host of its own, so restarting or updating the server leaves it working, and one that runs away cannot take the server down. Off, agents are the server's own children: a restart stops them. Applies to agents started from now on.")
-                .font(.caption).foregroundColor(.secondary)
-        } header: {
-            Text("Agents")
         }
     }
 

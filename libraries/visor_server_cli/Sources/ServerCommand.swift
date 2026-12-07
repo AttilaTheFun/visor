@@ -135,7 +135,7 @@ public struct ServerCommand {
           --keep-messages on|off
         In its environment:
           VISOR_RUNTIME_DIR=<folder>
-                       Its sockets (the SSH socket, each agent host's) there,
+                       Its sockets (the SSH socket, the driver's) there,
                        not in the home: a home that can't hold a socket, such
                        as a folder shared into a container.
           VISOR_IN_CONTAINER=1
@@ -144,19 +144,12 @@ public struct ServerCommand {
                        clients mark them with a container rather than the
                        system. (Docker's and Podman's containers are found
                        without it.)
-          VISOR_DETACH_AGENT_HOST=0|1
-                       1 (the default): each session's agent runs under
-                       visor-agent-host, beside this program, apart from the
-                       server, so a restart leaves it working; an agent that
-                       cannot be is not started. 0: agents are the server's
-                       own children.
-          VISOR_NATIVE_AGENTS_DIAL_IN=0|1
-                       1: each native session's agent, from its next start,
-                       runs under agent-wrapper (beside this program, or
-                       VISOR_AGENT_WRAPPER), which dials the driver
-                       (VISOR_AGENT_PROTOCOL_PORT) as a container's does.
-                       0: under visor-agent-host. Unset: settings.json's
-                       nativeAgentsDialIn (on unless set off).
+          VISOR_AGENT_WRAPPER=<path>
+                       agent-wrapper, which each session's agent runs under
+                       (beside this program unless given): it dials the
+                       driver (VISOR_AGENT_PROTOCOL_PORT) as a container's
+                       does, apart from the server, so a restart leaves it
+                       working.
         """
 
     /// Runs the command; what it returns is the process's exit status.

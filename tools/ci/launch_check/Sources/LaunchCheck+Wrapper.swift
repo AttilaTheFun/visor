@@ -1,9 +1,8 @@
 import Foundation
 
 /// The app's agent-wrapper (Contents/Helpers/agent-wrapper), which every
-/// native session's agent runs under from 0.75 (nativeAgentsDialIn on by
-/// default): a release without it would keep its sessions on the host path,
-/// so the check fails it. Its version, as `agent-wrapper --version` says
+/// native session's agent runs under: a release without it would start no
+/// agent, so the check fails it. Its version, as `agent-wrapper --version` says
 /// it (agent_protocol 0.15.0 and later), is reported.
 extension LaunchCheck {
     /// Why the app's agent-wrapper fails, or nil when it's there to run.

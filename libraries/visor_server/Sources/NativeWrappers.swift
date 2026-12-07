@@ -1,4 +1,4 @@
-// The native sessions' wrappers (ServerSettings.nativeAgentsDialIn): each
+// The native sessions' wrappers (VisorServer+NativeDialIn): each
 // agent Visor starts itself on this computer under agent_protocol's
 // agent-wrapper, by its id. Nothing claims them: the server makes each one
 // (VisorServer+NativeDialIn) with its own token (a JWT for
@@ -63,9 +63,8 @@ package final class NativeWrappers: DrivenAgentDirectory {
     package var program: String? {
         if let set = ProcessInfo.processInfo.environment["VISOR_AGENT_WRAPPER"], !set.isEmpty { return set }
         // Beside the host's program, only when it is there to run: a build
-        // without one (or a test's) keeps its sessions on the host path,
-        // rather than starting a wrapper that isn't (with dial-in on by
-        // default from 0.75, its sessions would wait on nothing).
+        // without one (or a test's) starts no agent, and says so, rather
+        // than starting a wrapper that isn't.
         guard let beside = SystemPlatform.current.agentHosts?.wrapperProgram,
               FileManager.default.isExecutableFile(atPath: beside) else { return nil }
         return beside

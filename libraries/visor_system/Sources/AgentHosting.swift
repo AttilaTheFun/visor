@@ -1,20 +1,14 @@
-import Foundation
-
-/// Where agents run apart from the server, so it can restart (or crash)
-/// and they work on: each under a host of its own (visor-agent-host),
-/// started by the server and listening on a socket file the server
-/// connects to again after a restart. Nil in `SystemPlatform` (and
-/// `ServerPlatform`) where the system has no host (a test's).
+/// Where native sessions' agents run apart from the server, so it can
+/// restart (or crash) and they work on: each under agent-wrapper, started
+/// by the server as the leader of a session of its own, dialling the
+/// server's driver. Nil in `SystemPlatform` (and `ServerPlatform`) where
+/// the system has no way to (a test's).
 public protocol AgentHosting: Sendable {
-    /// The host program.
+    /// The program agent-wrapper is found beside (`wrapperProgram`): in a
+    /// Mac app's Helpers, or beside visor-server on Linux. Its name,
+    /// visor-agent-host, is from when each agent ran under it.
     var program: String { get }
-    /// Why the host cannot be started here (the program is not there, or
-    /// does not run); nil when it can.
-    func problem() -> String?
-    /// A connection to the socket at `path`; nil when nothing listens
-    /// there.
-    @MainActor func connect(_ path: String) async -> (any ByteStream)?
-    /// agent-wrapper's program (beside the host's unless a system says).
+    /// agent-wrapper's program (beside `program` unless a system says).
     var wrapperProgram: String { get }
     /// Starts a wrapper apart from the server (WrapperStart): its process id.
     @MainActor func startWrapper(_ start: WrapperStart) throws -> Int32
@@ -23,7 +17,7 @@ public protocol AgentHosting: Sendable {
 }
 
 /// A wrapper's start (agent_protocol's agent-wrapper), for a native session
-/// whose agent dials the server's driver (ServerSettings.nativeAgentsDialIn).
+/// whose agent dials the server's driver (VisorServer+NativeDialIn).
 public struct WrapperStart: Sendable {
     public var program: String
     public var arguments: [String]
@@ -47,14 +41,14 @@ public struct WrapperStart: Sendable {
 }
 
 extension AgentHosting {
-    /// agent-wrapper, beside the host program: in a Mac app's Helpers, or
-    /// beside visor-server on Linux.
+    /// agent-wrapper, beside `program`: in a Mac app's Helpers, or beside
+    /// visor-server on Linux.
     public var wrapperProgram: String {
         ((program as NSString).deletingLastPathComponent as NSString).appendingPathComponent("agent-wrapper")
     }
 
     /// Starts a wrapper as the server's own child, which leads a session of
-    /// its own (setsid, as visor-agent-host does), so it outlives the
+    /// its own (setsid), so it outlives the
     /// server and keeps what the system grants the server's children:
     /// its process id. Where the system has no way to, it says so.
     @MainActor public func startWrapper(_ start: WrapperStart) throws -> Int32 {
