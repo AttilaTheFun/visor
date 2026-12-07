@@ -50,7 +50,9 @@ request's commits. A rule that matters and can be checked goes there too.
   its version. Every place (MODULE.bazel, each app's Info.plist, Android's
   version_name and versionCode MAJOR×1,000,000 + MINOR×1,000 + BUILD, the
   web client's) is moved with `bazel run //tools/ci/bump_version --
-  <version>` and checked with `-- --check` (the PR container job runs it);
+  <version>` and checked with `-- --check` (the PR container job runs it,
+  and it fails once the committed version is published, naming the next
+  line's `.1`, so the first change after a publish says so at once);
   a proposal of a version already released or tagged at another commit
   fails before anything is built (tools/ci/version_from_tags.sh).
   A branch in development may pin a revision of something not yet
