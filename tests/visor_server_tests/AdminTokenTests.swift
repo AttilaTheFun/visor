@@ -251,7 +251,7 @@ extension ServerTests {
         defer { unsetenv("VISOR_ADMIN_TOKEN") }
         #expect(ToolPath.environment()["VISOR_ADMIN_TOKEN"] == nil, "nor what Visor runs for its native agents")
         server.sessions = [SessionRecord(info: SessionInfo(id: "N", agent: .claude, cwd: "/tmp", title: "N", created: 0),
-                                         process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])]
+                                         process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])]
         let given = server.makeProcess(server.sessions[0].info, resume: nil).approvalEnvironment
         #expect(given["VISOR_ADMIN_TOKEN"] == nil)
     }

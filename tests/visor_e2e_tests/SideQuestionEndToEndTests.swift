@@ -1,4 +1,4 @@
-// A question on the side (`/btw`), end to end on both paths: answered from
+// A question on the side (`/btw`), end to end under agent-wrapper: answered from
 // the conversation without a turn of the session's, the questions asked
 // before it and their answers going with it. Under agent-wrapper it goes
 // down as DriverMessage.side_question (agent_protocol 0.14.0) and its
@@ -22,21 +22,11 @@ extension EndToEndTests {
         return try #require(side.answer, "answered, not failed: \(side.failure ?? "")\n\(said)")
     }
 
-    @Test func aSideQuestionIsAnsweredTheSameOnBothPaths() async throws {
+    @Test func aSideQuestionIsAnsweredUnderTheWrapper() async throws {
         setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
         defer { unsetenv("VISOR_AGENT_WRAPPER") }
         try await start()
 
-        server.settings.nativeAgentsDialIn = false
-        let hosted = UUID().uuidString.lowercased()
-        client.send(.start(id: hosted, agent: .claude, cwd: "~", title: "Side on the host", skipPermissions: true))
-        let hostRecord = try #require(await eventually { server.session(hosted) }, "the host session started")
-        client.send(.subscribe(session: hosted))
-        _ = try await turn(hosted, says: "first", turn: 1)
-        let host = [try await sideAnswer(hosted, asks: "what's left?"), try await sideAnswer(hosted, asks: "and then?")]
-        #expect(!hostRecord.driven)
-
-        server.settings.nativeAgentsDialIn = true
         let wrapped = UUID().uuidString.lowercased()
         client.send(.start(id: wrapped, agent: .claude, cwd: "~", title: "Side under the wrapper", skipPermissions: true))
         let record = try #require(await eventually { server.session(wrapped) }, "the wrapped session started")
@@ -46,7 +36,6 @@ extension EndToEndTests {
         let driven = [try await sideAnswer(wrapped, asks: "what's left?"), try await sideAnswer(wrapped, asks: "and then?")]
 
         #expect(driven == ["On the side: what's left? (after 0)", "On the side: and then? (after 1)"], "\(driven)")
-        #expect(driven == host, "the same as the host path's: \(host)")
         // No turn of the session's: the next is its turn 2.
         _ = try await turn(wrapped, says: "second", turn: 2)
         server.stopAgent(record)

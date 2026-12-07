@@ -199,6 +199,9 @@ public final class ClaudeHarness: AgentHarness {
     }
 
     @MainActor public func makeProcess(cwd: String, skipPermissions: Bool, resume: String?) -> AgentProcess {
-        ClaudeProcess(cwd: cwd, skipPermissions: skipPermissions, resume: resume, tool: tool)
+        // Claude's agent starts under agent-wrapper alone (IdleProcess until
+        // then): the server starts no CLI of its own.
+        kind == .claude ? IdleProcess(agent: .claude, cwd: cwd, skipPermissions: skipPermissions, resume: resume)
+            : ClaudeProcess(cwd: cwd, skipPermissions: skipPermissions, resume: resume, tool: tool)
     }
 }

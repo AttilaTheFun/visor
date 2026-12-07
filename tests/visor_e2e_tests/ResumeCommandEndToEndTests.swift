@@ -1,5 +1,5 @@
-// A native session under agent-wrapper has a terminal resume command, as on
-// the host path: "cd <its folder> && claude --resume <its conversation>",
+// A native session under agent-wrapper has a terminal resume command:
+// "cd <its folder> && claude --resume <its conversation>",
 // the conversation its wrapper said. The client is told it, it outlasts a
 // restart of the server, and it works: run in a shell (fake-claude as
 // `claude`), it carries the conversation on where Claude Code keeps it.
@@ -45,7 +45,6 @@ extension EndToEndTests {
         setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
         defer { unsetenv("VISOR_AGENT_WRAPPER") }
         try await start()
-        server.settings.nativeAgentsDialIn = true
         let session = UUID().uuidString.lowercased()
         client.send(.start(id: session, agent: .claude, cwd: "~", title: "Resume in a terminal", skipPermissions: true))
         let record = try #require(await eventually { server.session(session) }, "the session started")

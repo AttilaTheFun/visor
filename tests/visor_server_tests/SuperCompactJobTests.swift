@@ -111,7 +111,7 @@ extension ServerTests {
         }
         try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: file)
         let info = SessionInfo(id: id, agent: .claude, cwd: cwd.path, title: "App", created: 0)
-        let record = SessionRecord(info: info, process: ClaudeProcess(cwd: cwd.path, skipPermissions: true, resume: conversation))
+        let record = SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: cwd.path, skipPermissions: true, resume: conversation))
         server.sessions.append(record)
         return record
     }
@@ -291,7 +291,7 @@ extension ServerTests {
     @Test func aSecondJobIsRefusedWhileOneRuns() async throws {
         try session("s1")
         let other = SessionRecord(info: SessionInfo(id: "s2", agent: .claude, cwd: cwd.path, title: "Other", created: 0),
-                                  process: ClaudeProcess(cwd: cwd.path, skipPermissions: true, resume: conversation))
+                                  process: IdleProcess(agent: .claude, cwd: cwd.path, skipPermissions: true, resume: conversation))
         server.sessions.append(other)
         try flag("hang", true)
         #expect(rest("POST", "s1").status == 202)

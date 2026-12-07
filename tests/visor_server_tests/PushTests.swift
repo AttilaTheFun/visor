@@ -23,7 +23,7 @@ extension ServerTests {
 
     private func record(_ id: String, busy: Bool = false) -> SessionRecord {
         SessionRecord(info: SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: "Halo", busy: busy, created: 0),
-                      process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                      process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
     }
 
     @Test func testWhatIsSaidAndWhen() {
