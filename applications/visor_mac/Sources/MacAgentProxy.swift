@@ -42,7 +42,20 @@ enum MacAgentProxy {
                                                      logFile: AgentProxyJob.logPath(logs: MacPlaces.folders.logs.path)))
         }
         if given.first == "agent-proxy" {
-            exit(AgentProxyCommand.main(Array(given.dropFirst()), secrets: secrets))
+            // The admin container's secrets (`admin/…`) go to the data-protection
+            // keychain alone, as the server keeps them (MacSecrets): refused where
+            // this build has none, never put in the login keychain.
+            let rest = Array(given.dropFirst())
+            if rest.count == 2, let name = AgentProxySettings.importableName(rest[1]),
+               AgentProxySettings.isAdminSecret(AgentProxySettings.secretKey(name)) {
+                let (protected, why) = KeychainSecrets.dataProtection(service: MacPlaces.serverService, bundleID: MacPlaces.own)
+                guard let protected else {
+                    FileHandle.standardError.write(Data("agent-proxy: \(rest[1]) is kept in the data-protection keychain alone, and \(why)\n".utf8))
+                    exit(1)
+                }
+                exit(AgentProxyCommand.main(rest, secrets: protected))
+            }
+            exit(AgentProxyCommand.main(rest, secrets: secrets))
         }
     }
 
@@ -60,6 +73,17 @@ enum MacAgentProxy {
     /// The owner's GitHub for the admin container's streams (OwnerGitHub),
     /// each write it makes kept in the server's admin trail.
     private static var adminGitHub: AdminGitHub?
+    /// The admin container's Nimbus calls (AdminMCP): whether a token is an
+    /// admin container agent's, and each call kept in the server's trail.
+    private static var adminMCP: AdminMCPCallers?
+
+    /// The admin calls' callers for `server`.
+    static func adminMCP(for server: VisorServer) -> AdminMCPCallers {
+        AdminMCPCallers(isAdmin: { token in await server.passThroughIsAdmin(for: token) }, called: { call in
+            let session = call.session, summary = call.summary
+            Task { @MainActor in server.adminNimbusCalled(session: session, summary: summary) }
+        })
+    }
 
     /// The owner's GitHub, its writes said to `server`'s admin trail.
     static func adminGitHub(for server: VisorServer) -> AdminGitHub {
@@ -84,6 +108,8 @@ enum MacAgentProxy {
         agentTokenCheck = check
         let admin = adminGitHub(for: server)
         adminGitHub = admin
+        let adminCalls = adminMCP(for: server)
+        adminMCP = adminCalls
         if let settings = server.settings.agentProxy {
             // Off the main actor: it reads the login keychain and binds its
             // ports, and a stall there (a keychain dialog waiting behind
@@ -102,7 +128,7 @@ enum MacAgentProxy {
             }
             folded = await Task.detached {
                 AgentProxyHost.start(settings, places: places, secrets: secrets, version: version, agentSession: session,
-                                     agentTokenCheck: check, admin: admin, log: log)
+                                     agentTokenCheck: check, admin: admin, adminMCP: adminCalls, log: log)
             }.value
             watchdog.cancel()
         } else {
@@ -114,6 +140,7 @@ enum MacAgentProxy {
         // (MacServer.run: expected).
         // The admin container's agents commit as the owner (OwnerGitHub);
         // the Sessions container's as the gate's bot.
+        server.ownerGitHub = { await OwnerGitHub.standing() }
         server.containerGitIdentity = { container in
             container == .admin ? await OwnerGitHub.gitIdentity() : await MacAgentProxy.gitIdentity()
         }
@@ -130,7 +157,7 @@ enum MacAgentProxy {
         guard let settings else { return }
         ServerPlatform.current.log("agent-proxy: its settings changed: started again")
         folded = AgentProxyHost.start(settings, places: places, secrets: ServerPlatform.current.secrets, version: VisorMacApp.bundleVersion,
-                                      agentSession: agentSession, agentTokenCheck: agentTokenCheck, admin: adminGitHub,
+                                      agentSession: agentSession, agentTokenCheck: agentTokenCheck, admin: adminGitHub, adminMCP: adminMCP,
                                       log: { ServerPlatform.current.log("agent-proxy: \($0)") })
     }
 

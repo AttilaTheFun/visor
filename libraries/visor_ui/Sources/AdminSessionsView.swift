@@ -45,9 +45,46 @@ struct AdminSessionsView: View {
                         ForEach(out, id: \.id) { placement in row(placement) }
                     }
                 }
+                if let github = sessions.github {
+                    Section {
+                        Text(Self.github(github)).foregroundColor(github.acting ? .primary : .secondary)
+                            .accessibilityIdentifier("admin-sessions-github")
+                        ForEach(Array(sessions.githubWrites.prefix(20).enumerated()), id: \.offset) { _, entry in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.detail).font(.callout).lineLimit(3)
+                                Text("\(Self.time(entry.at)), with \(entry.title) in the admin container")
+                                    .font(.caption).foregroundColor(.secondary).lineLimit(2)
+                            }
+                        }
+                    } header: {
+                        Text("GitHub as You")
+                    } footer: {
+                        Text("Each write the admin container makes to GitHub (a push, a merge, a comment, any change) is listed here, "
+                             + "with the sessions in it then. Reads aren't.")
+                    }
+                }
+                if let nimbus = sessions.nimbus {
+                    Section {
+                        Text(nimbus.acting ? "The admin container's agents call Nimbus with its admin key."
+                             : "The admin container has no Nimbus admin key: \(nimbus.said).")
+                            .foregroundColor(nimbus.acting ? .primary : .secondary)
+                            .accessibilityIdentifier("admin-sessions-nimbus")
+                        ForEach(Array(sessions.nimbusCalls.prefix(20).enumerated()), id: \.offset) { _, entry in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.detail).font(.callout).lineLimit(3)
+                                Text("\(Self.time(entry.at)), by \(entry.title)").font(.caption).foregroundColor(.secondary).lineLimit(2)
+                            }
+                        }
+                    } header: {
+                        Text("Nimbus as Admin")
+                    } footer: {
+                        Text("Each tool an admin session calls with the Nimbus admin key is listed here, by name, never with what it was given.")
+                    }
+                }
                 Section("Trail") {
-                    if sessions.audit.isEmpty { Text("Nothing yet.").foregroundColor(.secondary) }
-                    ForEach(Array(sessions.audit.reversed().enumerated()), id: \.offset) { _, entry in
+                    let trail = sessions.audit.filter { $0.event != .githubWrite && $0.event != .nimbusCall }
+                    if trail.isEmpty { Text("Nothing yet.").foregroundColor(.secondary) }
+                    ForEach(Array(trail.reversed().enumerated()), id: \.offset) { _, entry in
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(Self.event(entry.event)) · \(entry.title)").font(.callout)
                             Text("\(Self.time(entry.at)), by \(entry.by)" + (entry.detail.isEmpty ? "" : ": \(entry.detail)"))
@@ -129,7 +166,14 @@ struct AdminSessionsView: View {
         case .revoked: "Revoked"
         case .withdrawn: "Withdrawn"
         case .githubWrite: "GitHub as you"
+        case .nimbusCall: "Nimbus as admin"
         }
+    }
+
+    /// Who the admin container's GitHub acts as, or why it can't.
+    static func github(_ standing: OwnerGitHubStanding) -> String {
+        guard standing.acting else { return "The admin container has no GitHub: \(standing.said)." }
+        return "The admin container acts on GitHub as " + (standing.login.map { "@\($0)" } ?? "you") + " (repo, workflow)."
     }
 
     /// When, as the rest of Settings says it: "2 hr ago".

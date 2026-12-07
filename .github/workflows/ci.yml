@@ -172,10 +172,16 @@ jobs:
       # The command-line server with SwiftPM, and the client's host services
       # on their own (a file that uses Foundation without importing it fails
       # here, as in Visor on Isomer). Its tests are verify's (linux).
+      # (the probe below: Node 22's global crypto)
+      - uses: actions/setup-node@v4
+        if: steps.changes.outputs.code == 'true'
+        with:
+          node-version: 22
       - name: The command-line server on Linux
         if: steps.changes.outputs.code == 'true'
         run: |
           swift build --product visor-server
+          tools/probes/command_line_server.sh
           swift build --target VisorServices
           swift build --target VisorClientGRPCServer
           swift build --target VisorClientGRPCClient

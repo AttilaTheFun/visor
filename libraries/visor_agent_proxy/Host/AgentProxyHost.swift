@@ -142,6 +142,7 @@ public enum AgentProxyHost {
                              agentSession: (@Sendable (String) async -> String?)? = nil,
                              agentTokenCheck: (@Sendable (String) -> Bool)? = nil,
                              admin: AdminGitHub? = nil,
+                             adminMCP: AdminMCPCallers? = nil,
                              log: @escaping @Sendable (String) -> Void) -> Running? {
         guard settings.relayPort != nil || settings.mcp != nil else {
             log("agentProxy has neither `mcp` nor `relayPort`: nothing to serve")
@@ -161,7 +162,8 @@ public enum AgentProxyHost {
         var nativeMCP: NativeMCPProxy?
         if let mcp = settings.mcp {
             log("the MCP pass-through")
-            nativeMCP = startMCP(mcp, secrets: secrets, agentSession: agentSession, agentTokenCheck: agentTokenCheck, log: log)
+            nativeMCP = startMCP(mcp, secrets: secrets, agentSession: agentSession, agentTokenCheck: agentTokenCheck, adminMCP: adminMCP,
+                                 log: log)
             failed = failed || nativeMCP == nil
         }
         let serving = [relay == nil ? nil : "the relay listener", nativeMCP == nil ? nil : "the MCP pass-through"].compactMap { $0 }
@@ -283,6 +285,7 @@ public enum AgentProxyHost {
     private static func startMCP(_ mcp: AgentProxySettings.MCP, secrets: any SecretStore,
                                  agentSession: (@Sendable (String) async -> String?)?,
                                  agentTokenCheck: (@Sendable (String) -> Bool)?,
+                                 adminMCP: AdminMCPCallers? = nil,
                                  log: @escaping @Sendable (String) -> Void) -> NativeMCPProxy? {
         guard (1...65535).contains(mcp.port) else {
             log("agentProxy.mcp's port \(mcp.port) isn't a port: no MCP pass-through")
@@ -296,12 +299,17 @@ public enum AgentProxyHost {
                                     withheldTools: given.withheldTools)
         }
         let token = KeptSecret(AgentProxySettings.mcpTokenName, in: secrets)
+        // The admin container's Nimbus key, read here (a minute at most), never the guest's.
+        let adminKey = KeptSecret(AgentProxySettings.adminNimbusKeyName, in: secrets)
+        let admin = adminMCP.map { callers in
+            AdminMCP(isAdmin: callers.isAdmin, key: { adminKey.value }, called: callers.called)
+        }
         guard let proxy = NativeMCPProxy(port: UInt16(mcp.port), endpoints: { upstreams }, admits: { token.admits($0) },
                                          secret: { upstream, header in
                                              secrets.get(AgentProxySettings.secretKey(AgentProxySettings.mcpSecretName(upstream: upstream,
                                                                                                                        header: header)))
                                          }, agentSession: agentSession,
-                                         agentTokenCheck: agentTokenCheck, log: log) else {
+                                         agentTokenCheck: agentTokenCheck, admin: admin, log: log) else {
             log("loopback port \(mcp.port) can't be had for the MCP pass-through (another listener on it?)")
             return nil
         }
@@ -310,7 +318,8 @@ public enum AgentProxyHost {
         log("the MCP pass-through is on loopback port \(mcp.port): "
             + (served.isEmpty ? "no upstreams" : served.joined(separator: ", "))
             + (token.isSet ? "" : "; no sessions' token yet (agent-proxy secret-set mcp/token): every native session's call refused")
-            + (agentSession == nil ? "" : "; the Sessions container's agents each with a token of its own"))
+            + (agentSession == nil ? "" : "; the Sessions container's agents each with a token of its own")
+            + (admin == nil ? "" : adminKey.isSet ? "; the admin container's with the Nimbus admin key" : "; no Nimbus admin key yet (agent-proxy secret-set admin/nimbus/authorization)"))
         return proxy
     }
 

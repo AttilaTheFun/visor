@@ -15,6 +15,7 @@ import Foundation
 import GitHubAuth
 import Synchronization
 import VisorAgentProxy
+import VisorProtocol
 import VisorServer
 
 enum OwnerGitHub {
@@ -77,36 +78,54 @@ enum OwnerGitHub {
 
     // MARK: Who the admin container commits as
 
-    /// The owner, as GitHub says with the token, kept for the token it was
-    /// asked with (held in memory, never written or logged).
-    private static let identity = Mutex<(for: String, identity: ContainerGitIdentity)?>(nil)
+    /// The owner's account as GitHub says it with the token: its login and
+    /// the git identity it commits as.
+    struct Account: Equatable, Sendable {
+        let login: String
+        let identity: ContainerGitIdentity
+    }
 
-    /// The admin container's git identity: the owner's name (else login)
-    /// and the noreply email of the account. Nil without the token or an
-    /// answer from GitHub.
-    static func gitIdentity() async -> ContainerGitIdentity? {
+    /// The owner's account, kept for the token it was asked with (held in
+    /// memory, never written or logged).
+    private static let accountHeld = Mutex<(for: String, account: Account)?>(nil)
+
+    /// The owner's account: nil without the token or an answer from GitHub.
+    static func ownerAccount() async -> Account? {
         guard let token = try? await token() else { return nil }
-        if let kept = identity.withLock({ $0 }), kept.for == token { return kept.identity }
+        if let kept = accountHeld.withLock({ $0 }), kept.for == token { return kept.account }
         var request = URLRequest(url: URL(string: "https://api.github.com/user")!)
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
         guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
-              let found = gitIdentity(fromUser: data) else {
+              let found = account(fromUser: data) else {
             ServerPlatform.current.log("agent-proxy: github: the owner's account couldn't be read: the admin container commits with no identity")
             return nil
         }
-        identity.withLock { $0 = (token, found) }
+        accountHeld.withLock { $0 = (token, found) }
         return found
     }
 
-    /// From GitHub's `/user`: the name (else the login), and
+    /// The admin container's git identity: the owner's name (else login)
+    /// and the noreply email of the account.
+    static func gitIdentity() async -> ContainerGitIdentity? {
+        await ownerAccount()?.identity
+    }
+
+    /// As Settings says it: acting as the account, or why not.
+    static func standing() async -> OwnerGitHubStanding {
+        let said = await status()
+        guard said == "present, scope ok" else { return OwnerGitHubStanding(acting: false, said: said) }
+        return OwnerGitHubStanding(acting: true, login: await ownerAccount()?.login, said: said)
+    }
+
+    /// From GitHub's `/user`: the login, the name (else the login), and
     /// `<id>+<login>@users.noreply.github.com`.
-    static func gitIdentity(fromUser data: Data) -> ContainerGitIdentity? {
+    static func account(fromUser data: Data) -> Account? {
         guard let user = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let login = user["login"] as? String, !login.isEmpty, let id = (user["id"] as? NSNumber)?.intValue else { return nil }
         let name = (user["name"] as? String).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? login
-        return ContainerGitIdentity(name: name, email: "\(id)+\(login)@users.noreply.github.com")
+        return Account(login: login, identity: ContainerGitIdentity(name: name, email: "\(id)+\(login)@users.noreply.github.com"))
     }
 }

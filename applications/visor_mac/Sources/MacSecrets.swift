@@ -31,7 +31,8 @@ enum MacSecrets {
     /// admin container's relay token, which no other process of the user's
     /// may ask for (the admin containers' design).
     static let protectedNames: Set<String> = [MacAppKey.name, VisorServer.adminTokenSecret,
-                                              AgentProxySettings.secretKey(AgentProxySettings.relayTokenName(lease: AgentProxySettings.adminLease))]
+                                              AgentProxySettings.secretKey(AgentProxySettings.relayTokenName(lease: AgentProxySettings.adminLease)),
+                                              AgentProxySettings.secretKey(AgentProxySettings.adminNimbusKeyName)]
 
     /// The server's secrets, the app key protected where it can be.
     static func make() -> any SecretStore {
