@@ -25,10 +25,8 @@ final class DrivenProcess: HandingBackProcess {
     var skipPermissions = false
     var model: String?
     var effort: String?
-    var approvalEnvironment: [String: String] = [:]
     var resumeID: String? { nil }
     var resumeCommand: String? { nil }
-    var processID: Int32? { nil }
 
     /// The connected wrapper's way down, and its connection's id.
     private var down: (id: UUID, send: (AgentProtocol_V1_DriverMessage) -> Void)?

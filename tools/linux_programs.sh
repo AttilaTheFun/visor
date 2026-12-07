@@ -1,6 +1,6 @@
 #!/bin/bash
 # Visor's own Linux programs for the containers it makes: visor-server, which
-# is also the agents' host when run as visor-agent-host, and relay-client,
+# is also visor-agent-host (its mcp-headers) when run by that name, and relay-client,
 # agent-proxy's end inside a relayed container (docs/agent-proxy.md), when
 # run by that name (both links to it beside it), built for Linux on arm64 and
 # linked fully static with Swift's Static Linux SDK (musl): it runs in any
@@ -95,11 +95,9 @@ ln -s visor-server "$OUT/relay-client"
 
 # Each name answers.
 "$OUT/visor-agent-host" --version > /dev/null || { echo "$me: visor-agent-host does not run" >&2; exit 1; }
-# The MCP server answers nothing without a session's variables (visor#442):
-# stand-ins, as a ping reaches no server.
-answer="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"ping"}' |
-    VISOR_PORT=1 VISOR_SESSION=linux-programs VISOR_TOKEN=linux-programs "$OUT/visor-agent-host" mcp)"
-case "$answer" in *'"result":{}'*) ;; *) echo "$me: visor-agent-host mcp answered: $answer" >&2; exit 1 ;; esac
+# mcp-headers, with no wrapper to ask (no AGENT_MCP_SOCKET), says why.
+answer="$(env -u AGENT_MCP_SOCKET "$OUT/visor-agent-host" mcp-headers 2>&1 || true)"
+case "$answer" in *'AGENT_MCP_SOCKET'*) ;; *) echo "$me: visor-agent-host mcp-headers answered: $answer" >&2; exit 1 ;; esac
 # relay-client's usage, without the container it's for (no network set up):
 # read whole before it is looked at, as grep -q, gone at its first match,
 # can leave the program writing to a closed pipe (status 141, 2 runs in 100).

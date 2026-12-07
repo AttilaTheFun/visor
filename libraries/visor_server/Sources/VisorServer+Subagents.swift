@@ -95,7 +95,7 @@ extension VisorServer {
             subagent.running = false
         } else if record.backgroundKnown {
             let listed = record.info.background.contains { $0.id == subagent.id }
-            let calling = record.turnPickedUp || subagent.call.map { call in record.turnStatus.contains { $0.id == call && $0.running } } ?? false
+            let calling = subagent.call.map { call in record.turnStatus.contains { $0.id == call && $0.running } } ?? false
             subagent.running = listed || calling
         }
         return subagent

@@ -58,21 +58,6 @@ public struct ServerSettings: Codable, Equatable, Sendable {
     /// Off, they keep only the pages they show, in memory, and ask this
     /// server again for any they let go of (`Envelope.keepMessages`).
     public var clientsKeepMessages = true
-    /// Each session's agent runs under a host of its own (visor-agent-host),
-    /// apart from the server: a restart or an update leaves it working, and
-    /// one that runs away cannot take the server down. Off, agents are the
-    /// server's own children. On unless turned off; VISOR_DETACH_AGENT_HOST
-    /// (0 or 1) overrides it (VisorServer.detachesAgents).
-    public var detachAgents = true
-    /// A native session's agent runs under agent_protocol's agent-wrapper,
-    /// which dials the server's driver as a container's does (the session
-    /// driven: VisorServer+NativeDialIn), rather than under visor-agent-host
-    /// with the server's own adapters. On unless turned off (from 0.75:
-    /// every session runs through a wrapper; the host path is removed in
-    /// the release after); taken at each agent's start, so a running agent
-    /// keeps its path until its next. VISOR_NATIVE_AGENTS_DIAL_IN (0 or 1)
-    /// overrides it (VisorServer.nativeAgentsDialIn).
-    public var nativeAgentsDialIn = true
     /// The MCP servers passed on to the sessions' agents (MCPProxy): each a
     /// name, an address and headers, a secret one's value kept with the
     /// server's secrets (MCPEndpoint.secretKey).
@@ -141,7 +126,7 @@ public struct ServerSettings: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case lan, vpn, reachableFromNetwork, sshEnabled, tlsIdentityPath, proxyEnabled, publicAddress, serverID, authentication, standalone,
-             frontPaths, clientsKeepMessages, detachAgents, nativeAgentsDialIn, mcpEndpoints, pushProxy, runnerTokensRequired, agentProxy, superCompact, container,
+             frontPaths, clientsKeepMessages, mcpEndpoints, pushProxy, runnerTokensRequired, agentProxy, superCompact, container,
              containers
     }
 
@@ -158,9 +143,6 @@ public struct ServerSettings: Codable, Equatable, Sendable {
         try c.encode(standalone, forKey: .standalone)
         if !frontPaths.isEmpty { try c.encode(frontPaths, forKey: .frontPaths) }
         try c.encode(clientsKeepMessages, forKey: .clientsKeepMessages)
-        try c.encode(detachAgents, forKey: .detachAgents)
-        // Kept only when turned off: a file that doesn't say is on.
-        if !nativeAgentsDialIn { try c.encode(nativeAgentsDialIn, forKey: .nativeAgentsDialIn) }
         if !mcpEndpoints.isEmpty { try c.encode(mcpEndpoints, forKey: .mcpEndpoints) }
         if !pushProxy.isEmpty { try c.encode(pushProxy, forKey: .pushProxy) }
         if runnerTokensRequired { try c.encode(runnerTokensRequired, forKey: .runnerTokensRequired) }
@@ -184,8 +166,9 @@ public struct ServerSettings: Codable, Equatable, Sendable {
     // Decoded field by field: a file from before a field reads as the
     // default, not as unreadable. One from before 0.50 may still have the
     // containers' settings (containerImage, containerHost, containerCallback,
-    // containerSignIn, containerSignInUser): passed over, as any key not
-    // read here is.
+    // containerSignIn, containerSignInUser), and one from a build with the
+    // old host path its switches (detachAgents, nativeAgentsDialIn): passed
+    // over, as any key not read here is.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         // A file from before the paths: "reachable from the network" was
@@ -202,8 +185,6 @@ public struct ServerSettings: Codable, Equatable, Sendable {
         clientsKeepMessages = try c.decodeIfPresent(Bool.self, forKey: .clientsKeepMessages) ?? true
         serverID = try c.decodeIfPresent(String.self, forKey: .serverID) ?? ""
         authentication = try c.decodeIfPresent(String.self, forKey: .authentication) ?? "password"
-        detachAgents = try c.decodeIfPresent(Bool.self, forKey: .detachAgents) ?? true
-        nativeAgentsDialIn = try c.decodeIfPresent(Bool.self, forKey: .nativeAgentsDialIn) ?? true
         mcpEndpoints = try c.decodeIfPresent([MCPEndpoint].self, forKey: .mcpEndpoints) ?? []
         pushProxy = try c.decodeIfPresent(String.self, forKey: .pushProxy) ?? ""
         runnerTokensRequired = try c.decodeIfPresent(Bool.self, forKey: .runnerTokensRequired) ?? false

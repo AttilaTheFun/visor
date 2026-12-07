@@ -200,3 +200,30 @@ extension ClaudeOutput {
         return words.prefix(1).uppercased() + words.dropFirst()
     }
 }
+
+extension ClaudeOutput {
+    /// The model a message says it ran on, if it ran on one: Claude Code
+    /// marks the messages it writes itself (a goal set, an interruption)
+    /// "<synthetic>", which is no model.
+    static func ranModel(_ model: String?) -> String? {
+        guard let model, !model.isEmpty, !model.hasPrefix("<") else { return nil }
+        return model
+    }
+
+    /// A Claude model's context window, as Claude Code's own `/context`
+    /// reports it: the Claude 5 family runs at a million tokens, the 3 and
+    /// 4 families (Haiku 4.5 among them) at two hundred thousand.
+    static func contextWindow(for model: String?) -> Int {
+        guard let model else { return 1_000_000 }
+        if model.contains("haiku") || model.contains("-3") || model.contains("-4") { return 200_000 }
+        return 1_000_000
+    }
+
+    /// A compaction's end as the session takes it: the context's size
+    /// at once when Claude says it, else compacted until the next request
+    /// measures it.
+    static func compaction(before: Int, after: Int?) -> AgentEvent {
+        if let after, after > 0 { return .context(used: after, limit: nil) }
+        return .compacted(before: before)
+    }
+}

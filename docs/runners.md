@@ -34,8 +34,8 @@ Visor's data folder (`runner.json`, `runner-secrets.json` and its
 `container-tools/`), none of which Visor reads, is moved aside into
 `<data>/retired-<date>/` (this user's alone, 0700: `runner-secrets.json`
 holds tokens) when the server starts, and logged; never deleted: Logan's
-to delete once he's sure nothing needs them. `visor_mcp.js` stays: Visor still writes and runs it where there
-is no agent host.
+to delete once he's sure nothing needs them. `visor_mcp.js` went the same way once every agent ran under
+agent-wrapper: it is moved aside into `retired-<date>/` with the rest.
 
 **19 Nov 2026: agent-proxy is Visor's** (docs/agent-proxy.md). Shireworks'
 agent-proxy moved into libraries/visor_agent_proxy: the native sessions'
@@ -306,8 +306,8 @@ agent_protocol#9, #10 and #12.
   - **Visor's**: the agent's MCP server `visor`, which its wrapper starts
     (`--mcp-config`) and relays over its connection to this driver
     (`WrapperMessage.mcp`, agent_protocol#10). It is answered here by
-    Visor's own MCP bridge (libraries/visor_mcp_bridge, as
-    `visor-agent-host mcp` runs it for a session on this computer), as the
+    Visor's own MCP bridge (libraries/visor_mcp_bridge, through the
+    driver's DrivenMCP, as for every session on this computer), as the
     session the token says it is, with Visor's own tools only:
     `list_sessions`, `send_message`, `read_messages`, `message_status`,
     `read_inbox`, `read_outbox`. `approve` is the wrapper's own, never

@@ -72,7 +72,6 @@ public final class VisorServer {
                 listenAgain()
             }
             if settings.lan != oldValue.lan || settings.vpn != oldValue.vpn { refusedPaths.removeAll() }
-            if settings.detachAgents != oldValue.detachAgents { applyAgentDetaching() }
             // Asking nothing: a server with no password yet starts now.
             if settings.asksNothing, !oldValue.asksNothing, listener == nil { start() }
             if settings.mcpEndpoints != oldValue.mcpEndpoints {
@@ -142,10 +141,6 @@ public final class VisorServer {
     var hostResources: () -> (cores: Int, memoryBytes: UInt64) = {
         (ProcessInfo.processInfo.activeProcessorCount, ProcessInfo.processInfo.physicalMemory)
     }
-    /// The agent shims' connections waiting for an approval's answer: by
-    /// session, then by request id. The server's, not the session's: a
-    /// connection is a client of this server.
-    var approvalWaiters: [String: [String: ClientConnection]] = [:]
     /// A folder for each session (VISOR_SESSIONS_DIR): nil where sessions
     /// work where they are asked to.
     public var sessionFolders: SessionFolders?
@@ -205,17 +200,6 @@ public final class VisorServer {
     var http: HTTPServer?
     var connections: [ObjectIdentifier: ClientConnection] = [:]
 
-    /// The one token every agent was given before each session had its
-    /// own (0.59 and earlier), as kept (none if no build before kept one):
-    /// taken only from a session whose agent, left under its host, was
-    /// started with it (VisorServer+AgentTokens).
-    let sharedAgentToken: String?
-
-    /// Each session's random token of 0.60 and 0.61 (#421, #441), by
-    /// session id, as kept: taken only from a session whose agent, left
-    /// under its host, was started with it, until that agent is gone. New
-    /// agents hold JWTs (`agentTokens`), kept nowhere.
-    var sessionAgentTokens: [String: String]
     /// The agents' tokens, minted and verified with the signing keys kept
     /// with the secrets (AgentTokens): native sessions' and runners'
     /// agents'.
@@ -247,9 +231,6 @@ public final class VisorServer {
     /// When it was last asked again: at most every few seconds
     /// (VisorServer+Access).
     var appKeyLastAsked: Date?
-    /// Re-mints the native sessions' token files hourly
-    /// (VisorServer+SessionTokenFiles).
-    var sessionTokenRefresh: Task<Void, Never>?
     /// When each driven session's agent was last restarted for a wrapper
     /// that dialled in with an expired token (resumeAfterExpiredToken).
     var expiredTokenResumes: [String: Date] = [:]
@@ -284,8 +265,6 @@ public final class VisorServer {
         let kept = Self.keptPassword()
         password = kept.password
         passwordUnreadable = kept.unreadable
-        sharedAgentToken = Self.keptSharedAgentToken()
-        sessionAgentTokens = Self.keptSessionAgentTokens()
         runnerTokens = RunnerTokens(secrets: Self.secrets)
         adminToken = AdminToken(keptIn: Self.secrets, keepingToken: Self.keepsAdminToken)
         // Its issuer is this server's id, made below the first time.
@@ -299,7 +278,7 @@ public final class VisorServer {
             Self.log("gh_mcp is retired: " + retired.joined(separator: ", ") + " taken out of settings.json. Container sessions reach "
                 + "GitHub through agent-proxy's relay as the GitHub App; native sessions use gh and git with this Mac's own sign-in")
         }
-        applyAgentDetaching()
+        retireHostFiles()
         if settings.serverID.isEmpty { settings.serverID = UUID().uuidString.lowercased() }
         agentTokens.issuer = id
         loadSessions()
@@ -315,7 +294,13 @@ public final class VisorServer {
     static func forgetRetiredSecrets() {
         secrets.set(retiredGitHubProxyTokenKey, nil)
         secrets.set(retiredRunnerAgentTokensKey, nil)
+        for key in retiredHostAgentTokensKeys { secrets.set(key, nil) }
     }
+
+    /// The tokens agents on the old host path held before each had a JWT:
+    /// the shared one of 0.59 and earlier, and each session's random one of
+    /// 0.60 and 0.61 (#421, #441). No agent holds one any more.
+    static let retiredHostAgentTokensKeys = ["agentToken", "sessionAgentTokens"]
 
     /// The runners' agents' random tokens #438 kept before they were JWTs
     /// (never deployed): nothing reads them.
@@ -465,7 +450,7 @@ public final class VisorServer {
         self?.session(id).map { !$0.info.archived }
     }
     /// The wrappers of the native sessions whose agents dial in
-    /// (ServerSettings.nativeAgentsDialIn, VisorServer+NativeDialIn): the
+    /// (VisorServer+NativeDialIn): the
     /// driver asks it of their tokens.
     @ObservationIgnored package lazy var nativeWrappers = NativeWrappers(tokens: agentTokens) { [weak self] id in
         self?.session(id).map { !$0.info.archived }

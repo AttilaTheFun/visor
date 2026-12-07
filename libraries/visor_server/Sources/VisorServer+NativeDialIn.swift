@@ -1,33 +1,28 @@
-// Native sessions whose agents dial in (ServerSettings.nativeAgentsDialIn,
-// off unless turned on; VISOR_NATIVE_AGENTS_DIAL_IN overrides it): a native
-// session's agent runs under agent_protocol's agent-wrapper, which dials
-// the server's driver as a container's wrapper does, rather than under
-// visor-agent-host with the server's own adapters. The session is driven
-// (its process the driver's DrivenProcess: its rows, turn state, approvals
-// and questions come over the wrapper's stream) and stays this computer's
-// (SessionPlacement.host; its move's runner NativeWrappers.runsOn).
+// Native sessions' agents, which dial in: a native session's agent runs
+// under agent_protocol's agent-wrapper, which dials the server's driver as
+// a container's wrapper does. The session is driven (its process the
+// driver's DrivenProcess: its rows, turn state, approvals and questions
+// come over the wrapper's stream) and stays this computer's
+// (SessionPlacement.host; its move's runner NativeWrappers.runsOn). Until
+// its agent starts, an idle session holds an IdleProcess; a server without
+// a driver or agent-wrapper starts no agent, and says so.
 //
-// - The setting is taken at each agent's start: an agent running on the
-//   host path keeps it until its next start (launchAgent, or the send that
-//   starts one), and a dial-in session goes back to the host path at its
-//   next start once the setting is off.
 // - The wrapper is the server's own child, which leads a session of its
-//   own (setsid: AgentHosting.startWrapper), as visor-agent-host does, so
-//   it keeps the privacy grants the app's children have and outlives the
-//   server. Its agent's token (a JWT naming the session and the agent, as a
-//   container agent's) goes on its standard input (AGENT_TOKEN_FD 0),
-//   never in its environment or arguments. It dials the driver at its
-//   socket file (`NativeWrappers.driverURL`, `unix://<path>`, agent_protocol
-//   0.15.0; VisorDriver.Listening's `socket`): no port, and only this user
-//   can reach it; at its loopback port where the socket isn't served.
+//   own (setsid: AgentHosting.startWrapper), so it keeps the privacy
+//   grants the app's children have and outlives the server. Its agent's
+//   token (a JWT naming the session and the agent, as a container
+//   agent's) goes on its standard input (AGENT_TOKEN_FD 0), never in its
+//   environment or arguments. It dials the driver at its socket file
+//   (`NativeWrappers.driverURL`, `unix://<path>`, agent_protocol 0.15.0;
+//   VisorDriver.Listening's `socket`): no port, and only this user can
+//   reach it; at its loopback port where the socket isn't served.
 // - A restart or an update of the server leaves it working; it dials the
 //   next launch's driver, which places its agent again from the session's
 //   move (its id, its process id) and takes its session back by that id.
 //   One that is gone (a quit, the computer restarted) is started again by
 //   the session's next message, or at once if a turn was cut short.
 // - Stop Agent and Restart Agent end its wrapper (told to stop, then TERM
-//   and KILL) as they end a host; a quit ends every wrapper, a relaunch
-//   leaves them.
+//   and KILL); a quit ends every wrapper, a relaunch leaves them.
 
 import Foundation
 import VisorAgent
@@ -35,22 +30,8 @@ import VisorProtocol
 import VisorSystem
 
 extension VisorServer {
-    /// Whether native sessions' agents dial in, as the server was set:
-    /// VISOR_NATIVE_AGENTS_DIAL_IN when it is set (0, false, no or off is
-    /// off; anything else on), else the setting.
-    static func nativeAgentsDialIn(_ settings: ServerSettings, environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
-        dialInSet(in: environment) ?? settings.nativeAgentsDialIn
-    }
-
-    /// What VISOR_NATIVE_AGENTS_DIAL_IN says, when it is set.
-    public static func dialInSet(in environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool? {
-        guard let given = environment["VISOR_NATIVE_AGENTS_DIAL_IN"]?.trimmingCharacters(in: .whitespaces).lowercased(),
-              !given.isEmpty else { return nil }
-        return !["0", "false", "no", "off"].contains(given)
-    }
-
-    /// Whether a native agent started now dials in: set so, with a driver
-    /// serving this server and a wrapper to run.
+    /// Whether a native agent can start now: a driver serving this server,
+    /// and a wrapper to run.
     var dialsInNatively: Bool {
         drivenProcess != nil && nativeWrappers.driverURL != nil && nativeWrappers.program != nil
     }
@@ -69,9 +50,8 @@ extension VisorServer {
 
     /// At an agent's start (launchAgent, or a message that starts one):
     /// true when the agent is, or is now being, started under agent-wrapper.
-    /// A host session whose agent isn't running begins to dial in, if the
-    /// server is set so; a dial-in session with no wrapper running starts
-    /// one, or, set otherwise now, goes back to the host path (false).
+    /// An idle native session begins to dial in; a dial-in session with no
+    /// wrapper running starts one. Without a driver or a wrapper, false.
     func startsNativeAgent(_ record: SessionRecord) -> Bool {
         guard !record.info.archived else { return false }
         if isDialIn(record) {
@@ -80,11 +60,10 @@ extension VisorServer {
         }
         // A fork or branch too: its wrapper makes the copy (agent-wrapper
         // 0.16's fork_session), and says the copy's id as its session.
-        guard dialsInNatively, !record.driven, [AgentKind.claude, .codex].contains(record.info.agent),
-              record.process.processID == nil else { return false }
+        guard dialsInNatively, !record.driven, [AgentKind.claude, .codex].contains(record.info.agent) else { return false }
         let resume = record.process.resumeID ?? ""
-        // Its rows come over the wrapper's stream from now: the file the
-        // host's agent wrote isn't followed while it dials in.
+        // Its rows come over the wrapper's stream from now: its file isn't
+        // followed while it dials in.
         record.stopFollowing()
         if let drivenProcess { record.replaceProcess(drivenProcess(record.info)) }
         record.driven = true
@@ -99,9 +78,9 @@ extension VisorServer {
     /// A dial-in session's next agent: the one before told to stop and let
     /// go, then a new id, on the conversation it carries on, with its
     /// settings as they are now, its wrapper started after `pause`.
-    /// Starting, then running once its wrapper dials in. With the server
-    /// set otherwise now, the session goes back to the host path instead
-    /// (false), its agent started there by whoever asked.
+    /// Starting, then running once its wrapper dials in. With no driver or
+    /// wrapper here now, the session goes back to idle (false), saying so
+    /// when its agent is next asked to start.
     @discardableResult
     func resumeNative(_ record: SessionRecord, why: String, after pause: Duration = .zero) -> Bool {
         guard var move = record.move, isDialIn(record) else { return false }
@@ -161,7 +140,7 @@ extension VisorServer {
         let folder = (info.cwd as NSString).expandingTildeInPath
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         // The folder may have been renamed since this conversation began:
-        // its history put where the folder looks now, as for a host's agent.
+        // its history put where the folder looks now.
         if !move.resume.isEmpty { harnesses.harness(for: info.agent)?.adoptHistory(id: move.resume, cwd: info.cwd) }
         let tool = info.agent == .codex ? "codex" : "claude"
         var job: [String: Any] = ["agent": agent, "dispatcherURL": driver, "title": info.title, "harness": tool, "workingDirectory": folder,
@@ -176,7 +155,7 @@ extension VisorServer {
             job["forkSession"] = true
             if let at = fork.at { job["forkAt"] = at }
         }
-        // The memory guard's limit, as the host's agents have it.
+        // The memory guard's limit.
         if AgentChildren.memoryLimit > 0 { job["memoryLimit"] = NSNumber(value: AgentChildren.memoryLimit) }
         let json = (try? JSONSerialization.data(withJSONObject: job, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
         // A native agent's environment (ToolPath's, and this computer's
@@ -269,9 +248,9 @@ extension VisorServer {
         return false
     }
 
-    /// The dial-in session on the host path again, at once: its wrapper let
-    /// go (told to stop already by whoever asked), its process the host's
-    /// on the conversation it carries on, its file followed again.
+    /// The dial-in session idle again, at once: its wrapper let go (told to
+    /// stop already by whoever asked), its process an idle one on the
+    /// conversation it carries on, its file followed again.
     func leaveDialIn(_ record: SessionRecord) {
         guard isDialIn(record) else { return }
         let resume = nativeConversation(of: record)
@@ -281,7 +260,7 @@ extension VisorServer {
         record.replaceProcess(makeProcess(record.info, resume: resume.isEmpty ? nil : resume))
         record.refreshResume()
         record.followFile()
-        Self.log("\(record.info.title) (\(record.info.id)): its agent runs under visor-agent-host again"
+        Self.log("\(record.info.title) (\(record.info.id)): its agent no longer dials in here"
             + (resume.isEmpty ? "" : ", carrying on \(resume)"))
         saveArchiveNow()
         broadcastSessions()
@@ -289,7 +268,7 @@ extension VisorServer {
 
     /// As leaveDialIn, once its wrapper has ended (within five seconds):
     /// before the session moves (to the Sessions container, to a runner),
-    /// which takes it from the host path.
+    /// which takes it from here.
     func leaveDialInWhenEnded(_ record: SessionRecord) async {
         guard isDialIn(record) else { return }
         let id = record.info.id

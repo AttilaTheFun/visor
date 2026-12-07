@@ -4,6 +4,7 @@
 import ClaudeTranscript
 import Foundation
 import MessageCache
+import VisorAgent
 import VisorProtocol
 
 extension VisorServer {
@@ -25,8 +26,8 @@ extension VisorServer {
             return problem
         }
         Self.log("relaunching\(build.map { " into \($0)" } ?? "")")
-        // Once the answer to whoever asked has gone out. The agents under
-        // hosts work on, for the next launch to pick up.
+        // Once the answer to whoever asked has gone out. The native
+        // sessions' wrappers work on, and dial the next launch's driver.
         Task {
             try? await Task.sleep(for: .milliseconds(600))
             await leaveAgents()
@@ -55,13 +56,36 @@ extension VisorServer {
 
     /// Makes way, as a relaunch does, for whoever ends this process next
     /// (the server agent's launchd, stopping or restarting its job): what
-    /// is running written down, and the agents under hosts left working for
-    /// the next server to pick up; the rest ended.
+    /// is running written down, and the native sessions' wrappers left
+    /// working for the next server; the rest ended.
     public func stepAside() async {
-        Self.log("stepping aside: the agents under hosts are left running")
+        Self.log("stepping aside: the agents under agent-wrapper are left running")
         // A super compact stops where it stands, and carries on next time.
         haltSuperCompaction()
         await leaveAgents()
+    }
+
+    /// Lets the native sessions' wrappers go on without this server, which
+    /// is going for a restart: they dial the next launch's driver when this
+    /// one's stream closes (visor#424: the relaunch told each to stop, and
+    /// every session moved to a container ended). What is running is
+    /// written down; anything else is ended. What a relaunch does in place
+    /// of `endAll`.
+    func leaveAgents() async {
+        nativeWrappers.stopWatching()
+        for record in sessions where record.info.busy { record.interrupted = true }
+        saveArchiveNow()
+        for record in sessions { record.stopListening() }
+        let ending = sessions.filter { !$0.driven }.map { record in Task { await record.process.end(within: .seconds(4)) } }
+        for task in ending { await task.value }
+        agentsEnded = true
+    }
+
+    /// A new limit for every session's agent and what it runs: each native
+    /// session's wrapper's guard.
+    func setAgentMemoryLimit(_ bytes: UInt64) {
+        AgentChildren.memoryLimit = bytes
+        for record in sessions where isDialIn(record) { (record.process as? HandingBackProcess)?.setMemoryLimit(bytes) }
     }
 
     /// Ends every session (the app is quitting). What was running is
@@ -81,8 +105,8 @@ extension VisorServer {
         // runs on with nobody at the other end of its pipes. All at once:
         // each has its own few seconds to go.
         let ending = sessions.filter { !$0.driven }.map { record in Task { await record.process.end(within: .seconds(4)) } }
-        // The native sessions' wrappers end too, as their hosts would: told
-        // to stop, then TERM and KILL (VisorServer+NativeDialIn).
+        // The native sessions' wrappers end too: told to stop, then TERM
+        // and KILL (VisorServer+NativeDialIn).
         for record in sessions where isDialIn(record) { record.process.stop() }
         await nativeWrappers.endAll(within: .seconds(4))
         for task in ending { await task.value }

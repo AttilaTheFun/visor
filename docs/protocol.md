@@ -140,9 +140,8 @@ it only where its owner's own shell sets it.
   managers that honour that don't keep it, but it is on the pasteboard,
   for any process of the user's to read, until something else is copied.
 - **Its limit:** where agents run as the server's own user (every native
-  session's agent shares Logan's uid), they can read the signing keys (in
-  the secrets file on Linux), forging sessions' tokens; any other
-  session's token file (mode 600 is the same user's); the server's
+  session's agent shares that uid), they can read the signing keys (in
+  the secrets file on Linux), forging sessions' tokens; the server's
   environment through /proc on Linux; and they can reach the trusted
   socket file, which is the full admin REST side: `POST /api/admin-token`
   while there is none, key rotation, everything (but the reset of the
@@ -212,9 +211,9 @@ under `/api`.
 | `POST /admin-token/rotate` | (the current admin token as the bearer) | `token`: its replacement, shown this once; the old one stops working at once. 403 when the bearer isn't the current one (the password and the socket file don't rotate it); 409 where it is given at launch. |
 | `POST /admin-token/reset` | | `token`: a new admin token without the current one, shown this once; the old one stops working at once. Visor.app's menu's alone (Reset Admin Token…): only on the socket file with the app key (Who gets in), 403 otherwise; 409 where it is given at launch. |
 | `GET /keys` | | `current`: the signing key's id (`kid`) agents' tokens are signed with now; `kids`: the keys that verify every token they signed (the current one, and those rotated out less than a day ago); `grace`: those rotated out a day to two days ago, which verify only a runner's Renew and Release (Agents' tokens, below); `problem`: why the kept keys can't be used, while they can't. Never the keys. |
-| `POST /keys/rotate` | `dropPrevious`? | as `GET /keys`, with a new current key; the one before is kept a day, as long as the tokens it signed last, then a day more for a runner's Renew and Release alone. 503 while the kept keys can't be read, but for an emergency rotation, which replaces them. `dropPrevious: true` (an emergency) drops every other key at once, and every token signed with one: only on the command-line server (`visor-server keys rotate --drop-previous`); the Mac's server answers 403 but to Visor.app's own Emergency Key Rotation… (on the socket file with the app key). Native sessions' token files are re-minted at once; after an emergency, each runner's agent is restarted on a new job. Never the admin token. |
-| `GET /settings` | | `settings`: the server as its owner's menu and Settings show it — `host`, `id`, `version`, `port`, `password`, `listening`, `lastError`?, `updateNotice`? (an update rolled back), `reachableAddress`?, `codes`? (as `GET /codes`), `clientCount`, `servesTLS`, `sshPaths`, `detachingSet`? (VISOR_DETACH_AGENT_HOST in its environment), `apnsKeyID`, `apnsTeamID`, `apnsConfigured`, `pushDevices`, `hasAdminToken`, and `settings`: `authentication` (`password` or `none`), `lan`, `vpn`, `sshEnabled`, `proxyEnabled`, `publicAddress`, `tlsIdentityPath`, `detachAgents`, `clientsKeepMessages`, `containerEnabled`, `containerImageDigest` (empty for the release's), `containerCPUs` and `containerMemoryGiB` (the Sessions container's as set, `null` for the defaults) and `containerIdleMinutes`; and `containerLimits` (from 0.73): what those three may be on this computer, `minimumCPUs`, `maximumCPUs` (its cores), `defaultCPUs`, `minimumMemoryGiB` (4), `maximumMemoryGiB` (all of its memory less 4 GiB), `defaultMemoryCapGiB`, `minimumIdleMinutes`, `maximumIdleMinutes`, `defaultIdleMinutes`, and `note`, when a change is taken (docs/containers.md, Changing them). Never the admin token, the APNs key or the TLS identity's password. From 0.62 (Visor.app's own server and visor-server alike). |
-| `PUT /settings` | any of `password` (never empty), `authentication`, `lan`, `vpn`, `sshEnabled`, `proxyEnabled`, `publicAddress`, `tlsIdentityPath`, `tlsPassword` (the identity's, kept with the secrets), `detachAgents`, `clientsKeepMessages`, `containerEnabled`, and (from 0.73) `containerCPUs`, `containerMemoryGiB` and `containerIdleMinutes`: a whole number within `containerLimits`, or `null` or `"default"` for the default. The CPUs and memory are taken at the container's next start (the server never restarts it for them), the idle minutes and the switch at once | as `GET /settings`, once the fields given are set (one save; the server listens again where how it listens changed). 400 with `error`, and nothing changed, for an empty password, an `authentication` that is neither, or a container's number that isn't one or is outside this computer's limits (never clamped). |
+| `POST /keys/rotate` | `dropPrevious`? | as `GET /keys`, with a new current key; the one before is kept a day, as long as the tokens it signed last, then a day more for a runner's Renew and Release alone. 503 while the kept keys can't be read, but for an emergency rotation, which replaces them. `dropPrevious: true` (an emergency) drops every other key at once, and every token signed with one: only on the command-line server (`visor-server keys rotate --drop-previous`); the Mac's server answers 403 but to Visor.app's own Emergency Key Rotation… (on the socket file with the app key). After an emergency, each driven agent (every native session's, and every runner's) is stopped and its session carried on by a new job with a fresh token. Never the admin token. |
+| `GET /settings` | | `settings`: the server as its owner's menu and Settings show it — `host`, `id`, `version`, `port`, `password`, `listening`, `lastError`?, `updateNotice`? (an update rolled back), `reachableAddress`?, `codes`? (as `GET /codes`), `clientCount`, `servesTLS`, `sshPaths`, `detachingSet` (always true: a constant kept for one release, for older clients), `apnsKeyID`, `apnsTeamID`, `apnsConfigured`, `pushDevices`, `hasAdminToken`, and `settings`: `authentication` (`password` or `none`), `lan`, `vpn`, `sshEnabled`, `proxyEnabled`, `publicAddress`, `tlsIdentityPath`, `detachAgents` (always true: a constant kept for one release, for older clients), `clientsKeepMessages`, `containerEnabled`, `containerImageDigest` (empty for the release's), `containerCPUs` and `containerMemoryGiB` (the Sessions container's as set, `null` for the defaults) and `containerIdleMinutes`; and `containerLimits` (from 0.73): what those three may be on this computer, `minimumCPUs`, `maximumCPUs` (its cores), `defaultCPUs`, `minimumMemoryGiB` (4), `maximumMemoryGiB` (all of its memory less 4 GiB), `defaultMemoryCapGiB`, `minimumIdleMinutes`, `maximumIdleMinutes`, `defaultIdleMinutes`, and `note`, when a change is taken (docs/containers.md, Changing them). Never the admin token, the APNs key or the TLS identity's password. From 0.62 (Visor.app's own server and visor-server alike). |
+| `PUT /settings` | any of `password` (never empty), `authentication`, `lan`, `vpn`, `sshEnabled`, `proxyEnabled`, `publicAddress`, `tlsIdentityPath`, `tlsPassword` (the identity's, kept with the secrets), `clientsKeepMessages`, `containerEnabled`, and (from 0.73) `containerCPUs`, `containerMemoryGiB` and `containerIdleMinutes`: a whole number within `containerLimits`, or `null` or `"default"` for the default. The CPUs and memory are taken at the container's next start (the server never restarts it for them), the idle minutes and the switch at once | as `GET /settings`, once the fields given are set (one save; the server listens again where how it listens changed). 400 with `error`, and nothing changed, for an empty password, an `authentication` that is neither, or a container's number that isn't one or is outside this computer's limits (never clamped). A `detachAgents` given is ignored. |
 | `GET /session-table` | | `text`: every session as a markdown table (the computer, each project and its folder, the session, its agent, the agent's own id that resumes it): the menu's Copy Session Table. |
 | `GET /runners/tokens` | | **Deprecated (19 Nov 2026), as are the three below:** runner tokens go with the dispatcher once agent jobs run on Nimbus CI; each answer says so (`deprecated`), and the first mint or list in a server's run is logged. `required`: whether agent_protocol's `Claim` must show its runner's token (the `runnerTokensRequired` setting; off unless turned on), and `runners`: each `runner` name with a token, when it was `created`, and `own: true` for this server's own native runner's (held in memory, new each start). Never the tokens. |
 | `POST /runners/tokens` | `runner`: the name its claims say (`container@mini`; no slash) | `runner`, `token` (shown this once: kept with the server's secrets), `created`, `replaced` (it had one, which no longer works). The runner shows it on `Claim` as `authorization: Bearer <token>`, with its `runner` field the same name (docs/runners.md). Deprecated (above). |
@@ -495,14 +494,12 @@ when its row syncs, like any row.
   agent_protocol's own-turns-busy change), `thinking` and `tools` as they
   are, `responding` from its `responding` going true (agent_protocol
   0.7.0's, the wrapper reading Claude's `--include-partial-messages`), and
-  no background. A Claude call's line is made by the server as the host
-  path makes it: by its name from its block's start, then from the input
+  no background. A Claude call's line is made by the server by its
+  name from its block's start, then from the input
   its row brings (ClaudeToolLine). A wrapper that dials again is told
   whole: what its state says runs, runs.
 - **What isn't known:** which of the background tasks the agent waits on
-  (every one it lists wakes it when it ends, so every one counts); a
-  background task of an agent a launch picked up past what its host kept
-  of what it said (`background` unknown: none counted).
+  (every one it lists wakes it when it ends, so every one counts).
 - **Pace:** a few changes a turn. The server tells a change as `turn` to
   the session's subscribers and to those polling `GET /state`, and with
   the sessions list (`SessionInfo.turn`, at most every 400 ms). The reply's
@@ -549,60 +546,42 @@ when its row syncs, like any row.
   `account/rateLimits/read`, asked at launch (and by `GET /account`), and
   `account/rateLimits/updated` give the plan, its windows and credits.
 
-Each agent runs under a host of its own, `visor-agent-host` (on a Mac in
-Visor Server's bundle under `Contents/Helpers`; beside the command-line
-server elsewhere), so the server can restart, update or crash while it
-works. The host starts the agent on pipes, keeps its latest 32 MB of
-output numbered by line, and listens on a socket in the data folder's
-`hosts/`; the server talks to it in frames (libraries/agent_host_wire:
-the host's `hello`, the agent's lines, errors and exit, notices; the
-server's `attach` from a line, input, end of input, signals, a memory
-limit, `release`). Going for a restart, the server lets its hosts go and
-writes down each socket and the next line it had not heard; the next
-launch connects again and is sent what it missed, so a turn in flight
-carries on. A plain quit still ends the agents. Each host also guards its
-agent's memory: past the limit (half the computer's memory), the process
-holding the most in the agent's tree — usually a command it ran — is
-stopped, and the session is told; `memory` in a session's info is what
-the agent and what it runs use now.
+Each agent runs under agent_protocol's agent-wrapper, which the server
+starts as the leader of a session of its own and which dials the server's
+driver (its socket file, or loopback port 7434); the session is driven.
+So the server can restart, update or crash while it works: the wrappers
+carry on and dial the next launch's driver. Quitting ends them. A server
+with no driver or no agent-wrapper starts no agent, and says so. Each
+wrapper also guards its agent's memory: past the limit (half the
+computer's memory), the process holding the most in the agent's tree —
+usually a command it ran — is stopped, and the session is told; `memory`
+in a session's info is what the agent and what it runs use now.
 
 ## Approvals and questions
 
 Claude runs with `--permission-prompt-tool mcp__visor__approve`, a tool of
-Visor's MCP server (`visor-agent-host mcp`; where there is no agent host,
-the Node script `visor_mcp.js`), in either
-mode: in manual mode (`--permission-mode acceptEdits`) every tool call that
-is not an edit comes to it; auto-approving (`bypassPermissions`) only the
-agent's questions do (AskUserQuestion, which Claude Code offers only where a
-prompt can answer it; from 0.35). Each request becomes a WebSocket connection
-from the shim to the app carrying
-`{"type":"approval_request","token":<the session's agent token>,"session":…,"id":…,"text":<tool>,"prompt":<summary>}`,
-with `questions` (the tool's own, as Claude Code gives them) for a question;
-the app shows it to subscribers as `approval` and lists the session as
-waiting; the client's `approve` is answered back to the shim as
-`{"type":"approval_result","id":…,"busy":<allow>,"answers":{…}}`, which the
-shim turns into Claude's allow/deny — for a question, allow with the tool's
-input and `answers` (`{<question>: <answer>}`), which Claude takes as the
-user's. Codex asks through its app server instead (`item/tool/requestUserInput`,
-an experimental request: the server runs Codex with
-`features.default_mode_request_user_input` and initializes with
-`experimentalApi`); the server shows it as the same `approval` (id `codex-<n>`,
-tool `request_user_input`) and answers Codex by its question ids. The
-token is the session's own (below, "Agents' tokens"), taken only as that
-session, so one session's agent can't ask or be answered as another's.
+Visor's MCP server, which its wrapper serves, in either mode: in manual
+mode (`--permission-mode acceptEdits`) every tool call that is not an edit
+comes to it; auto-approving (`bypassPermissions`) only the agent's
+questions do (AskUserQuestion, which Claude Code offers only where a
+prompt can answer it; from 0.35). The wrapper sends it to the driver as
+`WrapperMessage.approval`; the server shows it to subscribers as
+`approval` and lists the session as waiting, and the client's `approve`
+goes back as `DriverMessage.approval` (`allow`; a question's answers in
+`updated_input_json`, the tool's input with `answers`, which Claude takes
+as the user's; or `reason`). A prompt it withdraws is cleared (`approval`
+with none). Codex asks through its app server (`item/tool/requestUserInput`,
+an experimental request: run with
+`features.default_mode_request_user_input` and initialized with
+`experimentalApi`), relayed the same way, and is shown as the same
+`approval` (tool `request_user_input`) and answered by its question ids.
 Codex's headless runs never ask; its manual mode is the workspace-write
-sandbox.
-
-A runner's agent (one run under agent_protocol's wrapper, whose driver
-this server is) asks the same way through its wrapper: its
-`mcp__visor__approve` comes as `WrapperMessage.approval` and is shown as
-the same `approval`, and the client's `approve` goes back as
-`DriverMessage.approval` (`allow`; a question's answers in
-`updated_input_json`, the tool's input with `answers`; or `reason`). A
-prompt it withdraws is cleared (`approval` with none). Its MCP server's
-other tools are answered by the driver as its session's: Visor's own
-tools, never the proxied MCP servers below, whatever the session's `mcp`
-switches say (docs/runners.md).
+sandbox. The agent's MCP server's other tools are answered by the driver
+as its session's (DrivenMCP). The server answers a WebSocket `agent` or
+`approval_request` envelope with an error: agents ask through
+agent-wrapper, not over the socket. A runner's agent's MCP gets Visor's
+own tools alone, never the proxied MCP servers below, whatever the
+session's `mcp` switches say (docs/runners.md).
 
 A session moving back from a runner (`POST /sessions/{id}/moveBack`) is
 handed back by its runner's agent when its wrapper takes it (protocol 2):
@@ -620,8 +599,8 @@ carries on from where it was before it moved (docs/runners.md).
 
 ### Agents' tokens
 
-A native session's agent, and a runner's agent through its wrapper, each
-hold a JWT of the server's: compact JWS, HS256 (HMAC-SHA256), verified
+Every agent, a native session's or a runner's, holds through its wrapper a
+JWT of the server's: compact JWS, HS256 (HMAC-SHA256), verified
 with the server's signing keys alone, no table of tokens kept.
 
 - **Header:** `alg` (`HS256`; a token saying anything else, `none`
@@ -637,24 +616,10 @@ with the server's signing keys alone, no table of tokens kept.
 - **Verified:** its signature by `kid`; `iss` is this server; `aud` is the
   use's; `exp` hasn't passed; its `sub` session exists and isn't archived
   (or, for a runner's agent whose wrapper hasn't dialled in yet, its job
-  is held); `agent` is the hello's; its `scope` allows the call. An
-  envelope's own `client` (an `agent` ask) or `session` (an
-  `approval_request`) must be the token's `sub`.
-- **A session's:** lasts a day. The server writes it to
-  `<Visor's data>/hosts/<name>/token` (the folder 700, the file 600),
-  where `<name>` is the session's id when that is 1 to 64 letters,
-  digits, `-` and `_` (every UUID), and otherwise `+` and 32 hex digits of
-  its SHA-256: a client's id of `.`, `..`, empty or holding a `/` never
-  names `hosts/` itself, anything outside it, or another session's folder.
-  Nothing is written or removed unless its path is strictly inside
-  `hosts/`; removing it removes the `token` file alone, then its folder
-  only if nothing else is in it. A failed write leaves no staged
-  `token.*.new` behind. It is re-minted every hour, and the agent is given the path as
-  `VISOR_TOKEN_FILE`; `visor-agent-host mcp` (and the Node script where
-  there is no host) reads it on each call, taking `VISOR_TOKEN` (the token as the
-  agent started) only where there is no file. Codex's `-c` overrides carry
-  the file's path, never the token. Archiving a session removes its file;
-  ending it does too.
+  is held); `agent` is the hello's; its `scope` allows the call.
+- **A native session's:** its wrapper's, minted and renewed as a runner's
+  agent's are (below). No token file is written; those of earlier
+  releases (`hosts/<session>/token`) are removed at the server's start.
 - **A runner's agent's:** deprecated (19 Nov 2026) on the dispatcher's
   side alone: its `job` scope's `Report` and `Renew`, and its minting at a
   `Claim`, go once agent jobs run on Nimbus CI; the token on the driver's
@@ -680,17 +645,11 @@ with the server's signing keys alone, no table of tokens kept.
   emergency rotation replaces them. An emergency rotation (`--drop-previous`, the
   menu's Emergency Key Rotation… on a Mac) drops every other key at once:
   every session's and runner's agent's token is refused from then on,
-  native sessions are given new ones in their files, and runners' agents
-  are restarted on new jobs. It never touches the admin token.
-- **Agents from before:** an agent a build before this one left under its
-  host keeps the token it was started with, taken only as its own session
-  and only until that agent is gone: the shared token of 0.59 and earlier,
-  and each session's random token of 0.60 and 0.61. Its host's record
-  (in the sessions' store) says which it holds. A restarted agent holds a JWT.
+  and every driven agent (native
+  or a runner's) is restarted on a new job. It never touches the admin token.
 - **What they don't separate:** every native agent runs as the same Unix
-  user (Logan's), which can read the signing keys (on Linux, the secrets
-  file), every other session's token file (600 is that same user's), the
-  others' environments, and on Linux the server's own through
+  user, which can read the signing keys (on Linux, the secrets
+  file), the others' environments, and on Linux the server's own through
   `/proc/<server>/environ`; and which can reach the server's trusted
   socket file, the full admin REST side (`POST /api/admin-token` while
   there is none, key rotation, everything). So a native agent that sets
@@ -710,27 +669,14 @@ with the server's signing keys alone, no table of tokens kept.
 
 ## Sessions messaging each other
 
-Every Claude and Codex session the menu bar app starts gets the same MCP
-server (Claude by `--mcp-config`, Codex by `-c mcp_servers.visor.*`). Claude's
-MCP servers inherit its environment, which has `VISOR_PORT`, `VISOR_TOKEN_FILE`,
-`VISOR_TOKEN` and `VISOR_SESSION`, so its `--mcp-config` carries only
-`VISOR_APPROVALS` and the token never shows in `ps`; Codex gives a stdio MCP
-server only an allowlist of its environment, so its `-c` overrides still carry
-them, the token file's path in place of the token. Should Claude Code
-stop passing its environment on, the MCP server (`visor-agent-host mcp`)
-answers every request with a JSON-RPC error (-32002) naming the missing
-variables and saying that Claude Code must pass the agent's environment to
-its MCP servers, and writes the same to stderr. The server has
+Every Claude and Codex session the server starts gets the same MCP
+server, Visor's, which its wrapper serves and passes on to the server's
+driver (DrivenMCP), never over the WebSocket. It has
 six tools: `list_sessions`, `send_message(session, server, text)`,
 `read_messages(session, server, count)`, `message_status(message_id)`,
 `read_inbox(unread_only, count)` and `read_outbox(count)`:
 a session is always named with its computer's server id (the server also
 takes the session id alone, for scripts from before 0.31).
-Each call is a WebSocket connection from the script to the app carrying
-`{"type":"agent","token":<the calling session's agent token>,"client":<calling session>,"mode":"sessions"|"send"|"read"|"status"|"inbox"|"outbox","session":<other session>,"server":<its server's id or name>,"messageID":…,"text":…,"rows":<count>,"version":"mail","id":…}`,
-answered with `{"type":"agent_result","id":…,"text":…,"messageID":…}` or `…,"error":…}`.
-`version` `"mail"` (since 0.47) says the agent's MCP server has `read_inbox`;
-for `inbox`, `text` `"all"` asks for the read messages too.
 A session is never offered itself, nor ended or archived ones.
 
 Every session has an inbox and an outbox (docs/agent-mail.md), kept with the
@@ -747,11 +693,7 @@ messages oldest first, each headed with who sent it and who it is for, by
 name, id and computer:
 `[Message from the Visor session "<title>" (<id>) on <computer> (server <server id>), to this session "<title>" (<id>) on <computer> — not from the user. To answer, use send_message with session <id> and server <server id>.]`;
 those unread are marked read, and a sender on the same server sees it in its
-outbox. A session whose agent may not have `read_inbox` (one an earlier
-launch left running under its host, until it asks with `version` `"mail"` or
-its agent is made again) is handed the message as before: a new turn of its
-own, headed as above, queued while it works.
-Node must be on the PATH (as it already is for approvals).
+outbox.
 
 ### Turns of mail
 
@@ -785,37 +727,19 @@ name, a Streamable HTTP address, and headers whose values may name the
 session (`$SESSION_ID`, `$SESSION_TITLE`, and `$SESSION_REPOSITORY`: owner/name
 of the GitHub repository its folder is a checkout of), a secret one kept with the
 server's secrets. The agent never sees an address or a secret header:
-Visor's MCP script lists each endpoint's tools as `<name>__<tool>` beside
-its own (`"mode":"mcp_tools"`, answered with the list as JSON in `text`),
-and passes a call on (`"mode":"mcp_call"`, `text` the JSON
-`{"tool","arguments"}`, answered with the endpoint's result as JSON); the
-server makes the request with the session's headers, under an MCP session
-of its own for each session and endpoint, begun again if the endpoint
-forgets it. The script looks again every 30 s and sends
-`notifications/tools/list_changed` only when the tools really changed:
-each one's name, description and schema held, as values, against what the
-agent was last given (0.64 compared their JSON as text, whose objects' keys
-come in no set order, and so told the agent on every look). `tools/list` is
-answered at once from the last look: Visor's own tools always, and the
-passed-on ones as last listed; a look the server doesn't answer within 15 s
-(restarting, say) keeps them, and is tried again after 2 s, doubling up to
-the 30 s. The server asks every endpoint at once, each within 5 s, and
-lists the last good tools of one that fails or is slow (a call to it fails
-with why), asking it again after 2 s, doubling up to a minute; only once it
-has failed for 15 minutes are its tools left out (one `list_changed`), and
-they are back when it answers (one more). `visor-agent-host mcp` holds no
-connection between calls: each dials the server's port afresh with the
-token file as it is then, so a server restarted or updated in place, or a
-token re-minted, is simply reached again; a dial the server doesn't answer
-is tried again for about 8 s (0.25 s, doubling) before a call says Visor is
-not reachable, and a request is never sent twice. It reaches the server on
-loopback TCP (`VISOR_PORT`), never its socket file, so the socket's place
-(`~/.visor/server.sock`, the Visor volume's `run/server.sock`, or the app group's container's `r/server.sock`) is no
-matter to it. Each endpoint is
+Visor's MCP server (its wrapper's, answered by the driver) lists each
+endpoint's tools as `<name>__<tool>` beside its own and passes a call on;
+the server makes the request with the session's headers, under an MCP
+session of its own for each session and endpoint, begun again if the
+endpoint forgets it. The server asks every endpoint at once, each within
+5 s, and lists the last good tools of one that fails or is slow (a call to
+it fails with why), asking it again after 2 s, doubling up to a minute;
+only once it has failed for 15 minutes are its tools left out, and they
+are back when it answers. Each endpoint is
 on for a session unless it, or its `onByDefault`, says otherwise (`mcp`).
-They are the computer's native sessions' only: a runner's agent (a driven
-session) gets none of them (`mcp_tools` answered `[]`, `mcp_call` refused),
-whatever its switches say; its container gives it its own (docs/runners.md).
+They are the computer's native sessions' only: a runner's agent gets none
+of them, whatever its switches say; its container gives it its own
+(docs/runners.md).
 
 Sessions on other computers are reached through a client connected to
 both: servers never talk to one another, and none learns another's address

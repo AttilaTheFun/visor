@@ -168,10 +168,6 @@ public final class SessionRecord {
     /// so the list is known from the start; not for an agent a launch
     /// picked up past what its host still kept of what it said.
     var backgroundKnown = true
-    /// A turn a launch picked up already going: which of its calls go on
-    /// is not known (a subagent its files leave unfinished may be one of
-    /// them) until it ends.
-    var turnPickedUp = false
     /// When the agent's subagents were last read: at most every two
     /// seconds while they work.
     var subagentsRead: ContinuousClock.Instant?
@@ -180,19 +176,12 @@ public final class SessionRecord {
     var switchingBranch = false
     var wentOnElsewhere: Bool { otherBranch != nil }
 
-    /// The host an earlier launch left the agent under, until this one
-    /// has picked it up or found it gone (VisorServer+Hosts.swift).
-    var leftHost: StoredHost?
-
-    /// The agent an earlier launch left under its host that holds the
-    /// server's shared token, not this session's own (it was started by a
-    /// build from before each session had its own): while it runs, the
-    /// shared token is taken from this session (VisorServer+AgentTokens).
-    weak var sharedTokenChild: HostedChild?
-    /// The agent 0.60 or 0.61 left under its host, holding its session's
-    /// random token rather than a JWT: while it runs, that token is taken
-    /// from this session alone (VisorServer+AgentTokens).
-    weak var randomTokenChild: HostedChild?
+    /// The agent an earlier build left running on the old host path (its
+    /// pid, and whether it ran under a host), until this launch has ended
+    /// it and moved the session onto agent-wrapper (VisorServer+HostPathUpdate):
+    /// written down until then, so a launch that goes before it's done
+    /// does it again.
+    var hostPathAgent: (pid: Int32?, host: HostPathAgent?)?
 
     /// The agent that ran before this one has been told to go and is not
     /// yet gone: what is said waits, so that two agents never hold the
@@ -309,7 +298,7 @@ public final class SessionRecord {
         kept.pinned = false
         // The outbox is written down with the session: what waits to be
         // sent, and the files it carries, survive a restart of the app.
-        return StoredSession(info: kept, entries: Array(entries.suffix(Self.servedRows)), resumeID: process.resumeID, shape: StoredSession.currentShape, interrupted: interrupted, agentPID: process.processID, shownPrompts: Array(shownPrompts.suffix(Self.rememberedPrompts)), notice: notice, queuedImages: queuedImages, queuedOrigins: queuedOrigins, reportedUsage: reportedUsage, host: host, head: head, leaf: leaf,
+        return StoredSession(info: kept, entries: Array(entries.suffix(Self.servedRows)), resumeID: process.resumeID, shape: StoredSession.currentShape, interrupted: interrupted, agentPID: hostPathAgent?.pid, shownPrompts: Array(shownPrompts.suffix(Self.rememberedPrompts)), notice: notice, queuedImages: queuedImages, queuedOrigins: queuedOrigins, reportedUsage: reportedUsage, host: hostPathAgent?.host, head: head, leaf: leaf,
                              otherBranch: otherBranch, branchKept: branchKept ? true : nil, fork: pendingFork,
                              watchedSubagents: watchedSubagents.isEmpty ? nil : watchedSubagents.sorted(),
                              closedSubagents: closedSubagents.isEmpty ? nil : closedSubagents.sorted(),
@@ -318,24 +307,14 @@ public final class SessionRecord {
                              move: driven ? move : nil)
     }
 
-    /// The agent's host as it stands, for the next launch to pick up (or
-    /// the one an earlier launch left, until it is picked up).
-    var host: StoredHost? {
-        guard let hostable = process as? HostableProcess, let child = hostable.hostedChild else { return leftHost }
-        let older = child === sharedTokenChild || child === randomTokenChild
-        return StoredHost(socket: child.socket, line: child.nextLine, carried: hostable.carried,
-                          ownToken: child === sharedTokenChild ? nil : true, jwt: older ? nil : true)
-    }
-
     /// The session's resume command, refreshed from the process (the id is
     /// known only once a turn has started); a native session under
     /// agent-wrapper's, from the conversation its wrapper said.
     func refreshResume() { info.resumeCommand = process.resumeCommand ?? dialInResumeCommand }
 
     /// A native session under agent-wrapper (a dial-in's): the command that
-    /// carries its conversation on in a terminal, as the host path's says it
-    /// (ClaudeProcess, CodexAppServerProcess): the conversation its wrapper
-    /// last said, else the one it began with. None before there is one, and
+    /// carries its conversation on in a terminal (as IdleProcess says it):
+    /// the conversation its wrapper last said, else the one it began with. None before there is one, and
     /// none for a session in the Sessions container or on a runner, whose
     /// conversation is in that place's own folder, not this computer's.
     var dialInResumeCommand: String? {

@@ -15,6 +15,9 @@ public struct ServerControls: Equatable, Sendable {
         public var proxyEnabled: Bool
         public var publicAddress: String
         public var tlsIdentityPath: String
+        /// Always true from the server, which runs every agent apart from
+        /// itself (under agent-wrapper): kept for clients that still show
+        /// the switch, until the release after.
         public var detachAgents: Bool
         public var clientsKeepMessages: Bool
         /// The Sessions container's setting (ContainerSettings.enabled): on
@@ -134,8 +137,10 @@ public struct ServerControls: Equatable, Sendable {
     /// SSH clients are let in.
     public var sshPaths: [String] = []
     public var settings = Settings()
-    /// Whether agents run apart from it as its environment sets it
-    /// (VISOR_DETACH_AGENT_HOST); nil when that is left to the setting.
+    /// Whether agents run apart from it as its environment sets it, which
+    /// clients show as not theirs to change: always true from the server
+    /// now (no setting is left), for clients that still show the switch,
+    /// until the release after.
     public var detachingSet: Bool?
     /// The APNs key's ids, and whether all of it is set.
     public var apnsKeyID = ""

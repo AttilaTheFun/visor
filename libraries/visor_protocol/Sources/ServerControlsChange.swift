@@ -14,6 +14,8 @@ public struct ServerControlsChange: Equatable, Sendable {
     /// The TLS identity's password, kept with the secrets: the server
     /// listens again with it.
     public var tlsPassword: String?
+    /// Taken by no server any more (agents always run apart from it): kept
+    /// for clients that still send it, until the release after.
     public var detachAgents: Bool?
     public var clientsKeepMessages: Bool?
     /// The Sessions container on or off (ContainerSettings.enabled).

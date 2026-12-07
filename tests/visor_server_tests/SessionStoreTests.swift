@@ -173,7 +173,7 @@ extension ServerTests {
             #expect(try SessionStore.Row.encoded(session) == row.stored)
         }
         let gamma = try JSONDecoder().decode(StoredSession.self, from: Data(rows[2].stored.utf8))
-        #expect(gamma.host == StoredHost(socket: "/tmp/gamma.sock", line: 42, carried: ["turn": "t1"], ownToken: true, jwt: true))
+        #expect(gamma.host == HostPathAgent(socket: "/tmp/gamma.sock", line: 42, carried: ["turn": "t1"], ownToken: true, jwt: true))
         #expect(gamma.move?.conversation == "conv-g2")
         #expect(gamma.fork == PendingFork(from: "alpha", at: "r1"))
         #expect(gamma.agentPID == 2147480000)

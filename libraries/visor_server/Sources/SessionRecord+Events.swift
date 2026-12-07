@@ -67,7 +67,6 @@ extension SessionRecord {
             if !value {
                 info.pendingApproval = nil
                 turn.clear()
-                turnPickedUp = false
                 sending = false
             }
             return .busy(session: info.id, value)

@@ -1,6 +1,6 @@
 // The sessions written down and read back: the store (server.sqlite,
-// SessionStore), what a launch carries on with, and the agents a previous
-// life left behind.
+// SessionStore), what a launch carries on with, and the agents an earlier
+// build left on the old host path (VisorServer+HostPathUpdate).
 
 import ClaudeTranscript
 import MessageCache
@@ -29,8 +29,7 @@ extension VisorServer {
     func loadSessions() {
         guard let stored = readStore() else { return }
         let asked = Self.requestedResumes()
-        var orphans: [(session: String, pid: Int32, resume: String?)] = []
-        var hosted: [(record: SessionRecord, host: StoredHost, pid: Int32?, resume: String?)] = []
+        var hostPath: [(record: SessionRecord, owed: Bool)] = []
         for item in stored {
             var info = item.info
             info.busy = false
@@ -44,22 +43,18 @@ extension VisorServer {
             // What ran in the background ran in an agent that has gone
             // (an agent says its list when one changes, not when it
             // starts with none, so a kept list would stay up for good),
-            // and so did its subagents. One left under its host may go on,
-            // and its list with it (pickUp).
-            if item.host == nil {
-                info.background = []
-                for index in info.subagents.indices { info.subagents[index].running = false }
-            }
-            // An agent of ours that outlived the app (we were killed
-            // outright, or quit before it went): it still holds the
-            // session, so it goes before anything resumes into it.
-            // One left under its host is picked up instead (pickUp).
-            if item.host == nil, let pid = item.agentPID { orphans.append((info.id, pid, item.resumeID)) }
+            // and so did its subagents.
+            info.background = []
+            for index in info.subagents.indices { info.subagents[index].running = false }
+            // An agent an earlier build ran on the old host path: it still
+            // holds the session, so it goes (at its turn's end, if it was
+            // in one) before the session's agent starts under agent-wrapper.
+            let onHostPath = item.driven != true && (item.agentPID != nil || item.host != nil)
             // Running when we went away, so running again now. Not a
             // driven session's: its agent runs on its runner, and went on
             // working while this server was away.
-            if item.host == nil, item.driven != true, item.interrupted == true, !asked.contains("none"),
-               asked.contains(info.id) || asked.contains("all") {
+            let resumes = item.interrupted == true && !asked.contains("none") && (asked.contains(info.id) || asked.contains("all"))
+            if !onHostPath, item.driven != true, resumes {
                 pendingResumes.append(info.id)
             }
             var entries = item.entries
@@ -97,9 +92,6 @@ extension VisorServer {
             record.closedSubagents = Set(item.closedSubagents ?? [])
             record.mcpSwitched = item.mcpSwitched ?? [:]
             record.mailbox = item.mailbox ?? Mailbox()
-            // An agent left running under its host has the MCP server of the
-            // launch that started it, which may have no read_inbox.
-            record.takesMail = item.host == nil
             // The outbox, lined up with its words (a file from before it was
             // kept has words and no files).
             let files = item.queuedImages ?? []
@@ -109,24 +101,17 @@ extension VisorServer {
             let origins = item.queuedOrigins ?? []
             record.queuedOrigins = info.queued.indices.map { $0 < origins.count ? origins[$0] : SessionRecord.origin(of: info.queued[$0]) }
             record.primePreview()
-            record.held = item.agentPID != nil || item.host != nil
-            if let host = item.host {
-                record.leftHost = host
-                hosted.append((record, host, item.agentPID, item.resumeID))
+            if onHostPath {
+                record.held = true
+                record.hostPathAgent = (item.agentPID, item.host)
+                hostPath.append((record, resumes))
             }
             sessions.append(record)
         }
         if !stored.isEmpty { saveArchiveNow() }
-        for left in hosted {
-            Task { await pickUp(left.record, host: left.host, agentPID: left.pid, resume: left.resume) }
-        }
-        guard !orphans.isEmpty else { return }
-        // Until its orphan is gone, what is said to a session waits.
-        Task {
-            for orphan in orphans {
-                await Self.endOrphan(pid: orphan.pid, resume: orphan.resume)
-                if let record = session(orphan.session) { release(record) }
-            }
+        // Until its old agent is gone, what is said to a session waits.
+        for left in hostPath {
+            Task { await moveOffHostPath(left.record, owed: left.owed) }
         }
     }
 
@@ -180,7 +165,7 @@ extension VisorServer {
         return stored
     }
 
-    /// Ends an agent left over from a previous life of the app. The pid
+    /// Ends an agent an earlier build left running. The pid
     /// alone is not trusted — pids are reused — so the process must still
     /// look like the agent it claims to be.
     @concurrent

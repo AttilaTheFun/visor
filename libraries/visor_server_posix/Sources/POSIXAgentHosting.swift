@@ -3,8 +3,8 @@ import Foundation
 import VisorServer
 import VisorSystem
 
-/// Agents' hosts on a POSIX system: the host program (visor-agent-host),
-/// and the socket file each listens at, reached as a Unix domain socket.
+/// Native sessions' wrappers on a POSIX system, found beside `program`
+/// (visor-agent-host, in a Mac app's Helpers or beside visor-server).
 public struct POSIXAgentHosting: AgentHosting {
     public let program: String
 
@@ -12,21 +12,11 @@ public struct POSIXAgentHosting: AgentHosting {
         self.program = program
     }
 
-    public func problem() -> String? {
-        guard FileManager.default.isExecutableFile(atPath: program) else { return "there is no agent host at \(program)" }
-        guard output(of: program, ["--version"]) != nil else { return "the agent host at \(program) does not run" }
-        return nil
-    }
-
-    /// The host program beside the running one: how the command-line
-    /// server carries it.
+    /// Beside the running program: how the command-line server carries
+    /// agent-wrapper.
     public static func beside(_ executable: String) -> POSIXAgentHosting {
         let folder = URL(fileURLWithPath: executable).resolvingSymlinksInPath().deletingLastPathComponent()
         return POSIXAgentHosting(program: folder.appendingPathComponent("visor-agent-host", isDirectory: false).path)
-    }
-
-    @MainActor public func connect(_ path: String) async -> (any ByteStream)? {
-        await POSIXUnixSocket.connect(path)
     }
 
     /// The wrapper forked from the server and the leader of a session of

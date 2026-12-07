@@ -1,6 +1,6 @@
 // visor-server on Linux: the command-line server, given Linux's system.
-// Also the agents' host and relay-client, when run by those names
-// (visor-agent-host and relay-client, links to this program): Visor's Linux
+// Also visor-agent-host (its `mcp-headers` alone) and relay-client, when
+// run by those names (links to this program): Visor's Linux
 // programs are one program (tools/linux_programs.sh), so the Swift runtime,
 // Foundation and its ICU data, NIO and BoringSSL, linked in, are carried
 // once.
@@ -23,7 +23,6 @@
 // secret-set <name>` keeps one of them, piped in.
 
 import Foundation
-import VisorAgentHost
 import VisorAgentProxyHost
 import VisorDriver
 import VisorMCPBridge
@@ -37,10 +36,14 @@ import VisorRelayClient
 
 let programName = CommandLine.arguments.first.map { URL(fileURLWithPath: $0).lastPathComponent }
 if programName == "visor-agent-host" {
-    if CommandLine.arguments.dropFirst().first == "mcp" { exit(await MCPMain.run(ProcessInfo.processInfo.environment)) }
     // The Sessions container's Claude's headersHelper for agent-proxy's MCP pass-through.
     if CommandLine.arguments.dropFirst().first == "mcp-headers" { exit(MCPHeadersMain.run(ProcessInfo.processInfo.environment)) }
-    exit(await AgentHost.main(CommandLine.arguments))
+    if CommandLine.arguments.dropFirst().first == "--version" {
+        print("visor-agent-host")
+        exit(0)
+    }
+    FileHandle.standardError.write(Data("usage: visor-agent-host mcp-headers\n".utf8))
+    exit(64)
 }
 #if canImport(VisorRelayClient)
 if programName == "relay-client" { exit(await RelayClientCommand.main(CommandLine.arguments)) }

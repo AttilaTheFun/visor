@@ -94,8 +94,8 @@ which go with Migrate… or Move to Container; server.sqlite goes with the
 files SQLite keeps beside it, all of them or none, and is put aside with them
 when the volume has one; what a crash in the middle left staged is never
 deleted, but kept in `moved-aside/` as `<name>.staged-<time>` when its place is
-taken), the server's cache and the logs; the app moves its own cache. Not while an agent's host still answers
-in the data folder's `hosts/` (an update leaves the agents running): then
+taken), the server's cache and the logs; the app moves its own cache. Not while an agent host of the old host path still answers
+in the data folder's `hosts/` (an update from a release before agent-wrapper leaves those agents running): then
 the data folder stays in the home folder until a start with none running (a
 restart of the Mac, or Quit Visor). Without the volume, everything is where
 it was. Once the data is on the volume, a start that finds it unmounted

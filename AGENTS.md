@@ -107,5 +107,5 @@ request's commits. A rule that matters and can be checked goes there too.
   over the protocol and end it.
 - Verify a server restart by counting agent processes per session id:
   exactly one `claude --resume <id>` (or codex) per session id, parented to
-  its `visor-agent-host` (which is parented to the menu bar app, or to
-  launchd once the server that started it has restarted).
+  its `agent-wrapper` (a session leader of its own, which outlives the
+  restart and redials the new launch's driver).

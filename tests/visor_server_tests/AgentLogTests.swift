@@ -126,10 +126,10 @@ extension ServerTests {
     /// interruption) "<synthetic>": no model, so the session keeps showing
     /// the one that ran.
     @Test func testASyntheticMessageNamesNoModel() {
-        #expect(ClaudeProcess.ranModel("<synthetic>") == nil)
-        #expect(ClaudeProcess.ranModel("") == nil)
-        #expect(ClaudeProcess.ranModel(nil) == nil)
-        #expect(ClaudeProcess.ranModel("claude-opus-5-5") == "claude-opus-5-5")
+        #expect(ClaudeOutput.ranModel("<synthetic>") == nil)
+        #expect(ClaudeOutput.ranModel("") == nil)
+        #expect(ClaudeOutput.ranModel(nil) == nil)
+        #expect(ClaudeOutput.ranModel("claude-opus-5-5") == "claude-opus-5-5")
     }
 
     @Test func testGoalsBecomeTheirOwnRows() {

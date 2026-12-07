@@ -1,7 +1,6 @@
-// A Claude Code tool call's line in a turn's status, the same whichever
-// path tells it: the host's (ClaudeOutput, from Claude's own output) and
-// agent-wrapper's (DrivenProcess, from its wrapper's state and rows). A
-// call shows from its block's start by its name alone, then by its label
+// A Claude Code tool call's line in a turn's status, as agent-wrapper's
+// state and rows tell it (DrivenProcess), labelled as Claude's own output
+// is read (ClaudeOutput). A call shows from its block's start by its name alone, then by its label
 // once its input has come with the whole message.
 
 import Foundation

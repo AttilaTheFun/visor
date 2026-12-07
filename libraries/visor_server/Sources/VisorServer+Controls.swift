@@ -57,7 +57,7 @@ extension VisorServer {
         controls.settings = ServerControls.Settings(authentication: settings.authentication, lan: settings.lan, vpn: settings.vpn,
                                                     sshEnabled: settings.sshEnabled, proxyEnabled: settings.proxyEnabled,
                                                     publicAddress: settings.publicAddress, tlsIdentityPath: settings.tlsIdentityPath,
-                                                    detachAgents: settings.detachAgents, clientsKeepMessages: settings.clientsKeepMessages,
+                                                    detachAgents: true, clientsKeepMessages: settings.clientsKeepMessages,
                                                     containerEnabled: settings.container?.enabled ?? false,
                                                     containerImageDigest: settings.container?.imageDigest ?? "",
                                                     containerCPUs: settings.container?.cpus, containerMemoryGiB: settings.container?.memoryGiB,
@@ -67,7 +67,9 @@ extension VisorServer {
         controls.settings.adminContainerCPUs = admin.cpus
         controls.settings.adminContainerMemoryGiB = admin.memoryGiB
         controls.settings.adminContainerIdleMinutes = admin.idleMinutes
-        controls.detachingSet = Self.detachingSet()
+        // Constants for clients that still show "Run agents apart from the
+        // server": on, and not theirs to change.
+        controls.detachingSet = true
         let key = apnsKey
         controls.apnsKeyID = key.keyID
         controls.apnsTeamID = key.teamID
@@ -96,7 +98,6 @@ extension VisorServer {
         if let proxyEnabled = change.proxyEnabled { next.proxyEnabled = proxyEnabled }
         if let publicAddress = change.publicAddress { next.publicAddress = publicAddress }
         if let tlsIdentityPath = change.tlsIdentityPath { next.tlsIdentityPath = tlsIdentityPath }
-        if let detachAgents = change.detachAgents { next.detachAgents = detachAgents }
         if let clientsKeepMessages = change.clientsKeepMessages { next.clientsKeepMessages = clientsKeepMessages }
         if change.containerEnabled != nil || change.containerCPUs != nil || change.containerMemoryGiB != nil
             || change.containerIdleMinutes != nil {
@@ -122,8 +123,8 @@ extension VisorServer {
     }
 
     /// The sessions whose turn a relaunch would cut now, by title
-    /// (ServerControls.turnsAtRisk): mid-turn in a container, or with an
-    /// agent of the server's own (the old host path). Dial-in and runners'
+    /// (ServerControls.turnsAtRisk): mid-turn in a container, or not driven
+    /// (a session still moving off the old host path). Dial-in and runners'
     /// agents go on across a relaunch, and redial.
     var turnsAtRisk: [String] {
         sessions.filter { record in

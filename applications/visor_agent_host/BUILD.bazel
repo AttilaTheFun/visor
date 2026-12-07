@@ -4,9 +4,10 @@ load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 
 package(default_visibility = ["//visibility:public"])
 
-# visor-agent-host, the program each session's agent runs under
-# (libraries/visor_agent_host): carried in Visor Server's bundle, under
-# Contents/Helpers, and beside the command-line server.
+# visor-agent-host, once the program each session's agent ran under, now
+# only `mcp-headers` (libraries/visor_mcp_bridge's MCPHeadersMain): carried in
+# Visor's bundle, under Contents/Helpers, and beside the command-line
+# server.
 swift_library(
     name = "visor_agent_host_lib",
     copts = STRICT_SWIFT,
@@ -14,7 +15,6 @@ swift_library(
     module_name = "VisorAgentHostMain",
     deps = [
         "//:foundation",
-        "//libraries/visor_agent_host",
         "//libraries/visor_mcp_bridge",
     ],
 )

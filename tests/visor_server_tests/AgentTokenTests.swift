@@ -1,51 +1,15 @@
-// Each native session's agent holds a JWT for its own session (`sub`),
-// minted with the server's signing keys and kept in a token file it reads
-// (VISOR_TOKEN_FILE, 600, re-minted hourly): one session's can't ask, or
-// answer an approval, or reach the passed-on MCP servers, as another's; a
-// wrong, expired or archived session's token is refused; no agent's token
-// is ever a REST credential. Agents started before this build keep their
-// older token (the shared one, or their session's random one) until they
-// are gone, and only as their own session.
+// A session's agent token is a JWT for its own session (`sub`), minted
+// with the server's signing keys: one session's can't ask, or reach the
+// passed-on MCP servers, as another's; a wrong, expired or archived
+// session's token is refused; no agent's token is ever a REST credential.
+// The tokens agents on the old host path held before JWTs are forgotten.
 
-import AgentHostWire
 import Foundation
-import Synchronization
 @testable import VisorAgent
 import VisorProtocol
 @testable import VisorServer
 import VisorSystem
 import Testing
-
-/// A host that answers as visor-agent-host does: hello, then whatever the
-/// test has it say.
-private final class FakeHostStream: ByteStream, Sendable {
-    private let heard = Mutex<(@MainActor (Data?) -> Void)?>(nil)
-    var localAddress: String? { nil }
-
-    func receive(_ chunk: @escaping @MainActor (Data?) -> Void) {
-        heard.withLock { $0 = chunk }
-        // After attach is waiting for it, as a real host's hello comes.
-        Task { @MainActor in
-            chunk(AgentHostFrame.hello(AgentHostHello(host: 2, agent: 3, oldest: 0, next: 0)).encoded)
-        }
-    }
-
-    func send(_ data: Data, sent: (@MainActor () -> Void)?) { sent?() }
-    func close() {}
-
-    /// The agent under the host ends.
-    @MainActor func agentEnds() {
-        let chunk = heard.withLock { $0 }
-        chunk?(AgentHostFrame.exited(status: 0, signaled: false).encoded)
-    }
-}
-
-private struct FakeHosting: AgentHosting {
-    let stream: FakeHostStream
-    var program: String { "visor-agent-host" }
-    func problem() -> String? { nil }
-    @MainActor func connect(_ path: String) async -> (any ByteStream)? { stream }
-}
 
 extension ServerTests {
 @Suite @MainActor final class AgentTokenTests {
@@ -57,9 +21,11 @@ extension ServerTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("visor-agent-token-tests-" + UUID().uuidString)
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         VisorServer.storeRoot = root
-        // Never the real keychain. A build before 0.60 kept the shared token.
+        // Never the real keychain. A build before 0.60 kept the shared
+        // token, and 0.60 and 0.61 the sessions' random ones.
         VisorServer.secrets = MemorySecrets()
         VisorServer.secrets.set("agentToken", "shared-token-of-0.59")
+        VisorServer.secrets.set("sessionAgentTokens", #"{"A":"random-a"}"#)
         server = VisorServer(port: ServerTestCase.freePort())
         server.password = "pw"
         server.sessions = [record("A", "One"), record("B", "Two")]
@@ -71,7 +37,7 @@ extension ServerTests {
 
     private func record(_ id: String, _ title: String) -> SessionRecord {
         SessionRecord(info: SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: title, created: 0),
-                      process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                      process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
     }
 
     private func ask(from caller: String, token: String, mode: String = "sessions") -> Envelope {
@@ -83,16 +49,6 @@ extension ServerTests {
         return server.agentReply(e)
     }
 
-    private func approval(for session: String, token: String) {
-        var e = Envelope(type: "approval_request")
-        e.token = token
-        e.session = session
-        e.id = "r1"
-        e.text = "Bash"
-        e.prompt = "ls"
-        server.handle(e, from: ClientConnection(stream: FakeHostStream()))
-    }
-
     private func rest(_ bearer: String?, _ method: String = "GET", _ path: String = "/api/sessions", body: String = "") -> Int {
         let headers = bearer.map { ["authorization": "Bearer " + $0] } ?? [:]
         return server.route(HTTPRequest(method: method, path: path, headers: headers, body: body)).status
@@ -102,24 +58,8 @@ extension ServerTests {
         try server.agentTokens.verify(token, as: .session).get()
     }
 
-    /// The agent of `record`, left under its host by an earlier launch,
-    /// picked up as this launch does.
-    private func pickUp(_ record: SessionRecord, ownToken: Bool?, jwt: Bool?) async -> FakeHostStream {
-        let stream = FakeHostStream()
-        ServerPlatform.current.agentHosts = FakeHosting(stream: stream)
-        await server.pickUp(record, host: StoredHost(socket: "/tmp/vh-test.sock", line: 0, carried: nil, ownToken: ownToken, jwt: jwt),
-                            agentPID: nil, resume: nil)
-        return stream
-    }
-
-    private func permissions(_ path: String) -> Int? {
-        (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? NSNumber)?.intValue
-    }
-
-    @Test func eachSessionsAgentIsGivenAJWTForItsOwnSession() throws {
-        let a = server.makeProcess(try #require(server.session("A")).info, resume: nil).approvalEnvironment
-        let b = server.makeProcess(try #require(server.session("B")).info, resume: nil).approvalEnvironment
-        let token = try #require(a["VISOR_TOKEN"])
+    @Test func aSessionsTokenIsAJWTForItsOwnSession() throws {
+        let token = server.agentToken(for: "A")
         #expect(JWT.isShaped(token))
         let parts = try #require(JWT.parts(of: token))
         #expect(parts.header.alg == "HS256" && parts.header.typ == "JWT" && parts.header.kid == server.agentTokens.keys.currentKID)
@@ -128,18 +68,7 @@ extension ServerTests {
         #expect(said.scope == ["messages", "approvals", "mcp"])
         #expect(said.exp - said.iat == 24 * 3600, "a day")
         #expect(!said.jti.isEmpty)
-        let bToken = try #require(b["VISOR_TOKEN"])
-        #expect(try claims(bToken).sub == "B")
-        #expect(a["VISOR_TOKEN"] != b["VISOR_TOKEN"])
-
-        // Its file: where it is told, this user's alone, its own session's.
-        let file = try #require(a["VISOR_TOKEN_FILE"])
-        #expect(file == VisorServer.sessionTokenFile(of: "A").path)
-        #expect(permissions(file) == 0o600)
-        #expect(permissions((file as NSString).deletingLastPathComponent) == 0o700)
-        let written = try String(contentsOfFile: file, encoding: .utf8)
-        #expect(try claims(written).sub == "A")
-        #expect(VisorServer.secrets.get(VisorServer.sessionAgentTokensKey) == nil, "no table of them kept")
+        #expect(try claims(server.agentToken(for: "B")).sub == "B")
     }
 
     @Test func aSessionsTokenActsOnlyAsItsOwnSession() throws {
@@ -148,10 +77,14 @@ extension ServerTests {
         #expect(ask(from: "B", token: a).error != nil, "A's token, asking as B")
         #expect(server.agentSession("B", presenting: a, for: .mcp) == nil, "nor B's passed-on MCP servers")
         #expect(server.agentSession("A", presenting: a, for: .mcp) != nil)
-        approval(for: "B", token: a)
-        #expect(try #require(server.session("B")).info.pendingApproval == nil, "A's token, asking B's approval")
-        approval(for: "A", token: a)
-        #expect(try #require(server.session("A")).info.pendingApproval != nil)
+    }
+
+    @Test func theOldHostPathsTokensAreForgottenAndTakenFromNoOne() {
+        #expect(VisorServer.secrets.get("agentToken") == nil, "the shared token of 0.59 and earlier")
+        #expect(VisorServer.secrets.get("sessionAgentTokens") == nil, "the random ones of 0.60 and 0.61")
+        #expect(ask(from: "A", token: "shared-token-of-0.59").error != nil)
+        #expect(ask(from: "A", token: "random-a").error != nil)
+        #expect(rest("random-a") == 401)
     }
 
     @Test func aWrongTokenIsRefused() throws {
@@ -198,8 +131,6 @@ extension ServerTests {
         try #require(server.session("A")).info.archived = true
         #expect(server.agentSession("A", presenting: a, for: .messages) == nil)
         #expect(ask(from: "A", token: a).error != nil)
-        approval(for: "A", token: a)
-        #expect(try #require(server.session("A")).info.pendingApproval == nil)
 
         let b = server.agentToken(for: "B")
         var end = Envelope(type: "end")
@@ -207,7 +138,6 @@ extension ServerTests {
         server.handle(end, from: authenticatedClient())
         #expect(server.session("B") == nil)
         #expect(server.agentSession("B", presenting: b, for: .messages) == nil)
-        #expect(!FileManager.default.fileExists(atPath: VisorServer.sessionTokenFile(of: "B").path), "its token file gone")
     }
 
     /// Every REST route is an admin's: no agent's token is let in to any,
@@ -249,98 +179,21 @@ extension ServerTests {
         #expect(rest("pw") == 200, "the password is")
     }
 
-    @Test func theTokenFileIsReMintedAndGoesWithItsSession() async throws {
-        let record = try #require(server.session("A"))
-        let file = VisorServer.sessionTokenFile(of: "A").path
-        let first = server.writeSessionToken(of: "A")
-        #expect(try String(contentsOfFile: file, encoding: .utf8) == first)
-        try await Task.sleep(for: .milliseconds(1100))
-        server.refreshSessionTokenFiles()
-        let second = try String(contentsOfFile: file, encoding: .utf8)
-        #expect(second != first, "re-minted")
-        #expect(try claims(second).sub == "A" && claims(second).iat > claims(first).iat)
-        #expect(permissions(file) == 0o600)
-        #expect(server.agentSession("A", presenting: first, for: .messages) != nil, "the one before still good until it ends")
-
-        server.archive(record)
-        #expect(!FileManager.default.fileExists(atPath: file), "archived: gone")
-        server.refreshSessionTokenFiles()
-        #expect(!FileManager.default.fileExists(atPath: file), "and not re-minted")
-        server.unarchive(record)
-        #expect(try claims(try String(contentsOfFile: file, encoding: .utf8)).sub == "A", "unarchived: back")
-    }
-
-    /// A session's id is a client's: whatever it is, its token file is
-    /// `token` in a folder of its own directly inside `hosts/`, never
-    /// `hosts/` itself, outside it, or another session's; and removing it
-    /// removes that file, and its folder only when empty, and nothing else.
-    @Test func aTokenFileIsAlwaysItsOwnInsideHosts() throws {
-        let files = FileManager.default
-        let hosts = VisorServer.sessionTokenFolders
-        try files.createDirectory(at: hosts, withIntermediateDirectories: true)
-        let log = hosts.appendingPathComponent("hosts.log", isDirectory: false)
-        let socket = hosts.appendingPathComponent("A-abc123.sock", isDirectory: false)
-        #expect(files.createFile(atPath: log.path, contents: Data("the hosts' log".utf8)))
-        #expect(files.createFile(atPath: socket.path, contents: nil))
-        let survivors = { files.fileExists(atPath: log.path) && files.fileExists(atPath: socket.path) }
-
-        let ids = [".", "..", "", "a/b", "a_b", "../x", "x/../../y", String(repeating: "long-", count: 60)]
-        var paths: [String: String] = [:]
-        for id in ids {
-            let file = VisorServer.sessionTokenFile(of: id)
-            #expect(VisorServer.isSessionTokenFile(file), Comment(rawValue: id))
-            #expect(file.deletingLastPathComponent().deletingLastPathComponent().standardizedFileURL.path == hosts.standardizedFileURL.path,
-                    Comment(rawValue: id))
-            let name = file.deletingLastPathComponent().lastPathComponent
-            #expect(!["", ".", ".."].contains(name) && !name.contains("/"), Comment(rawValue: id))
-            paths[id] = file.path
-            let token = server.writeSessionToken(of: id)
-            #expect(try String(contentsOfFile: file.path, encoding: .utf8) == token, Comment(rawValue: id))
-            #expect(try claims(token).sub == id)
-        }
-        #expect(Set(paths.values).count == ids.count, "each its own file")
-        #expect(paths["a/b"] != paths["a_b"])
-        #expect(paths["a_b"] == hosts.appendingPathComponent("a_b/token").path, "a plain id is its own name")
-        #expect(!VisorServer.isSessionTokenFile(hosts.appendingPathComponent("token")), "never hosts/ itself")
-        #expect(!VisorServer.isSessionTokenFile(hosts.appendingPathComponent("../token")))
-        #expect(survivors())
-
-        // Something else in a session's folder keeps the folder.
-        let kept = URL(fileURLWithPath: try #require(paths["a_b"])).deletingLastPathComponent().appendingPathComponent("note")
-        #expect(files.createFile(atPath: kept.path, contents: nil))
-        for (index, id) in ids.enumerated() {
-            server.removeSessionTokenFile(of: id)
-            let path = try #require(paths[id])
-            #expect(!files.fileExists(atPath: path), Comment(rawValue: id))
-            #expect(survivors() && files.fileExists(atPath: hosts.path), "hosts/ and its other files survive \(id)")
-            for later in ids[(index + 1)...] {
-                #expect(files.fileExists(atPath: try #require(paths[later])), "\(later)'s survives \(id)'s removal")
-            }
-        }
-        #expect(files.fileExists(atPath: kept.path), "a folder with something else in it stays")
-        #expect(!files.fileExists(atPath: URL(fileURLWithPath: try #require(paths["a/b"])).deletingLastPathComponent().path),
-                "an emptied one goes")
-        let everything = files.enumerator(atPath: hosts.path)?.compactMap { $0 as? String } ?? []
-        #expect(!everything.contains { $0.hasSuffix(".new") }, "no staged file left")
-    }
-
-    @Test func rotatingTheKeysReMintsTheTokenFilesAndAnEmergencyRefusesTheOld() throws {
-        let file = VisorServer.sessionTokenFile(of: "A").path
-        let before = server.writeSessionToken(of: "A")
+    @Test func rotatingTheKeysKeepsTheOldOnesTokensAndAnEmergencyRefusesThem() throws {
+        let before = server.agentToken(for: "A")
         let oldKID = server.agentTokens.keys.currentKID
         server.rotateSigningKeys(dropPrevious: false)
         let newKID = server.agentTokens.keys.currentKID
         #expect(newKID != oldKID && server.agentTokens.keys.kids.sorted() == [oldKID, newKID].sorted())
-        let rotated = try String(contentsOfFile: file, encoding: .utf8)
-        #expect(JWT.parts(of: rotated)?.header.kid == newKID, "the file's re-minted with the new key")
+        let rotated = server.agentToken(for: "A")
+        #expect(JWT.parts(of: rotated)?.header.kid == newKID, "minted with the new key")
         #expect(server.agentSession("A", presenting: before, for: .messages) != nil, "the old key's tokens still good")
 
         server.rotateSigningKeys(dropPrevious: true)
         #expect(server.agentTokens.keys.kids == [server.agentTokens.keys.currentKID], "every other key dropped")
         #expect(server.agentSession("A", presenting: before, for: .messages) == nil)
         #expect(server.agentSession("A", presenting: rotated, for: .messages) == nil)
-        let fresh = try String(contentsOfFile: file, encoding: .utf8)
-        #expect(server.agentSession("A", presenting: fresh, for: .messages) != nil, "its agent carries on with the file's")
+        #expect(server.agentSession("A", presenting: server.agentToken(for: "A"), for: .messages) != nil, "a fresh one's good")
     }
 
     /// agent-proxy's check of a container agent's token, made off the main
@@ -366,68 +219,21 @@ extension ServerTests {
         let next = VisorServer(port: ServerTestCase.freePort())
         defer { next.stop() }
         next.sessions = [record("A", "One")]
-        #expect(next.agentSession("A", presenting: a, for: .messages) != nil, "an agent under its host outlives the server")
-    }
-
-    /// 0.60 and 0.61 gave each session a random token: an agent of theirs
-    /// left under its host keeps it, as its own session alone, until it is
-    /// gone.
-    @Test func anOldRandomTokenIsTakenOnlyFromItsOwnAgentFromBefore() async throws {
-        server.sessionAgentTokens = ["A": "random-a", "B": "random-b"]
-        let a = try #require(server.session("A"))
-        #expect(ask(from: "A", token: "random-a").error != nil, "no agent from before holds it")
-        let stream = await pickUp(a, ownToken: true, jwt: nil)
-        #expect(server.holdsRandomToken(a))
-        #expect(ask(from: "A", token: "random-a").error == nil, "the agent 0.61 started")
-        #expect(ask(from: "B", token: "random-a").error != nil, "only as its own session")
-        #expect(ask(from: "A", token: "random-b").error != nil, "never another session's")
-        #expect(ask(from: "B", token: "random-b").error != nil, "B's agent is no agent from before")
-        #expect(rest("random-a") == 401, "never a REST credential")
-        #expect(a.host?.jwt == nil && a.host?.ownToken == true, "written down as holding its random token, for the next launch")
-
-        stream.agentEnds()
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(!server.holdsRandomToken(a))
-        #expect(ask(from: "A", token: "random-a").error != nil, "its agent is gone")
-    }
-
-    @Test func anAgentStartedWithAJWTIsNotTakenWithAnOlderToken() async throws {
-        server.sessionAgentTokens = ["A": "random-a"]
-        let a = try #require(server.session("A"))
-        _ = await pickUp(a, ownToken: true, jwt: true)
-        #expect(!server.holdsRandomToken(a) && !server.holdsSharedToken(a))
-        #expect(ask(from: "A", token: "random-a").error != nil)
-        #expect(ask(from: "A", token: "shared-token-of-0.59").error != nil)
-        #expect(ask(from: "A", token: server.agentToken(for: "A")).error == nil)
-        #expect(a.host?.jwt == true)
-    }
-
-    @Test func anAgentFromBefore0_60KeepsTheSharedTokenUntilItEnds() async throws {
-        let a = try #require(server.session("A"))
-        #expect(ask(from: "A", token: "shared-token-of-0.59").error != nil, "no agent from before 0.60 holds it")
-        let stream = await pickUp(a, ownToken: nil, jwt: nil)
-        #expect(server.holdsSharedToken(a))
-        #expect(ask(from: "A", token: "shared-token-of-0.59").error == nil)
-        #expect(ask(from: "B", token: "shared-token-of-0.59").error != nil, "only as its own session")
-        #expect(rest("shared-token-of-0.59") == 401, "never a REST credential")
-        #expect(a.host?.ownToken == nil)
-        stream.agentEnds()
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(ask(from: "A", token: "shared-token-of-0.59").error != nil, "its agent is gone")
-    }
-
-    @Test func aKeptHostFromBeforeReadsAsHoldingAnOlderToken() throws {
-        let shared = Data(#"{"socket":"/tmp/vh.sock","line":4}"#.utf8)
-        #expect(try JSONDecoder().decode(StoredHost.self, from: shared).ownToken == nil)
-        let random = Data(#"{"socket":"/tmp/vh.sock","line":4,"ownToken":true}"#.utf8)
-        let host = try JSONDecoder().decode(StoredHost.self, from: random)
-        #expect(host.ownToken == true && host.jwt == nil)
+        #expect(next.agentSession("A", presenting: a, for: .messages) != nil, "a token outlives the server that minted it")
     }
 
     private func authenticatedClient() -> ClientConnection {
-        let client = ClientConnection(stream: FakeHostStream())
+        let client = ClientConnection(stream: QuietStream())
         client.authenticated = true
         return client
     }
 }
+}
+
+/// A client's connection that says nothing.
+@MainActor
+private final class QuietStream: ByteStream {
+    func receive(_ chunk: @escaping @MainActor (Data?) -> Void) {}
+    func send(_ data: Data, sent: (@MainActor () -> Void)?) { sent?() }
+    func close() {}
 }

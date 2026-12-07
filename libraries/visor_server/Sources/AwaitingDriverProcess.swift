@@ -14,10 +14,8 @@ final class AwaitingDriverProcess: AgentProcess {
     var skipPermissions = false
     var model: String?
     var effort: String?
-    var approvalEnvironment: [String: String] = [:]
     var resumeID: String? { nil }
     var resumeCommand: String? { nil }
-    var processID: Int32? { nil }
 
     init() {
         (events, _) = AsyncStream.makeStream()

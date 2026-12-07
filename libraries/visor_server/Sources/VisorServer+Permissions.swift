@@ -6,8 +6,8 @@
 // agent always skips them (Claude Code's bypassPermissions, Codex's
 // danger-full-access with no approvals): a client can't make it ask. On the
 // computer itself the session chooses: auto-approving, which is Claude
-// Code's own auto mode and Codex in its sandbox, never a bypass
-// (ClaudeManagedPolicy.autoApproveMode, CodexAppServerProcess), or manual.
+// Code's own auto mode and Codex in its sandbox, never a bypass (as
+// agent-wrapper starts them), or manual.
 
 import Foundation
 import VisorProtocol

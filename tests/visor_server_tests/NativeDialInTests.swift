@@ -1,6 +1,5 @@
-// Native sessions whose agents dial in (ServerSettings.nativeAgentsDialIn,
-// VisorServer+NativeDialIn): the setting and its override, the wrappers'
-// tokens as the driver asks of them (NativeWrappers), and a dial-in
+// Native sessions whose agents dial in (VisorServer+NativeDialIn): the
+// wrappers' tokens as the driver asks of them (NativeWrappers), a dial-in
 // session's place (this computer's, never moved back). The agent-wrapper
 // itself, dialling the driver through a restart, is the end-to-end test's
 // (//tests/visor_e2e_tests).
@@ -52,22 +51,6 @@ extension ServerTests {
         try? FileManager.default.removeItem(at: root)
     }
 
-    @Test func theSettingIsOnUnlessSetOffAndTheEnvironmentOverridesIt() throws {
-        var settings = ServerSettings()
-        #expect(settings.nativeAgentsDialIn, "on by default (0.75: every session through a wrapper)")
-        #expect(VisorServer.nativeAgentsDialIn(settings, environment: [:]))
-        #expect(!VisorServer.nativeAgentsDialIn(settings, environment: ["VISOR_NATIVE_AGENTS_DIAL_IN": "0"]))
-        settings.nativeAgentsDialIn = false
-        #expect(VisorServer.nativeAgentsDialIn(settings, environment: ["VISOR_NATIVE_AGENTS_DIAL_IN": "1"]))
-        #expect(VisorServer.dialInSet(in: [:]) == nil)
-        let kept = try JSONDecoder().decode(ServerSettings.self, from: JSONEncoder().encode(settings))
-        #expect(!kept.nativeAgentsDialIn, "turned off, kept so in settings.json")
-        let before = try JSONDecoder().decode(ServerSettings.self, from: Data("{}".utf8))
-        #expect(before.nativeAgentsDialIn, "a file that doesn't say (one from before, or never turned off) reads as on")
-        let on = String(decoding: try JSONEncoder().encode(ServerSettings()), as: UTF8.self)
-        #expect(!on.contains("nativeAgentsDialIn"), "on is the default, not written")
-    }
-
     @Test func aWrapperIsLetInWithItsOwnTokenAlone() {
         let wrappers = server.nativeWrappers
         let session = server.takeDriven(SessionInfo(id: "s-native", agent: .claude, cwd: "/tmp", title: "Native", created: 0),
@@ -104,8 +87,7 @@ extension ServerTests {
         #expect(server.nativeConversation(of: record) == "c-2", "then the one its wrapper said")
     }
 
-    @Test func withNoDriverANativeSessionKeepsTheHostPath() {
-        server.settings.nativeAgentsDialIn = true
+    @Test func withNoDriverNoNativeAgentStarts() {
         #expect(!server.dialsInNatively, "no driver serves this server, so nothing dials in")
     }
 }

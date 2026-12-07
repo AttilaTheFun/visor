@@ -27,8 +27,8 @@ mkdir -p "$work/out"
 tar -c -f "$OUT" -C "$work/out" visor-server visor-agent-host relay-client agent-wrapper
 # Each program an executable regular file, or a link to one in the tar
 # (visor-agent-host and relay-client are links to visor-server):
-# agent-wrapper above all, which every native session's agent runs under
-# (nativeAgentsDialIn on by default). Checked as the tar unpacks.
+# agent-wrapper above all, which every native session's agent runs under.
+# Checked as the tar unpacks.
 check="$work/check"
 mkdir -p "$check"
 tar -x -f "$OUT" -C "$check"

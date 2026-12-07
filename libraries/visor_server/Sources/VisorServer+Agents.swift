@@ -29,17 +29,6 @@ extension VisorServer {
         // way may take another model for its default.
         process.model = info.model ?? harness.catalog().defaultModel
         process.effort = info.effort
-        // Visor's own, and this computer's agents/<kind>.env: its paths and
-        // git sign-in. Nothing else: Visor proxies nothing for its agents
-        // (Logan, 14 Nov 2026), so they reach GitHub as `claude` would.
-        // Its token: a JWT for its session alone, in a file re-minted
-        // hourly (VISOR_TOKEN_FILE, which its MCP bridge reads on each
-        // call), and as it stands now in VISOR_TOKEN, for a host too old to
-        // read the file. Never the admin token (ToolPath.environment).
-        let token = info.archived ? agentToken(for: info.id) : writeSessionToken(of: info.id)
-        let own = ["VISOR_PORT": String(port), "VISOR_TOKEN": token,
-                   "VISOR_TOKEN_FILE": Self.sessionTokenFile(of: info.id).path, "VISOR_SESSION": info.id]
-        process.approvalEnvironment = AgentEnvironmentFile.read(info.agent).merging(own) { _, ours in ours }
         return process
     }
 
@@ -88,7 +77,6 @@ extension VisorServer {
         record.setArchived(true)
         // Off the top of the list it has left (VisorServer+SessionPins).
         if record.info.pinned { setPinned(false, record) }
-        removeSessionTokenFile(of: record.info.id)
         record.restartWhenIdle = false
         // Archived means no process and nothing owed: it must not come back
         // running on the next launch.
@@ -100,7 +88,6 @@ extension VisorServer {
 
     func unarchive(_ record: SessionRecord) {
         record.setArchived(false)
-        if !record.driven { writeSessionToken(of: record.info.id) }
         saveArchiveNow()
         broadcastSessions()
     }
@@ -482,9 +469,6 @@ extension VisorServer {
         case .busy(let busy):
             // The turn's status lines, whole, whenever they change.
             if !busy { broadcast(.status(session: record.info.id, items: []), session: record) }
-            if !busy, let waiting = approvalWaiters.removeValue(forKey: record.info.id), !waiting.isEmpty {
-                for waiter in waiting.values { waiter.close() }
-            }
             // The agent's own id appears with the first turn; the
             // transcript is written down whenever a turn ends.
             record.refreshResume()

@@ -25,7 +25,7 @@ extension ServerTests {
         server.stop()
     }
 
-    /// Claude Code's lines, as ClaudeProcess hands them on: a request's
+    /// Claude Code's lines, as Claude Code says them: a request's
     /// tokens, the context; a compaction's boundary, compacted.
     private func feed(_ line: String, to record: SessionRecord) {
         for output in ClaudeOutput.parse(line) {
@@ -33,7 +33,7 @@ extension ServerTests {
             case .assistant(_, let tokens, _) where tokens > 0:
                 server.handle(.context(used: tokens, limit: 1_000_000), from: record)
             case .compacted(let before, let after):
-                server.handle(ClaudeProcess.compaction(before: before, after: after), from: record)
+                server.handle(ClaudeOutput.compaction(before: before, after: after), from: record)
             default:
                 break
             }
