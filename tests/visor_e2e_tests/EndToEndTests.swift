@@ -250,7 +250,8 @@ import Testing
         var back = Envelope(type: "moveBack")
         back.cwd = native
         try await client.post("/sessions/\(session)/moveBack", back)
-        let home = await eventually { !record.driven ? true : nil }
+        // Back on this computer: its next agent dials in under a wrapper here.
+        let home = await eventually { record.info.cwd == native && (!record.driven || server.isDialIn(record)) ? true : nil }
         try #require(home == true, "back on this computer\n\(said)")
         #expect(record.info.cwd == native)
         #expect(await runner.ended(within: 10), "the wrapper ended once it handed the session back")
