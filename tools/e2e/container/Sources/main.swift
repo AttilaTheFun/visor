@@ -5,4 +5,7 @@ import Foundation
 
 SelfSigning.ensure()
 let options = ContainerCheckOptions.parse(Array(CommandLine.arguments.dropFirst()))
-exit(await ContainerCheck(options: options).run())
+// `--owner-token-stdin`: the owner's token, piped in, held in memory alone
+// (never an argument, the environment or a file); a terminal is refused.
+let ownerToken = options.ownerTokenFromStdin ? OwnerToken.read() : nil
+exit(await ContainerCheck(options: options, ownerToken: ownerToken).run())
