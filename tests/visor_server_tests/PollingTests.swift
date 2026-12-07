@@ -29,7 +29,7 @@ extension ServerTests {
 
     private func record(_ id: String) -> SessionRecord {
         SessionRecord(info: SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: id, created: 0),
-                      process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                      process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
     }
 
     /// A GET, answered when the server answers it.
@@ -110,7 +110,7 @@ extension ServerTests {
 
     @Test func testEarlierRowsAndAnyMountPath() async throws {
         let session = SessionRecord(info: SessionInfo(id: "A", agent: .claude, cwd: "/tmp", title: "A", created: 0),
-                                    process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil),
+                                    process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil),
                                     entries: (0..<5).map { TranscriptEntry(id: "r\($0)", role: .user, text: "row \($0)") })
         server.sessions = [session]
         let earlier = await get("/api/sessions/A/earlier?before=r3")

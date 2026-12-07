@@ -16,7 +16,7 @@ extension ServerTests {
 
     @Test func testRemovalsAndInsertsAreDeltas() {
         let info = SessionInfo(id: "s", agent: .claude, cwd: "/tmp", title: "t", created: 0)
-        let r = SessionRecord(info: info, process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil),
+        let r = SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil),
                               entries: [row("a"), row("b"), row("c")])
         let generation = r.generation
         let before = r.revision
@@ -48,7 +48,7 @@ extension ServerTests {
     @Test func testAClientFarBehindCatchesUpAPageAtATime() {
         let info = SessionInfo(id: "s", agent: .claude, cwd: "/tmp", title: "t", created: 0)
         let first = (0..<3).map { row("old\($0)") }
-        let r = SessionRecord(info: info, process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: first)
+        let r = SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: first)
         let since = r.revision
         let added = (0..<250).map { row("new\($0)") }
         r.replaceEntriesForTesting(Array(first.dropLast()) + added)
@@ -74,7 +74,7 @@ extension ServerTests {
     @Test func testTheFirstAnswerAndAnEarlierPageAreSmall() async {
         let info = SessionInfo(id: "s", agent: .claude, cwd: "/tmp", title: "t", created: 0)
         let rows = (0..<300).map { row("r\($0)") }
-        let r = SessionRecord(info: info, process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: rows)
+        let r = SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: rows)
         let whole = r.transcriptEnvelope(since: nil)
         #expect((whole.entries?.count) == SessionRecord.servedRows)
         #expect((whole.entries?.last?.id) == "r299")

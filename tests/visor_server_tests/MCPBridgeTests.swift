@@ -525,7 +525,7 @@ extension ServerTests {
         // The agent asking is one of the server's sessions, as any is.
         server.sessions = [("A", "Server work"), ("B", "Client work")].map { id, title in
             SessionRecord(info: SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: title, created: 0),
-                          process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                          process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
         }
 
         let link = MCPWebSocketLink(url: "ws://127.0.0.1:\(port)", token: server.agentToken(for: "A"), session: "A")
@@ -590,7 +590,7 @@ extension ServerTests {
             #expect(server.listening)
             server.sessions = [("A", "Server work"), ("B", "Client work")].map { id, title in
                 SessionRecord(info: SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: title, created: 0),
-                              process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                              process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
             }
             return server
         }
