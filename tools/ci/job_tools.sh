@@ -28,9 +28,10 @@ packages=(ca-certificates)
 for pair in "${wanted[@]}"; do
     command -v "${pair%%:*}" > /dev/null || packages+=("${pair#*:}")
 done
-# The Linux client's libraries (Isomer's linux/libraries/swift_ui), by pkg-config.
-if ! { command -v pkg-config > /dev/null && pkg-config --exists sdl2 SDL2_ttf gl egl gtk+-3.0 webkit2gtk-4.1 libcurl sqlite3; }; then
-    packages+=(pkg-config libsdl2-dev libsdl2-ttf-dev libgl-dev libegl-dev libglvnd-dev libgtk-3-dev
+# The Linux client's libraries (Isomer's linux/libraries/swift_ui), by
+# pkg-config; OpenGL ES (glesv2) for Isomer's GPU renderer since 0.66.
+if ! { command -v pkg-config > /dev/null && pkg-config --exists sdl2 SDL2_ttf gl egl glesv2 gtk+-3.0 webkit2gtk-4.1 libcurl sqlite3; }; then
+    packages+=(pkg-config libsdl2-dev libsdl2-ttf-dev libgl-dev libegl-dev libgles-dev libglvnd-dev libgtk-3-dev
                libwebkit2gtk-4.1-dev libcurl4-openssl-dev libsqlite3-dev libnss3)
 fi
 # Asked again, after a fresh index, when a mirror answers 404 for a package

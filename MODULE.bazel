@@ -248,19 +248,19 @@ use_repo(shared_sign_in, "visor_shared_sign_in")
 # --- project's registry. The client's libraries import SwiftUI and
 # --- Foundation through //:swift_ui and //:foundation, isomer's per-platform
 # --- labels: Apple's own on Apple platforms, Isomer's elsewhere.
-bazel_dep(name = "isomer", version = "0.65.1")
+bazel_dep(name = "isomer", version = "0.66.1")
 
 # Isomer's AndroidX (the Android runtime's Compose and AndroidX), a module of
 # its own since isomer 0.54, at isomer's version (isomer's
 # docs/android_maven.md): Visor has no AndroidX of its own, so isomer's
 # `@isomer//android/maven:androidx` flags stay at their defaults, which find it.
-bazel_dep(name = "isomer_android_maven", version = "0.65.1")
+bazel_dep(name = "isomer_android_maven", version = "0.66.1")
 
 # Isomer's Android rules, a module of their own since isomer 0.59 (its
 # docs/platform_modules.md), at isomer's version: the app loads them from it
 # (`@isomer_android//:defs.bzl`), and it asks for rules_android,
 # rules_kotlin and rules_java, which isomer no longer does.
-bazel_dep(name = "isomer_android", version = "0.65.1")
+bazel_dep(name = "isomer_android", version = "0.66.1")
 
 
 # isomer's Android cross-compile toolchains. The extension insists on a
