@@ -31,12 +31,15 @@
 //    container, and moved back with its conversation handed back.
 // 7. Stopped, and everything made deleted.
 //
-// With `--admin`, the admin container's isolation instead (AdminCheck).
+// With `--admin`, the admin container's isolation instead (AdminCheck); with
+// `--github <owner/repository> --owner-token-stdin`, GitHub as the owner from
+// the admin guest and never from a Sessions guest (GitHubCheck).
 //
 // Exits 0 when every check passed, 1 when one failed (each is said).
 
 import Foundation
 import Synchronization
+import VisorAgentProxy
 import VisorAgentProxyHost
 import VisorContainer
 import VisorContainerCore
@@ -46,13 +49,21 @@ import VisorServer
 struct ContainerCheck {
     let options: ContainerCheckOptions
     let scratch: Scratch
+    /// The owner's GitHub token (`--owner-token-stdin`), in memory alone.
+    let ownerToken: String?
+    /// The admin container's GitHub writes, as agent-proxy gave them (GitHubCheck).
+    let writes = Mutex<[String]>([])
+    /// Every line said, to check no token is in any (GitHubCheck).
+    static let said = Mutex<[String]>([])
 
-    init(options: ContainerCheckOptions) {
+    init(options: ContainerCheckOptions, ownerToken: String? = nil) {
         self.options = options
+        self.ownerToken = ownerToken
         scratch = Scratch(sessions: options.sessions, cache: options.cache)
     }
 
     static func say(_ line: String) {
+        said.withLock { $0.append(line) }
         print("\(Date().formatted(.iso8601)) \(line)")
         fflush(stdout)
     }
@@ -88,7 +99,13 @@ struct ContainerCheck {
         guard let port = RelayPortChoice.choose(isFree: { LoopbackPort.isFree($0) }) else { throw CheckError("no loopback port is free for the relay") }
         let secrets = MemorySecrets()
         let places = AgentProxyHost.Places(dataDirectory: scratch.data)
+        // `--github`: the owner's GitHub for the admin lease's streams, its writes kept here.
+        let writes = self.writes
+        let admin = ownerToken.map { token in
+            AdminGitHub(token: { token }, wrote: { write in writes.withLock { $0.append(write.summary) } })
+        }
         guard let running = AgentProxyHost.start(AgentProxySettings(relayPort: port), places: places, secrets: secrets, version: "e2e",
+                                                 admin: admin,
                                                  log: { ClaudeReach.heard($0); Self.say("agent-proxy: \($0)") }), running.relay != nil else {
             throw CheckError("agent-proxy's relay listener didn't start on port \(port)")
         }
@@ -100,6 +117,12 @@ struct ContainerCheck {
         Self.say("the stub driver on 127.0.0.1:\(served.port)")
         let token = secrets.get(AgentProxySettings.secretKey(AgentProxySettings.relayTokenName))
         checks.record("agent-proxy's relay listener on loopback port \(port), its token made", token != nil && port != 7499)
+        // `--github`: GitHub as the owner alone (GitHubCheck).
+        if let repository = options.github, let ownerToken {
+            try await githubChecks(repository: repository, token: ownerToken, relayPort: port, secrets: secrets, places: places,
+                                   driverPort: served.port, &checks)
+            return
+        }
         // `--admin`: the admin container's isolation alone (AdminCheck).
         if options.admin {
             try await adminChecks(relayPort: port, secrets: secrets, driverPort: served.port, &checks)
