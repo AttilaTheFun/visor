@@ -165,26 +165,101 @@ extension VisorServer {
         return stored
     }
 
-    /// Ends an agent an earlier build left running. The pid
-    /// alone is not trusted — pids are reused — so the process must still
-    /// look like the agent it claims to be.
-    @concurrent
-    static func endOrphan(pid: Int32, resume: String?) async {
-        let processes = ServerPlatform.current.processes
-        guard await isOldAgent(pid: pid, resume: resume) else { return }
-        processes.terminate(pid)
-        if await !Command.exited(pid, within: .seconds(2)) { processes.kill(pid) }
+    /// What a pid an earlier build wrote down is now.
+    enum OldAgentCheck: Equatable, Sendable {
+        /// Still the session's agent.
+        case agent
+        /// No process has it now.
+        case gone
+        /// Another process's (the pid reused), or an agent of another
+        /// conversation or folder.
+        case notAgent
+        /// Running, but what it is couldn't be read: why.
+        case unknown(String)
     }
 
-    /// Whether `pid` is still the agent it was: running, its command line
-    /// Claude's or Codex's, and (with one) on conversation `resume`. Not a
-    /// pid the system has since given another process.
-    static func isOldAgent(pid: Int32, resume: String?) async -> Bool {
+    /// What became of an agent an earlier build left running.
+    enum OrphanEnd: Equatable, Sendable {
+        case ended
+        case alreadyGone
+        case notThatAgent
+        case unchecked(String)
+
+        /// As the update's log says it, after "(pid N) ".
+        var said: String {
+            switch self {
+            case .ended: "ended"
+            case .alreadyGone: "was already gone"
+            case .notThatAgent: "isn't that agent any more (pid reused), left alone"
+            case .unchecked(let why): "couldn't be checked: \(why), left alone"
+            }
+        }
+    }
+
+    /// Ends an agent an earlier build left running, when `pid` is still
+    /// that agent (oldAgent): the pid alone is not trusted, since pids are
+    /// reused. Says what it did.
+    @concurrent
+    static func endOrphan(pid: Int32, resume: String?, cwd: String) async -> OrphanEnd {
         let processes = ServerPlatform.current.processes
-        guard pid > 1, processes.isRunning(pid), let command = await processes.commandLine(of: pid) else { return false }
-        guard command.contains("claude") || command.contains("codex") else { return false }
-        if let resume, !resume.isEmpty, !command.contains(resume) { return false }
-        return true
+        switch await oldAgent(pid: pid, resume: resume, cwd: cwd) {
+        case .gone: return .alreadyGone
+        case .notAgent: return .notThatAgent
+        case .unknown(let why): return .unchecked(why)
+        case .agent: break
+        }
+        processes.terminate(pid)
+        if await !Command.exited(pid, within: .seconds(2)) {
+            processes.kill(pid)
+            if await !Command.exited(pid, within: .seconds(2)) { return .unchecked("it was still running after SIGKILL") }
+        }
+        return .ended
+    }
+
+    /// Whether `pid` is still the session's agent: running, its command
+    /// line Claude's or Codex's, and then either naming the session's
+    /// conversation (`resume`), or, where it names no conversation at all
+    /// (an agent started fresh; Codex's `codex app-server`), working in
+    /// the session's folder (`cwd`). The folder only confirms this pid:
+    /// it never finds another process.
+    static func oldAgent(pid: Int32, resume: String?, cwd: String) async -> OldAgentCheck {
+        let processes = ServerPlatform.current.processes
+        guard pid > 1 else { return .notAgent }
+        guard processes.isRunning(pid) else { return .gone }
+        guard let command = await processes.commandLine(of: pid) else {
+            return processes.isRunning(pid) ? .unknown("its command line can't be read") : .gone
+        }
+        guard command.contains("claude") || command.contains("codex") else { return .notAgent }
+        if let resume, !resume.isEmpty, command.contains(resume) { return .agent }
+        // On another conversation than the session's.
+        if namesConversation(command) { return .notAgent }
+        guard let folder = processes.workingDirectory(of: pid) else {
+            return processes.isRunning(pid) ? .unknown("its working folder can't be read") : .gone
+        }
+        return samePath(folder, cwd) ? .agent : .notAgent
+    }
+
+    /// Whether an agent's command line names a conversation: Claude's
+    /// `--resume`/`-r`/`--session-id`, Codex's `resume` subcommand (right
+    /// after `codex` or `exec`).
+    nonisolated static func namesConversation(_ command: String) -> Bool {
+        let words = command.split(whereSeparator: \.isWhitespace)
+        for (index, word) in words.enumerated() {
+            if word == "--resume" || word == "-r" || word == "--session-id" || word.hasPrefix("--resume=") || word.hasPrefix("--session-id=") {
+                return true
+            }
+            if word == "resume", index > 0, words[index - 1].hasSuffix("codex") || words[index - 1] == "exec" { return true }
+        }
+        return false
+    }
+
+    /// Whether two paths are the same folder: each with its links
+    /// followed and made standard (a Mac's /var is /private/var).
+    nonisolated static func samePath(_ one: String, _ other: String) -> Bool {
+        func normal(_ path: String) -> String {
+            URL(fileURLWithPath: path, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path
+        }
+        return one == other || normal(one) == normal(other)
     }
 
     /// Writes the sessions down soon: once, `archiveSaveDelay` after the

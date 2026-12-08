@@ -5,7 +5,9 @@
 # //tools/ci/bump_version --check holds equal to every other place). A
 # release builds what's committed, so the tag's MODULE.bazel says its own
 # version. Refused, before anything is built, when that version is already
-# a release's or a tag's at another commit: the line moves on (`bazel run
+# a published release's or a tag's at another commit (not a draft's: a
+# proposal again at an unpublished version replaces its draft): the line
+# moves on (`bazel run
 # //tools/ci/bump_version -- <MAJOR.MINOR.N+1>`) in a commit of its own
 # first. A proposal run again on the same commit keeps its version. Every
 # Info.plist given must say it. What makes each build its own is its build
@@ -17,8 +19,7 @@
 #
 #   tools/ci/version_from_tags.sh <Info.plist>…
 #
-# From the job's environment: GH_TOKEN, the job's (drafts are listed only
-# with `contents: write`), GITHUB_REPOSITORY, GITHUB_SHA and GITHUB_RUN_NUMBER. bash, awk and
+# From the job's environment: GH_TOKEN, the job's, GITHUB_REPOSITORY, GITHUB_SHA and GITHUB_RUN_NUMBER. bash, awk and
 # gh (gh_ready.sh, beside this file).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -47,9 +48,10 @@ done
 
 # shellcheck source=tools/ci/gh_ready.sh
 . "$ROOT/tools/ci/gh_ready.sh"
-# Apart, so a failed API call fails the script: every release's tag and
-# commit, and every tag's name and commit, a line each.
-releases="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | "\(.tag_name)\t\(.target_commitish)"')"
+# Apart, so a failed API call fails the script: every published release's
+# tag and commit (drafts left out), and every tag's name and commit, a line
+# each.
+releases="$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[] | select(.draft | not) | "\(.tag_name)\t\(.target_commitish)"')"
 tags="$(gh api --paginate "repos/$repo/tags?per_page=100" --jq '.[] | "\(.name)\t\(.commit.sha)"')"
 elsewhere="$(printf '%s\n%s\n' "$releases" "$tags" | awk -F'\t' -v tag="v$version" -v commit="$commit" '$1 == tag && $2 != commit { print $2; exit }')"
 [ -z "$elsewhere" ] || fail "v$version is already released or tagged at $elsewhere, not $commit: move the line on first (bazel run //tools/ci/bump_version -- <the next MAJOR.MINOR.N>), in a commit of its own"

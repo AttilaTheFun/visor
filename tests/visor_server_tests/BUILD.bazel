@@ -46,6 +46,16 @@ swift_test(
     # VisorSystem's and VisorAgent's `package` members are its to use.
     package_name = "visor",
     target_compatible_with = ["@platforms//os:linux"],
+    # fake-claude, as an old agent whose turn the update waits for
+    # (HostPathUpdateTests).
+    data = [
+        "//tests/fake_claude:fake-claude",
+        "//tests/visor_e2e_tests:fixtures/thinking_text_tool.jsonl",
+    ],
+    env = {
+        "FAKE_CLAUDE": "$(rlocationpath //tests/fake_claude:fake-claude)",
+        "FAKE_CLAUDE_TURN": "$(rlocationpath //tests/visor_e2e_tests:fixtures/thinking_text_tool.jsonl)",
+    },
     deps = [
         "//:foundation",
         "//libraries/claude_transcript",
