@@ -248,13 +248,16 @@ extension ServerTests {
                                                  session("elsewhere", .claude, elsewhere)])
         defer { server.stop() }
         func said(_ id: String) -> String { logged.first { $0.contains("(\(id)): its agent on the old host path") } ?? "" }
+        // Asked of the system (an ended one may be left unreaped a while,
+        // which it tells from a running one).
+        func runs(_ process: Process) -> Bool { ServerPlatform.current.processes.isRunning(process.processIdentifier) }
         for (id, process) in [("fresh", fresh), ("resumed", resumed), ("codex", codex)] {
-            await until { !process.isRunning }
-            #expect(!process.isRunning, "\(id): ended")
+            await until { !runs(process) }
+            #expect(!runs(process), "\(id): ended")
             #expect(said(id).contains("(pid \(process.processIdentifier)) ended;"), "\(said(id))")
         }
         for (id, process) in [("reused", reused), ("elsewhere", elsewhere)] {
-            #expect(process.isRunning, "\(id): left alone")
+            #expect(runs(process), "\(id): left alone")
             #expect(said(id).contains("(pid \(process.processIdentifier)) isn't that agent any more"), "\(said(id))")
             #expect(!said(id).contains("ended"), "\(said(id))")
         }
