@@ -6,7 +6,8 @@ import Foundation
 /// asked for. A control request is answered at once between turns (an
 /// interrupt has no turn to end: a turn is said whole); a `set_model` is
 /// taken as Claude Code takes it, each init after it saying that model
-/// (as `--model` does from the start). Ends at the end of stdin, as
+/// (as `--model` does from the start), and `--permission-mode`'s mode
+/// its permissionMode. Ends at the end of stdin, as
 /// `claude -p` does.
 struct Replay {
     let options: FakeClaudeOptions
@@ -66,7 +67,11 @@ struct Replay {
                 continue
             }
             guard var out = filled(line.out, prompt: prompt) as? [String: Any] else { continue }
-            if let model, out["type"] as? String == "system", out["subtype"] as? String == "init" { out["model"] = model }
+            if out["type"] as? String == "system", out["subtype"] as? String == "init" {
+                if let model { out["model"] = model }
+                // Claude Code says the mode it started in: the one asked for.
+                if let mode = options.permissionMode { out["permissionMode"] = mode }
+            }
             try conversation.addSaid(out, endsTurn: index == last)
             write(out)
         }
