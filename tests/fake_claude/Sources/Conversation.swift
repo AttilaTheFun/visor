@@ -73,9 +73,22 @@ final class Conversation {
     }
 
     /// A line the turn says: kept when it's a message (`assistant`, or a
-    /// `user` tool result), as Claude Code keeps those.
-    func addSaid(_ line: [String: Any]) throws(Problem) {
-        guard let type = line["type"] as? String, type == "assistant" || type == "user", let message = line["message"] else { return }
+    /// `user` tool result), as Claude Code keeps those. An assistant's
+    /// message said with no stop reason (as stream JSON says each one) is
+    /// kept with the one Claude Code writes in its file: `tool_use` when it
+    /// ends with a tool's call, `end_turn` when it ends the turn
+    /// (`endsTurn`), else none.
+    func addSaid(_ line: [String: Any], endsTurn: Bool = false) throws(Problem) {
+        guard let type = line["type"] as? String, type == "assistant" || type == "user", var message = line["message"] else { return }
+        if type == "assistant", var fields = message as? [String: Any], fields["stop_reason"] as? String == nil {
+            let last = (fields["content"] as? [[String: Any]])?.last?["type"] as? String
+            if last == "tool_use" {
+                fields["stop_reason"] = "tool_use"
+            } else if endsTurn {
+                fields["stop_reason"] = "end_turn"
+            }
+            message = fields
+        }
         var record: [String: Any] = ["type": type, "message": message]
         if type == "assistant" { record["requestId"] = "req_fake_\(prompts)" }
         if let result = line["tool_use_result"] { record["toolUseResult"] = result }

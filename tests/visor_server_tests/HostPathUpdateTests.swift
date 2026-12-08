@@ -5,6 +5,7 @@
 // short carries it on. Then the pid and the host are cleared. And what the
 // old path left in the agents' folder goes.
 
+import ClaudeTranscript
 import Foundation
 import Synchronization
 @testable import VisorAgent
@@ -28,6 +29,11 @@ private final class RecordingHosting: AgentHosting {
     }
 
     func wrapperEnded(_ pid: Int32) -> Int32? { over.withLock { $0 } ? 0 : nil }
+}
+
+/// The server's log lines, as said.
+private final class Lines: Sendable {
+    let lines = Mutex<[String]>([])
 }
 
 /// A dial-in session's process as the server holds it.
@@ -83,6 +89,43 @@ extension ServerTests {
         process.arguments = ["-c", "sleep 60; : claude --resume \(conversation)"]
         try process.run()
         return process
+    }
+
+    /// A process running `script` under /bin/sh in `folder` (else the
+    /// tests'): what its command line names is what follows `sleep 60; :`.
+    private func running(_ script: String, in folder: URL? = nil) throws -> Process {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", script]
+        if let folder { process.currentDirectoryURL = folder }
+        try process.run()
+        return process
+    }
+
+    private func folder(_ name: String) throws -> URL {
+        let folder = root.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    /// `sessions`, as the build before left them (each with its old
+    /// agent's pid), read by a new server: it and what it logged, once
+    /// each session has been moved.
+    private func update(_ sessions: [SessionRecord]) async throws -> (server: VisorServer, logged: [String]) {
+        let before = VisorServer(port: ServerTestCase.freePort())
+        before.sessions = sessions
+        before.saveArchiveNow()
+        before.stop()
+        let logged = Lines()
+        ServerPlatform.current.log = { line in logged.lines.withLock { $0.append(line) } }
+        ServerPlatform.current.agentHosts = hosting
+        let server = VisorServer(port: ServerTestCase.freePort())
+        server.drivenProcess = { _ in WrapperStream() }
+        server.nativeWrappers.driverURL = "unix:///tmp/visor-host-path-test.sock"
+        func moved() -> Int { logged.lines.withLock { $0.filter { $0.contains("runs under agent-wrapper from now") }.count } }
+        await until(60) { moved() == sessions.count }
+        #expect(moved() == sessions.count, "every session moved")
+        return (server, logged.lines.withLock { $0 })
     }
 
     private func until(_ seconds: Double = 10, _ done: () -> Bool) async {
@@ -163,6 +206,153 @@ extension ServerTests {
         _ = await VisorServer.waitForHostPathTurn(pid: agent.processIdentifier, agent: .claude, resume: conversation, cwd: "/tmp",
                                                   within: .seconds(1), every: .milliseconds(100))
         #expect(ContinuousClock.now - waited >= .seconds(1), "the agent itself: waited for, up to the limit")
+
+        // One started fresh, its conversation in no command line: told by
+        // its folder, the session's.
+        let project = try folder("project")
+        let fresh = try running("sleep 60; : claude -p", in: project)
+        defer { fresh.terminate() }
+        let freshWaited = ContinuousClock.now
+        let freshHeld = await VisorServer.waitForHostPathTurn(pid: fresh.processIdentifier, agent: .claude, resume: conversation, cwd: project.path,
+                                                              within: .seconds(1), every: .milliseconds(100))
+        #expect(!freshHeld && ContinuousClock.now - freshWaited >= .seconds(1), "waited for, its log not ended")
+        let elsewhere = ContinuousClock.now
+        _ = await VisorServer.waitForHostPathTurn(pid: fresh.processIdentifier, agent: .claude, resume: conversation, cwd: root.path,
+                                                  within: .seconds(20), every: .milliseconds(100))
+        #expect(ContinuousClock.now - elsewhere < .seconds(5), "in another folder: not that agent, not waited for")
+    }
+
+    /// An old agent is told by its pid and a command line naming claude
+    /// or codex, and then its conversation in that command line or, where
+    /// it names none (started fresh; Codex's app-server), the session's
+    /// folder as its working folder. A pid since given to another process,
+    /// in that folder or not, or an agent in another folder, is left
+    /// alone, and the log never says it ended.
+    @Test func oldAgentsAreToldByTheirConversationOrTheirFolder() async throws {
+        let project = try folder("project")
+        let fresh = try running("sleep 60; : claude -p --output-format stream-json", in: project)
+        let resumed = try oldAgent("conv-resumed")
+        let codex = try running("sleep 60; : codex app-server", in: project)
+        let reused = try running("sleep 60", in: project)
+        let elsewhere = try running("sleep 60; : claude -p", in: try folder("other"))
+        let all = [fresh, resumed, codex, reused, elsewhere]
+        defer { for process in all where process.isRunning { process.terminate() } }
+        func session(_ id: String, _ agent: AgentKind, _ process: Process) -> SessionRecord {
+            let record = SessionRecord(info: SessionInfo(id: id, agent: agent, cwd: project.path, title: id, created: 0),
+                                       process: IdleProcess(agent: agent, cwd: project.path, skipPermissions: true, resume: "conv-\(id)"), entries: [])
+            record.hostPathAgent = (process.processIdentifier, nil)
+            return record
+        }
+        let (server, logged) = try await update([session("fresh", .claude, fresh), session("resumed", .claude, resumed),
+                                                 session("codex", .codex, codex), session("reused", .claude, reused),
+                                                 session("elsewhere", .claude, elsewhere)])
+        defer { server.stop() }
+        func said(_ id: String) -> String { logged.first { $0.contains("(\(id)): its agent on the old host path") } ?? "" }
+        // Asked of the system (an ended one may be left unreaped a while,
+        // which it tells from a running one).
+        func runs(_ process: Process) -> Bool { ServerPlatform.current.processes.isRunning(process.processIdentifier) }
+        for (id, process) in [("fresh", fresh), ("resumed", resumed), ("codex", codex)] {
+            await until { !runs(process) }
+            #expect(!runs(process), "\(id): ended")
+            #expect(said(id).contains("(pid \(process.processIdentifier)) ended;"), "\(said(id))")
+        }
+        for (id, process) in [("reused", reused), ("elsewhere", elsewhere)] {
+            #expect(runs(process), "\(id): left alone")
+            #expect(said(id).contains("(pid \(process.processIdentifier)) isn't that agent any more"), "\(said(id))")
+            #expect(!said(id).contains("ended"), "\(said(id))")
+        }
+        let check = await VisorServer.oldAgent(pid: elsewhere.processIdentifier, resume: nil, cwd: project.path)
+        #expect(check == .notAgent, "a folder never stands for a conversation that isn't there")
+        #expect(VisorServer.namesConversation("claude --resume abc") && VisorServer.namesConversation("codex resume abc"))
+        #expect(!VisorServer.namesConversation("codex app-server") && !VisorServer.namesConversation("claude -p --append-system-prompt resume it"))
+    }
+
+    /// A busy session whose old agent is fake-claude, started fresh in
+    /// the session's folder (no conversation in its command line), in a
+    /// turn: shown working, its turn's end read from the file fake-claude
+    /// writes (stop reasons as Claude Code's), then the agent ended and
+    /// the session moved, nothing carried on.
+    @Test func aBusyOldAgentFinishesItsTurnThenEnds() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let runfiles = try #require(environment["TEST_SRCDIR"], "run under bazel test")
+        let fake = runfiles + "/" + (try #require(environment["FAKE_CLAUDE"]))
+        let turn = runfiles + "/" + (try #require(environment["FAKE_CLAUDE_TURN"]))
+        let home = try folder("home")
+        let savedHome = ClaudeSessionFiles.home
+        ClaudeSessionFiles.home = home
+        let (savedPoll, savedLimit) = (VisorServer.hostPathTurnPoll, VisorServer.hostPathTurnLimit)
+        VisorServer.hostPathTurnPoll = .milliseconds(100)
+        VisorServer.hostPathTurnLimit = .seconds(60)
+        defer {
+            ClaudeSessionFiles.home = savedHome
+            VisorServer.hostPathTurnPoll = savedPoll
+            VisorServer.hostPathTurnLimit = savedLimit
+        }
+
+        let project = try folder("busy project")
+        let agent = Process()
+        agent.executableURL = URL(fileURLWithPath: fake)
+        agent.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+        agent.currentDirectoryURL = project
+        var said = environment
+        said["CLAUDE_CONFIG_DIR"] = home.appendingPathComponent(".claude").path
+        said["FAKE_CLAUDE_RECORDING"] = turn
+        // The recorded turn's 3 s, slower, so it's still running when the
+        // server comes up.
+        said["FAKE_CLAUDE_PACE"] = "3"
+        agent.environment = said
+        let input = Pipe()
+        agent.standardInput = input
+        agent.standardOutput = FileHandle.nullDevice
+        agent.standardError = FileHandle.nullDevice
+        try agent.run()
+        defer { if agent.isRunning { agent.terminate() } }
+        let prompt: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": "go"]]]]
+        try input.fileHandleForWriting.write(contentsOf: try JSONSerialization.data(withJSONObject: prompt) + Data("\n".utf8))
+        // Its stdin stays open: it waits for the next prompt after the turn.
+
+        // Its conversation: the file it began, named by its id.
+        let projectFiles = home.appendingPathComponent(".claude/projects/" + ClaudeSessionFiles.projectDirectoryName(for: project.path))
+        func conversation() -> String? {
+            ((try? FileManager.default.contentsOfDirectory(atPath: projectFiles.path)) ?? []).first { $0.hasSuffix(".jsonl") }.map { String($0.dropLast(6)) }
+        }
+        await until { conversation() != nil }
+        let id = try #require(conversation())
+        let file = projectFiles.appendingPathComponent(id + ".jsonl")
+        #expect(!VisorServer.turnEnded(file, agent: .claude), "in its turn")
+
+        let busy = SessionRecord(info: SessionInfo(id: "busy", agent: .claude, cwd: project.path, title: "Busy", created: 0),
+                                 process: IdleProcess(agent: .claude, cwd: project.path, skipPermissions: true, resume: id), entries: [])
+        busy.hostPathAgent = (agent.processIdentifier, nil)
+        busy.interrupted = true
+        let before = VisorServer(port: ServerTestCase.freePort())
+        before.sessions = [busy]
+        before.saveArchiveNow()
+        before.stop()
+        let logged = Lines()
+        ServerPlatform.current.log = { line in logged.lines.withLock { $0.append(line) } }
+        ServerPlatform.current.agentHosts = hosting
+        let server = VisorServer(port: ServerTestCase.freePort())
+        defer { server.stop() }
+        server.drivenProcess = { _ in WrapperStream() }
+        server.nativeWrappers.driverURL = "unix:///tmp/visor-host-path-test.sock"
+
+        await until { server.session("busy")?.info.busy == true }
+        #expect(server.session("busy")?.info.busy == true, "shown working while its old agent finishes")
+        #expect(server.session("busy")?.notice?.contains("Finishing the turn") == true)
+        #expect(agent.isRunning)
+
+        func moved() -> String? { logged.lines.withLock { $0.first { $0.contains("runs under agent-wrapper from now") } } }
+        await until(60) { moved() != nil }
+        let line = try #require(moved())
+        #expect(VisorServer.turnEnded(file, agent: .claude), "its turn ended in its file")
+        await until { !agent.isRunning }
+        #expect(!agent.isRunning, "then it was ended")
+        #expect(line.contains("(pid \(agent.processIdentifier)) ended;") && !line.contains("carrying on"), "\(line)")
+        let record = try #require(server.session("busy"))
+        #expect(!record.info.busy && record.notice == nil)
+        await until { self.hosting.starts.withLock { $0.count } == 1 }
+        #expect((record.process as? WrapperStream)?.sent.isEmpty == true, "its turn ended: nothing carried on")
     }
 
     @Test func aTurnsEndIsReadFromTheAgentsLog() throws {

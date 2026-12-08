@@ -113,6 +113,12 @@ private struct Run {
         }
         #expect(records.map { $0["type"] as? String ?? "" } == Array(repeating: ["user", "assistant", "assistant", "assistant", "user", "assistant"], count: 2).flatMap { $0 })
         #expect(records.allSatisfy { $0["sessionId"] as? String == session && $0["cwd"] as? String == folder.path })
+        // As Claude Code writes them: none on a message that goes on, the
+        // tool's call's and the turn's end on the last of each.
+        let stops = records.filter { $0["type"] as? String == "assistant" }.map {
+            ($0["message"] as? [String: Any])?["stop_reason"] as? String ?? "none"
+        }
+        #expect(stops == Array(repeating: ["none", "none", "tool_use", "end_turn"], count: 2).flatMap { $0 })
         let uuids = records.map { $0["uuid"] as? String ?? "" }
         #expect(zip(records.dropFirst(), uuids).allSatisfy { $0["parentUuid"] as? String == $1 }, "each the child of the one before")
 

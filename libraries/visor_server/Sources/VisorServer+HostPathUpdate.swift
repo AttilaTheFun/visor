@@ -12,6 +12,9 @@
 //   started the same way; a turn its agent didn't end is carried on, as
 //   after any restart (resumeNudge).
 //
+// A busy one shows working meanwhile, with a notice saying why. The log
+// says what became of each old agent: ended only when it was.
+//
 // Until then what is said to the session waits (`held`), and its row keeps
 // the old agent's pid and host, so a launch that goes before it's done
 // does it again. Then they are cleared.
@@ -37,14 +40,29 @@ extension VisorServer {
         let resume = record.process.resumeID
         var ended = !owed
         if owed, let pid = left.pid {
+            // Shown working while its old agent finishes its turn.
+            let notice = Self.dated("Finishing the turn it was in before the update, then moving to agent-wrapper.")
+            let waits = !record.info.archived
+            if waits {
+                record.info.busy = true
+                record.notice = notice
+                broadcastSessions()
+            }
             ended = await Self.waitForHostPathTurn(pid: pid, agent: record.info.agent, resume: resume, cwd: record.info.cwd,
                                                    within: Self.hostPathTurnLimit, every: Self.hostPathTurnPoll)
+            if waits {
+                record.info.busy = false
+                if record.notice == notice { record.notice = nil }
+                broadcastSessions()
+            }
         }
-        if let pid = left.pid { await Self.endOrphan(pid: pid, resume: resume) }
+        var end: OrphanEnd?
+        if let pid = left.pid { end = await Self.endOrphan(pid: pid, resume: resume, cwd: record.info.cwd) }
         record.hostPathAgent = nil
         record.interrupted = !ended && !record.info.archived
         Self.log("\(record.info.title) (\(record.info.id)): its agent on the old host path "
-            + (left.pid.map { "(pid \($0)) " } ?? "") + "ended; its agent runs under agent-wrapper from now"
+            + (left.pid.map { "(pid \($0)) \(end?.said ?? "")" } ?? "had no pid written down")
+            + "; its agent runs under agent-wrapper from now"
             + (record.interrupted ? ", carrying on the turn it cut short" : ""))
         saveArchiveNow()
         release(record)
@@ -67,15 +85,18 @@ extension VisorServer {
     }
 
     /// Waits for an old agent's turn to end: true once its log says it
-    /// did, false if the agent went first or `limit` passed.
+    /// did, false if the agent went first (or its pid is no longer that
+    /// agent's, or can't be told: oldAgent, on each poll) or `limit`
+    /// passed.
     @concurrent
     static func waitForHostPathTurn(pid: Int32, agent: AgentKind, resume: String?, cwd: String,
                                     within limit: Duration, every poll: Duration) async -> Bool {
         let until = ContinuousClock.now + limit
         while ContinuousClock.now < until {
             // Still that agent, not a pid since given to another process
-            // (which would hold the session the whole wait).
-            guard await isOldAgent(pid: pid, resume: resume) else { return false }
+            // (which would hold the session the whole wait). One that
+            // can't be told isn't waited for: endOrphan says why.
+            guard await oldAgent(pid: pid, resume: resume, cwd: cwd) == .agent else { return false }
             if let resume, let log = AgentLog.locate(agent: agent, id: resume, cwd: cwd), turnEnded(log.url, agent: agent) { return true }
             try? await Task.sleep(for: poll)
         }

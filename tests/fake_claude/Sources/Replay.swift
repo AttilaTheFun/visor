@@ -19,7 +19,7 @@ struct Replay {
 
     func run() throws(Conversation.Problem) {
         var model = options.model
-        try say(recording.opening, prompt: "", model: model)
+        try say(recording.opening, prompt: "", model: model, turn: false)
         while let line = readLine(strippingNewline: true) {
             guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { continue }
             switch object["type"] as? String {
@@ -55,8 +55,11 @@ struct Replay {
 
     /// The turn's lines, each after its delay, kept in the file before it
     /// is said (Claude Code writes its file as it goes).
-    private func say(_ lines: [Recording.Line], prompt: String, model: String?) throws(Conversation.Problem) {
-        for line in lines where options.partialMessages || !line.partial {
+    /// The turn's last assistant message ends it (`end_turn` in the file);
+    /// the opening's (`turn` false) ends none.
+    private func say(_ lines: [Recording.Line], prompt: String, model: String?, turn: Bool = true) throws(Conversation.Problem) {
+        let last = turn ? lines.lastIndex(where: { $0.file == nil && $0.out["type"] as? String == "assistant" }) : nil
+        for (index, line) in lines.enumerated() where options.partialMessages || !line.partial {
             if line.delay * pace > 0 { Thread.sleep(forTimeInterval: line.delay * pace) }
             if let file = line.file {
                 write(file, prompt: prompt)
@@ -64,7 +67,7 @@ struct Replay {
             }
             guard var out = filled(line.out, prompt: prompt) as? [String: Any] else { continue }
             if let model, out["type"] as? String == "system", out["subtype"] as? String == "init" { out["model"] = model }
-            try conversation.addSaid(out)
+            try conversation.addSaid(out, endsTurn: index == last)
             write(out)
         }
     }
