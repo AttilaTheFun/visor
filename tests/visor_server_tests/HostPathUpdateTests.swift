@@ -141,6 +141,30 @@ extension ServerTests {
         }
     }
 
+    /// A turn is waited for only while its pid is still that agent: a pid
+    /// since given to another process (here, one that names no agent) ends
+    /// the wait at once, never holding the session the whole limit; the
+    /// agent itself is waited for.
+    @Test func aTurnIsWaitedForOnlyWhileItsPidIsThatAgent() async throws {
+        let conversation = UUID().uuidString.lowercased()
+        let other = Process()
+        other.executableURL = URL(fileURLWithPath: "/bin/sh")
+        other.arguments = ["-c", "sleep 60"]
+        try other.run()
+        defer { other.terminate() }
+        let started = ContinuousClock.now
+        let held = await VisorServer.waitForHostPathTurn(pid: other.processIdentifier, agent: .claude, resume: conversation, cwd: "/tmp",
+                                                         within: .seconds(20), every: .milliseconds(100))
+        #expect(!held && ContinuousClock.now - started < .seconds(5), "another process's pid: not waited for")
+
+        let agent = try oldAgent(conversation)
+        defer { agent.terminate() }
+        let waited = ContinuousClock.now
+        _ = await VisorServer.waitForHostPathTurn(pid: agent.processIdentifier, agent: .claude, resume: conversation, cwd: "/tmp",
+                                                  within: .seconds(1), every: .milliseconds(100))
+        #expect(ContinuousClock.now - waited >= .seconds(1), "the agent itself: waited for, up to the limit")
+    }
+
     @Test func aTurnsEndIsReadFromTheAgentsLog() throws {
         let claude = root.appendingPathComponent("claude.jsonl")
         let codex = root.appendingPathComponent("codex.jsonl")
