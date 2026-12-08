@@ -46,13 +46,18 @@ public final class NativeMCPProxy: Sendable {
         public var secretHeaders: [String]
         /// Tools no session is given: left out of `tools/list`, and a call of one refused here, never passed on.
         public var withheldTools: [String]
+        /// The host (and port) container agents reach this server's own URLs at, through a dial-in: sent as
+        /// X-Forwarded-Host (and X-Forwarded-Proto `http`) on their calls alone. Nil: none sent.
+        public var containerHost: String?
 
-        public init(name: String, url: String, headers: [String: String] = [:], secretHeaders: [String] = [], withheldTools: [String] = []) {
+        public init(name: String, url: String, headers: [String: String] = [:], secretHeaders: [String] = [], withheldTools: [String] = [],
+                    containerHost: String? = nil) {
             self.name = name
             self.url = url
             self.headers = headers
             self.secretHeaders = secretHeaders
             self.withheldTools = withheldTools
+            self.containerHost = containerHost
         }
 
         public init(from decoder: any Decoder) throws {
@@ -62,6 +67,7 @@ public final class NativeMCPProxy: Sendable {
             headers = try c.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
             secretHeaders = try c.decodeIfPresent([String].self, forKey: .secretHeaders) ?? []
             withheldTools = try c.decodeIfPresent([String].self, forKey: .withheldTools) ?? []
+            containerHost = try c.decodeIfPresent(String.self, forKey: .containerHost)
         }
     }
 
@@ -256,7 +262,9 @@ public final class NativeMCPProxy: Sendable {
         // A header overridden (the admin key's Authorization) goes as given alone: neither the endpoint's own nor the caller's.
         let overridden = Set(overriding.keys.map { $0.lowercased() })
         plain = plain.filter { !overridden.contains($0.key.lowercased()) }
+        // The caller's own X-Forwarded-* never go on (a guest's would say where Nimbus' URLs point): only agent-proxy's.
         let dropped = Set(["host", "connection", "content-length", "transfer-encoding", "keep-alive", Self.tokenHeader.lowercased()]
+            + Self.forwardedHeaders
             + endpoint.secretHeaders.map { $0.lowercased() } + plain.keys.map { $0.lowercased() } + sessions + overridden)
         var headers = request.headers.filter { !dropped.contains($0.name.lowercased()) }
         headers.append(("Host", host))
@@ -267,6 +275,11 @@ public final class NativeMCPProxy: Sendable {
             if let value = secret(endpoint.name, name) { headers.append((name, value)) }
         }
         for (name, value) in overriding.sorted(by: { $0.key < $1.key }) { headers.append((name, value)) }
+        // A container agent's call: where the guest reaches this server's own URLs (containerHost, a dial-in's).
+        if session != nil, let containerHost = endpoint.containerHost, !containerHost.isEmpty, !containerHost.contains(where: \.isNewline) {
+            headers.append(("X-Forwarded-Host", containerHost))
+            headers.append(("X-Forwarded-Proto", "http"))
+        }
         headers.append(("Content-Length", String(request.body.count)))
         headers.append(("Connection", "close"))
         return headers
@@ -442,6 +455,9 @@ public final class NativeMCPProxy: Sendable {
         let parts = token.split(separator: ".", omittingEmptySubsequences: false)
         return parts.count == 3 && parts.allSatisfy { !$0.isEmpty }
     }
+
+    /// The forwarding headers a caller may never set (agent-proxy's alone, from containerHost).
+    static let forwardedHeaders = ["x-forwarded-host", "x-forwarded-proto", "x-forwarded-for", "x-forwarded-port", "forwarded"]
 
     /// A container agent's call, as its token's `session`'s: whatever CLIENT_ID it sent (in any case, or as CLIENT-ID)
     /// taken off, and its session's own put in its place, so gh_mcp, and an upstream, know it by its token alone. Its

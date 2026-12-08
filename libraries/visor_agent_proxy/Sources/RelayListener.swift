@@ -224,15 +224,15 @@ public final class RelayListener: Sendable {
             close(stream)
             return
         }
-        let server = agent_proxy_connect_tcp("127.0.0.1", UInt16(dialIn.hostPort))
+        let server = agent_proxy_connect_tcp(dialIn.target, UInt16(dialIn.hostPort))
         guard server >= 0 else {
-            log("relay: \(caller.session) CONNECT \(target) unreachable: nothing answers at loopback port \(dialIn.hostPort)")
+            log("relay: \(caller.session) CONNECT \(target) unreachable: nothing answers at \(dialIn.address.map { "\($0) port" } ?? "loopback port") \(dialIn.hostPort)")
             record(caller, destination, .dialIn, .unreachable)
             HTTPRequest.reply(stream, "502 Bad Gateway", "\(target) can't be reached.")
             close(stream)
             return
         }
-        log("relay: \(caller.session) CONNECT \(target) dial-in to loopback port \(dialIn.hostPort)")
+        log("relay: \(caller.session) CONNECT \(target) dial-in to \(dialIn.address.map { "\($0) port" } ?? "loopback port") \(dialIn.hostPort)")
         record(caller, destination, .dialIn, .tunnelled)
         HTTPRequest.send(stream, Data("HTTP/1.1 200 Connection Established\r\n\r\n".utf8))
         // What the client sent after its CONNECT, already.
