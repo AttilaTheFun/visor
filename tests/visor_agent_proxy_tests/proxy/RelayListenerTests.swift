@@ -195,9 +195,10 @@ final class RelayListenerTests: XCTestCase {
         })
         defer { relay.stop() }
         // A spliced stream stays open: sent, then ended, its answer read.
-        let heard = sendBytes(Self.header + Array("CONNECT nimbus.agent.internal:7481 HTTP/1.1\r\n\r\n".utf8), to: port, then: [], ending: true)
+        let ping = Array("ping".utf8)
+        let heard = sendBytes(Self.header + Array("CONNECT nimbus.agent.internal:7481 HTTP/1.1\r\n\r\n".utf8), to: port, then: ping, ending: true)
         let established = Array("HTTP/1.1 200 Connection Established\r\n\r\n".utf8)
-        XCTAssertEqual(Array(heard.prefix(established.count)), established, String(decoding: heard, as: UTF8.self))
+        XCTAssertEqual(heard, established + ping, "joined to that host, byte for byte: \(String(decoding: heard, as: UTF8.self))")
         XCTAssertTrue(lines.all.contains("relay: container:lease-42 CONNECT nimbus.agent.internal:7481 dial-in to 127.0.0.1 port \(echo.port)"), "\(lines.all)")
         let other = send(Self.header + Array("CONNECT nimbus.agent.internal:7480 HTTP/1.1\r\n\r\n".utf8), to: port)
         XCTAssertTrue(other.hasPrefix("HTTP/1.1 403 "), "only its own port: \(other)")
