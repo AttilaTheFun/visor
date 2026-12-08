@@ -186,14 +186,14 @@ rule (no passed-on servers in a container) for Nimbus only.
   it's refused with 403, its server never called. A token that's no one's
   is refused (401) first.
 - **Where the guest reaches the upstream's own URLs.** An upstream's
-  `containerHost` (`"nimbus.agent.internal:7481"`, a dial-in's name and
+  `containerHost` (`"nimbus.agent.internal:7480"`, a dial-in's name and
   port) is sent as `X-Forwarded-Host`, with `X-Forwarded-Proto: http`, on
   container agents' calls alone, so the URLs it gives them (a grant's, a
   download's) work inside the guest. A caller's own `X-Forwarded-*` and
   `Forwarded` never go on, a guest's or a native session's.
 - **A dial-in to another host.** A dial-in's optional `address` (a host name
   or IPv4 address) joins it to that host's `hostPort` instead of this
-  computer's loopback: `{"name": "nimbus", "port": 7481, "address":
+  computer's loopback: `{"name": "nimbus", "port": 7480, "address":
   "<host>"}`. Guests reach that one host and port alone, relayed byte for
   byte with no credential attached; nothing else of that network.
 - **As its session.** A call let in by an agent's token goes on as that

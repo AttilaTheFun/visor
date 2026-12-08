@@ -188,7 +188,7 @@ final class RelayListenerTests: XCTestCase {
     func testADialInWithAnAddressReachesThatHost() throws {
         guard let echo = Echo() else { throw XCTSkip("no port for the server") }
         defer { echo.stop() }
-        let dialIn = DialIn(name: "nimbus", port: 7481, hostPort: Int(echo.port), address: "127.0.0.1")
+        let dialIn = DialIn(name: "nimbus", port: 7480, hostPort: Int(echo.port), address: "127.0.0.1")
         let (relay, port, _, lines) = try relay(dialIns: [dialIn], connect: { _ in
             errno = EACCES
             return -1
@@ -196,11 +196,11 @@ final class RelayListenerTests: XCTestCase {
         defer { relay.stop() }
         // A spliced stream stays open: sent, then ended, its answer read.
         let ping = Array("ping".utf8)
-        let heard = sendBytes(Self.header + Array("CONNECT nimbus.agent.internal:7481 HTTP/1.1\r\n\r\n".utf8), to: port, then: ping, ending: true)
+        let heard = sendBytes(Self.header + Array("CONNECT nimbus.agent.internal:7480 HTTP/1.1\r\n\r\n".utf8), to: port, then: ping, ending: true)
         let established = Array("HTTP/1.1 200 Connection Established\r\n\r\n".utf8)
         XCTAssertEqual(heard, established + ping, "joined to that host, byte for byte: \(String(decoding: heard, as: UTF8.self))")
-        XCTAssertTrue(lines.all.contains("relay: container:lease-42 CONNECT nimbus.agent.internal:7481 dial-in to 127.0.0.1 port \(echo.port)"), "\(lines.all)")
-        let other = send(Self.header + Array("CONNECT nimbus.agent.internal:7480 HTTP/1.1\r\n\r\n".utf8), to: port)
+        XCTAssertTrue(lines.all.contains("relay: container:lease-42 CONNECT nimbus.agent.internal:7480 dial-in to 127.0.0.1 port \(echo.port)"), "\(lines.all)")
+        let other = send(Self.header + Array("CONNECT nimbus.agent.internal:7481 HTTP/1.1\r\n\r\n".utf8), to: port)
         XCTAssertTrue(other.hasPrefix("HTTP/1.1 403 "), "only its own port: \(other)")
     }
 
