@@ -68,7 +68,7 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
         public var secretHeaders: [String]
         public var withheldTools: [String]
         /// The host (and port) container agents reach this server's own
-        /// URLs at, through a dial-in (`nimbus.agent.internal:7481`): sent
+        /// URLs at, through a dial-in (`nimbus.agent.internal:7480`, Nimbus' REST port, where its grant URLs point): sent
         /// as X-Forwarded-Host, with X-Forwarded-Proto `http`, on their calls
         /// alone, so the URLs it gives them (a grant's, a download's) work
         /// inside the guest. Nil: none sent.

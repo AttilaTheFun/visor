@@ -503,7 +503,7 @@ final class NativeMCPProxyTests: XCTestCase {
         for _ in 0..<20 where proxy == nil {
             proxy = NativeMCPProxy(port: UInt16.random(in: 20000...45000),
                                    endpoints: { [NativeMCPProxy.Endpoint(name: "nimbus", url: "http://127.0.0.1:\(endpoint.port)/mcp",
-                                                                         containerHost: "nimbus.agent.internal:7481")] },
+                                                                         containerHost: "nimbus.agent.internal:7480")] },
                                    admits: { $0 == "one-token" }, secret: { _, _ in nil },
                                    agentSession: { $0 == "agent.own.token" ? "s-container" : nil })
         }
@@ -516,7 +516,7 @@ final class NativeMCPProxyTests: XCTestCase {
         let sent = endpoint.requests.withLock { $0 }.map { request in
             request.split(separator: "\r\n").map(String.init).filter { $0.lowercased().hasPrefix("x-forwarded-") || $0.lowercased().hasPrefix("forwarded:") }
         }
-        XCTAssertEqual(sent, [["X-Forwarded-Host: nimbus.agent.internal:7481", "X-Forwarded-Proto: http"], []],
+        XCTAssertEqual(sent, [["X-Forwarded-Host: nimbus.agent.internal:7480", "X-Forwarded-Proto: http"], []],
                        "the container agent's call says the dial-in's host; neither carries the caller's own")
     }
 }
