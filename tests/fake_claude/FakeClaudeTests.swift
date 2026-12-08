@@ -99,6 +99,16 @@ private struct Run {
         #expect(started == ["thinking", "text", "tool_use", "text"])
     }
 
+    @Test func itSaysItStartedInThePermissionModeAskedFor() throws {
+        let folder = root.appendingPathComponent("modes")
+        let mode = { (run: Run) in run.lines.first { $0["subtype"] as? String == "init" }?["permissionMode"] as? String }
+        let asked = try run(Self.streamJSON + ["--permission-mode", "auto"], in: folder, prompts: ["hello"])
+        #expect(asked.status == 0, "\(asked.errors)")
+        #expect(mode(asked) == "auto")
+        let recorded = try run(Self.streamJSON, in: folder, prompts: ["hello"])
+        #expect(mode(recorded) == "bypassPermissions", "the recording's own when none is asked for")
+    }
+
     @Test func theConversationIsKeptWhereClaudeCodeKeepsItAndResumedFromThere() throws {
         let folder = root.appendingPathComponent("Application Support/my_project.d", isDirectory: true)
         let first = try run(Self.streamJSON, in: folder, prompts: ["one", "two"])

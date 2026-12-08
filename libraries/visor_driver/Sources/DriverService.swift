@@ -222,7 +222,8 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
     private func send(conversationOf request: AgentProtocol_V1_ConversationRequest, from agents: any DrivenAgentDirectory,
                       to response: RPCWriter<AgentProtocol_V1_ConversationFile>) async throws {
         guard let move = await agents.conversation(of: request.agent.uuid) else {
-            VisorServer.log("driver: \(request.agent.uuid) asked for a conversation, but it wasn't moved here")
+            // Every resumed job asks; only a session moved here has files to send.
+            VisorServer.log("driver: \(request.agent.uuid) resumes where its conversation already is: nothing to send")
             return
         }
         let memory = await agents.takesMemory(request.agent.uuid)
