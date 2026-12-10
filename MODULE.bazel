@@ -116,7 +116,7 @@ bazel_dep(name = "protobuf", version = "34.0.bcr.1")
 bazel_dep(name = "rules_proto", version = "7.1.0")
 bazel_dep(name = "rules_swift_package_manager", version = "1.26.0")
 # Temporary, until rules_swift_package_manager takes --macos_minimum_os as a
-# floor (upstream PR to come): every package whose Package.swift names no
+# floor (cgrindel/rules_swift_package_manager#2783): every package whose Package.swift names no
 # macOS is built for macOS 15, as Visor's own code is, not SwiftPM's 10.13
 # fallback (the transition overrides the flag). Built with Xcode's Swift, a
 # package at 10.13 and code at 15 held differently sized copies of one
