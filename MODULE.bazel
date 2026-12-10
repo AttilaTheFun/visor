@@ -115,6 +115,21 @@ bazel_dep(name = "rules_xcodeproj", version = "4.1.0")
 bazel_dep(name = "protobuf", version = "34.0.bcr.1")
 bazel_dep(name = "rules_proto", version = "7.1.0")
 bazel_dep(name = "rules_swift_package_manager", version = "1.26.0")
+# Temporary, until rules_swift_package_manager takes --macos_minimum_os as a
+# floor (upstream PR to come): every package whose Package.swift names no
+# macOS is built for macOS 15, as Visor's own code is, not SwiftPM's 10.13
+# fallback (the transition overrides the flag). Built with Xcode's Swift, a
+# package at 10.13 and code at 15 held differently sized copies of one
+# hidden specialization (Task.sleep(for:) on ContinuousClock), and ld, which
+# picks among weak copies atom by atom by alignment, paired one copy's code
+# with another's async context size: agent-wrapper aborted at start ("freed
+# pointer was not the last allocation"). swift.org's Swift isn't affected.
+single_version_override(
+    module_name = "rules_swift_package_manager",
+    patch_strip = 1,
+    patches = ["//third_party/patches:rules_swift_package_manager_macos_15.patch"],
+    version = "1.26.0",
+)
 
 # The chat, composer and navigation views: the agent_ui package, pinned by
 # revision in third_party/swift_packages.
