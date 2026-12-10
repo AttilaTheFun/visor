@@ -1135,8 +1135,8 @@
     },
     "@@rules_swift_package_manager+//:extensions.bzl%swift_deps": {
       "general": {
-        "bzlTransitiveDigest": "huPflLSRYPVgR28MX4fGHlmRjBA+4D7SYjdX1fFSzrk=",
-        "usagesDigest": "OcCPsNjNekk2zG00Y21YzTaPqnOCZehfutmdmJ9C62Q=",
+        "bzlTransitiveDigest": "UY3A591Rw4wSrdkqHylJMYlrrDuDkdGj0h62iLunb8E=",
+        "usagesDigest": "qU7GyfAsldzdvZlp/n2LqJcHralcySLBVqXepMrZBQg=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,isomer_swift_package_patches isomer++isomer_swift_package_patches+isomer_swift_package_patches",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
