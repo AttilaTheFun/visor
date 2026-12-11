@@ -37,6 +37,10 @@ extension SessionInfo {
         if let mailChanged { o["mailChanged"] = .number(mailChanged) }
         // Absent is on, as from a server that has no switch.
         if !notifications { o["notifications"] = .bool(false) }
+        if let notificationsOff { o["notificationsOff"] = .array(notificationsOff.map { .string($0) }) }
+        if let notification {
+            o["notification"] = .object(["id": .string(notification.id), "text": .string(notification.text), "at": .number(notification.at)])
+        }
         if let turnOrigin { o["turnOrigin"] = .string(turnOrigin.rawValue) }
         if let continuedAs { o["continuedAs"] = .string(continuedAs) }
         if let continuedFrom { o["continuedFrom"] = .string(continuedFrom) }
@@ -84,6 +88,10 @@ extension SessionInfo {
         unreadMail = json["unreadMail"].int ?? 0
         mailChanged = json["mailChanged"].double
         notifications = json["notifications"].bool ?? true
+        notificationsOff = json["notificationsOff"].array?.compactMap(\.string)
+        if let id = json["notification"]["id"].string, let text = json["notification"]["text"].string {
+            notification = SessionNotification(id: id, text: text, at: json["notification"]["at"].double ?? 0)
+        }
         turnOrigin = json["turnOrigin"].string.flatMap(TurnOrigin.init(rawValue:))
         continuedAs = json["continuedAs"].string
         continuedFrom = json["continuedFrom"].string

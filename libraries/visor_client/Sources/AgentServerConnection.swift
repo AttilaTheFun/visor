@@ -206,16 +206,16 @@ public final class AgentServerConnection: Identifiable {
     /// the same thing twice.
     var serverPushes = false
 
-    /// Tells the user (where the host can) what changed in a session while
-    /// they may not be looking: a turn finished, an agent waiting for
-    /// approval, a goal done. Only for a change the server announced:
-    /// the first list after connecting says what is, not what happened.
-    /// Nothing of a session whose notifications are off, and nothing of a
-    /// turn of mail ending (SessionInfo+Notifications), as its server's
-    /// pushes do.
+    /// Notifications this device makes itself, for a computer that sends
+    /// it no pushes, of what happened while the user may not be looking: a
+    /// turn finished, a goal achieved, an approval or a question waiting,
+    /// the agent's own notification. Only for a change the server
+    /// announced: the first list after connecting says what is, not what
+    /// happened. Each kind as the session tells it, and nothing when this
+    /// device wants none (SessionInfo+Notifications, VisorPreferences), as
+    /// its server's pushes do.
     func notifyChanges(from before: [SessionInfo], to after: [SessionInfo]) {
-        guard let notifications = VisorHost.notifications, !serverPushes else { return }
-        let preferences = VisorPreferences.shared
+        guard let notifications = VisorHost.notifications, !serverPushes, VisorPreferences.shared.notificationsOn else { return }
         for new in after {
             guard let old = before.first(where: { $0.id == new.id }), !new.archived, !new.ended else { continue }
             // What the session said as its turn began: the user's message.
@@ -225,19 +225,20 @@ public final class AgentServerConnection: Identifiable {
             // The server, the session and what it says: the id replaces an
             // older one, and says where to go when it is opened.
             let id = { (kind: String) in VisorNotificationID(computer: self.record.address, session: new.id, kind: kind).rawValue }
-            if new.pendingApproval != nil, old.pendingApproval == nil, let approval = new.pendingApproval, preferences.notifies(.waiting),
-               new.tellsApprovals {
+            if old.pendingApproval == nil, let approval = new.pendingApproval {
                 if let question = approval.questions?.first {
-                    notifications.notify(id: id("approval"), title: "\(title) asks", body: question.question)
-                } else {
-                    notifications.notify(id: id("approval"), title: "\(title) is waiting",
-                                         body: "Allow \(approval.tool)? " + approval.summary)
+                    if new.tells(.question) { notifications.notify(id: id("approval"), title: "\(title) asks", body: question.question) }
+                } else if new.tells(.permission) {
+                    notifications.notify(id: id("approval"), title: "\(title) is waiting", body: "Allow \(approval.tool)? " + approval.summary)
                 }
             }
+            if let notification = new.notification, notification.id != old.notification?.id, new.tells(.custom) {
+                notifications.notify(id: id("custom"), title: title, body: notification.text)
+            }
             if let goal = old.goal, new.goal == nil {
-                if preferences.notifies(.goal), new.tellsTurnEnd { notifications.notify(id: id("goal"), title: "\(title): goal done", body: goal) }
+                if new.tells(.goal) { notifications.notify(id: id("goal"), title: "\(title): goal achieved", body: goal) }
             } else if old.busy, !new.busy {
-                if preferences.notifies(.turn), new.tellsTurnEnd {
+                if new.tells(.turn) {
                     notifications.notify(id: id("turn"), title: "\(title) finished", body: Self.finishedBody(new.preview, prompt: prompt))
                 }
             }
@@ -1635,6 +1636,12 @@ public final class AgentServerConnection: Identifiable {
     /// own setting, kept by its server, so every device follows.
     public func setNotifications(_ sessionID: String, on: Bool) {
         act(.notifications(on: on), on: sessionID)
+    }
+
+    /// Switches one kind of the session's notifications on or off, its
+    /// others as they were: kept by its server, as `setNotifications`.
+    public func setNotifications(_ sessionID: String, kind: PushKind, on: Bool) {
+        act(.notificationKind(kind, on: on), on: sessionID)
     }
 
     /// Whether its sessions can be pinned: a server before 0.73 keeps no
