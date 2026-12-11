@@ -456,8 +456,9 @@ extension ServerTests {
     // MARK: The agent's own
 
     /// `notify`, as its agent asks it: pushed as a custom notification and
-    /// kept on the session (a new id each time); refused, saying why, when
-    /// custom ones or the session's are off; empty words are an error.
+    /// kept on the session (a new id each time), one a minute at most;
+    /// refused, saying why, when custom ones or the session's are off, or
+    /// within the minute; empty words are an error.
     @Test func testTheAgentsOwnNotification() {
         let session = record("s", "Manager")
         server.sessions = [session]
@@ -485,8 +486,15 @@ extension ServerTests {
         #expect(pushed.last?.title == "Manager" && pushed.last?.body == "Hourly: 3 PRs merged, CI green.")
         let id = session.info.notification?.id
         #expect(id != nil)
+        // One a minute: the next, at once, is refused, saying when to try.
+        let soon = notify("Hourly: nothing new.")
+        #expect(soon.error == nil && soon.text?.hasPrefix("Not sent: one notification a minute; try again in ") == true, "\(soon.text ?? "")")
+        #expect(said == ["custom"], "not pushed")
+        #expect(session.info.notification?.id == id, "the last one kept")
+        // A minute on, it goes.
+        session.info.notification?.at -= VisorServer.notificationInterval
         _ = notify("Hourly: nothing new.")
-        #expect(said == ["custom", "custom"], "each one told")
+        #expect(said == ["custom", "custom"], "told once the minute is up")
         #expect(session.info.notification?.id != id)
 
         #expect(notify("   ").error != nil, "nothing to say")

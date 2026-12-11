@@ -56,8 +56,16 @@ extension VisorServer {
                 : "Not sent: the person has switched this session's notifications off."
             return reply
         }
+        // One a minute from a session, so an agent in a loop can't flood
+        // the person's phone: refused, saying when to try again.
+        let now = Date().timeIntervalSince1970
+        if let last = caller.info.notification?.at, now - last < Self.notificationInterval {
+            let wait = Int((Self.notificationInterval - (now - last)).rounded(.up))
+            reply.text = "Not sent: one notification a minute; try again in \(max(1, wait)) s."
+            return reply
+        }
         let words = String(text.prefix(Self.notificationLimit))
-        caller.info.notification = SessionNotification(id: UUID().uuidString.lowercased(), text: words, at: Date().timeIntervalSince1970)
+        caller.info.notification = SessionNotification(id: UUID().uuidString.lowercased(), text: words, at: now)
         Self.log("\(caller.info.title): notification asked for by its agent")
         saveArchive()
         broadcastSessions()
@@ -69,4 +77,6 @@ extension VisorServer {
 
     /// The most of an agent's notification that is told, in characters.
     static let notificationLimit = 1000
+    /// The least time between two of a session's notifications, in seconds.
+    static let notificationInterval: Double = 60
 }

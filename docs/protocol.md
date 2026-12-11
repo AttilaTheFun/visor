@@ -677,7 +677,7 @@ driver (DrivenMCP), never over the WebSocket. It has
 seven tools: `list_sessions`, `send_message(session, server, text)`,
 `read_messages(session, server, count)`, `message_status(message_id)`,
 `read_inbox(unread_only, count)`, `read_outbox(count)` and `notify(text)`,
-which sends the person a notification from the session (its `notification`,
+which sends the person a notification from the session, one a minute at most (its `notification`,
 pushed as the kind `custom`, unless the session has notifications or that
 kind off, which the answer says):
 a session is always named with its computer's server id (the server also

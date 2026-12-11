@@ -103,7 +103,7 @@ package enum MCPTools {
       },
       {
         "name": "notify",
-        "description": "Sends the person a notification on their phone and Mac, from this session: a short update they can read without opening Visor (progress, a summary, something done). Use it when they asked to be kept informed, not for every step. It isn't shown while they have this session open in front of them, and it isn't sent when they have switched this session's notifications, or its custom ones, off: the answer says so.",
+        "description": "Sends the person a notification on their phone and Mac, from this session: a short update they can read without opening Visor (progress, a summary, something done). Use it when they asked to be kept informed, not for every step. At most one a minute from a session. It isn't shown while they have this session open in front of them, and it isn't sent when they have switched this session's notifications, or its custom ones, off, or within a minute of the last: the answer says so.",
         "inputSchema": {
           "type": "object",
           "properties": {
