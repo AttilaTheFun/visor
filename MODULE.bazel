@@ -161,6 +161,15 @@ swift_deps.configure_package(
         "NavigationUI": ["@isomer//:swift_ui", "@isomer//:foundation"],
     },
 )
+# Isomer's manifest says macOS 13. With every package that names no macOS
+# built for 15 (the rules_swift_package_manager override above), a module
+# of Isomer's at 13 can't import one at 15: its driver (--config=drive, the
+# proof's builds) imports SwiftProtobuf. Visor is built for 15 throughout,
+# so Isomer is too.
+swift_deps.configure_package(
+    name = "isomer",
+    patch_cmds = ["sed -i.orig 's/\\.macOS(\"13\")/.macOS(\"15\")/' Package.swift"],
+)
 # swift-nio's and swift-crypto's manifests add their privacy manifests only
 # where `canImport(Darwin)`, which is false on Linux, where the manifests run
 # when the Apple apps are built there: always, as on a Mac.
