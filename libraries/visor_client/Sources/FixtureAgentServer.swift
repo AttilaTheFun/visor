@@ -28,8 +28,10 @@ final class FixtureAgentServer: AgentServer {
     func openChannel(onEvent: @escaping @MainActor (AgentServerEvent) -> Void) {
         self.onEvent = onEvent
         let welcome = Self.welcome
+        // As a server of this build lists them (its notifications' kinds).
+        let sessions = kept(welcome.sessions ?? [])
         Task {
-            onEvent(.welcome(name: welcome.host ?? "", sessions: welcome.sessions ?? [], catalogs: welcome.catalogs ?? []))
+            onEvent(.welcome(name: welcome.host ?? "", sessions: sessions, catalogs: welcome.catalogs ?? []))
         }
     }
 
