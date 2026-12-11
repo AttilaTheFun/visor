@@ -1,6 +1,19 @@
 --- a/swiftpkg/internal/minimum_os_transition.bzl
 +++ b/swiftpkg/internal/minimum_os_transition.bzl
-@@ -49,14 +49,13 @@
+@@ -25,6 +25,12 @@
+ # _MINIMUM_OS_OPTIONS explicitly if/when visionOS gets a dedicated flag.
+ _MINIMUM_OS_OPTIONS = minimum_os_platforms.options()
+ 
++# Visor's patch, until cgrindel/rules_swift_package_manager#2783 settles
++# this: no package below Visor's own minimum, whatever its Package.swift
++# declares (or doesn't), and whoever imports it, so each package is one
++# build in one configuration.
++_FLOOR_BY_PLATFORM_TYPE = {"macos": "15.0"}
++
+ def _transition_outputs(settings, attr):
+     outputs = {
+         option: settings[option]
+@@ -49,14 +55,9 @@
              platform_type,
          ))
  
@@ -12,13 +25,9 @@
 -    )
 -    if import_error:
 -        fail(import_error)
-+    # Never below the importing target's minimum, which is the build's at
-+    # the top: a package is built for at least the build's minimum OS, what
-+    # it declares only when higher (Visor's patch, until
-+    # cgrindel/rules_swift_package_manager#2783 settles this).
-+    importer_minimum_os = _version_string(settings[minimum_os_config.option])
-+    if importer_minimum_os and _version_tuple(importer_minimum_os) > _version_tuple(minimum_os):
-+        minimum_os = importer_minimum_os
++    floor = _FLOOR_BY_PLATFORM_TYPE.get(platform_type)
++    if floor and _version_tuple(floor) > _version_tuple(minimum_os):
++        minimum_os = floor
  
      outputs[minimum_os_config.option] = minimum_os
  
