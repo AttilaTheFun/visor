@@ -75,6 +75,7 @@ extension ServerTests {
           "side":[{"id":"q1","question":"Which one?","answer":"This one.","asked":1764000100.5},{"id":"q2","question":"And?","failure":"Ended","asked":1764000200.5}],
           "subagents":[{"id":"sa1","description":"Look around","type":"Explore","running":true}],
           "mcp":[{"name":"gh","on":true},{"name":"visor","on":false}],"unreadMail":1,"mailChanged":1764000300.75,"notifications":false,
+          "notificationsOff":["turn","custom"],"notification":{"id":"n1","text":"Hourly: the fixture","at":1764000400.5},
           "turnOrigin":"mail","continuedFrom":"archived","placement":"host"},
          "entries":[{"id":"u1","role":"user","text":"Look at this","activities":[],"images":["/tmp/fixture/shot.png"],"imageSizes":[{"width":640,"height":480}]},
                     {"id":"t1","role":"tool","text":"listing","activities":[],"toolName":"tool_result","images":[],"imageSizes":[]},
@@ -343,6 +344,8 @@ extension ServerTests {
         #expect(compacted.info.origin == .branch)
         #expect(compacted.info.side.map(\.id) == ["q1", "q2"])
         #expect(!compacted.info.notifications)
+        #expect(compacted.info.notificationsOff == ["turn", "custom"])
+        #expect(compacted.info.notification == SessionNotification(id: "n1", text: "Hourly: the fixture", at: 1764000400.5))
         #expect(compacted.info.turnOrigin == .mail)
         #expect(compacted.info.continuedFrom == "archived")
         #expect(compacted.info.placement == .host)
@@ -365,6 +368,10 @@ extension ServerTests {
         #expect(compacted.info.subagents.map(\.running) == [false])
 
         let openrouter = try #require(server.session("openrouter"))
+        // Kept before 0.82, with no kinds and no notification of its
+        // agent's: every kind on, none told yet.
+        #expect(openrouter.info.notificationsOff == [])
+        #expect(openrouter.info.notification == nil)
         #expect(openrouter.info.agent == .unavailable)
         #expect(openrouter.info.model == "example/model")
         #expect(openrouter.entries.map(\.text) == ["Hi"])
