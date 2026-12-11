@@ -94,38 +94,50 @@ extension VisorServer {
         var next: [String: PushState] = [:]
         for record in sessions where !record.info.archived && !record.info.ended {
             let info = record.info
-            var state = PushState(busy: info.busy, waiting: info.pendingApproval != nil, failed: record.error != nil, goal: info.goal)
+            var state = PushState(busy: info.busy, waiting: info.pendingApproval != nil, failed: record.error != nil, goal: info.goal,
+                                  notification: info.notification?.id)
             let old = pushStates[info.id]
             state.goalSince = info.goal == nil ? nil : (old?.goal == info.goal ? old?.goalSince : Date().timeIntervalSince1970)
             next[info.id] = state
             guard let old else { continue }
             let name = Self.pushName(for: info)
             var said = false
-            // An approval or a question is told whatever the turn came
-            // from; a turn's end (finished, failed, a goal met) only for a
-            // turn of the person's or the server's, never one of mail. A
-            // session switched off tells nothing (SessionInfo+Notifications).
-            if state.waiting, !old.waiting, info.tellsApprovals {
-                let asked = info.pendingApproval?.questions?.first.map { "Asks: " + $0.question }
-                push(name, asked ?? "Waiting for approval", session: info.id, kind: "waiting", status: state.status)
+            // Each kind as the session tells it (SessionInfo+Notifications):
+            // an approval, a question or the agent's own notification
+            // whatever the turn came from; a turn's end (finished, failed,
+            // a goal met) never for a turn of mail; nothing of a kind, or
+            // a session, switched off.
+            if state.waiting, !old.waiting, let approval = info.pendingApproval {
+                if let question = approval.questions?.first {
+                    if info.tells(.question) {
+                        push(name, "Asks: " + question.question, session: info.id, kind: PushKind.question.rawValue, status: state.status)
+                        said = true
+                    }
+                } else if info.tells(.permission) {
+                    push(name, "Waiting for approval", session: info.id, kind: PushKind.permission.rawValue, status: state.status)
+                    said = true
+                }
+            }
+            if let notification = info.notification, notification.id != old.notification, info.tells(.custom) {
+                push(name, notification.text, session: info.id, kind: PushKind.custom.rawValue, status: state.status)
                 said = true
             }
             if state.failed, !old.failed {
-                if info.tellsTurnEnd {
-                    push(name, "Stopped with an error", session: info.id, kind: "failed", status: state.status)
+                if info.tells(.failed) {
+                    push(name, "Stopped with an error", session: info.id, kind: PushKind.failed.rawValue, status: state.status)
                     said = true
                 }
             } else if let goal = old.goal, state.goal == nil {
                 // Met, not cleared by the user: the latest goal row is a met one.
-                if record.goalWasMet(goal), info.tellsTurnEnd {
+                if record.goalWasMet(goal), info.tells(.goal) {
                     let taken = old.goalSince.map { Date().timeIntervalSince1970 - $0 }
-                    push(name, "Goal achieved" + (taken.map { " in " + Self.duration($0) } ?? ""), session: info.id, kind: "goal",
-                         status: state.status)
+                    push(name, "Goal achieved" + (taken.map { " in " + Self.duration($0) } ?? ""), session: info.id,
+                         kind: PushKind.goal.rawValue, status: state.status)
                     said = true
                 }
             } else if old.busy, !state.busy, !state.waiting {
-                if info.tellsTurnEnd {
-                    push(name, "Turn finished", session: info.id, kind: "turn", status: state.status)
+                if info.tells(.turn) {
+                    push(name, "Turn finished", session: info.id, kind: PushKind.turn.rawValue, status: state.status)
                     said = true
                 }
             }

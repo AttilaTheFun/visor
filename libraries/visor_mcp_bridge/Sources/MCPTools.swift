@@ -23,7 +23,7 @@ package enum MCPTools {
             // computer, its Claude Code drops the passed-on tools it had
             // and calls that "MCP server disconnected" (pilot 4, 18 Nov:
             // the agent believed it, and didn't send its mail).
-            lines.append("Visor's own tools (list_sessions, send_message, read_messages, message_status, read_inbox, read_outbox, release_admin, move_into_admin, move_out_of_admin) are here. "
+            lines.append("Visor's own tools (list_sessions, send_message, read_messages, message_status, read_inbox, read_outbox, notify, release_admin, move_into_admin, move_out_of_admin) are here. "
                 + "The computer's other MCP servers aren't passed on to you here: a notice that mcp__visor__ tools went away, or that the server "
                 + "disconnected, means those, not these.")
         }
@@ -32,7 +32,7 @@ package enum MCPTools {
 
     /// The tool a call to the server is, by the tool's name.
     static let modes = ["list_sessions": "sessions", "send_message": "send", "read_messages": "read", "message_status": "status",
-                        "read_inbox": "inbox", "read_outbox": "outbox", "release_admin": "releaseAdmin",
+                        "read_inbox": "inbox", "read_outbox": "outbox", "notify": "notify", "release_admin": "releaseAdmin",
                         "move_into_admin": "moveIntoAdmin", "move_out_of_admin": "moveOutOfAdmin"]
 
     /// The session tools, every agent's.
@@ -99,6 +99,17 @@ package enum MCPTools {
           "properties": {
             "count": { "type": "number", "description": "How many messages, 1 to 50. Defaults to 10." }
           }
+        }
+      },
+      {
+        "name": "notify",
+        "description": "Sends the person a notification on their phone and Mac, from this session: a short update they can read without opening Visor (progress, a summary, something done). Use it when they asked to be kept informed, not for every step. At most one a minute from a session. It isn't shown while they have this session open in front of them, and it isn't sent when they have switched this session's notifications, or its custom ones, off, or within a minute of the last: the answer says so.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string", "description": "What to tell them: a sentence or two (up to 1000 characters)." }
+          },
+          "required": ["text"]
         }
       },
       {

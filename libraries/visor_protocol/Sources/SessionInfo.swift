@@ -129,6 +129,14 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// widget's silent pushes go on regardless. The session's, kept on its
     /// server, so every device sees the same.
     public var notifications: Bool = true
+    /// The kinds switched off while `notifications` is on (`PushKind`'s raw
+    /// values): kept on its server like `notifications`. Nil from a server
+    /// before 0.82, which has no such switches.
+    public var notificationsOff: [String]?
+    /// What its agent last asked to tell the person (the MCP tool
+    /// `notify`), told by its server's push or by a client's own
+    /// notification when its id is new.
+    public var notification: SessionNotification?
     /// Where its latest turn came from (the one running, or the last):
     /// nil before its first, and from a server before 0.61, which a client
     /// takes as the person's own.
@@ -231,6 +239,8 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
         unreadMail = try c.decodeIfPresent(Int.self, forKey: .unreadMail) ?? 0
         mailChanged = try c.decodeIfPresent(Double.self, forKey: .mailChanged)
         notifications = try c.decodeIfPresent(Bool.self, forKey: .notifications) ?? true
+        notificationsOff = try c.decodeIfPresent([String].self, forKey: .notificationsOff)
+        notification = try? c.decodeIfPresent(SessionNotification.self, forKey: .notification)
         turnOrigin = (try? c.decodeIfPresent(TurnOrigin.self, forKey: .turnOrigin)) ?? nil
         continuedAs = try c.decodeIfPresent(String.self, forKey: .continuedAs)
         continuedFrom = try c.decodeIfPresent(String.self, forKey: .continuedFrom)

@@ -68,6 +68,7 @@ extension VisorServer {
         case "signIn": performSignIn(envelope)
         case "permissions": performPermissions(envelope)
         case "notifications": performNotifications(envelope)
+        case "notificationKind": performNotificationKind(envelope)
         case "pin": performPin(envelope, pinned: true)
         case "unpin": performPin(envelope, pinned: false)
         case "approve": performApprove(envelope)

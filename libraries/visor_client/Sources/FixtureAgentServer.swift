@@ -28,8 +28,10 @@ final class FixtureAgentServer: AgentServer {
     func openChannel(onEvent: @escaping @MainActor (AgentServerEvent) -> Void) {
         self.onEvent = onEvent
         let welcome = Self.welcome
+        // As a server of this build lists them (its notifications' kinds).
+        let sessions = kept(welcome.sessions ?? [])
         Task {
-            onEvent(.welcome(name: welcome.host ?? "", sessions: welcome.sessions ?? [], catalogs: welcome.catalogs ?? []))
+            onEvent(.welcome(name: welcome.host ?? "", sessions: sessions, catalogs: welcome.catalogs ?? []))
         }
     }
 
@@ -134,6 +136,8 @@ final class FixtureAgentServer: AgentServer {
     /// setting the fixture keeps, as a server keeps it, so its switch in
     /// Session details stays where it was put.
     private var muted: Set<String> = []
+    /// The kinds of notification switched off, by session.
+    private var kindsOff: [String: Set<String>] = [:]
     /// The sessions pinned here, and those unpinned here: kept, as a
     /// server keeps them, so a pin or an unpin stays (the fixture's own
     /// pins until then).
@@ -150,6 +154,7 @@ final class FixtureAgentServer: AgentServer {
         sessions.map { info in
             var info = info
             info.notifications = !muted.contains(info.id)
+            info.notificationsOff = PushKind.allCases.map(\.rawValue).filter { kindsOff[info.id, default: []].contains($0) }
             if pinned.contains(info.id) { info.pinned = true } else if unpinned.contains(info.id) { info.pinned = false }
             if let place = placed[info.id] { info.placement = place }
             return info
@@ -263,6 +268,8 @@ final class FixtureAgentServer: AgentServer {
         }
         switch action {
         case .notifications(let on): if on { muted.remove(session) } else { muted.insert(session) }
+        case .notificationKind(let kind, let on):
+            if on { kindsOff[session, default: []].remove(kind.rawValue) } else { kindsOff[session, default: []].insert(kind.rawValue) }
         case .pin:
             unpinned.remove(session)
             pinned.insert(session)

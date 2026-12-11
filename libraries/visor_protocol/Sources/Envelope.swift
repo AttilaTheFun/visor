@@ -340,6 +340,12 @@ extension Envelope {
     public static func notifications(session: String, on: Bool) -> Envelope {
         var e = Envelope(type: "notifications"); e.session = session; e.on = on; return e
     }
+    /// One kind of the session's notifications on or off
+    /// (`SessionInfo.notificationsOff`), for every device: the kind in
+    /// `text`. A server before 0.82 doesn't know it and ignores it.
+    public static func notificationKind(session: String, kind: PushKind, on: Bool) -> Envelope {
+        var e = Envelope(type: "notificationKind"); e.session = session; e.text = kind.rawValue; e.on = on; return e
+    }
     /// The session pinned to the top of its computer's list
     /// (`SessionInfo.pinned`), or unpinned: for every device.
     public static func pin(session: String) -> Envelope {

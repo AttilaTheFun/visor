@@ -12,9 +12,14 @@ struct PushDevice: Codable, Equatable {
     /// an older client registers, is none. A silent state push still goes.
     var muted: [String]? = nil
 
-    /// Whether a push of this kind goes to it: nil for a silent one.
+    /// Whether a push of this kind goes to it: nil for a silent one. A
+    /// device that muted "waiting", as clients before 0.82 said it, has
+    /// muted approvals and questions both.
     func wants(_ kind: String?) -> Bool {
         guard let kind else { return true }
-        return !(muted ?? []).contains(kind)
+        let muted = muted ?? []
+        if muted.contains(kind) { return false }
+        if kind == PushKind.permission.rawValue || kind == PushKind.question.rawValue { return !muted.contains(PushKind.waiting) }
+        return true
     }
 }

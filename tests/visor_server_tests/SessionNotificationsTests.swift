@@ -1,6 +1,7 @@
 // What a session tells the person. Its notifications switched off, it
 // pushes nothing but the widget's silent state; the switch is the
-// session's, kept and sent with it. A turn of mail (another session's
+// session's, kept and sent with it, and so is each kind's under it. Its
+// agent's own notifications (`notify`) are a kind of their own. A turn of mail (another session's
 // message, the inbox's notice) tells nothing when it ends; an approval
 // asked during it is told as any is, and the person's own message sent
 // during it starts a turn of theirs that tells. The session's preview is
@@ -113,7 +114,7 @@ extension ServerTests {
         #expect(said == ["turn"])
         session.setPendingApproval(approval("a2"))
         server.notifyPushes()
-        #expect(said == ["turn", "waiting"])
+        #expect(said == ["turn", "permission"])
     }
 
     /// The switch is the session's: on unless switched off, in its info on
@@ -286,14 +287,14 @@ extension ServerTests {
         #expect(b.info.turnOrigin == .mail)
         b.setPendingApproval(approval("a1"))
         server.notifyPushes()
-        #expect(said == ["waiting"])
+        #expect(said == ["permission"])
 
         b.setPendingApproval(nil)
         server.notifyPushes()
         server.perform(.notifications(session: "B", on: false), from: nil)
         b.setPendingApproval(approval("a2"))
         server.notifyPushes()
-        #expect(said == ["waiting"], "switched off: not even an approval")
+        #expect(said == ["permission"], "switched off: not even an approval")
     }
 
     /// A turn the agent begins with nothing handed to it (a goal's next
@@ -383,18 +384,144 @@ extension ServerTests {
     /// The session's rules, as the server and every client read them.
     @Test func testWhatASessionTells() {
         var info = SessionInfo(id: "s", agent: .claude, cwd: "/tmp", title: "Halo", created: 0)
-        #expect(info.tellsTurnEnd && info.tellsApprovals, "a session from before origins: the person's")
+        #expect(PushKind.allCases.allSatisfy(info.tells), "a session from before origins: the person's, every kind")
+        #expect(!info.switchesNotificationKinds, "from a server before 0.82: no kinds of its own")
         info.turnOrigin = .mail
-        #expect(!info.tellsTurnEnd)
-        #expect(info.tellsApprovals)
+        #expect(!info.tells(.turn) && !info.tells(.goal) && !info.tells(.failed), "a turn of mail's end")
+        #expect(info.tells(.permission) && info.tells(.question) && info.tells(.custom))
         info.turnOrigin = .system
-        #expect(info.tellsTurnEnd)
+        #expect(info.tells(.turn))
+        info.notificationsOff = [PushKind.turn.rawValue, PushKind.custom.rawValue]
+        #expect(!info.tells(.turn) && !info.tells(.custom))
+        #expect(info.tells(.goal) && info.tells(.permission))
         info.notifications = false
-        #expect(!info.tellsTurnEnd && !info.tellsApprovals)
+        #expect(!PushKind.allCases.contains(where: info.tells), "switched off: no kind")
         info.turnOrigin = .mail
+        info.notification = SessionNotification(id: "n1", text: "Halfway", at: 5)
         let back = SessionInfo(json: info.json)
         #expect(back?.turnOrigin == .mail)
         #expect(back?.notifications == false)
+        #expect(back?.notificationsOff == ["turn", "custom"])
+        #expect(back?.notification == SessionNotification(id: "n1", text: "Halfway", at: 5))
+        let decoded = try? JSONDecoder().decode(SessionInfo.self, from: JSONEncoder().encode(info))
+        #expect(decoded?.notificationsOff == ["turn", "custom"] && decoded?.notification?.id == "n1", "and as the store keeps it")
+    }
+
+    // MARK: Each kind
+
+    /// A session made here lists its kinds (none off), so clients show
+    /// their switches. One kind off: no push of it, the others as ever; an
+    /// approval and a question are kinds of their own.
+    @Test func testAKindSwitchedOffIsNotPushed() throws {
+        server.password = "pw"
+        let session = record("s", "Halo", busy: true)
+        server.sessions = [session]
+        #expect(session.info.notificationsOff == [], "listed, none off")
+        #expect(session.info.json["notificationsOff"].array?.isEmpty == true, "and said so on the wire")
+        server.notifyPushes()
+
+        server.perform(.notificationKind(session: "s", kind: .turn, on: false), from: nil)
+        server.perform(.notificationKind(session: "s", kind: .permission, on: false), from: nil)
+        #expect(session.info.notificationsOff == ["turn", "permission"])
+        #expect(session.info.notifications, "the session's own switch as it was")
+        _ = session.apply(.busy(false))
+        server.notifyPushes()
+        session.setPendingApproval(approval("a1"))
+        server.notifyPushes()
+        #expect(said.isEmpty, "neither the turn nor the approval")
+        #expect(states == ["idle", "waiting"], "the widget still hears of each change of state")
+
+        session.setPendingApproval(nil)
+        server.notifyPushes()
+        var question = approval("q1")
+        question.questions = [AgentQuestion(question: "Which branch?", options: [])]
+        session.setPendingApproval(question)
+        server.notifyPushes()
+        #expect(said == ["question"], "a question is its own kind, still on")
+
+        // Switched on again over REST, as a client does: kept with the session.
+        let answer = server.route(HTTPRequest(method: "POST", path: "/api/sessions/s/notificationKind",
+                                              headers: ["authorization": "Bearer pw"], body: #"{"text":"turn","on":true}"#))
+        #expect(answer.status == 200)
+        #expect(session.info.notificationsOff == ["permission"])
+        let stored = try JSONDecoder().decode(StoredSession.self, from: JSONEncoder().encode(session.stored))
+        #expect(stored.info.notificationsOff == ["permission"])
+        // A kind the server doesn't know changes nothing.
+        var unknown = Envelope(type: "notificationKind")
+        unknown.session = "s"; unknown.text = "nonsense"; unknown.on = false
+        server.perform(unknown, from: nil)
+        #expect(session.info.notificationsOff == ["permission"])
+    }
+
+    // MARK: The agent's own
+
+    /// `notify`, as its agent asks it: pushed as a custom notification and
+    /// kept on the session (a new id each time), one a minute at most;
+    /// refused, saying why, when custom ones or the session's are off, or
+    /// within the minute; empty words are an error.
+    @Test func testTheAgentsOwnNotification() {
+        let session = record("s", "Manager")
+        server.sessions = [session]
+        server.notifyPushes()
+        var pushed: [(title: String, body: String)] = []
+        server.onPush = { [unowned self] title, body, _, kind in
+            self.said.append(kind)
+            pushed.append((title, body))
+        }
+        func notify(_ text: String) -> Envelope {
+            var e = Envelope(type: "agent")
+            e.token = server.agentToken(for: "s")
+            e.client = "s"
+            e.mode = "notify"
+            e.text = text
+            e.id = "n"
+            var answer: Envelope?
+            server.answerAgent(e) { answer = $0 }
+            return answer ?? Envelope(type: "none")
+        }
+
+        let first = notify("Hourly: 3 PRs merged, CI green.")
+        #expect(first.error == nil, "\(first.error ?? "")")
+        #expect(said == ["custom"])
+        #expect(pushed.last?.title == "Manager" && pushed.last?.body == "Hourly: 3 PRs merged, CI green.")
+        let id = session.info.notification?.id
+        #expect(id != nil)
+        // One a minute: the next, at once, is refused, saying when to try.
+        let soon = notify("Hourly: nothing new.")
+        #expect(soon.error == nil && soon.text?.hasPrefix("Not sent: one notification a minute; try again in ") == true, "\(soon.text ?? "")")
+        #expect(said == ["custom"], "not pushed")
+        #expect(session.info.notification?.id == id, "the last one kept")
+        // A minute on, it goes.
+        session.info.notification?.at -= VisorServer.notificationInterval
+        _ = notify("Hourly: nothing new.")
+        #expect(said == ["custom", "custom"], "told once the minute is up")
+        #expect(session.info.notification?.id != id)
+
+        #expect(notify("   ").error != nil, "nothing to say")
+        server.perform(.notificationKind(session: "s", kind: .custom, on: false), from: nil)
+        let refused = notify("Hourly: still nothing.")
+        #expect(refused.error == nil && refused.text?.contains("custom notifications off") == true, "\(refused.text ?? "")")
+        server.perform(.notifications(session: "s", on: false), from: nil)
+        #expect(notify("Hourly.").text?.contains("notifications off") == true)
+        #expect(said == ["custom", "custom"], "nothing pushed while off")
+    }
+
+    /// A device registered by a client before 0.82, which muted "waiting",
+    /// is sent neither an approval nor a question; one that wants none
+    /// (Settings off) is sent nothing but the widget's silent state.
+    @Test func testOlderDevicesMuteBothKindsOfWaiting() {
+        var older = Envelope(type: "push")
+        older.deviceToken = "ab12"; older.platform = "ios"; older.pushEnvironment = "sandbox"; older.pushTopic = "com.example.app"
+        older.pushMuted = [PushKind.waiting]
+        #expect(server.registerPush(older))
+        var off = Envelope(type: "push")
+        off.deviceToken = "cd34"; off.platform = "ios"; off.pushEnvironment = "sandbox"; off.pushTopic = "com.example.app"
+        off.pushMuted = PushKind.everyKind
+        #expect(server.registerPush(off))
+        #expect(server.pushTargets(kind: PushKind.permission.rawValue).isEmpty)
+        #expect(server.pushTargets(kind: PushKind.question.rawValue).isEmpty)
+        #expect(server.pushTargets(kind: PushKind.turn.rawValue).map(\.token) == ["ab12"])
+        #expect(server.pushTargets(kind: nil).map(\.token) == ["ab12", "cd34"])
     }
 }
 }

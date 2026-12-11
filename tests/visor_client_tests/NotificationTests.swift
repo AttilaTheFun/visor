@@ -1,10 +1,11 @@
 // What a session's changes tell the user: a turn finished, an agent
-// waiting for approval, a goal done. A notification's id names its
+// waiting for approval or asking, a goal achieved, the agent's own words. A notification's id names its
 // computer and session whatever the computer's address holds (a URL's
 // slashes), and one made the old way still reads; a turn that finished
 // says the agent's words, or that it is ready, never the user's own
-// message back. A session switched off tells nothing, nor does a turn of
-// mail ending.
+// message back. A session switched off tells nothing, nor does a kind it
+// switched off, nor a turn of mail ending, nor anything while Settings has
+// this device's notifications off.
 
 @testable import VisorClient
 import VisorProtocol
@@ -31,7 +32,7 @@ final class NotificationTests: XCTestCase {
         done.goal = nil
         done.preview = "Shipped."
         host.notifyChanges(from: [working], to: [done])
-        XCTAssertEqual(told.said.map(\.title), ["Sync: goal done"], "a goal done says so, not also the turn")
+        XCTAssertEqual(told.said.map(\.title), ["Sync: goal achieved"], "a goal achieved says so, not also the turn")
         var waiting = done
         waiting.goal = nil
         waiting.pendingApproval = ApprovalRequest(id: "a", tool: "Bash", summary: "rm -rf build")
@@ -51,34 +52,59 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(told.said.count, count)
     }
 
-    /// A kind muted in Settings isn't told by the device either, and the
-    /// muted kinds are kept as a list `push` sends in a fixed order.
-    func testAMutedKindIsNotTold() {
+    /// Settings off: the device tells nothing, and says every kind is
+    /// muted (an older server's "waiting" too) when it registers. On, each
+    /// kind as the session tells it: one switched off isn't told, an
+    /// approval and a question are kinds of their own, and the agent's own
+    /// notification is told once, by its id.
+    func testWhatTheDeviceAndTheSessionAllow() {
         let told = Told()
         VisorHost.notifications = told
         let preferences = VisorPreferences.shared
         defer {
             VisorHost.notifications = nil
-            for kind in PushKind.allCases { preferences.setNotifies(kind, true) }
+            preferences.setNotificationsOn(true)
         }
-        preferences.setNotifies(.turn, false)
-        preferences.setNotifies(.waiting, false)
-        XCTAssertEqual(preferences.mutedList, ["waiting", "turn"])
-        XCTAssertEqual(VisorPreferences.kinds("turn,nonsense,goal"), [.turn, .goal], "a kind it doesn't know is left out")
-
+        preferences.setNotificationsOn(false)
+        XCTAssertEqual(preferences.mutedList, ["turn", "goal", "failed", "permission", "question", "custom", "waiting"])
         let host = AgentServerConnection(record: AgentServerRecord(id: "h", name: "Mac", address: "mac.local", secret: ""))
         let busy = SessionInfo(id: "s", agent: .claude, cwd: "/tmp", title: "Sync", busy: true, created: 0)
         var idle = busy
         idle.busy = false
         host.notifyChanges(from: [busy], to: [idle])
-        var waiting = idle
-        waiting.pendingApproval = ApprovalRequest(id: "a", tool: "Bash", summary: "ls")
-        host.notifyChanges(from: [idle], to: [waiting])
-        XCTAssertTrue(told.said.isEmpty, "muted: neither the turn nor the wait")
+        XCTAssertTrue(told.said.isEmpty, "this device wants none")
 
-        preferences.setNotifies(.turn, true)
-        host.notifyChanges(from: [busy], to: [idle])
-        XCTAssertEqual(told.said.map(\.title), ["Sync finished"])
+        preferences.setNotificationsOn(true)
+        XCTAssertEqual(preferences.mutedList, [])
+        var turnOff = busy
+        turnOff.notificationsOff = ["turn", "permission"]
+        var turnOffIdle = turnOff
+        turnOffIdle.busy = false
+        host.notifyChanges(from: [turnOff], to: [turnOffIdle])
+        var waiting = turnOffIdle
+        waiting.pendingApproval = ApprovalRequest(id: "a", tool: "Bash", summary: "ls")
+        host.notifyChanges(from: [turnOffIdle], to: [waiting])
+        XCTAssertTrue(told.said.isEmpty, "the session's turn and approvals off")
+        var asking = turnOffIdle
+        asking.pendingApproval = ApprovalRequest(id: "q", tool: "AskUserQuestion", summary: "",
+                                                 questions: [AgentQuestion(question: "Which branch?", options: [])])
+        host.notifyChanges(from: [turnOffIdle], to: [asking])
+        XCTAssertEqual(told.said.map(\.title), ["Sync asks"], "a question is its own kind")
+
+        var noted = turnOffIdle
+        noted.notification = SessionNotification(id: "n1", text: "Hourly: CI green.", at: 1)
+        host.notifyChanges(from: [turnOffIdle], to: [noted])
+        XCTAssertEqual(told.said.last?.title, "Sync")
+        XCTAssertEqual(told.said.last?.body, "Hourly: CI green.")
+        XCTAssertEqual(told.said.last?.id, VisorNotificationID(computer: "mac.local", session: "s", kind: "custom").rawValue)
+        let count = told.said.count
+        host.notifyChanges(from: [noted], to: [noted])
+        XCTAssertEqual(told.said.count, count, "the same one isn't told twice")
+        var customOff = noted
+        customOff.notificationsOff = ["custom"]
+        customOff.notification = SessionNotification(id: "n2", text: "Hourly: nothing new.", at: 2)
+        host.notifyChanges(from: [noted], to: [customOff])
+        XCTAssertEqual(told.said.count, count, "custom ones off")
     }
 
     /// A turn that ends on what it began with — the user's message, the

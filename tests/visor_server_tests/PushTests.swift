@@ -134,7 +134,7 @@ extension ServerTests {
         older.deviceToken = "cd34"; older.platform = "ios"; older.pushEnvironment = "sandbox"; older.pushTopic = "com.example.app"
         #expect(server.registerPush(older))
         #expect((server.pushTargets(kind: PushKind.turn.rawValue).map(\.token)) == ["cd34"])
-        #expect((server.pushTargets(kind: PushKind.waiting.rawValue).map(\.token)) == ["ab12", "cd34"])
+        #expect((server.pushTargets(kind: PushKind.permission.rawValue).map(\.token)) == ["ab12", "cd34"])
         #expect((server.pushTargets(kind: nil).map(\.token)) == ["ab12", "cd34"], "the widget's silent push")
         #expect((VisorServer.keptPushDevices().first { $0.token == "ab12" }?.muted) == ["turn"], "kept with the device")
 

@@ -274,6 +274,9 @@ public final class SessionRecord {
         self.info.system = Self.system(of: info)
         self.info.inContainer = Self.inContainer(info)
         self.info.placement = .host
+        // Its notifications' kinds, each switched on unless switched off:
+        // listed, so clients know this server has the switches.
+        if self.info.notificationsOff == nil { self.info.notificationsOff = [] }
         self.process = process
         self.entries = entries
         self.shownPrompts = shownPrompts

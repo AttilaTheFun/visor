@@ -63,18 +63,15 @@ struct VisorSettingsView: View {
         }
     }
 
-    /// Which kinds this device is told of, by every computer: a computer
-    /// is told when one changes, and sends no push of a muted kind.
+    /// Whether this device is told anything, by every computer: each is
+    /// told when it changes, and sends this device no push while it's off.
+    /// Which kinds each session tells is its own, in its details.
     private var notifications: some View {
         Section {
-            ForEach(PushKind.allCases, id: \.self) { kind in
-                Toggle(kind.title, isOn: Binding(get: { preferences.notifies(kind) }, set: { preferences.setNotifies(kind, $0) }))
-                    .accessibilityIdentifier("settings-notify-" + kind.rawValue)
-            }
-        } header: {
-            Text("Notifications")
+            Toggle("Notifications", isOn: Binding(get: { preferences.notificationsOn }, set: { preferences.setNotificationsOn($0) }))
+                .accessibilityIdentifier("settings-notifications")
         } footer: {
-            Text("What this device is told of, by every computer.")
+            Text("Off: this device is told nothing, by any computer. Each session's details choose what it tells.")
         }
     }
 

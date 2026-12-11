@@ -8,6 +8,8 @@ struct PushState: Equatable {
     var failed = false
     var goal: String?
     var goalSince: Double?
+    /// The agent's latest notification (`notify`), by its id.
+    var notification: String?
 
     /// The session's state in a word, as a widget shows it: waiting for
     /// approval, working, working toward a goal, or idle.

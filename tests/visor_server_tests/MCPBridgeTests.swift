@@ -101,7 +101,7 @@ extension ServerTests {
         while changes(said) < count, Date() < deadline { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
-    private static let own = ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "release_admin", "move_into_admin", "move_out_of_admin"]
+    private static let own = ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "notify", "release_admin", "move_into_admin", "move_out_of_admin"]
 
     /// Passed-on tools as an endpoint gives them: schemas with many keys,
     /// which a parse puts in no set order.
@@ -143,13 +143,13 @@ extension ServerTests {
         let (bridge, _, said) = self.bridge(approvals: true, server: server)
         await bridge.handle(#"{"jsonrpc":"2.0","id":3,"method":"tools/list"}"#)
         let names = await said.answer(3)?["result"]["tools"].array?.compactMap { $0["name"].string }
-        #expect(names == ["approve", "list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "release_admin", "move_into_admin", "move_out_of_admin",
+        #expect(names == ["approve", "list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "notify", "release_admin", "move_into_admin", "move_out_of_admin",
                                "github__search"])
 
         let (plain, _, plainSaid) = self.bridge()
         await plain.handle(#"{"jsonrpc":"2.0","id":4,"method":"tools/list"}"#)
         let plainNames = await plainSaid.answer(4)?["result"]["tools"].array?.compactMap { $0["name"].string }
-        #expect(plainNames == ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "release_admin", "move_into_admin", "move_out_of_admin"], "no approve unless asked for")
+        #expect(plainNames == ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "notify", "release_admin", "move_into_admin", "move_out_of_admin"], "no approve unless asked for")
     }
 
     /// An agent on a runner (VisorDriver's DrivenMCP): Visor's own tools
@@ -162,7 +162,7 @@ extension ServerTests {
         let (bridge, _, said) = self.bridge(passesOn: false, server: server, timing: timing)
         await bridge.handle(#"{"jsonrpc":"2.0","id":30,"method":"tools/list"}"#)
         let names = await said.answer(30)?["result"]["tools"].array?.compactMap { $0["name"].string }
-        #expect(names == ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "release_admin", "move_into_admin", "move_out_of_admin"])
+        #expect(names == ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "notify", "release_admin", "move_into_admin", "move_out_of_admin"])
 
         await bridge.handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
         await bridge.handle(call(31, "gh__pr_create", #"{"title":"Sub-sessions"}"#))
@@ -193,6 +193,21 @@ extension ServerTests {
         await bridge.handle(call(6, "read_messages", #"{"session":"B","server":"S1","count":"7.5"}"#))
         _ = await said.answer(6)
         #expect((server.state.withLock { $0.calls.last?["rows"] }) == .number(8), "a count rounded as JavaScript's Math.round")
+    }
+
+    /// `notify`: its words to the server as `text`, and the server's
+    /// answer back as it was.
+    @Test func testNotifyGoesToTheServerWithItsWords() async {
+        let server = FakeServer()
+        server.state.withLock { $0.replies["notify"] = MCPReply(ok: true, text: "Sent to the person's devices.") }
+        let (bridge, _, said) = self.bridge(server: server)
+        await bridge.handle(call(9, "notify", #"{"text":"Hourly: 3 PRs merged."}"#))
+        let answer = await said.answer(9)
+        #expect(text(answer) == "Sent to the person's devices.")
+        let fields = server.state.withLock { $0.calls.last }
+        #expect((fields?["mode"]) == .string("notify"))
+        #expect((fields?["text"]) == .string("Hourly: 3 PRs merged."))
+        await bridge.close()
     }
 
     @Test func testASessionLeftOutIsSaidPlainly() async {
