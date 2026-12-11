@@ -27,7 +27,8 @@ name: CI
 #
 # - A pull request runs `container`, the required check (Linux: the rules,
 #   the Linux client and blue Visor's Android APK built, the client's
-#   screens walked headless, the command-line server built with SwiftPM).
+#   screens walked headless, the server's tests on Linux, the
+#   command-line server built with SwiftPM).
 #   A pull request of documentation alone checks the rules and stops
 #   there. A newer push cancels its run. A fork's pull request runs it
 #   too, on GitHub's runners: no secret reaches it, and it writes no cache.
@@ -159,6 +160,12 @@ jobs:
       - name: The client's screens, headless
         if: steps.changes.outputs.code == 'true'
         run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
+      # The server's tests on Linux, as verify's `linux` runs them, so a
+      # pull request that breaks one (a field the sessions.json fixture
+      # lacks, say) is stopped here, not at a release.
+      - name: The server's tests
+        if: steps.changes.outputs.code == 'true'
+        run: bazel test --test_output=errors //tests/visor_server_tests:visor_server_linux_tests
       # SwiftPM's copy of the client link's Swift (libraries/visor_client_proto/
       # Sources) is what the protos make (tools/proto/generate, with Bazel's
       # protoc and plugins).
@@ -171,7 +178,7 @@ jobs:
         run: bazel shutdown || true
       # The command-line server with SwiftPM, and the client's host services
       # on their own (a file that uses Foundation without importing it fails
-      # here, as in Visor on Isomer). Its tests are verify's (linux).
+      # here, as in Visor on Isomer). Bazel's build ran its tests, above.
       # (the probe below: Node 22's global crypto)
       - uses: actions/setup-node@v4
         if: steps.changes.outputs.code == 'true'
