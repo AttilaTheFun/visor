@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/agent_ui.git",
       "state" : {
-        "revision" : "39c10530b3f21708040c29a0f8bb9ee8b294a727",
-        "version" : "0.56.0"
+        "revision" : "1ee4c6b0423a65686bc5210af7f4a62bc7525560",
+        "version" : "0.56.1"
       }
     },
     {
