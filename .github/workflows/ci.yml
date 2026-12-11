@@ -1339,3 +1339,270 @@ jobs:
         run: tools/ci/attach_release.sh --extra "$TAG" "$RUNNER_TEMP/e2e"
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # ---- Fail fast --------------------------------------------------------------
+
+  # When a job the run's result depends on fails, the run is cancelled at
+  # once: what is still running or queued is doomed, and holds runners
+  # others wait for (Logan, 11 Dec 2026). One small job a gating job, which
+  # needs that job alone, so it starts the moment it fails; only these jobs
+  # hold `actions: write`, and they run nothing of the repository's. Not for
+  # a job whose failure leaves the result standing: release-android (Android
+  # never holds Apple's back; release-android-result says so), the agent
+  # image, e2e-container-tool, and the last of a chain (alpha-propose,
+  # release-assets), which leave nothing running. A pull request's and
+  # main's runs are one job each.
+  cancel-after-test:
+    needs: test
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the Mac's tests failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-linux:
+    needs: linux
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (Linux's tests failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-blue-web:
+    needs: blue-web
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the web client failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-build-apple:
+    needs: build-apple
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the Apple builds for the proof failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-build-android:
+    needs: build-android
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the Android build for the proof failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-proof-ios:
+    needs: proof-ios
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the iPhone's proof failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-proof-mac:
+    needs: proof-mac
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the Mac's proof failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-proof-android:
+    needs: proof-android
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (Android's proof failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-verify:
+    needs: verify
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (verify failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-pins:
+    needs: pins
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the released pins failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-linux-programs:
+    needs: linux-programs
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the Linux programs failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-alpha-apple:
+    needs: alpha-apple
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the Alpha's Apple builds failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-alpha:
+    needs: alpha
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the Alpha's signing failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-alpha-launch:
+    needs: alpha-launch
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the Alpha's launch check failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-release-apple:
+    needs: release-apple
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the release's Apple builds failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-release:
+    needs: release
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the release's signing failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
+
+  cancel-after-release-launch:
+    needs: release-launch
+    if: failure()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: The run cancelled (the release's launch check failed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run cancel "$GITHUB_RUN_ID" || echo "::warning::the run wasn't cancelled: it may have ended already"
