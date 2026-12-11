@@ -19,7 +19,9 @@ let package = Package(
         .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.66.1"),
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
-            // 0.56.0: the transcript's column centred in the pane, with the
+            // 0.56.1: the composer's whole box focuses its field, a tap in
+            // the room around the message as on its words (agent_ui#110,
+            // visor#694); 0.56.0's transcript column centred in the pane, with the
             // composer's width and centre, on a Mac whose scrollers take room
             // (agent_ui#109); 0.55.0's AgentView catchUp, so history caught
             // up on goes to the thread's end in one jump (agent_ui#108), on
@@ -28,7 +30,7 @@ let package = Package(
             // visor#560), the composer's suggestions in a 320 pt window
             // (agent_ui#106) and the composer centred in its pane on a Mac
             // (agent_ui#107).
-            exact: "0.56.0"
+            exact: "0.56.1"
         ),
         // agent_protocol: its services' Swift (VisorDriver, the native
         // runner) and agent-wrapper (the Mac app's Helpers), by release.
