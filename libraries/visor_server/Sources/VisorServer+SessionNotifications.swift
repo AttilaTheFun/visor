@@ -4,6 +4,7 @@
 // but the widget's silent state (VisorServer+Push), and clients make no
 // notifications of their own for it.
 
+import Foundation
 import VisorProtocol
 
 extension VisorServer {
