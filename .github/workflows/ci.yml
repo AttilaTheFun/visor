@@ -30,8 +30,12 @@ name: CI
 #   screens walked headless, the server's tests on Linux, the
 #   command-line server built with SwiftPM).
 #   A pull request of documentation alone checks the rules and stops
-#   there. A newer push cancels its run. A fork's pull request runs it
-#   too, on GitHub's runners: no secret reaches it, and it writes no cache.
+#   there. A newer push cancels its run. A branch of this repository's
+#   pull request builds on Nimbus' runners (`container-nimbus`, `[self-hosted,
+#   visor-ci]`, Nimbus' Bazel cache read, which `populate-nimbus` writes at
+#   each push to main); a fork's on GitHub's (`container-github`): no secret
+#   reaches it, and it writes no cache. `container` is the one check either
+#   way.
 #   No Mac at a pull request (Logan, 13 Nov 2026: Apple runners for release
 #   verification alone, as they are the bottleneck): `container-apple`
 #   (the iPhone and Mac apps, the Mac's test bundles, libraries and
@@ -111,8 +115,12 @@ jobs:
 
   # Linux: Swift's image (6.4.0, by digest) on x86_64 Ubuntu, Bazel's tree
   # on the runner's second disk.
-  container:
-    if: github.event_name == 'pull_request'
+  container-github:
+    # A fork's pull request (GitHub gives it no secrets): on GitHub's runner,
+    # with GitHub's cache.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     container:
       image: swift:6.4.0-noble@sha256:31d14d727f4451f25e29bac9c42563a098c39ac66415e8bad970f48038e38aca
@@ -193,6 +201,110 @@ jobs:
           swift build --target VisorClientGRPCServer
           swift build --target VisorClientGRPCClient
 
+  # A pull request from a branch of this repository: the same build on
+  # Nimbus' runners (a single-use container of Swift's image, Android's
+  # x86_64 SDK tools under Rosetta). Nimbus' Bazel cache read, never written
+  # (populate-nimbus' alone); no secret, no token that writes.
+  container-nimbus:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, visor-ci]
+    timeout-minutes: 120
+    env:
+      # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
+      VISOR_GIT_AUTH: "1"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      # Whether it changes anything but documentation (docs/, .notes/,
+      # Markdown).
+      - id: changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          files="$(git diff --name-only "$BASE" HEAD)"
+          echo "$files"
+          if printf '%s\n' "$files" | awk '!/^([Dd]ocs\/|\.notes\/)|\.md$/ { code = 1 } END { exit !code }'; then code=true; else code=false; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+      # The rules of AGENTS.md that must hold (tools/check_rules.py), its
+      # commits without attribution lines among them.
+      - name: Rules
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/check_rules.py --commits "$BASE..HEAD"
+      # Nimbus' Bazel cache, read.
+      - uses: ./.github/actions/nimbus_bazel
+        if: steps.changes.outputs.code == 'true'
+      # The Linux client and blue Visor's Android APK
+      # (tools/ci/container_build.sh builds where it runs).
+      - name: The apps
+        if: steps.changes.outputs.code == 'true'
+        run: tools/ci/container_build.sh
+      # The client's screens, walked headless through Isomer's driver
+      # (FEATURE_MAP.md; the client in fixture mode, nothing drawn).
+      - name: The client's screens, headless
+        if: steps.changes.outputs.code == 'true'
+        run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
+      # The server's tests on Linux, as verify's `linux` runs them, so a
+      # pull request that breaks one (a field the sessions.json fixture
+      # lacks, say) is stopped here, not at a release.
+      - name: The server's tests
+        if: steps.changes.outputs.code == 'true'
+        run: bazel test --test_output=errors //tests/visor_server_tests:visor_server_linux_tests
+      # SwiftPM's copy of the client link's Swift (libraries/visor_client_proto/
+      # Sources) is what the protos make (tools/proto/generate, with Bazel's
+      # protoc and plugins).
+      - name: The protos' Swift
+        if: steps.changes.outputs.code == 'true'
+        run: bazel run //tools/proto:generate -- --check
+      # Bazel's server let go before SwiftPM builds beside it.
+      - name: Bazel stopped
+        if: steps.changes.outputs.code == 'true'
+        run: bazel shutdown || true
+      # The command-line server with SwiftPM, and the client's host services
+      # on their own (a file that uses Foundation without importing it fails
+      # here, as in Visor on Isomer). Bazel's build ran its tests, above.
+      # (the probe below: Node 22's global crypto)
+      - uses: actions/setup-node@v4
+        if: steps.changes.outputs.code == 'true'
+        with:
+          node-version: 22
+      - name: The command-line server on Linux
+        if: steps.changes.outputs.code == 'true'
+        run: |
+          swift build --product visor-server
+          tools/probes/command_line_server.sh
+          swift build --target VisorServices
+          swift build --target VisorClientGRPCServer
+          swift build --target VisorClientGRPCClient
+
+  # The required check: one check named container whichever runner built the
+  # pull request. It passes when exactly one of the two ran and passed, the
+  # other skipped; a failed, cancelled or missing build fails it. (Two jobs
+  # both named container would make two checks, the skipped one counted as
+  # passed, which branch protection could take before the build finished.)
+  container:
+    if: always() && github.event_name == 'pull_request'
+    needs: [container-github, container-nimbus]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The pull request's build passed
+        env:
+          ON_GITHUB: ${{ needs.container-github.result }}
+          ON_NIMBUS: ${{ needs.container-nimbus.result }}
+        run: |
+          echo "container-github: $ON_GITHUB, container-nimbus: $ON_NIMBUS"
+          case "$ON_GITHUB/$ON_NIMBUS" in
+            success/skipped | skipped/success) exit 0 ;;
+            *) exit 1 ;;
+          esac
+
   # The Apple targets, on an xcode-27 Mac with its own Xcode: by hand on a
   # branch (`run=container-apple`), never at a pull request (above).
   container-apple:
@@ -248,6 +360,37 @@ jobs:
           group: ubuntu
           gigabytes: 5
           repository-hit: ${{ steps.cache.outputs.repository-hit }}
+
+  # The same build into Nimbus' Bazel cache, which same-repository pull
+  # requests read: the only job that writes it (Nimbus' ci.populate names it,
+  # and checks this job's OIDC token: a push to main). One at a time, the
+  # newest waiting.
+  populate-nimbus:
+    if: github.event_name == 'push'
+    runs-on: [self-hosted, visor-ci]
+    timeout-minutes: 120
+    concurrency:
+      group: populate-nimbus
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
+      VISOR_GIT_AUTH: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - uses: ./.github/actions/nimbus_bazel
+        with:
+          cache-write: "true"
+      - name: The apps
+        run: tools/ci/container_build.sh
+      - name: The client's screens, headless
+        run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
+      - name: The server's tests
+        run: bazel test --test_output=errors //tests/visor_server_tests:visor_server_linux_tests
 
   # The Apple apps' share, nightly and by hand on main rather than at each
   # push: a Mac is the scarce runner (above).
