@@ -351,6 +351,23 @@ public final class VisorServer {
         off, checking the state of anything you had started before you carry on.
         """
 
+    /// What a session is told when a restart stopped what its agent had
+    /// running in the background (`labels`: its shells, monitors and
+    /// subagents), though no turn was cut short. Claude Code says only
+    /// "stopped" of them and starts no turn, so without this a session that
+    /// waited on one (a CI watch, a timer) would wait on for good.
+    static func backgroundNudge(_ labels: [String]) -> String {
+        let named = labels.prefix(10).map { "- \($0)" }.joined(separator: "\n")
+        let more = labels.count > 10 ? "\n- and \(labels.count - 10) more" : ""
+        return """
+            [Visor] The Visor server restarted, and your agent with it, so what you had running in the background \
+            stopped and will not report its end:
+            \(named)\(more)
+            Check where each one had got to, start again what still needs to run, and carry on with what you were \
+            waiting on it for.
+            """
+    }
+
     /// What an agent restarted from a client is told, when it was working.
     static let restartNudge = """
         [Visor] Your process was restarted from Visor while you were working, so that turn was cut \
