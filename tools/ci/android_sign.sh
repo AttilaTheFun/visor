@@ -68,14 +68,14 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if [ -n "$from_env" ]; then
-  [ -n "${ANDROID_SIGNING_KEYSTORE:-}" ] && [ -n "${ANDROID_SIGNING_PASSWORD:-}" ] \
-    || fail "--key-from-env: ANDROID_SIGNING_KEYSTORE and ANDROID_SIGNING_PASSWORD aren't both set"
+  # A password-less keystore (Visor's, as Nimbus keeps it: no empty secret) has no ANDROID_SIGNING_PASSWORD.
+  [ -n "${ANDROID_SIGNING_KEYSTORE:-}" ] || fail "--key-from-env: ANDROID_SIGNING_KEYSTORE isn't set"
   [ -d /dev/shm ] || fail "no /dev/shm here: the key is written to a tmpfs alone"
   secrets="$(mktemp -d -p /dev/shm android-sign-XXXXXX)"
   chmod 700 "$secrets"
   (umask 077
    printf '%s' "$ANDROID_SIGNING_KEYSTORE" | base64 -d > "$secrets/android-$app-keystore"
-   printf '%s' "$ANDROID_SIGNING_PASSWORD" > "$secrets/android-$app-password") \
+   printf '%s' "${ANDROID_SIGNING_PASSWORD:-}" > "$secrets/android-$app-password") \
     || fail "ANDROID_SIGNING_KEYSTORE isn't base64"
   unset ANDROID_SIGNING_KEYSTORE ANDROID_SIGNING_PASSWORD
 else
@@ -83,10 +83,13 @@ else
 fi
 [ -s "$secrets/android-$app-keystore" ] && [ -f "$secrets/android-$app-password" ] || fail "no key for $app"
 
-# apksigner reads the password from its file (`file:`, the whole first line), never the command line.
+# apksigner reads the password from its file (`file:`, the whole first line), never the command line; a
+# password-less keystore's is said as empty (`pass:`, nothing after it: an empty file has no first line).
+ks_pass="file:$secrets/android-$app-password"
+[ -s "$secrets/android-$app-password" ] || ks_pass="pass:"
 "$java" -jar "$apksigner" sign \
   --ks "$secrets/android-$app-keystore" --ks-type PKCS12 --ks-key-alias "$app" \
-  --ks-pass "file:$secrets/android-$app-password" \
+  --ks-pass "$ks_pass" \
   --v2-signing-enabled true --v3-signing-enabled true \
   --out "$work/signed.apk" "$input"
 rm -rf "$secrets"
