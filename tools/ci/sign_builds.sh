@@ -55,7 +55,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CI="$ROOT/tools/ci"
 fail() { echo "sign_builds: $*" >&2; exit 1; }
-usage="usage: tools/ci/sign_builds.sh --variant Alpha|Production --out <dir> [--ipa-kind development|production] [--dmg] [--android-pin <sha256>] <package>…"
+usage="usage: tools/ci/sign_builds.sh --variant Alpha|Production --out <dir> [--keys <folder>] [--ipa-kind development|production] [--dmg] [--android-pin <sha256>] <package>…"
 APP=Visor
 ANDROID_KEY=visor
 
@@ -84,7 +84,7 @@ release_asset_replaces() {
     esac
 }
 
-variant="" out="" ipa_kind="development" dmg="" android_pin=""
+variant="" out="" ipa_kind="development" dmg="" android_pin="" keys=""
 packages=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -93,6 +93,7 @@ while [ $# -gt 0 ]; do
         --ipa-kind) ipa_kind="${2:?}"; shift 2 ;;
         --dmg) dmg=1; shift ;;
         --android-pin) android_pin="${2:?}"; shift 2 ;;
+        --keys) keys="${2:?}"; shift 2 ;;
         -*) fail "unknown option $1; $usage" ;;
         *_unsigned.apk) shift ;;
         *) packages+=("$1"); shift ;;
@@ -115,6 +116,26 @@ for name in "${SECRETS[@]}"; do
     printf -v "secret_$name" '%s' "${!name:-}"
     unset "$name"
 done
+# Or from a folder of them, one file a secret by its name, as Nimbus' secret service writes them for a CI job on its
+# runner (`nimbus job secrets-fetch <name>…`, a tmpfs folder; docs/secrets.md in AttilaTheFun/nimbus): read into the
+# same variables, a .p12, the profiles' archive and the keystore base64 as GitHub's secrets held them. Visor's own
+# profiles are apple-profiles-6 (the shared archives are other apps'). A password-less .p12 has no password secret.
+if [ -n "$keys" ]; then
+    [ -d "$keys" ] || fail "--keys: no folder $keys"
+    # <secret's file> <variable> <1: base64 | 0: as it is>
+    for entry in apple-developer-id-p12:APPLE_DEVELOPER_ID_P12:1 apple-notary-key:APPLE_NOTARY_KEY:0 \
+                 apple-notary-key-id:APPLE_NOTARY_KEY_ID:0 apple-notary-issuer:APPLE_NOTARY_ISSUER:0 \
+                 apple-development-p12:APPLE_DEVELOPMENT_P12:1 apple-profiles-6:APPLE_PROFILES:1 \
+                 android-visor-keystore:ANDROID_SIGNING_KEYSTORE:1 android-visor-password:ANDROID_SIGNING_PASSWORD:0; do
+        IFS=: read -r file variable encoded <<< "$entry"
+        [ -f "$keys/$file" ] || continue
+        if [ "$encoded" = 1 ]; then
+            printf -v "secret_$variable" '%s' "$(base64 -w0 < "$keys/$file")"
+        else
+            printf -v "secret_$variable" '%s' "$(cat "$keys/$file")"
+        fi
+    done
+fi
 
 [ -n "$out" ] && [ ${#packages[@]} -gt 0 ] || fail "$usage"
 case "$variant" in Alpha | Production) ;; *) fail "--variant is Alpha or Production" ;; esac

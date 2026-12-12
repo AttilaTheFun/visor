@@ -304,7 +304,11 @@ release_asset_file() {
   [ -n "$variant" ] || variant=Alpha
   ext="${package##*.}"
   app="${app:-$name}"
-  asset="$(printf '%s' "$app" | tr ' /' '--')-$version-$platform.$ext"
+  # A variant that isn't Production in the name, so a draft holds both (build_tools' sign, 0.11.0, names its own
+  # alike): Visor-0.83.1-ios-alpha.ipa beside Visor-0.83.1-ios.ipa. The icon is the app's, shared.
+  local suffix=""
+  [ "$variant" = Production ] || suffix="-$(printf '%s' "$variant" | tr '[:upper:]' '[:lower:]')"
+  asset="$(printf '%s' "$app" | tr ' /' '--')-$version-$platform$suffix.$ext"
   mkdir -p "$dir"
   cp "$package" "$dir/$asset"
   icon=""
