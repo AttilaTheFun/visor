@@ -115,20 +115,24 @@ bazel_dep(name = "rules_xcodeproj", version = "4.1.0")
 bazel_dep(name = "protobuf", version = "34.0.bcr.1")
 bazel_dep(name = "rules_proto", version = "7.1.0")
 bazel_dep(name = "rules_swift_package_manager", version = "1.26.0")
-# Temporary, until rules_swift_package_manager takes --macos_minimum_os in
-# place of SwiftPM's fallback for a package that names no macOS
-# (cgrindel/rules_swift_package_manager#2783): every package whose
-# Package.swift names no macOS is built for macOS 15, as Visor's own code
-# is, not SwiftPM's 10.13 fallback (the transition overrides the flag). Built with Xcode's Swift, a
-# package at 10.13 and code at 15 held differently sized copies of one
-# hidden specialization (Task.sleep(for:) on ContinuousClock), and ld, which
-# picks among weak copies atom by atom by alignment, paired one copy's code
-# with another's async context size: agent-wrapper aborted at start ("freed
-# pointer was not the last allocation"). swift.org's Swift isn't affected.
+# Temporary, until cgrindel/rules_swift_package_manager#2783 settles it:
+# every package is built for at least the build's minimum OS (macOS 15, as
+# Visor's own code is), what its Package.swift declares only when higher.
+# Unpatched, a package that names no macOS is built for SwiftPM's 10.13,
+# and one that names an older one (Isomer's 13) for that: built with
+# Xcode's Swift, a package at 10.13 and code at 15 held differently sized
+# copies of one hidden specialization (Task.sleep(for:) on ContinuousClock),
+# and ld, which picks among weak copies atom by atom by alignment, paired
+# one copy's code with another's async context size: agent-wrapper aborted
+# at start ("freed pointer was not the last allocation"). A floor, not a
+# higher fallback alone (#691): a package that declares an older macOS
+# (Isomer, under --config=drive) imports one that declares none
+# (SwiftProtobuf), and rules_swift_package_manager refuses an import of a
+# higher minimum. swift.org's Swift isn't affected.
 single_version_override(
     module_name = "rules_swift_package_manager",
     patch_strip = 1,
-    patches = ["//third_party/patches:rules_swift_package_manager_macos_15.patch"],
+    patches = ["//third_party/patches:rules_swift_package_manager_minimum_os_floor.patch"],
     version = "1.26.0",
 )
 
