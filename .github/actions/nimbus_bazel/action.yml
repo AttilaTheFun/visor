@@ -1,0 +1,43 @@
+# Bazel's settings for a job on a Nimbus runner (`[self-hosted, visor-ci]`:
+# a single-use Linux container of Nimbus' ci-github controller), as the
+# checkout's .bazelrc.user (which .bazelrc try-imports), so every Bazel the
+# job runs reads them, its scripts' alike:
+# - Nimbus' bazelrc (`nimbus job bazel-config --no-apple-on-linux`, the
+#   runner's own /opt/nimbus/bin/nimbus): its downloader config, which sends
+#   MODULE.bazel's placeholders to Nimbus' files, and a small runner's
+#   flags. Linux's targets alone, as on GitHub's runners: Apple's are built
+#   on Linux only where a job asks for them.
+# - no bazel-* convenience links in the checkout, and the downloads retried,
+#   as tools/ci/ci_bazel.sh has them on GitHub's runners;
+# - github.com's git fetches with the job's read-only token, where the job
+#   asks (VISOR_GIT_AUTH; tools/ci/git_auth.sh).
+# Nimbus' Bazel cache is read through the runner's ~/.bazelrc, which Nimbus
+# writes; with cache-write (populate-nimbus' alone) it is written too, once
+# Nimbus has checked the job's OIDC token (a push to main, the job
+# `ci.populate` names): the job needs `id-token: write`. Nothing of
+# BuildBuddy's or GitHub's cache.
+name: Nimbus' Bazel settings
+description: Writes Bazel's settings for a job on a Nimbus runner
+inputs:
+  cache-write:
+    description: "true: this job writes Nimbus' Bazel cache (populate-nimbus', at a push to main)"
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - name: Nimbus' Bazel cache, written by this job
+      if: inputs.cache-write == 'true'
+      shell: bash
+      run: /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
+    - name: Git's github.com fetches
+      shell: bash
+      run: tools/ci/git_auth.sh
+    - name: Bazel's settings
+      shell: bash
+      run: |
+        rc="$(/opt/nimbus/bin/nimbus job bazel-config --no-apple-on-linux)"
+        printf '%s\n' "# .github/actions/nimbus_bazel's: CI's Bazel settings on a Nimbus runner" \
+          "import $(cd "$(dirname "$rc")" && pwd)/$(basename "$rc")" \
+          "common --experimental_convenience_symlinks=ignore" \
+          "common --experimental_repository_downloader_retries=5" > .bazelrc.user
+        sed 's/^/  /' .bazelrc.user "$rc"
