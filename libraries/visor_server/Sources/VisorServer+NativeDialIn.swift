@@ -293,6 +293,8 @@ extension VisorServer {
         if !agent.isEmpty, pid > 0, let hosting = ServerPlatform.current.agentHosts, hosting.wrapperEnded(pid) == nil {
             nativeWrappers.place(agent, session: record.info.id, pid: pid)
             nativeWrappers.started(agent, pid: pid, watching: watchWrapper(agent, pid: pid))
+            // Its agent works on, and what it runs in the background with it.
+            record.lostBackground = []
             record.info.agentState = .starting
             Self.log("native: \(agent) of \(record.info.title) (\(record.info.id)) still runs (pid \(pid)): waiting for it to dial back")
             Task { [weak self] in
@@ -303,9 +305,9 @@ extension VisorServer {
             return
         }
         if record.info.agentState == .starting { record.info.agentState = .running }
-        guard record.interrupted else { return }
-        record.interrupted = false
-        record.enqueue(Self.resumeNudge, images: [], first: true, origin: .system)
+        guard let nudge = record.owedNudge else { return }
+        record.nudged()
+        record.enqueue(nudge, images: [], first: true, origin: .system)
         resumeNative(record, why: "carrying on, after the server's start, the agent of")
     }
 }

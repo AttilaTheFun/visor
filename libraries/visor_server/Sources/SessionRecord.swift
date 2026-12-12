@@ -207,6 +207,32 @@ public final class SessionRecord {
     /// message is sent, cleared when the agent goes idle, and persisted:
     /// after a kill it is the only sign that a reply is owed.
     var interrupted = false
+    /// What its agent had running in the background when the server last
+    /// stopped (shells, monitors, subagents: their labels), which went with
+    /// that agent: the session is told so when its agent starts again, as
+    /// one cut off mid-turn is (owedNudge). Never kept: read from the
+    /// stored session's list once, at load.
+    var lostBackground: [String] = []
+    /// What the session is owed when its agent starts again after a
+    /// restart: the turn it was cut off in, or the background it lost; nil
+    /// when neither.
+    var owedNudge: String? {
+        if interrupted { return VisorServer.resumeNudge }
+        if !lostBackground.isEmpty { return VisorServer.backgroundNudge(lostBackground) }
+        return nil
+    }
+    /// The nudge given: nothing owed any more.
+    func nudged() {
+        interrupted = false
+        lostBackground = []
+    }
+
+    /// Of a background list, what the agent ran and waits on, by label:
+    /// its shells, monitors and subagents while running. Its task list and
+    /// a turn's own lines are not processes.
+    static func backgroundProcesses(_ items: [StatusItem]) -> [String] {
+        items.filter { $0.running && [.shell, .monitor, .subagent].contains($0.kind) }.map(\.label)
+    }
 
     /// The agent's own session file, followed as it grows: the transcript
     /// of record for a Claude session. Rows announced by the process are

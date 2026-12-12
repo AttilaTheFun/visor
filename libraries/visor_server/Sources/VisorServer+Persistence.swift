@@ -44,6 +44,9 @@ extension VisorServer {
             // (an agent says its list when one changes, not when it
             // starts with none, so a kept list would stay up for good),
             // and so did its subagents.
+            // Of that, what the session's agent waited on (not its task
+            // list): it is told it stopped (SessionRecord.lostBackground).
+            let lost = info.archived ? [] : SessionRecord.backgroundProcesses(info.background)
             info.background = []
             for index in info.subagents.indices { info.subagents[index].running = false }
             // An agent an earlier build ran on the old host path: it still
@@ -53,8 +56,9 @@ extension VisorServer {
             // Running when we went away, so running again now. Not a
             // driven session's: its agent runs on its runner, and went on
             // working while this server was away.
-            let resumes = item.interrupted == true && !asked.contains("none") && (asked.contains(info.id) || asked.contains("all"))
-            if !onHostPath, item.driven != true, resumes {
+            let carried = !asked.contains("none") && (asked.contains(info.id) || asked.contains("all"))
+            let resumes = item.interrupted == true && carried
+            if !onHostPath, item.driven != true, resumes || (carried && !lost.isEmpty) {
                 pendingResumes.append(info.id)
             }
             var entries = item.entries
@@ -82,6 +86,7 @@ extension VisorServer {
             record.move = driven ? item.move : nil
             record.refreshResume()
             record.interrupted = item.interrupted ?? false
+            record.lostBackground = lost
             record.reportedUsage = item.reportedUsage
             record.head = item.head
             record.leaf = item.leaf

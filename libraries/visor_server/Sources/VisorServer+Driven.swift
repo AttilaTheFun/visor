@@ -92,6 +92,8 @@ extension VisorServer {
                 continue
             }
             moves.append(move)
+            // A runner's agent went on working, its background with it.
+            record.lostBackground = []
             if !record.info.archived, record.info.agentState != .stopped { expected.insert(move.agent) }
         }
         jobs?.adopt(moves, expected: expected)
