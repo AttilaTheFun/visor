@@ -30,15 +30,19 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:?the folder for the programs}"
-SDK_VERSION="6.4.0"
-SDK="swift-${SDK_VERSION}-RELEASE_static-linux-0.1.0"
-SDK_URL="https://download.swift.org/swift-${SDK_VERSION}-release/static-sdk/swift-${SDK_VERSION}-RELEASE/${SDK}.artifactbundle.tar.gz"
-SDK_SHA256="47d2fd89eebfdf9eb4d536b6710414297f755c17926cdebc4742c08982b40a9e"
 me="$(basename "$0")"
 
 [ "$(uname -s)" = Linux ] || { echo "$me: builds on Linux (a container of Visor's agent image)" >&2; exit 1; }
-swift --version 2>&1 | grep -q "Swift version ${SDK_VERSION%.0}" \
-    || { echo "$me: needs Swift ${SDK_VERSION}, which the SDK is for: $(swift --version 2>&1 | head -1)" >&2; exit 1; }
+# The Static Linux SDK of the Swift here, pinned: 6.4.0 (Visor's agent image) or 6.4.2 (Nimbus' `ci` image, the
+# release job's; its SHA-256 from swift.org's file, 12 Dec 2026). An SDK serves only the Swift it is for.
+here="$(swift --version 2>&1 | sed -n 's/.*Swift version \([0-9][0-9.]*\).*/\1/p' | head -1)"
+case "$here" in
+    6.4 | 6.4.0) SDK_VERSION="6.4.0" SDK_SHA256="47d2fd89eebfdf9eb4d536b6710414297f755c17926cdebc4742c08982b40a9e" ;;
+    6.4.2) SDK_VERSION="6.4.2" SDK_SHA256="3786b179936d9cc9e266dd506bd1654176358d7b25288e243359f4d17cc4dc5a" ;;
+    *) echo "$me: no Static Linux SDK pinned for Swift ${here:-?} (6.4.0 or 6.4.2): $(swift --version 2>&1 | head -1)" >&2; exit 1 ;;
+esac
+SDK="swift-${SDK_VERSION}-RELEASE_static-linux-0.1.0"
+SDK_URL="https://download.swift.org/swift-${SDK_VERSION}-release/static-sdk/swift-${SDK_VERSION}-RELEASE/${SDK}.artifactbundle.tar.gz"
 swift sdk list 2>/dev/null | grep -qx "$SDK" || swift sdk install "$SDK_URL" --checksum "$SDK_SHA256"
 
 cd "$ROOT"
