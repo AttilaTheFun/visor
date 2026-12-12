@@ -25,10 +25,14 @@ inputs:
 runs:
   using: composite
   steps:
+    # Writing is the cache's gain, not the build's: a write Nimbus refuses (a server without the job's event in
+    # ci.cacheWrite, a token it doesn't take) is said, and the job builds on, reading the cache.
     - name: Nimbus' Bazel cache, written by this job
       if: inputs.cache-write == 'true'
       shell: bash
-      run: /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600
+      run: |
+        /opt/nimbus/bin/nimbus job cache-write --wait-for-job 600 \
+          || echo "::warning title=Nimbus cache::this job's cache write was refused (above): it reads the cache and writes nothing"
     - name: Git's github.com fetches
       shell: bash
       run: tools/ci/git_auth.sh
