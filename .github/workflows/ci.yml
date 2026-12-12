@@ -25,29 +25,10 @@ name: CI
 # main's builds and the alpha and release jobs (tools/ci/ci_bazel.sh).
 # docs/DEVELOPMENT.md, "CI", has the whole.
 #
-# - A pull request runs `container`, the required check (Linux: the rules,
-#   the Linux client and blue Visor's Android APK built, the client's
-#   screens walked headless, the server's tests on Linux, the
-#   command-line server built with SwiftPM).
-#   A pull request of documentation alone checks the rules and stops
-#   there. A newer push cancels its run. A branch of this repository's
-#   pull request builds on Nimbus' runners (`container-nimbus`, `[self-hosted,
-#   visor-ci]`, Nimbus' Bazel cache read, which `populate-nimbus` writes at
-#   each push to main); a fork's on GitHub's (`container-github`): no secret
-#   reaches it, and it writes no cache. `container` is the one check either
-#   way.
-#   No Mac at a pull request (Logan, 13 Nov 2026: Apple runners for release
-#   verification alone, as they are the bottleneck): `container-apple`
-#   (the iPhone and Mac apps, the Mac's test bundles, libraries and
-#   servers, built) runs by hand on a branch that touches Apple code
-#   (`run=container-apple`), and verify builds and tests them all.
-# - Each commit on main runs `populate`: the merged tree built as the
-#   pull request's Linux jobs build it, and its screens walked headless
-#   (nothing published), into GitHub's cache and BuildBuddy's.
-#   `populate-apple`, the same for the Apple apps, runs nightly (06:00Z,
-#   on main) and by hand (`run=populate`), not at each push: GitHub gives
-#   a public repository's account 5 macOS runners in all, and a populate
-#   on every merge held one while a prerelease waited (25 Nov 2026).
+# - Pull requests and main's commits: pr.yml's `pr` (the required check; every platform, the Apple apps in juicebox
+#   not failing it yet) and main.yml's `main` (the same, writing main's partition of Nimbus' Bazel cache), each one
+#   job on Nimbus' `ci` runner; a fork's pull request runs `pr` on GitHub's runner. `container-apple` (the Apple
+#   apps built on GitHub's Mac) still runs by hand on a branch (`run=container-apple`).
 # - By hand (workflow_dispatch on main, `run`): `verify` (the tests and
 #   the proof, its last job `verify` keeping the `proof` artifact),
 #   `prerelease` (Alphas built, signed in alpha with the environment
@@ -65,19 +46,15 @@ name: CI
 # Sign steps of alpha and release alone; no other job names the
 # environment. The screenshot proof never runs on a push or a pull request:
 # only in a run by hand (verify, release).
+# Pull requests and main's commits are pr.yml's and main.yml's (one job each, on Nimbus' `ci` runner: Logan,
+# 2026-12-12). This file keeps the runs by hand and a published release's, until release.yml takes them.
 on:
-  pull_request:
-  push:
-    branches: [main]
-  # populate-apple, nightly on main.
-  schedule:
-    - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
       run:
-        description: "verify: the tests and the proof. prerelease: Alphas and a draft pre-release. release: verify, then Alphas and a draft release. agent-image: Visor's toolchain image, built and pushed. populate: the Apple apps built into the caches (populate-apple), as the nightly run does. container-apple: the Apple apps built on this branch, as a pull request's check once did. e2e-container-tool: the e2e container tool built from this branch and attached to the published release `tag`."
+        description: "verify: the tests and the proof. prerelease: Alphas and a draft pre-release. release: verify, then Alphas and a draft release. agent-image: Visor's toolchain image, built and pushed. container-apple: the Apple apps built on this branch on GitHub's Mac. e2e-container-tool: the e2e container tool built from this branch and attached to the published release `tag`."
         type: choice
-        options: [verify, prerelease, release, agent-image, populate, container-apple, e2e-container-tool]
+        options: [verify, prerelease, release, agent-image, container-apple, e2e-container-tool]
         default: verify
       tag:
         description: "e2e-container-tool: the published release (v0.79.1, say) its build is attached to."
@@ -87,14 +64,9 @@ on:
   release:
     types: [published]
 concurrency:
-  # A pull request's newer push cancels its older run. Every other run (main's
-  # populate, the nightly one, a run by hand, a release) is a group of its own and never
-  # cancelled, so a publish is never cut off halfway.
-  group: >-
-    ${{ github.event_name == 'pull_request'
-        && format('ci-pr-{0}', github.head_ref)
-        || format('ci-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Each run (by hand, a release's) a group of its own, never cancelled, so a publish is never cut off halfway.
+  group: ci-${{ github.run_id }}
+  cancel-in-progress: false
 permissions:
   contents: read
   actions: read
@@ -113,200 +85,6 @@ env:
 jobs:
   # ---- Pull requests -------------------------------------------------------
 
-  # Linux: Swift's image (6.4.0, by digest) on x86_64 Ubuntu, Bazel's tree
-  # on the runner's second disk.
-  container-github:
-    # A fork's pull request (GitHub gives it no secrets): on GitHub's runner,
-    # with GitHub's cache.
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.0-noble@sha256:31d14d727f4451f25e29bac9c42563a098c39ac66415e8bad970f48038e38aca
-      volumes: ["/mnt:/mnt"]
-    timeout-minutes: 120
-    env:
-      # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
-      VISOR_GIT_AUTH: "1"
-      VISOR_BAZEL_ROOT: /mnt/bazel
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      # Whether it changes anything but documentation (docs/, .notes/,
-      # Markdown).
-      - id: changes
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          files="$(git diff --name-only "$BASE" HEAD)"
-          echo "$files"
-          if printf '%s\n' "$files" | awk '!/^([Dd]ocs\/|\.notes\/)|\.md$/ { code = 1 } END { exit !code }'; then code=true; else code=false; fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-      # The rules of AGENTS.md that must hold (tools/check_rules.py), its
-      # commits without attribution lines among them.
-      - name: Rules
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: python3 tools/check_rules.py --commits "$BASE..HEAD"
-      # GitHub's cache alone, read: no BuildBuddy key reaches a pull request.
-      - uses: ./.github/actions/bazel_cache
-        if: steps.changes.outputs.code == 'true'
-        with:
-          group: ubuntu
-      # The Linux client and blue Visor's Android APK
-      # (tools/ci/container_build.sh builds where it runs).
-      - name: The apps
-        if: steps.changes.outputs.code == 'true'
-        run: tools/ci/container_build.sh
-      # The client's screens, walked headless through Isomer's driver
-      # (FEATURE_MAP.md; the client in fixture mode, nothing drawn).
-      - name: The client's screens, headless
-        if: steps.changes.outputs.code == 'true'
-        run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
-      # The server's tests on Linux, as verify's `linux` runs them, so a
-      # pull request that breaks one (a field the sessions.json fixture
-      # lacks, say) is stopped here, not at a release.
-      - name: The server's tests
-        if: steps.changes.outputs.code == 'true'
-        run: bazel test --test_output=errors //tests/visor_server_tests:visor_server_linux_tests
-      # SwiftPM's copy of the client link's Swift (libraries/visor_client_proto/
-      # Sources) is what the protos make (tools/proto/generate, with Bazel's
-      # protoc and plugins).
-      - name: The protos' Swift
-        if: steps.changes.outputs.code == 'true'
-        run: bazel run //tools/proto:generate -- --check
-      # Bazel's server let go before SwiftPM builds beside it.
-      - name: Bazel stopped
-        if: steps.changes.outputs.code == 'true'
-        run: bazel shutdown || true
-      # The command-line server with SwiftPM, and the client's host services
-      # on their own (a file that uses Foundation without importing it fails
-      # here, as in Visor on Isomer). Bazel's build ran its tests, above.
-      # (the probe below: Node 22's global crypto)
-      - uses: actions/setup-node@v4
-        if: steps.changes.outputs.code == 'true'
-        with:
-          node-version: 22
-      - name: The command-line server on Linux
-        if: steps.changes.outputs.code == 'true'
-        run: |
-          swift build --product visor-server
-          tools/probes/command_line_server.sh
-          swift build --target VisorServices
-          swift build --target VisorClientGRPCServer
-          swift build --target VisorClientGRPCClient
-
-  # A pull request from a branch of this repository: the same build on
-  # Nimbus' runners (a single-use container of Swift's image, Android's
-  # x86_64 SDK tools under Rosetta). Nimbus' Bazel cache read, never written
-  # (populate-nimbus' alone); no secret, no token that writes.
-  container-nimbus:
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, visor-ci]
-    timeout-minutes: 120
-    env:
-      # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
-      VISOR_GIT_AUTH: "1"
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      # Whether it changes anything but documentation (docs/, .notes/,
-      # Markdown).
-      - id: changes
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          files="$(git diff --name-only "$BASE" HEAD)"
-          echo "$files"
-          if printf '%s\n' "$files" | awk '!/^([Dd]ocs\/|\.notes\/)|\.md$/ { code = 1 } END { exit !code }'; then code=true; else code=false; fi
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-      # The rules of AGENTS.md that must hold (tools/check_rules.py), its
-      # commits without attribution lines among them.
-      - name: Rules
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: python3 tools/check_rules.py --commits "$BASE..HEAD"
-      # Nimbus' Bazel cache, read.
-      - uses: ./.github/actions/nimbus_bazel
-        if: steps.changes.outputs.code == 'true'
-      # The Linux client and blue Visor's Android APK
-      # (tools/ci/container_build.sh builds where it runs).
-      - name: The apps
-        if: steps.changes.outputs.code == 'true'
-        run: tools/ci/container_build.sh
-      # The client's screens, walked headless through Isomer's driver
-      # (FEATURE_MAP.md; the client in fixture mode, nothing drawn).
-      - name: The client's screens, headless
-        if: steps.changes.outputs.code == 'true'
-        run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
-      # The server's tests on Linux, as verify's `linux` runs them, so a
-      # pull request that breaks one (a field the sessions.json fixture
-      # lacks, say) is stopped here, not at a release.
-      - name: The server's tests
-        if: steps.changes.outputs.code == 'true'
-        run: bazel test --test_output=errors //tests/visor_server_tests:visor_server_linux_tests
-      # SwiftPM's copy of the client link's Swift (libraries/visor_client_proto/
-      # Sources) is what the protos make (tools/proto/generate, with Bazel's
-      # protoc and plugins).
-      - name: The protos' Swift
-        if: steps.changes.outputs.code == 'true'
-        run: bazel run //tools/proto:generate -- --check
-      # Bazel's server let go before SwiftPM builds beside it.
-      - name: Bazel stopped
-        if: steps.changes.outputs.code == 'true'
-        run: bazel shutdown || true
-      # The command-line server with SwiftPM, and the client's host services
-      # on their own (a file that uses Foundation without importing it fails
-      # here, as in Visor on Isomer). Bazel's build ran its tests, above.
-      # (the probe below: Node 22's global crypto)
-      - uses: actions/setup-node@v4
-        if: steps.changes.outputs.code == 'true'
-        with:
-          node-version: 22
-      - name: The command-line server on Linux
-        if: steps.changes.outputs.code == 'true'
-        run: |
-          swift build --product visor-server
-          tools/probes/command_line_server.sh
-          swift build --target VisorServices
-          swift build --target VisorClientGRPCServer
-          swift build --target VisorClientGRPCClient
-
-  # The required check: one check named container whichever runner built the
-  # pull request. It passes when exactly one of the two ran and passed, the
-  # other skipped; a failed, cancelled or missing build fails it. (Two jobs
-  # both named container would make two checks, the skipped one counted as
-  # passed, which branch protection could take before the build finished.)
-  container:
-    if: always() && github.event_name == 'pull_request'
-    needs: [container-github, container-nimbus]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: The pull request's build passed
-        env:
-          ON_GITHUB: ${{ needs.container-github.result }}
-          ON_NIMBUS: ${{ needs.container-nimbus.result }}
-        run: |
-          echo "container-github: $ON_GITHUB, container-nimbus: $ON_NIMBUS"
-          case "$ON_GITHUB/$ON_NIMBUS" in
-            success/skipped | skipped/success) exit 0 ;;
-            *) exit 1 ;;
-          esac
-
-  # The Apple targets, on an xcode-27 Mac with its own Xcode: by hand on a
-  # branch (`run=container-apple`), never at a pull request (above).
   container-apple:
     if: github.event_name == 'workflow_dispatch' && inputs.run == 'container-apple'
     runs-on: xcode-27
@@ -326,124 +104,6 @@ jobs:
 
   # ---- main ----------------------------------------------------------------
 
-  # What a pull request's jobs build, for main's merged tree, into GitHub's
-  # cache (its one writer) and BuildBuddy's, so the next pull request's
-  # build is mostly cache hits; and the client's screens walked headless, as
-  # container does. Nothing published.
-  populate:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    container:
-      image: swift:6.4.0-noble@sha256:31d14d727f4451f25e29bac9c42563a098c39ac66415e8bad970f48038e38aca
-      volumes: ["/mnt:/mnt"]
-    timeout-minutes: 120
-    env:
-      # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
-      VISOR_GIT_AUTH: "1"
-      VISOR_BAZEL_ROOT: /mnt/bazel
-    steps:
-      - uses: actions/checkout@v5
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - id: cache
-        uses: ./.github/actions/bazel_cache
-        with:
-          group: ubuntu
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
-      - name: The apps
-        run: tools/ci/container_build.sh
-      - name: The client's screens, headless
-        run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
-      - uses: ./.github/actions/bazel_cache_save
-        if: ${{ !cancelled() }}
-        with:
-          group: ubuntu
-          gigabytes: 5
-          repository-hit: ${{ steps.cache.outputs.repository-hit }}
-
-  # The same build into Nimbus' Bazel cache, which same-repository pull
-  # requests read: the only job that writes it (Nimbus' ci.populate names it,
-  # and checks this job's OIDC token: a push to main). One at a time, the
-  # newest waiting.
-  populate-nimbus:
-    if: github.event_name == 'push'
-    runs-on: [self-hosted, visor-ci]
-    timeout-minutes: 120
-    concurrency:
-      group: populate-nimbus
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
-      VISOR_GIT_AUTH: "1"
-    steps:
-      - uses: actions/checkout@v5
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/nimbus_bazel
-        with:
-          cache-write: "true"
-      - name: The apps
-        run: tools/ci/container_build.sh
-      - name: The client's screens, headless
-        run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
-      - name: The server's tests
-        run: bazel test --test_output=errors //tests/visor_server_tests:visor_server_linux_tests
-
-  # The Apple apps' share, nightly and by hand on main rather than at each
-  # push: a Mac is the scarce runner (above).
-  populate-apple:
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run == 'populate'))
-    runs-on: xcode-27
-    permissions:
-      contents: read
-      # The nightly failure's issue (its last step).
-      issues: write
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v5
-      - id: cache
-        uses: ./.github/actions/bazel_cache
-        with:
-          group: apple
-          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
-      - name: The Apple apps
-        run: tools/ci/container_build.sh
-      - uses: ./.github/actions/bazel_cache_save
-        if: ${{ !cancelled() }}
-        with:
-          group: apple
-          gigabytes: 3
-          repository-hit: ${{ steps.cache.outputs.repository-hit }}
-      # A broken main, seen at night (no pull request builds the Apple
-      # apps): an issue opened, or the open one commented on, with the
-      # run's link. This job's token alone may write issues.
-      - name: A broken main, flagged
-        if: failure() && github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          title="Nightly Apple build failed on main"
-          body="populate-apple failed on main at $GITHUB_SHA: $RUN"
-          number="$(gh issue list --state open --search "$title in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)"
-          if [ -n "$number" ]; then
-            gh issue comment "$number" --body "$body"
-          else
-            gh issue create --title "$title" --body "$body"
-          fi
-
-  # ---- By hand: verify -----------------------------------------------------
-
-  # The tests that need a Mac (the server's Apple side, the client, its
-  # views, SSH): their .xctest bundles built (tools/ci/build_mac_tests.sh)
-  # and run (tools/ci/mac_tests_run.sh: `xcrun xctest`, Xcode 27.2) on an
-  # xcode-27 Mac.
   test:
     if: github.event_name == 'workflow_dispatch' && (inputs.run == 'verify' || inputs.run == 'release')
     runs-on: xcode-27
