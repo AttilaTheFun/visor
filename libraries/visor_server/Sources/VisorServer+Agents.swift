@@ -100,7 +100,9 @@ extension VisorServer {
         pendingResumes = []
         for id in ids {
             guard let record = session(id), !record.info.archived, record.info.agent.startable else { continue }
-            deliver(Self.resumeNudge, to: record, origin: .system)
+            let nudge = record.owedNudge ?? Self.resumeNudge
+            record.nudged()
+            deliver(nudge, to: record, origin: .system)
         }
         // What was waiting when the app went away goes now; behind a nudge
         // it waits for that turn to end, as any queued message does.

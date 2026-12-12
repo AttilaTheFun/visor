@@ -396,9 +396,9 @@ extension VisorServer {
                 containerRunner.waiting.insert(id)
                 continue
             }
-            if record.interrupted {
-                record.interrupted = false
-                record.enqueue(Self.resumeNudge, images: [], first: true, origin: .system)
+            if let nudge = record.owedNudge {
+                record.nudged()
+                record.enqueue(nudge, images: [], first: true, origin: .system)
             }
             resumeInContainer(record, why: "carrying on, after the server's start, the agent in \(placed.named) of")
         }
