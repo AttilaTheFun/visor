@@ -190,7 +190,10 @@ version="" visor_zips=() other_zips=()
 for package in ${ipas[@]+"${ipas[@]}"} ${zips[@]+"${zips[@]}"}; do
     description="$(release_asset_describe "$package")" || fail "$(basename "$package") was not read"
     built="$(sed -n 5p <<< "$description")"
-    [ "$built" = "$variant" ] || fail "$(basename "$package") is a build of variant \"$built\", not $variant"
+    # An Alpha may be signed as Production too: the same build, its BuildVariant set at signing (apple_sign.sh
+    # --variant), so a draft holds both and publishing it builds nothing (Manager, 12 Dec 2026).
+    [ "$built" = "$variant" ] || { [ "$built" = Alpha ] && [ "$variant" = Production ]; } \
+        || fail "$(basename "$package") is a build of variant \"$built\", not $variant"
     stamped="$(sed -n 3p <<< "$description")"
     [ -n "$version" ] || version="$stamped"
     [ "$stamped" = "$version" ] || fail "$(basename "$package") is version \"$stamped\", not $version: stamp every Info.plist alike"
@@ -212,7 +215,7 @@ if [ ${#ipas[@]} -gt 0 ]; then
         fail "the iPhone app can't be signed: $name isn't set in the job's environment"
     fi
     with_secrets APPLE_DEVELOPMENT_P12 APPLE_DEVELOPMENT_PASSWORD "${PROFILES[@]}" -- \
-        "$CI/apple_sign.sh" --key-from-env --ipa-kind "$ipa_kind" --out "$work/signed-ios" "${ipas[@]}"
+        "$CI/apple_sign.sh" --key-from-env --variant "$variant" --ipa-kind "$ipa_kind" --out "$work/signed-ios" "${ipas[@]}"
     for package in "${ipas[@]}"; do
         release_asset_file "$work/signed-ios/$(basename "$package")" "$out" "$APP"
     done
@@ -226,12 +229,12 @@ if [ ${#zips[@]} -gt 0 ]; then
     if [ ${#visor_zips[@]} -gt 0 ]; then
         with_secrets APPLE_DEVELOPER_ID_P12 APPLE_DEVELOPER_ID_PASSWORD APPLE_NOTARY_KEY \
             APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER "${PROFILES[@]}" -- \
-            "$CI/apple_sign.sh" --key-from-env ${dmg:+--dmg} --out "$work/signed-mac" "${visor_zips[@]}"
+            "$CI/apple_sign.sh" --key-from-env --variant "$variant" ${dmg:+--dmg} --out "$work/signed-mac" "${visor_zips[@]}"
     fi
     if [ ${#other_zips[@]} -gt 0 ]; then
         with_secrets APPLE_DEVELOPER_ID_P12 APPLE_DEVELOPER_ID_PASSWORD APPLE_NOTARY_KEY \
             APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER "${PROFILES[@]}" -- \
-            "$CI/apple_sign.sh" --key-from-env --out "$work/signed-mac" "${other_zips[@]}"
+            "$CI/apple_sign.sh" --key-from-env --variant "$variant" --out "$work/signed-mac" "${other_zips[@]}"
     fi
     for package in ${visor_zips[@]+"${visor_zips[@]}"}; do
         signed="$work/signed-mac/$(basename "$package")"
