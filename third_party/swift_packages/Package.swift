@@ -113,6 +113,6 @@ let package = Package(
         // each app's profile, build_tools#22). It brings swift-subprocess.
         // 0.11.0: its `mac-vm`, which a Nimbus runner's job leases a macOS
         // VM for a step with (build_tools#23, #24; //tools/ci:mac_vm).
-        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.11.1"),
+        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.11.2"),
     ]
 )

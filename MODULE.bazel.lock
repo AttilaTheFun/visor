@@ -1142,7 +1142,7 @@
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved 44f7b73f8e2b5347793813627538fd9fb46d30e33209b6937fd57888f2345aaf"
+          "FILE:@@//third_party/swift_packages/Package.resolved 5c3ccc54b8f5a5ec873552de2db20b3d93d3f6615aecbc987ca8a79ed141846b"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
@@ -1538,9 +1538,9 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_build_tools",
-              "commit": "cbe00d1be6ef1970571518a1acde8473d746c3f2",
+              "commit": "ced462114449d3306a250887725fb2eefa930f73",
               "remote": "https://github.com/AttilaTheFun/build_tools.git",
-              "version": "0.11.1",
+              "version": "0.11.2",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
