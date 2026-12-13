@@ -79,6 +79,35 @@ public struct VolumeState: Equatable, Sendable {
         return role == .visor ? made + [try DiskCommand.spotlightOff(role)] : made
     }
 
+    /// The commands that make the Visor volume, as the person running Visor
+    /// Disk Utility (no administrator's prompt: diskutil adds a volume to
+    /// the boot container as its user, and mounts it as theirs, macOS 27):
+    /// `diskutil apfs addVolume`, case-sensitive, its reserve and its quota
+    /// both `size` (VisorVolumeSize: fixed, set once), then Spotlight off.
+    /// Only the Visor volume is made: Sessions, Sources and Admin are its
+    /// folders now (VisorLayout).
+    public func createVisorCommands(size: Int64) throws -> [DiskCommand] {
+        guard role == .visor else {
+            throw DiskVolumesError.blocked("\(role.volumeName) isn't made any more: it's a folder of the Visor volume.")
+        }
+        guard case let .create(name) = plan, let container else {
+            throw DiskVolumesError.blocked("\(role.volumeName) already exists or can't be made here; it's never made twice.")
+        }
+        if let refusal = VisorVolumeSize.refusal(size, in: container) { throw DiskVolumesError.blocked(refusal) }
+        return [try DiskCommand.addVolume(role, container: name, reserve: size, quota: size), try DiskCommand.spotlightOff(role)]
+    }
+
+    /// The command that deletes the Visor volume, with everything on it
+    /// (Remove…, after the person has confirmed it): by its UUID, and only
+    /// Visor's own (named Visor, mounted in place). VolumeGuard lets it run
+    /// only when asked to remove it.
+    public func removeCommands() throws -> [DiskCommand] {
+        guard role == .visor, let uuid = inPlaceUUID else {
+            throw DiskVolumesError.blocked("Only Visor's own volume, named \(VolumeRole.visor.volumeName) and mounted at \(VolumeRole.visor.mountPoint), is ever removed.")
+        }
+        return [DiskCommand(arguments: ["apfs", "deleteVolume", uuid])]
+    }
+
     /// The commands that give an adopted volume's mount point to `user`
     /// (its Fix, on the card, when it isn't theirs): Visor's own alone
     /// (named for its role, mounted in place). VolumeGuard lets them run

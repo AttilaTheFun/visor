@@ -69,7 +69,15 @@ enum MacServer {
         // sessions, in the Sessions folder when it's there (the Sessions
         // volume, or the Visor volume's Sessions/).
         let volumes = DiskVolumes.locate(dataDirectory: MacPlaces.folders.data)
-        server.arrivalRoot = VisorLayout.locate(volumes).readyHost(.sessions, in: volumes)
+        let layout = VisorLayout.locate(volumes)
+        server.arrivalRoot = layout.readyHost(.sessions, in: volumes)
+        // On one Visor volume: each of its folders there, and left out of
+        // Time Machine (VolumeFolders), whatever made it.
+        if layout.kind == .oneVolume {
+            for problem in VolumeFolders.prepare(volume: URL(fileURLWithPath: volumes.visor.path, isDirectory: true)) {
+                ServerPlatform.current.log("volume: \(problem)")
+            }
+        }
         // Visor.app is this server's client at its socket file, from the
         // start (password or none, sshEnabled or not), and its menu's own
         // calls are taken from it alone: by the key the keychain keeps,

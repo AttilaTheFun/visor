@@ -1,5 +1,6 @@
 // diskutil, run: read as the user, changed as an administrator.
 
+import AppKit
 import DiskVolumes
 import Foundation
 
@@ -38,8 +39,9 @@ enum DiskTool {
 
     /// Runs the commands as an administrator once VolumeGuard has passed
     /// them against a fresh survey; then the disks as they are after.
-    static func change(_ commands: [DiskCommand], route: PrivilegeRoute, fixing: Set<VolumeRole> = []) throws -> DiskSurvey {
-        try VolumeGuard.check(commands, against: survey(), user: user, fixing: fixing)
+    static func change(_ commands: [DiskCommand], route: PrivilegeRoute, fixing: Set<VolumeRole> = [],
+                       removingVisor: Bool = false) throws -> DiskSurvey {
+        try VolumeGuard.check(commands, against: survey(), user: user, fixing: fixing, removingVisor: removingVisor)
         for invocation in route.invocations(of: commands.map(\.argv)) {
             do {
                 _ = try run(invocation)
@@ -68,6 +70,23 @@ enum DiskTool {
         }
         return VolumeExclusions(timeMachineExcluded: VolumeExclusions.timeMachineExcluded(isexcluded: said(["/usr/bin/tmutil", "isexcluded", path])),
                                 spotlightIndexed: VolumeExclusions.spotlightIndexed(mdutilStatus: said([DiskCommand.mdutil, "-s", path])))
+    }
+
+    /// The Visor volume's folders made and left out of Time Machine
+    /// (VolumeFolders); what couldn't be done.
+    static func prepareFolders() -> [String] {
+        VolumeFolders.prepare(volume: URL(fileURLWithPath: VolumeRole.visor.mountPoint, isDirectory: true))
+    }
+
+    /// The Visor volume's top-level folders Time Machine would still back up.
+    static func includedFolders() -> [String] {
+        VolumeFolders.included(volume: URL(fileURLWithPath: VolumeRole.visor.mountPoint, isDirectory: true))
+    }
+
+    /// Whether Visor (the app, and so its server) is running: the volume
+    /// isn't removed under it.
+    static var visorIsRunning: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: "com.LoganShire.Visor").isEmpty
     }
 
     /// Time Machine's settings, where the person leaves the Visor volume

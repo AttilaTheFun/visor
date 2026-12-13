@@ -1,46 +1,38 @@
-// One volume: whether it's there, what it is, its space, and what can be
-// done: Create, Fix, and Visor's exclusions. No volume is ever erased here.
+// The Visor volume: whether it's there, what it is, its space, whether it's
+// left out of Time Machine and Spotlight, and what can be done: Create (at a
+// size chosen once), Leave Out, and Remove….
 
 import DiskVolumes
 import SwiftUI
 
 struct VolumeCard: View {
     @Bindable var model: VolumesModel
-    let role: VolumeRole
+    @State private var confirmingRemove = false
+    @State private var typed = ""
 
-    private var state: VolumeState? { model.states[role] }
+    /// What the person types to remove it.
+    static let removePhrase = "delete Visor"
+
+    private var state: VolumeState? { model.visor }
+    private let role = VolumeRole.visor
 
     var body: some View {
         GroupBox {
             VStack(alignment: .leading, spacing: 10) {
-                Text(role.purpose).foregroundStyle(.secondary)
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                     row("Status", status)
                     row("Path", state?.path ?? role.mountPoint)
                     row("Format", format)
-                    if let used = state?.usedDescription {
-                        row("Used", used)
-                    }
-                    row("Free", state?.available.map(ByteSize.describe) ?? "—")
-                    if role == .visor, let exclusions = model.visorExclusions {
-                        row("Backups", exclusions.summary)
-                    }
-                    sizeRow("Reserve", text: binding(\.reserve), help: "Space set aside for it alone. Empty for none.")
-                    sizeRow("Quota", text: binding(\.quota), help: "The most it may hold. Empty for no limit.")
-                }
-                if state?.exists == true {
-                    Text("diskutil can't change a volume's reserve or quota once it's made, and Visor Disk Utility never erases one.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let owner = model.foreignOwner(role) {
-                    HStack {
-                        Label("Owned by \(owner): Visor can't write here.", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
-                        Spacer()
-                        Button("Fix") { Task { await model.fixOwner(role) } }
-                            .disabled(model.isBusy)
-                            .help("Gives \(role.mountPoint) to you (chown, chmod 775), with the administrator's prompt.")
+                    if let volume = state?.volume {
+                        row("Size", volume.quota > 0 ? ByteSize.describe(volume.quota) : "No limit")
+                        row("Used", state?.usedDescription ?? "—")
+                        row("Free", state?.available.map(ByteSize.describe) ?? "—")
+                        row("Time Machine", backups)
+                        if let exclusions = model.visorExclusions {
+                            row("Spotlight", exclusions.spotlightIndexed == false ? "Not indexed" : "Indexed")
+                        }
+                    } else if canCreate {
+                        sizeRow
                     }
                 }
                 ForEach(notes, id: \.self) { note in
@@ -49,22 +41,36 @@ struct VolumeCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack {
-                    Spacer()
-                    if role == .visor {
-                        // Left out of Time Machine and Spotlight again, where it isn't.
-                        if let exclusions = model.visorExclusions, !exclusions.isComplete {
-                            Button("Leave Out of Backups…") { Task { await model.excludeVisor() } }
-                                .disabled(model.isBusy)
-                                .help("Spotlight is turned off on it; Time Machine's settings open, to add it under Options… › +.")
+                    if state?.inPlaceUUID != nil {
+                        Button("Remove…", role: .destructive) {
+                            typed = ""
+                            confirmingRemove = true
                         }
+                        .disabled(model.isBusy)
                     }
-                    Button("Create") { Task { await model.create(role) } }
-                        .disabled(model.isBusy || !canCreate)
+                    Spacer()
+                    if needsExclusion {
+                        Button("Leave Out") { Task { await model.excludeVisor() } }
+                            .disabled(model.isBusy)
+                            .help("Leaves every folder on it out of Time Machine, and turns Spotlight off on it.")
+                    }
+                    if canCreate {
+                        Button("Create") { Task { await model.create() } }
+                            .disabled(model.isBusy)
+                    }
                 }
             }
             .padding(6)
         } label: {
             Text(role.volumeName).font(.headline)
+        }
+        .alert("Remove the Visor volume?", isPresented: $confirmingRemove) {
+            TextField(Self.removePhrase, text: $typed)
+            Button("Remove", role: .destructive) { Task { await model.remove() } }
+                .disabled(typed != Self.removePhrase)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Everything on it is deleted: the containers' sessions, their checkouts, Visor's data and logs, and the containers. Type “\(Self.removePhrase)” to remove it.")
         }
     }
 
@@ -73,14 +79,20 @@ struct VolumeCard: View {
         return false
     }
 
-    /// Reserve and quota are typed for a volume to be made; an existing
-    /// one's are shown as they are.
-    private var sizesEditable: Bool { canCreate }
+    private var needsExclusion: Bool {
+        guard state?.isMountedInPlace == true else { return false }
+        return model.includedFolders?.isEmpty == false || model.visorExclusions?.spotlightIndexed != false
+    }
+
+    private var backups: String {
+        guard let included = model.includedFolders else { return "—" }
+        return included.isEmpty ? "Left out" : "Backed up: \(included.joined(separator: ", "))"
+    }
 
     private var status: String {
         switch state?.plan {
         case nil: "Looking…"
-        case .adopt?: "Exists (\(state?.volume?.device ?? "")): adopted as it is"
+        case .adopt?: "Exists (\(state?.volume?.device ?? ""))"
         case .create?: "Not created yet"
         case .blocked?: "Can't be used as it is"
         }
@@ -99,28 +111,31 @@ struct VolumeCard: View {
         return state.notes
     }
 
-    private func binding(_ path: ReferenceWritableKeyPath<VolumesModel, [VolumeRole: String]>) -> Binding<String> {
-        Binding(get: { model[keyPath: path][role] ?? "" }, set: { model[keyPath: path][role] = $0 })
+    private var sizeRow: some View {
+        GridRow {
+            Text("Size").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    TextField("256", text: $model.size)
+                        .frame(width: 80)
+                        .multilineTextAlignment(.trailing)
+                        .disabled(model.isBusy)
+                    Text("GB").foregroundStyle(.secondary)
+                }
+                Text(sizeHelp).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var sizeHelp: String {
+        let most = model.maximumSize.map { "up to \(ByteSize.describe($0)) here" } ?? ""
+        return "Set once, when it's made: it can't be changed after. \(most)".trimmingCharacters(in: .whitespaces)
     }
 
     private func row(_ title: String, _ value: String) -> some View {
         GridRow {
             Text(title).foregroundStyle(.secondary)
             Text(value).textSelection(.enabled)
-        }
-    }
-
-    private func sizeRow(_ title: String, text: Binding<String>, help: String) -> some View {
-        GridRow {
-            Text(title).foregroundStyle(.secondary)
-            HStack(spacing: 4) {
-                TextField("none", text: text)
-                    .frame(width: 80)
-                    .multilineTextAlignment(.trailing)
-                    .disabled(!sizesEditable || model.isBusy)
-                Text("GB").foregroundStyle(.secondary)
-            }
-            .help(help)
         }
     }
 }

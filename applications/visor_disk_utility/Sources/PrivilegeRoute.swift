@@ -11,6 +11,10 @@ enum PrivilegeRoute: Sendable {
     /// `sudo -n`, never asking: the command line's `--sudo`, for a machine
     /// whose user has passwordless sudo (a leased test VM).
     case sudo
+    /// As the person running it, with no prompt: making and removing the
+    /// Visor volume, and Spotlight's index of it (diskutil and mdutil need
+    /// no rights for these, macOS 27, as Nimbus' Disk Utility found).
+    case asUser
 
     /// The AppleScript run by osascript with the commands as its arguments:
     /// each quoted, and the `&&` between commands passed through. So no
@@ -40,6 +44,8 @@ enum PrivilegeRoute: Sendable {
             return [["/usr/bin/osascript", "-e", Self.script, "--"] + joined]
         case .sudo:
             return commands.map { ["/usr/bin/sudo", "-n"] + $0 }
+        case .asUser:
+            return commands
         }
     }
 }
