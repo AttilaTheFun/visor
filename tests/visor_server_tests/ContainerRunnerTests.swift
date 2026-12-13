@@ -92,14 +92,26 @@ private final class FakeContainer: SessionsContainer {
     /// Why a start is refused, while it is.
     let refusing = Mutex<String?>(nil)
     let shared: [String]
+    /// Each shared folder's host path, where it isn't its guest's (one
+    /// Visor volume); nil: the same.
+    let pairs: [SharedFolder]?
 
-    init(shared: [String]) { self.shared = shared }
+    init(shared: [String]) {
+        self.shared = shared
+        pairs = nil
+    }
+
+    init(shares: [SharedFolder]) {
+        shared = shares.map(\.guest)
+        pairs = shares
+    }
 
     func status() async -> ContainerStatus { standing.withLock { $0 } }
     func start() async -> ContainerStatus { standing.withLock { $0 } }
     func stop() async -> ContainerStatus { standing.withLock { $0 } }
     func restart() async -> ContainerStatus { standing.withLock { $0 } }
     var sharedFolders: [String] { shared }
+    var shares: [SharedFolder] { pairs ?? shared.map { SharedFolder($0) } }
 
     func startAgent(_ agent: ContainerAgent) async throws -> any ContainerAgentRun {
         if let why = refusing.withLock({ $0 }) { throw Refusal(why: why) }
@@ -955,6 +967,40 @@ extension ServerTests {
         let refused = await server.startSessionInContainer(title: "Never")
         #expect(refusal(refused.map { _ in () })?.contains("no egress") == true)
         #expect(!server.sessions.contains { $0.info.title == "Never" }, "removed")
+    }
+
+    /// One Visor volume: the container's folders are the volume's, at their
+    /// usual guest paths. A session in this computer's Sources/ keeps its
+    /// folder, named as the container sees it, and a picture is copied into
+    /// the volume's Sessions/, named by the guest's path, and read back at
+    /// the host's.
+    @Test func oneVolumeMapsThisComputersFoldersToTheGuests() async throws {
+        let volume = root.appendingPathComponent("Visor", isDirectory: true)
+        let checkout = volume.appendingPathComponent("Sources/visor", isDirectory: true)
+        try FileManager.default.createDirectory(at: checkout, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: volume.appendingPathComponent("Sessions"), withIntermediateDirectories: true)
+        let mapped = FakeContainer(shares: [SharedFolder(host: volume.path + "/Sessions", guest: "/Volumes/Sessions"),
+                                            SharedFolder(host: volume.path + "/Sources", guest: "/Volumes/Sources")])
+        server.sessionsContainer = mapped
+        let record = SessionRecord(info: SessionInfo(id: "mapped", agent: .claude, cwd: checkout.path, title: "Mapped", created: 0),
+                                   process: HostAgent(conversation: conversation))
+        server.sessions.append(record)
+        _ = await server.moveToContainer("mapped")
+        let started = try #require(mapped.all.first)
+        #expect(started.agent.workingDirectory == "/Volumes/Sources/visor", "its own checkout, as the container sees it")
+        #expect(record.move?.cwd == checkout.path, "where its conversation is here")
+        #expect(record.notice == nil, "its own folder: nothing to tell")
+        #expect(started.agent.environment["CLAUDE_CONFIG_DIR"] == "/Volumes/Sessions/.claude")
+
+        let picture = root.appendingPathComponent("uploads/shot.png")
+        try FileManager.default.createDirectory(at: picture.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: picture)
+        let told = server.readable([picture.path, checkout.path + "/logo.png"], by: record)
+        #expect(told == ["/Volumes/Sessions/.visor/images/uploads/shot.png", "/Volumes/Sources/visor/logo.png"])
+        #expect(FileManager.default.fileExists(atPath: volume.path + "/Sessions/.visor/images/uploads/shot.png"), "copied on the host")
+        #expect(server.containerPathOnHost("/Volumes/Sessions/.visor/images/uploads/shot.png")
+            == volume.path + "/Sessions/.visor/images/uploads/shot.png")
+        #expect(server.containerPathOnHost("/Users/someone/a.png") == "/Users/someone/a.png")
     }
 
     @Test func aSessionOutsideTheSharedFoldersWorksInAFolderOfItsOwnThere() async throws {

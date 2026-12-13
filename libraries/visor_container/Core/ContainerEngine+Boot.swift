@@ -128,16 +128,22 @@ extension ContainerEngine {
                    opening: { .plain }, log: context.log)
     }
 
-    /// The folders shared in: Sessions read-write at the same path, the
-    /// programs read-only at /opt/visor/bin, and the checkouts' folder
-    /// where the settings name one.
+    /// The folders shared in: Sessions read-write (its host folder at its
+    /// guest path), the programs read-only at /opt/visor/bin, and the
+    /// checkouts' folder where there is one outside Sessions.
     func shares(_ tools: URL, _ configuration: ContainerEngineConfiguration) -> [ContainerBootSpec.Share] {
-        var shares = [ContainerBootSpec.Share(source: context.sessions, destination: context.sessions, readOnly: false),
-                      ContainerBootSpec.Share(source: tools.path, destination: Self.toolsInGuest, readOnly: true)]
-        if let checkouts = configuration.checkouts, checkouts != context.sessions, !checkouts.hasPrefix(context.sessions + "/") {
-            shares.append(ContainerBootSpec.Share(source: checkouts, destination: checkouts, readOnly: false))
-        }
-        return shares
+        let folders = sharedFolderPairs(configuration)
+        return [ContainerBootSpec.Share(source: folders[0].host, destination: folders[0].guest, readOnly: false),
+                ContainerBootSpec.Share(source: tools.path, destination: Self.toolsInGuest, readOnly: true)]
+            + folders.dropFirst().map { ContainerBootSpec.Share(source: $0.host, destination: $0.guest, readOnly: false) }
+    }
+
+    /// Sessions, then the checkouts' folder when it's set outside Sessions
+    /// (in the guest): each with its host folder.
+    public nonisolated func sharedFolderPairs(_ configuration: ContainerEngineConfiguration) -> [SharedFolder] {
+        let sessions = context.sessionsShare
+        guard let checkouts = configuration.checkoutsShare, !Self.isInside(checkouts.guest, sessions.guest) else { return [sessions] }
+        return [sessions, checkouts]
     }
 
     /// sessions/rootfs.ext4: kept while it's of this image, else a new

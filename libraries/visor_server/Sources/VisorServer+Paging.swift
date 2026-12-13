@@ -35,7 +35,7 @@ extension VisorServer {
         let cwd = move.workingDirectory.isEmpty ? record.info.cwd : move.workingDirectory
         if isInContainer(record) {
             guard record.info.agent == .claude, let placed = container(of: record),
-                  let sessions = engine(for: placed)?.sharedFolders.first else { return nil }
+                  let sessions = engine(for: placed)?.sessionsShare?.host else { return nil }
             let projects = URL(fileURLWithPath: Self.containerClaudeFolder(sessions: sessions), isDirectory: true)
                 .appendingPathComponent("projects", isDirectory: true)
             return ClaudeSessionFiles.locate(sessionID: conversation, cwd: cwd, projects: projects).map { ($0, .claude) }

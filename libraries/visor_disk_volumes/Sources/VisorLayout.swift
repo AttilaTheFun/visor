@@ -108,6 +108,13 @@ public struct VisorLayout: Equatable, Sendable {
     /// An area's folder on the host.
     public func host(_ area: VisorArea) -> String { hosts[area] ?? area.guestPath }
 
+    /// An area's folder on the host when Visor can use it: on one volume, the
+    /// Visor volume's folder (the volume is mounted, or this isn't the
+    /// layout); with separate volumes, the area's volume when it's mounted.
+    public func readyHost(_ area: VisorArea, in volumes: DiskVolumes) -> String? {
+        kind == .oneVolume ? host(area) : volumes[area.separateRole].readyPath
+    }
+
     /// An area's path in the guest.
     public func guest(_ area: VisorArea) -> String { guests[area] ?? area.guestPath }
 

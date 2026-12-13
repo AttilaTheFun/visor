@@ -41,6 +41,13 @@ extension VisorServer {
     }
 
     /// The engine of `container`, as the binary gave it; nil without one.
+    /// The host's path of a path in either container's shared folders (the
+    /// Sessions container's, then the admin container's); `path` itself
+    /// when it's in neither, or they share it at the same path.
+    func containerPathOnHost(_ path: String) -> String {
+        ([sessionsContainer, adminContainer].compactMap { $0?.shares }.flatMap { $0 }).host(forGuest: path) ?? path
+    }
+
     func engine(for container: PlacedContainer) -> (any SessionsContainer)? {
         container == .sessions ? sessionsContainer : adminContainer
     }
@@ -87,13 +94,17 @@ extension VisorServer {
         let shared = container.sharedFolders
         let cwd = (record.info.cwd as NSString).expandingTildeInPath
         guard let sessions = shared.first else { return .failure(AgentJobRefusal(Self.noSessionsShared)) }
+        // This computer's folder as the container sees it, when it shares it
+        // (at another path once there's one volume: /Volumes/Visor/Sources/x
+        // is /Volumes/Sources/x there).
+        let inGuest = container.shares.guest(forHost: cwd)
         // What the container shares is there as it is. Nothing else goes
         // with it: no repository is cloned for it (once, the repositories its
         // conversation named under this home folder were, and Overcast, moved
         // from another Mac, was given isomer, a checkout of this Mac's its
         // transcript named). Its own folder's repository stays here, so work
         // in it that isn't pushed would be out of its agent's reach.
-        let keeps = shared.contains { Self.isInside(cwd, $0) }
+        let keeps = inGuest != nil
         if !keeps, let own = await ProjectSurvey.repository(at: cwd), own.unshared {
             return .failure(AgentJobRefusal("\(own.path) has work that isn't pushed: push it first, so its agent in \(target.named) "
                 + "can clone it."))
@@ -101,7 +112,7 @@ extension VisorServer {
         // Looked at again: git took a while.
         if let refusal = containerMoveRefusal(record) { return .failure(refusal) }
         let agent = UUID().uuidString.lowercased()
-        let folder = keeps ? cwd : SessionFolders(sessions: sessions).folder(agent: .claude, id: record.info.id)
+        let folder = inGuest ?? SessionFolders(sessions: sessions).folder(agent: .claude, id: record.info.id)
         let move = AgentJobMove(agent: agent, session: record.info.id, title: record.info.title, model: record.info.model ?? "",
                                 effort: record.info.effort ?? "", resume: resume, cwd: cwd,
                                 runsOn: target.rawValue, workingDirectory: folder, skipPermissions: true)

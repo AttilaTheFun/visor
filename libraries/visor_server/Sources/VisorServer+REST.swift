@@ -328,7 +328,9 @@ extension VisorServer {
     /// this side of the protocol speaks JSON and nothing else.
     private func restReadFile(_ call: RESTCall) -> HTTPResponse {
         guard let path = call.query["path"], !path.isEmpty else { return HTTPResponse(400, "{\"error\":\"path required\"}") }
-        guard let data = AgentImages.read(path: path) else { return HTTPResponse(404, "{\"error\":\"no file there\"}") }
+        // A container session's transcript names the guest's path: read at
+        // the host's.
+        guard let data = AgentImages.read(path: containerPathOnHost(path)) else { return HTTPResponse(404, "{\"error\":\"no file there\"}") }
         var e = Envelope(type: "file")
         e.path = path
         e.text = data

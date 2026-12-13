@@ -20,10 +20,14 @@ public protocol SessionsContainer: AnyObject, Sendable {
     /// Stopped and started again, taking a new image if one is pinned;
     /// how it stands after.
     func restart() async -> ContainerStatus
-    /// The folders it shares at the same path: the Sessions volume first,
-    /// then the checkouts' folder if one is set. A session working under
-    /// one keeps its folder when it moves in.
+    /// The folders it shares, as its guest sees them: Sessions first, then
+    /// the checkouts' folder if one is set. A session working under one
+    /// keeps its folder when it moves in.
     var sharedFolders: [String] { get }
+    /// The same folders, each with where it is on the host (the Visor
+    /// volume's `Sessions/` for /Volumes/Sessions, once there's one volume).
+    /// What the server reads and writes of them is at the host's path.
+    var shares: [SharedFolder] { get }
     /// A session's agent-wrapper started in it (started first if it isn't
     /// running); refused while it's off or has no egress.
     func startAgent(_ agent: ContainerAgent) async throws -> any ContainerAgentRun
@@ -44,4 +48,16 @@ extension SessionsContainer {
     public func run(_ command: ContainerCommand) async throws -> ContainerCommandOutput {
         throw AgentJobRefusal("This Sessions container runs no command.")
     }
+}
+
+extension SessionsContainer {
+    /// The same path on both, unless it says otherwise.
+    public var shares: [SharedFolder] { sharedFolders.map { SharedFolder($0) } }
+
+    /// The Sessions folder, host and guest; nil when it shares none.
+    public var sessionsShare: SharedFolder? { shares.first }
+
+    /// The host's path of a path in its guest: itself when it's in no shared
+    /// folder.
+    public func onHost(_ path: String) -> String { shares.host(forGuest: path) ?? path }
 }

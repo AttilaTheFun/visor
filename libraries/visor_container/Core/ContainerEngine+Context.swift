@@ -7,6 +7,7 @@
 
 import DiskVolumes
 import Foundation
+import VisorProtocol
 
 extension ContainerEngine {
     public struct Context: Sendable {
@@ -22,9 +23,15 @@ extension ContainerEngine {
         public var linuxPrograms: URL?
         /// Visor's version, naming the programs' folder on the volume.
         public var version: String
-        /// The Sessions volume, shared at the same path: where volumes.json
-        /// says it's mounted (DiskVolumes), /Volumes/Sessions unless given.
+        /// The Sessions folder as the guest sees it, and as agents are told
+        /// it: /Volumes/Sessions unless given.
         public var sessions: String
+        /// The same folder on the host: the Sessions volume where volumes.json
+        /// says it's mounted, or the Visor volume's `Sessions/` (VisorLayout);
+        /// `sessions` itself unless given.
+        public var sessionsOnHost: String
+        /// The two together.
+        public var sessionsShare: SharedFolder { SharedFolder(host: sessionsOnHost, guest: sessions) }
         /// The relay's socket on the host (under 104 bytes, in a folder of
         /// this user's alone).
         public var relaySocket: URL
@@ -57,7 +64,7 @@ extension ContainerEngine {
         public var checkRetryPause: Duration
 
         public init(name: String = ContainerEngine.name, host: ContainerHost, locate: @escaping @Sendable () throws -> ContainerLayout, linuxPrograms: URL?, version: String,
-                    sessions: String = VolumeRole.sessions.mountPoint, relaySocket: URL, relayToken: @escaping @Sendable () -> String?,
+                    sessions: String = VolumeRole.sessions.mountPoint, sessionsOnHost: String? = nil, relaySocket: URL, relayToken: @escaping @Sendable () -> String?,
                     driverSocket: URL? = nil, driverPort: Int = 7434, authorities: @escaping @Sendable () -> [URL] = { [] },
                     assets: any ContainerAssetBackend, pins: ContainerPins = .current, backend: any ContainerBackend,
                     configuration: @escaping @Sendable () -> ContainerEngineConfiguration,
@@ -70,6 +77,7 @@ extension ContainerEngine {
             self.linuxPrograms = linuxPrograms
             self.version = version
             self.sessions = sessions
+            self.sessionsOnHost = sessionsOnHost ?? sessions
             self.relaySocket = relaySocket
             self.relayToken = relayToken
             self.driverSocket = driverSocket ?? relaySocket.deletingLastPathComponent().appendingPathComponent("driver.sock")
