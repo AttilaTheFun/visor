@@ -12,10 +12,9 @@ extension ContainerEngine {
         EngineAgentRun(execution: try await startWrapper(session: ContainerSession(agent: agent, runner: context.name)))
     }
 
-    /// Sessions, then the checkouts' folder when one is set outside it.
+    /// Sessions, then the checkouts' folder when one is set outside it: as
+    /// the guest sees them.
     public nonisolated func sharedFolders(_ configuration: ContainerEngineConfiguration) -> [String] {
-        let sessions = context.sessions
-        guard let checkouts = configuration.checkouts, checkouts != sessions, !checkouts.hasPrefix(sessions + "/") else { return [sessions] }
-        return [sessions, checkouts]
+        sharedFolderPairs(configuration).map(\.guest)
     }
 }

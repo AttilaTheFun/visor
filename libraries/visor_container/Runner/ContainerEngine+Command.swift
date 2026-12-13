@@ -20,8 +20,11 @@ extension ContainerEngine {
     public func run(_ command: ContainerCommand) async throws -> ContainerCommandOutput {
         let id = "command-" + UUID().uuidString.lowercased()
         let files = FileManager.default
-        let folder = URL(fileURLWithPath: context.sessions, isDirectory: true).appendingPathComponent(".visor-commands", isDirectory: true)
+        // Written on the host, read in the guest: the same file at each one's
+        // path to Sessions.
+        let folder = URL(fileURLWithPath: context.sessionsOnHost, isDirectory: true).appendingPathComponent(".visor-commands", isDirectory: true)
         let input = folder.appendingPathComponent(id + ".in")
+        let inputInGuest = context.sessions + "/.visor-commands/" + id + ".in"
         try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         guard files.createFile(atPath: input.path, contents: command.input ?? Data(), attributes: [.posixPermissions: 0o600]) else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: input.path])
@@ -34,7 +37,7 @@ extension ContainerEngine {
         var environment = command.environment
         environment["HOME"] = environment["HOME"] ?? "/root"
         environment["TMPDIR"] = "/tmp"
-        environment["VISOR_COMMAND_INPUT"] = input.path
+        environment["VISOR_COMMAND_INPUT"] = inputInGuest
         let request = ContainerExec(id: id, arguments: ["/bin/sh", "-c", #"exec "$@" < "$VISOR_COMMAND_INPUT""#, "sh"] + command.arguments,
                                     environment: environment, workingDirectory: command.workingDirectory ?? context.sessions)
         let execution = try await exec(request)

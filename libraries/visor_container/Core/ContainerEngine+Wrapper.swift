@@ -29,6 +29,7 @@
 //   agent's sandbox (IS_SANDBOX=1 in the image).
 
 import Foundation
+import VisorProtocol
 
 extension ContainerEngine {
     /// The variables the wrapper's contract is made of: a session's own
@@ -39,13 +40,14 @@ extension ContainerEngine {
     ]
 
     /// `session`'s agent-wrapper started in the container (started first
-    /// if it isn't running). Its working folder, when it's under a folder
-    /// shared at the same path, is made on the Mac first, as the exec
-    /// starts in it.
+    /// if it isn't running). Its working folder, when it's under a shared
+    /// folder, is made on the Mac first (at the host's path of it), as the
+    /// exec starts in it.
     public func startWrapper(session: ContainerSession) async throws -> ContainerExecution {
-        let request = Self.wrapperExec(session, sessions: context.sessions, checkouts: context.configuration().checkouts)
-        if let folder = request.workingDirectory {
-            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let configuration = context.configuration()
+        let request = Self.wrapperExec(session, sessions: context.sessions, checkouts: configuration.checkouts)
+        if let folder = request.workingDirectory, let onHost = sharedFolderPairs(configuration).host(forGuest: folder) {
+            try FileManager.default.createDirectory(atPath: onHost, withIntermediateDirectories: true)
         }
         return try await exec(request)
     }

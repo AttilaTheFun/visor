@@ -54,12 +54,12 @@ import VisorProtocol
         }
 
         func engine(name: String = ContainerEngine.name, container: String = ContainerLayout.sessions, sessions: String = "/Volumes/Sessions",
-                    driverPort: Int = 7434, authorities: [URL] = []) -> ContainerEngine {
+                    sessionsOnHost: String? = nil, driverPort: Int = 7434, authorities: [URL] = []) -> ContainerEngine {
             let layout = layout(container)
             let suffix = name == ContainerEngine.name ? "" : "-a"
             return ContainerEngine(context: ContainerEngine.Context(
                 name: name, host: host.withLock { $0 }, locate: { layout }, linuxPrograms: programs, version: "0.64.7", sessions: sessions,
-                relaySocket: socketFolder.appendingPathComponent("relay\(suffix).sock"), relayToken: { "relay-secret" },
+                sessionsOnHost: sessionsOnHost, relaySocket: socketFolder.appendingPathComponent("relay\(suffix).sock"), relayToken: { "relay-secret" },
                 driverSocket: socketFolder.appendingPathComponent("driver\(suffix).sock"), driverPort: driverPort,
                 authorities: { authorities }, assets: assets,
                 pins: AssetsTests.pins(), backend: machines, configuration: { self.configuration.withLock { $0 } },

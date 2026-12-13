@@ -295,18 +295,20 @@ extension VisorServer {
     }
 
     /// `paths` as the session's agent can read them: as they are, or, for a
-    /// session in the Sessions container (which sees only the volumes it
-    /// shares, at the same path), copies on the Sessions volume under
-    /// `.visor/images/`, kept by the picture's own folder and name (the
-    /// same picture is one copy). Its row's picture is the copy, which this
-    /// computer reads at the same path. A path not copied stays as it was.
+    /// session in a container (which sees only the folders it shares),
+    /// copies in its Sessions folder under `.visor/images/`, kept by the
+    /// picture's own folder and name (the same picture is one copy), named
+    /// by the guest's path. Its row's picture is the copy, which this
+    /// computer reads at the host's path of it (containerPathOnHost). A path
+    /// not copied stays as it was.
     func readable(_ paths: [String], by record: SessionRecord) -> [String] {
-        guard let placed = container(of: record), let sessions = engine(for: placed)?.sharedFolders.first else { return paths }
-        let shared = URL(fileURLWithPath: sessions, isDirectory: true).appendingPathComponent(".visor/images", isDirectory: true)
+        guard let placed = container(of: record), let box = engine(for: placed), let sessions = box.sessionsShare else { return paths }
+        let shared = URL(fileURLWithPath: sessions.host, isDirectory: true).appendingPathComponent(".visor/images", isDirectory: true)
         return paths.map { path in
+            let expanded = (path as NSString).expandingTildeInPath
             // Already where it can see it.
-            if path.hasPrefix(sessions.hasSuffix("/") ? sessions : sessions + "/") { return path }
-            let source = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+            if let inGuest = box.shares.guest(forHost: expanded) { return inGuest }
+            let source = URL(fileURLWithPath: expanded)
             let copy = shared.appendingPathComponent(source.deletingLastPathComponent().lastPathComponent, isDirectory: true)
                 .appendingPathComponent(source.lastPathComponent)
             if !FileManager.default.fileExists(atPath: copy.path) {
@@ -318,7 +320,7 @@ extension VisorServer {
                     return path
                 }
             }
-            return copy.path
+            return sessions.guest(forHost: copy.path) ?? copy.path
         }
     }
 

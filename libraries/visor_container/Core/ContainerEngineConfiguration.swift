@@ -3,6 +3,8 @@
 // engine each time it needs them, so a change takes effect at its next
 // start (and turning it off stops it).
 
+import VisorProtocol
+
 public struct ContainerEngineConfiguration: Equatable, Sendable {
     public var enabled: Bool
     public var cpus: Int
@@ -12,8 +14,14 @@ public struct ContainerEngineConfiguration: Equatable, Sendable {
     public var image: ImageDigest?
     /// agent-proxy's relay listener on loopback: the container's way out.
     public var relayPort: Int?
-    /// A host folder for the checkouts, shared at the same path; nil: none.
+    /// The checkouts' folder as the guest sees it (and agents are told it);
+    /// nil: none.
     public var checkouts: String?
+    /// The same folder on the host: `checkouts` itself unless set (the
+    /// Visor volume's `Sources/`, shared at /Volumes/Sources).
+    public var checkoutsOnHost: String?
+    /// The checkouts' folder, host and guest; nil: none.
+    public var checkoutsShare: SharedFolder? { checkouts.map { SharedFolder(host: checkoutsOnHost ?? $0, guest: $0) } }
     /// agent-proxy's MCP pass-through's servers, for its Claude (written at
     /// each boot); nil: its Claude's file isn't touched.
     public var claudeMCP: ContainerClaudeMCP?
