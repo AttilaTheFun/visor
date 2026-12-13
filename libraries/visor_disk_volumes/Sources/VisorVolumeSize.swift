@@ -1,4 +1,4 @@
-// How big the Visor volume is made (Logan, 13 Dec 2026): a fixed size chosen
+// How big the Visor volume is made (decided 13 Dec 2026): a fixed size chosen
 // once, at its creation, 256 GB unless the person asks for more, up to the
 // disk's free space less what the Mac itself keeps. Fixed: its reserve and
 // its quota are both that size, so the space is its own from the start and

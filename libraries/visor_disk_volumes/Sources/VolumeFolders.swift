@@ -1,6 +1,6 @@
 // The Visor volume's top-level folders, each left out of Time Machine.
 //
-// Logan (13 Dec 2026): the Visor volume is left out of Time Machine
+// Decided 13 Dec 2026: the Visor volume is left out of Time Machine
 // automatically, at its creation. macOS 27 lets no app leave a whole volume
 // out (`tmutil addexclusion` of a volume's root is refused, and `-v` needs
 // root and is refused to what an app starts), but an item's own exclusion

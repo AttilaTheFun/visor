@@ -1,4 +1,4 @@
-// One Visor volume (Logan, 13 Dec 2026): made at a fixed size chosen once
+// One Visor volume (decided 13 Dec 2026): made at a fixed size chosen once
 // (its reserve and quota alike, 256 GB unless asked, up to the disk's free
 // space less the Mac's margin), as the person, Spotlight off; removed by its
 // UUID alone, when asked; and its top-level folders made and left out of
