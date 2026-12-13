@@ -58,7 +58,9 @@ for part, folder in sorted(folders, key=lambda pair: (order.index(pair[0].split(
     system, form, words = forms[platform]
     screens = os.path.join(folder, "screens")
     for name in sorted(os.listdir(screens)) if os.path.isdir(screens) else []:
-        if not name.endswith(".png"):
+        # A dot file is no screen: macOS' AppleDouble companions (._ios-chat.png)
+        # come back with a folder copied out of a macOS VM.
+        if name.startswith(".") or not name.endswith(".png"):
             continue
         stem = name[:-4]
         if not stem.startswith(platform + "-"):
