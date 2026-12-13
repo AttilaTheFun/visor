@@ -96,10 +96,12 @@ jobs:
       # The runner's container is the phone (Waydroid's Android 13, arm64): booted first, then the APK built with
       # Isomer's driver (--config=drive) and its pictures taken, upright and on its side.
       - name: Android's pictures
+        # The APK is built before Waydroid starts, and Bazel's server stopped, so the two never share the job's memory.
         run: |
-          android-start 1080x2400 420 > "$RUNNER_TEMP/android-start.log" 2>&1 || { cat "$RUNNER_TEMP/android-start.log"; exit 1; }
           VISOR_CI_PACKAGE=.ci/proof-apps/android tools/ci/container_build.sh --config=drive --compilation_mode=opt \
             //applications/visor_android:visor_android_apk
+          bazel shutdown
+          android-start 1080x2400 420 > "$RUNNER_TEMP/android-start.log" 2>&1 || { cat "$RUNNER_TEMP/android-start.log"; exit 1; }
           serial="$(adb devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')"
           [ -n "$serial" ] || { echo "::error::no Android device (adb devices)"; adb devices; exit 1; }
           PROOF_ANDROID_SERIAL="$serial" tools/ci/proof_android.sh .ci/proof-apps/android .ci/parts/part-android portrait
