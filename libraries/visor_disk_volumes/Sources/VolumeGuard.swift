@@ -9,7 +9,8 @@
 /// `fixing`), ever pass. No volume is ever deleted, erased or reformatted:
 /// anything aimed at Sessions (by name, by mount point, by disk or by UUID)
 /// says so, whoever built the command, and anything else is refused; and so
-/// is any argument that's exactly `&&`.
+/// is any argument that's exactly `&&`. The one deletion: the Visor volume
+/// itself, by its UUID, when Remove… asks (`removingVisor`).
 public enum VolumeGuard {
     /// What joins commands in the administrator prompt's one shell
     /// (PrivilegeRoute's AppleScript passes it through unquoted): never an
@@ -29,7 +30,7 @@ public enum VolumeGuard {
     /// chown at all). `fixing`: the adopted volumes whose mount points'
     /// owner and mode may be put right (Fix, on the card).
     public static func check(_ commands: [DiskCommand], against survey: DiskSurvey, user: String? = nil,
-                             fixing: Set<VolumeRole> = []) throws {
+                             fixing: Set<VolumeRole> = [], removingVisor: Bool = false) throws {
         let sessions = survey.state(for: .sessions)
         // The roles an addVolume before it in this run makes.
         var made: Set<VolumeRole> = []
@@ -48,6 +49,7 @@ public enum VolumeGuard {
                 continue
             }
             guard command.program == DiskCommand.diskutil else { throw DiskVolumesError.notAllowed(command.description) }
+            if removingVisor, try checkRemoveVisor(arguments, survey: survey, command: command) { continue }
             if let verb = arguments.firstIndex(where: destructive.contains) {
                 for target in arguments[(verb + 1)...] where !target.hasPrefix("-") {
                     try refuseSessions(target, sessions: sessions, survey: survey, command: command)
@@ -57,6 +59,20 @@ public enum VolumeGuard {
             try checkAdd(arguments, survey: survey, command: command)
             if let role = VolumeRole.allCases.first(where: { $0.volumeName == arguments[4] }) { made.insert(role) }
         }
+    }
+
+    /// Whether it's exactly `apfs deleteVolume <UUID>` of Visor's own volume
+    /// as found now (named Visor, no system role, mounted in place: the
+    /// survey's inPlaceUUID), which Remove… alone runs; false for anything
+    /// else, which the other checks then take as usual. Never Sessions:
+    /// refused as such first.
+    private static func checkRemoveVisor(_ arguments: [String], survey: DiskSurvey, command: DiskCommand) throws -> Bool {
+        guard arguments.count == 3, Array(arguments.prefix(2)) == ["apfs", "deleteVolume"] else { return false }
+        try refuseSessions(arguments[2], sessions: survey.state(for: .sessions), survey: survey, command: command)
+        guard let own = survey.state(for: .visor).inPlaceUUID, arguments[2].caseInsensitiveCompare(own) == .orderedSame else {
+            throw DiskVolumesError.wrongTarget("\(arguments[2]) isn't Visor's own volume as it's found now: nothing is deleted.")
+        }
+        return true
     }
 
     /// Throws unless it's exactly `mdutil -i off /Volumes/Visor`, and the

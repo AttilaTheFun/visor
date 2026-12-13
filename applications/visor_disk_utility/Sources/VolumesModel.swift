@@ -1,4 +1,4 @@
-// The window's state: the survey, the sizes typed, and what's running.
+// The window's state: the survey, the size typed, and what's running.
 
 import AppKit
 import DiskVolumes
@@ -10,9 +10,8 @@ import Observation
 @MainActor @Observable
 final class VolumesModel {
     private(set) var states: [VolumeRole: VolumeState] = [:]
-    /// The reserve and quota typed for each role, in gigabytes.
-    var reserve: [VolumeRole: String] = [:]
-    var quota: [VolumeRole: String] = [:]
+    /// The size typed for a new Visor volume, in gigabytes.
+    var size = ""
     private(set) var isBusy = false
     /// The last failure, for an alert.
     var failure: String?
@@ -20,29 +19,61 @@ final class VolumesModel {
     private(set) var statusLine = ""
     /// Each role's mount point's owner, as last looked (Visor's own, in place).
     private(set) var owners: [VolumeRole: String] = [:]
-    /// Whether the Visor volume is left out of Time Machine and Spotlight,
-    /// as last looked; nil without it.
+    /// Whether the Visor volume is indexed by Spotlight, as last looked; nil
+    /// without it.
     private(set) var visorExclusions: VolumeExclusions?
+    /// The Visor volume's top-level folders Time Machine would back up, as
+    /// last looked; nil without it.
+    private(set) var includedFolders: [String]?
 
-    init() {
-        for role in VolumeRole.allCases {
-            reserve[role] = Self.gigabytes(role.defaultReserve)
-            quota[role] = Self.gigabytes(role.defaultQuota)
-        }
+    /// The Visor volume's state, as last looked.
+    var visor: VolumeState? { states[.visor] }
+
+    /// The volumes of a Mac set up before one volume (Sessions, Sources,
+    /// Admin) that are there: shown, not made.
+    var olderVolumes: [VolumeState] {
+        [VolumeRole.sessions, .sources, .admin].compactMap { states[$0] }.filter(\.exists)
+    }
+
+    /// The most a new Visor volume may be, in the boot container now; nil
+    /// before a look, or once it exists.
+    var maximumSize: Int64? {
+        guard let visor, case .create = visor.plan, let container = visor.container else { return nil }
+        return VisorVolumeSize.maximum(in: container)
     }
 
     func refresh() async {
         await perform { try DiskTool.survey() }
     }
 
-    func create(_ role: VolumeRole) async {
-        guard let state = states[role], let sizes = sizes(for: role) else { return }
+    /// The Visor volume made at the size typed, as the person (no prompt):
+    /// Spotlight off, then its folders made and left out of Time Machine.
+    func create() async {
+        guard let visor else { return }
+        guard let bytes = ByteSize.gigabytes(size), bytes > 0 else {
+            failure = "The Visor volume's size is a number of gigabytes."
+            return
+        }
         await perform {
-            try DiskTool.change(state.createCommands(reserve: sizes.reserve, quota: sizes.quota, user: DiskTool.user), route: .administratorPrompt)
+            let survey = try DiskTool.change(visor.createVisorCommands(size: bytes), route: .asUser)
+            let problems = DiskTool.prepareFolders()
+            if !problems.isEmpty { throw DiskVolumesError.failed(problems.joined(separator: "\n")) }
+            return survey
         }
     }
 
-    /// An adopted volume's mount point given to the person (Fix: chown
+    /// The Visor volume deleted, with everything on it, once the person has
+    /// confirmed it (the window's dialog); refused while Visor runs.
+    func remove() async {
+        guard let visor else { return }
+        guard !DiskTool.visorIsRunning else {
+            failure = "Quit Visor first: its server keeps its data and sessions on this volume."
+            return
+        }
+        await perform { try DiskTool.change(visor.removeCommands(), route: .asUser, removingVisor: true) }
+    }
+
+    /// An older volume's mount point given to the person (Fix: chown
     /// <user>:staff, chmod 775, the administrator prompt).
     func fixOwner(_ role: VolumeRole) async {
         guard let state = states[role] else { return }
@@ -60,62 +91,51 @@ final class VolumesModel {
     }
 
     /// The Visor volume left out again where it isn't: Spotlight turned off
-    /// (the administrator prompt) when it's found indexing, and Time
-    /// Machine's settings opened, for the person to leave it out there, when
-    /// it's backed up.
+    /// when it's found indexing, and every top-level folder left out of Time
+    /// Machine (made, where one of Visor's is missing).
     func excludeVisor() async {
-        guard let state = states[.visor], let exclusions = visorExclusions else { return }
+        guard let visor, let exclusions = visorExclusions else { return }
         await perform {
-            let commands = try state.exclusionCommands(exclusions)
-            return commands.isEmpty ? try DiskTool.survey() : try DiskTool.change(commands, route: .administratorPrompt)
+            let commands = try visor.exclusionCommands(exclusions)
+            let survey = commands.isEmpty ? try DiskTool.survey() : try DiskTool.change(commands, route: .asUser)
+            let problems = DiskTool.prepareFolders()
+            if !problems.isEmpty { throw DiskVolumesError.failed(problems.joined(separator: "\n")) }
+            return survey
         }
-        if visorExclusions?.timeMachineExcluded != true, let settings = DiskTool.timeMachineSettings {
-            NSWorkspace.shared.open(settings)
-        }
-    }
-
-    /// The typed sizes in bytes; nil, with a failure said, if one isn't a size.
-    private func sizes(for role: VolumeRole) -> (reserve: Int64, quota: Int64)? {
-        guard let reserve = ByteSize.gigabytes(reserve[role] ?? ""), let quota = ByteSize.gigabytes(quota[role] ?? "") else {
-            failure = "\(role.volumeName)'s reserve and quota are sizes in gigabytes (empty for none)."
-            return nil
-        }
-        return (reserve, quota)
     }
 
     /// Runs a look or a change off the main actor, then shows the disks as
-    /// they are and writes volumes.json, and looks at the owners and
-    /// Visor's exclusions.
+    /// they are and writes volumes.json, and looks at the owners and the
+    /// Visor volume's exclusions.
     private func perform(_ work: @escaping @Sendable () throws -> DiskSurvey) async {
         isBusy = true
         defer { isBusy = false }
         do {
             let survey = try await Task.detached(operation: work).value
-            apply(survey)
-            owners = Dictionary(uniqueKeysWithValues: VolumeRole.allCases.compactMap { role in
-                survey.state(for: role).inPlaceUUID == nil ? nil : DiskTool.owner(of: role.mountPoint).map { (role, $0) }
-            })
-            let inPlace = survey.state(for: .visor).isMountedInPlace
-            visorExclusions = inPlace ? await Task.detached { DiskTool.exclusions() }.value : nil
+            await apply(survey)
         } catch DiskVolumesError.cancelled {
             // The person said no at the prompt: nothing to report.
         } catch {
             failure = "\(error)"
             if let survey = try? await Task.detached(operation: { try DiskTool.survey() }).value {
-                apply(survey)
+                await apply(survey)
             }
         }
     }
 
-    private func apply(_ survey: DiskSurvey) {
+    private func apply(_ survey: DiskSurvey) async {
         for role in VolumeRole.allCases {
-            let state = survey.state(for: role)
-            states[role] = state
-            // An existing volume's own sizes, as they are.
-            if let volume = state.volume {
-                reserve[role] = Self.gigabytes(volume.reserve)
-                quota[role] = Self.gigabytes(volume.quota)
-            }
+            states[role] = survey.state(for: role)
+        }
+        owners = Dictionary(uniqueKeysWithValues: VolumeRole.allCases.compactMap { role in
+            survey.state(for: role).inPlaceUUID == nil ? nil : DiskTool.owner(of: role.mountPoint).map { (role, $0) }
+        })
+        let inPlace = survey.state(for: .visor).isMountedInPlace
+        visorExclusions = inPlace ? await Task.detached { DiskTool.exclusions() }.value : nil
+        includedFolders = inPlace ? await Task.detached { DiskTool.includedFolders() }.value : nil
+        // A new volume's size: the default, or what there's room for.
+        if size.isEmpty, let visor, case .create = visor.plan, let container = visor.container {
+            size = Self.gigabytes(VisorVolumeSize.suggested(in: container))
         }
         do {
             statusLine = "Visor reads these from \(try DiskTool.writeStatus(survey).path)."
@@ -125,7 +145,7 @@ final class VolumesModel {
     }
 
     /// Bytes as the gigabytes a field shows ("" for none).
-    private static func gigabytes(_ bytes: Int64) -> String {
+    static func gigabytes(_ bytes: Int64) -> String {
         guard bytes > 0 else { return "" }
         let tenths = (bytes * 10 + ByteSize.gigabyte / 2) / ByteSize.gigabyte
         return tenths % 10 == 0 ? "\(tenths / 10)" : "\(tenths / 10).\(tenths % 10)"
