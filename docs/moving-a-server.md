@@ -13,19 +13,20 @@ and the old one is revoked.
 
 ## 0. Before you start
 
-- [ ] **Room.** Size the volumes for what the old Mac holds now, with room to
-  grow. A busy server needs about 400 GB in all: the Visor volume
-  (`Data`, `Caches`, `Logs`, `Containers/`: the image store, templates and
-  each container's root filesystem), Sessions (each session's folder and
-  the containers' Claude folder) and Sources (the checkouts).
+- [ ] **Room.** Size the Visor volume for what the old Mac holds now, with
+  room to grow: it's made once at a fixed size, which can't be changed after.
+  A busy server needs about 400 GB in all: `Data`, `Caches`, `Logs`,
+  `Containers/` (the image store, templates and each container's root
+  filesystem), `Sessions/` (each session's folder and the containers' Claude
+  folder), `Sources/` (the checkouts) and `Admin/`. On a Mac set up before one
+  volume, add up the old Visor, Sessions, Sources and Admin volumes' use.
 - [ ] **Containers' sizes** (Settings › Sessions Container and Admin
   Container, set on the new Mac before the first start). For a large Mac
   (30 cores, 256 GB): the Sessions container 32 GB; the admin container
   16 GB, enough for a couple of approved sessions at once; CPUs may be
   overcommitted (each container can be given most of the cores: they are
-  rarely all busy). Give the Visor volume plenty of room (its quota well
-  above the image store, the templates and each container's root
-  filesystem) and the Admin volume its own quota.
+  rarely all busy). Give the Visor volume plenty of room: one size holds
+  everything, the admin area included.
 - [ ] **Versions.** Install the same Visor release on the new Mac as the
   old one runs (Applications), so the data's format is the one it reads. Update
   both only after the move.
@@ -38,55 +39,62 @@ and the old one is revoked.
   accounts' names (Settings › Sessions Container), the MCP upstreams
   (`agentProxy.mcp` in the settings), and the clients paired.
 
-## 1. Volumes and data
+## 1. Volume and data
 
-Visor Disk Utility makes the volumes (Visor, Sessions, Sources) and records
-them in `volumes.json`; the data is on them, not in the home folder.
+From 0.83 a new Mac has one volume, Visor, with a folder for each of what
+were separate volumes (docs/containers.md, Visor's volume). The containers
+see the same paths as before (`/Volumes/Sessions`, `/Volumes/Sources`,
+`/Volumes/Admin`), so every session's working folder, Claude's project keys
+and every transcript's paths stay right: only the host's paths change.
 
-- [ ] On the new Mac, make the volumes with Visor Disk Utility, at the
-  same mount points (`/Volumes/Visor`, `/Volumes/Sessions`,
-  `/Volumes/Sources`, and `/Volumes/Admin` if the admin container is used). Sessions and Sources keep their paths, so every
-  session's working folder and every transcript's paths stay right. Give the
-  Visor volume a quota that fits (its default is 200 GB).
-- [ ] Without Visor Disk Utility, the same by hand, as an administrator. The
-  container is the boot disk's (`diskutil apfs list`; `disk3` below). All
-  three are case-sensitive, since a Linux container works in them. The
-  quota and reserve are optional (here, Visor's quota at 400 GB, and
-  20 GB set aside for Sessions, as the utility does):
+- [ ] On the new Mac, make the Visor volume with Visor Disk Utility (Create),
+  at a size that fits (256 GB unless you type more; at most the disk's free
+  space less the Mac's margin). It's case-sensitive, Spotlight is off, and
+  each of its folders is made and left out of Time Machine.
+- [ ] Without Visor Disk Utility, the same by hand, as yourself. The
+  container is the boot disk's (`diskutil apfs list`; `disk3` below):
 
   ```sh
-  diskutil apfs addVolume disk3 "Case-sensitive APFS" Visor -quota 400g
-  diskutil apfs addVolume disk3 "Case-sensitive APFS" Sessions -reserve 20g
-  diskutil apfs addVolume disk3 "Case-sensitive APFS" Sources
-  diskutil apfs addVolume disk3 "Case-sensitive APFS" Admin -quota 100g   # with the admin container
-  for v in Visor Sessions Sources Admin; do
-    sudo chown "$USER":staff /Volumes/$v && sudo chmod 775 /Volumes/$v
-  done
-  sudo mdutil -i off /Volumes/Visor   # nothing on it to search
+  diskutil apfs addVolume disk3 "Case-sensitive APFS" Visor -reserve 400g -quota 400g
+  mdutil -i off /Volumes/Visor
+  mkdir /Volumes/Visor/{Sessions,Sources,Admin,Data,Caches,Logs,tmp,run,Containers}
+  for f in /Volumes/Visor/*; do tmutil addexclusion "$f"; done
   ```
 
-  Each mounts at `/Volumes/<name>`, where Visor looks when there's no
-  `volumes.json`; open Visor Disk Utility later to record them. A volume on
-  the old Mac that is case-insensitive copies into a case-sensitive one as
-  it is; the other way, two names differing only in case would collide.
-- [ ] Copy each volume with its owners, modes, extended attributes and
-  links kept (`ditto`, or `rsync -aHAX`), with Visor quit on both Macs:
-  - `/Volumes/Visor/Data`: the settings (`settings.json`, with `serverID`,
-    so clients see the same server), sessions, mail, pages, backups, and
-    agent-proxy's folder (`agent-proxy/`: its last good settings and egress
-    log; its authorities' certificates are made again, below).
-  - `/Volumes/Visor/Logs`: optional, for the record.
-  - `/Volumes/Visor/Caches` and `/Volumes/Visor/tmp`: don't copy them; they're
-    made again.
-  - `/Volumes/Sessions`: every session's folder, and the containers' Claude
-    folder (its `.claude.json` holds URLs only, never a token).
-  - `/Volumes/Admin`: the admin sessions' folders, their clones and the
-    admin container's Claude folder. Its Claude config is Visor's,
-    written afresh at each boot: nothing in it needs keeping but the
-    transcripts.
-  - `/Volumes/Sources`: the checkouts. Push every branch before the move. A
-    checkout with work that isn't pushed is copied with the rest, but
-    pushing first means nothing is lost if the copy is.
+  Visor makes and leaves out any folder that's missing at its start; open
+  Visor Disk Utility later to record the volume in `volumes.json`.
+- [ ] Copy with owners, modes, extended attributes and links kept (`ditto`,
+  or `rsync -aHAX`), with Visor quit on both Macs. From a Mac with separate
+  volumes, each goes into its folder on the new volume:
+
+  | Old Mac | New Mac |
+  | --- | --- |
+  | `/Volumes/Visor/Data` | `/Volumes/Visor/Data` |
+  | `/Volumes/Sessions/` | `/Volumes/Visor/Sessions/` |
+  | `/Volumes/Sources/` | `/Volumes/Visor/Sources/` |
+  | `/Volumes/Admin/` | `/Volumes/Visor/Admin/` |
+
+  - `Data`: the settings (`settings.json`, with `serverID`, so clients see the
+    same server), sessions, mail, pages, backups, and agent-proxy's folder
+    (`agent-proxy/`: its last good settings and egress log; its authorities'
+    certificates are made again, below). The sessions' store keeps the
+    containers' paths, which don't change.
+  - `Logs`: optional, for the record. `Caches` and `tmp`: don't copy them;
+    they're made again.
+  - `Sessions/`: every session's folder, and the containers' Claude folder (its
+    `.claude.json` holds URLs only, never a token).
+  - `Admin/`: the admin sessions' folders, their clones and the admin
+    container's Claude folder. Its Claude config is Visor's, written afresh at
+    each boot: nothing in it needs keeping but the transcripts.
+  - `Sources/`: the checkouts. Push every branch before the move. A checkout
+    with work that isn't pushed is copied with the rest, but pushing first
+    means nothing is lost if the copy is.
+  - A session of the old Mac's own (native, not in a container) that worked in
+    `/Volumes/Sessions/…` or `/Volumes/Sources/…` works in
+    `/Volumes/Visor/Sessions/…` or `/Volumes/Visor/Sources/…` on the new Mac:
+    move it into a container first, or expect its folder to be new.
+  - The copy keeps the old volumes' extended attributes, not Time Machine's:
+    Visor leaves each top-level folder out at its first start.
 - [ ] `/Volumes/Visor/Containers`: copy it, or let the new Mac make it again
   (the kernel, init filesystem and agent image are fetched at the first
   start, and each container's root filesystem is cloned from the template).

@@ -40,7 +40,55 @@ of these places, and the placement shown on each session).
   (below). Without Visor, Visor refuses with a pointer to Visor Disk
   Utility.
 
-## Visor's volumes (0.65)
+## Visor's volume (0.83)
+
+Decided 13 Dec 2026: all of Visor's files on one volume, Visor, with a folder
+for each of what were separate volumes; Visor chooses which folders each
+container mounts, at the paths agents always had. The volume is only for
+containers: Visor with native sessions alone needs none.
+
+    /Volumes/Visor/
+      Sessions/     shared at /Volumes/Sessions (the Sessions container)
+      Sources/      shared at /Volumes/Sources (the Sessions container)
+      Admin/        shared at /Volumes/Admin (the admin container alone)
+      Data/  Caches/  Logs/  tmp/  run/  Containers/   as below
+
+- **The host's path and the guest's differ.** Each shared folder is a
+  `SharedFolder` (host, guest): `VisorLayout` (libraries/visor_disk_volumes)
+  names them, from the volumes found. Agents are told the guest's paths, and
+  the sessions' store and Claude's project keys keep them; the server reads
+  and writes the same files at the host's (`containerPathOnHost`,
+  `SessionsContainer.onHost`): copies into and out of the admin area, Move
+  Back, paging, pictures, `/api/file`. With separate volumes the two are the
+  same path, as they always were.
+- **Which layout:** a mounted Sessions volume keeps the separate layout (a
+  Mac set up before 0.83 keeps working as it was); else a mounted Visor
+  volume is the one volume. The separate volumes move into the folders with
+  a move to a new Mac (docs/moving-a-server.md), never in place.
+- **The admin area** is the `Admin/` folder: the admin VM mounts it alone,
+  the Sessions VM never does, so it shares nothing writable with the Sessions
+  container, as its own volume did. One volume has one quota: Admin's own
+  100 GB cap is gone.
+- **Made by Visor Disk Utility** (Create): case-sensitive, at a fixed size
+  chosen once (its reserve and quota alike; 256 GB unless more is typed, up
+  to the disk's free space less the Mac's margin, 64 GB or a tenth of the
+  disk; an APFS quota can't be changed later), as the person (diskutil adds
+  and mounts a volume as its user, no prompt), Spotlight off. Remove… deletes
+  it by its UUID after the person types "delete Visor", never while Visor
+  runs.
+- **Left out of Time Machine,** automatically. No app may leave a
+  whole volume out on macOS 27, so each top-level folder has its own
+  exclusion (`VolumeFolders`: URLResourceValues' isExcludedFromBackup, the
+  attribute `tmutil addexclusion` sets): Visor Disk Utility makes and marks
+  them all at Create, Visor marks any folder at the top that isn't (made
+  where one of its own is missing) at each start, and the window lists any
+  still backed up, with Leave Out. Sessions are kept by Visor's transcript
+  backup; checkouts by GitHub.
+
+## Separate volumes (0.65 to 0.82)
+
+A Mac set up before 0.83 has them, and Visor keeps using them there.
+
 
 Visor owns three case-sensitive APFS volumes, made (or adopted as they are)
 by Visor Disk Utility, which records them in `volumes.json`:
@@ -952,8 +1000,8 @@ non-admin session can't plant code that runs with the admin credentials
 (a Claude hook, a CLAUDE.md, an MCP server, a git hook) in anything an admin
 session uses.
 
-- **Its own volume,** Admin (`/Volumes/Admin`, case-sensitive, made by Visor
-  Disk Utility, 100 GB quota by default): its sessions' folders
+- **Its own folder,** the Visor volume's `Admin/`, shared at `/Volumes/Admin`
+  (before 0.83 its own volume, Admin, with a 100 GB quota): its sessions' folders
   (`/Volumes/Admin/Claude/<id>`), their own clones, and its Claude folder
   (`/Volumes/Admin/.claude`). The admin VM mounts it alone, never Sessions or
   Sources; no other VM mounts it.
