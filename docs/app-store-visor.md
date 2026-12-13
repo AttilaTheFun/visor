@@ -50,7 +50,8 @@ release's container.json pins its digest as the default.
   - `gh` at a pinned, checksummed version;
   - `IS_SANDBOX=1`, and `safe.directory '*'` (checkouts on a virtiofs share belong to another uid).
 - **What isn't:** Swift, Bazel, the Android SDK, juicebox, or anything of Apple's. Those are a custom image's (section
-  5), so the default stays small (about 1 GB) and redistributable.
+  5), so the default stays small (about 1 GB) and redistributable. It stays generic Linux plus Visor's tools (decided
+  13 Dec 2026): anything more is a person's own image, from any registry, set in Settings.
 - **Claude Code and Codex:**
   - Codex is Apache-2.0 and can be baked in.
   - Claude Code's licence is Anthropic's own (not open source), so whether a public image may carry it has to be
@@ -89,6 +90,15 @@ The app's children inherit its sandbox (docs/sandboxed.md, the spikes), so a nat
 
 With no volume, or no access to it, the containers stay off and say why: no fallback into the app's container (an
 image's root filesystem and caches don't belong there).
+
+- **The volume is named exactly `Visor`** (decided 13 Dec 2026), mounted at `/Volumes/Visor`. Being Visor's by name
+  makes it reserved for Visor, so Visor may make, move and delete anything inside it: sessions' folders, images,
+  templates, root filesystems, caches. A volume of any other name, or a folder, isn't taken in its place, even if the
+  person chooses it in the Open panel. Visor checks the chosen folder is that volume's root (its volume name and mount
+  point), and says so if it isn't.
+- **It's left out of Time Machine.** Visor Disk Utility does this at Create. A volume made by hand gets each top-level
+  folder's own exclusion from Visor at its first start (docs/containers.md, Visor's volume). Settings shows a folder
+  still backed up, with Leave Out.
 
 Settings › Sessions Container, when it isn't ready:
 1. **"Containers need the Visor volume."**
