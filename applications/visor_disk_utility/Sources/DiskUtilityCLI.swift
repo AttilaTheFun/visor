@@ -106,7 +106,7 @@ enum DiskUtilityCLI {
     private static func describe(_ state: VolumeState) -> String {
         let plan = switch state.plan {
         case .adopt: "adopt \(state.volume?.device ?? "")"
-        case let .create(container): "create in \(container)"
+        case let .create(container): state.role == .visor ? "create in \(container)" : "none (a folder of the Visor volume)"
         case let .blocked(why): "blocked: \(why)"
         }
         var lines = ["\(state.role.volumeName): \(plan)",
