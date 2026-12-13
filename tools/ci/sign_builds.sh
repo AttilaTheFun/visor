@@ -249,7 +249,8 @@ if [ ${#zips[@]} -gt 0 ]; then
 fi
 
 if [ ${#apks[@]} -gt 0 ]; then
-    if name="$(missing ANDROID_SIGNING_KEYSTORE ANDROID_SIGNING_PASSWORD)"; then
+    # Its password may be empty: a password-less keystore (Visor's in Nimbus' store) has none.
+    if name="$(missing ANDROID_SIGNING_KEYSTORE)"; then
         fail "the Android app can't be signed: $name isn't set in the job's environment"
     fi
     [ -n "$android_pin" ] || fail "an .apk takes --android-pin"
