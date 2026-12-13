@@ -178,16 +178,18 @@ extension VisorServer {
             // From the Sessions container: the same conversation, copied as
             // data into the admin area, in a folder of its own there; its
             // agent there let go first.
-            guard let area = admin.sharedFolders.first, let shared = sessionsContainer?.sharedFolders.first else {
+            // Folders and keys are the guests' paths; the files are copied at
+            // the host's.
+            guard let area = admin.sessionsShare, let shared = sessionsContainer?.sessionsShare else {
                 return "the Sessions container's or the admin container's folder isn't known"
             }
             let id = record.info.id
-            let folder = SessionFolders(sessions: area).folder(agent: .claude, id: id)
+            let folder = SessionFolders(sessions: area.guest).folder(agent: .claude, id: id)
             do {
-                try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-                try copyConversation(move.resumeOnRunner, fromClaude: Self.containerClaudeFolder(sessions: shared),
+                try FileManager.default.createDirectory(atPath: admin.onHost(folder), withIntermediateDirectories: true)
+                try copyConversation(move.resumeOnRunner, fromClaude: Self.containerClaudeFolder(sessions: shared.host),
                                      fromKey: ReturnedConversationIntake.runnerKey(for: move.workingDirectory),
-                                     toClaude: Self.containerClaudeFolder(sessions: area),
+                                     toClaude: Self.containerClaudeFolder(sessions: area.host),
                                      toKey: ReturnedConversationIntake.runnerKey(for: folder))
             } catch {
                 return "its conversation couldn't be copied into the admin area: \((error as? ReturnedConversationIntake.Refusal)?.why ?? "\(error)")"
@@ -228,18 +230,21 @@ extension VisorServer {
             guard container(of: record) == .admin, record.move?.agent == move.agent else { return }
             if let placement { auditAdmin(.movedOut, placement, by: placement.endedBy ?? "Visor", detail: sessions?.takesSessions == true ? "into the Sessions container"
                                                                                                                   : "back to this computer") }
-            if sessions?.takesSessions == true, let shared = sessionsContainer?.sharedFolders.first {
+            if sessions?.takesSessions == true, let box = sessionsContainer, let shared = box.sessionsShare {
                 // Its conversation copied out of the admin area (out is
                 // safe), into the folder it works in in the Sessions
                 // container: where it worked before, or one of its own.
                 let cwd = (move.cwd as NSString).expandingTildeInPath
-                let folder = Self.isInside(cwd, shared) ? cwd : SessionFolders(sessions: shared).folder(agent: .claude, id: id)
-                if let area = engine(for: .admin)?.sharedFolders.first {
+                // `cwd` is this computer's folder (a session moved in from here)
+                // or the container's own (one started there).
+                let kept = box.shares.guest(forHost: cwd) ?? (Self.isInside(cwd, shared.guest) ? cwd : nil)
+                let folder = kept ?? SessionFolders(sessions: shared.guest).folder(agent: .claude, id: id)
+                if let area = engine(for: .admin)?.sessionsShare {
                     do {
-                        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-                        try copyConversation(move.resumeOnRunner, fromClaude: Self.containerClaudeFolder(sessions: area),
+                        try FileManager.default.createDirectory(atPath: box.onHost(folder), withIntermediateDirectories: true)
+                        try copyConversation(move.resumeOnRunner, fromClaude: Self.containerClaudeFolder(sessions: area.host),
                                              fromKey: ReturnedConversationIntake.runnerKey(for: move.workingDirectory),
-                                             toClaude: Self.containerClaudeFolder(sessions: shared),
+                                             toClaude: Self.containerClaudeFolder(sessions: shared.host),
                                              toKey: ReturnedConversationIntake.runnerKey(for: folder))
                     } catch {
                         Self.log("admin: \(record.info.title) (\(id))'s conversation wasn't copied out of the admin area: \(error)")
@@ -280,7 +285,8 @@ extension VisorServer {
     /// container's Claude folder and put in this computer's for `cwd`:
     /// its file, its own folder and the project's memory. Its id.
     private func takeConversationFromContainer(_ record: SessionRecord, conversation: String, cwd: String) throws -> String {
-        guard let move = record.move, let sessions = engine(for: .admin)?.sharedFolders.first ?? sessionsContainer?.sharedFolders.first else {
+        // Read at the host's path of the container's Claude folder.
+        guard let move = record.move, let sessions = (engine(for: .admin)?.sessionsShare ?? sessionsContainer?.sessionsShare)?.host else {
             throw ReturnedConversationIntake.Refusal(.unsafe, "no container folder to take it from")
         }
         let folder = ClaudeSessionFiles.configDirectory()

@@ -53,9 +53,12 @@ final class MacSessionsContainer: SessionsContainer {
         // In the app group's container instead, when the sockets go there.
         let group = MacPlaces.groupPlaces
         let volumes = DiskVolumes.locate(dataDirectory: status)
-        // The admin container's own volume in place of Sessions: it shares
-        // nothing writable with the Sessions container.
-        let sessionsFolder = admin ? volumes.admin.path : volumes.sessions.path
+        let layout = VisorLayout.locate(volumes)
+        // The admin container's own folder in place of Sessions: it shares
+        // nothing writable with the Sessions container. Each at its usual
+        // guest path, from its own volume or the Visor volume's folder.
+        let area: VisorArea = admin ? .admin : .sessions
+        let sessionsFolder = SharedFolder(host: layout.host(area), guest: layout.guest(area))
         let images = ContainerizationBackend()
         let name = admin ? ContainerEngine.adminName : ContainerEngine.name
         let token = KeptSecret(AgentProxySettings.relayTokenName(lease: name), in: ServerPlatform.current.secrets)
@@ -74,7 +77,8 @@ final class MacSessionsContainer: SessionsContainer {
             locate: { try ContainerLayout.locate(DiskVolumes.locate(dataDirectory: status), container: folder) },
             linuxPrograms: linux.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil },
             version: VisorMacApp.bundleVersion,
-            sessions: sessionsFolder,
+            sessions: sessionsFolder.guest,
+            sessionsOnHost: sessionsFolder.host,
             relaySocket: relaySocket.map { URL(fileURLWithPath: $0) } ?? run.appendingPathComponent(relayName),
             relayToken: { token.value },
             driverSocket: driverSocket.map { URL(fileURLWithPath: $0) } ?? run.appendingPathComponent(driverName),
@@ -86,22 +90,26 @@ final class MacSessionsContainer: SessionsContainer {
             assets: images,
             backend: ContainerizationMachines(images: images),
             configuration: {
-                Self.configuration(kept.current, admin: admin, manifest: manifest,
-                                   sources: DiskVolumes.locate(dataDirectory: status).sources.readyPath, sessions: sessionsFolder)
+                let volumes = DiskVolumes.locate(dataDirectory: status)
+                let layout = VisorLayout.locate(volumes)
+                let sources = layout.readyHost(.sources, in: volumes).map { SharedFolder(host: $0, guest: layout.guest(.sources)) }
+                return Self.configuration(kept.current, admin: admin, manifest: manifest, sources: sources, sessions: sessionsFolder)
             },
             placedSessions: placed,
             log: { ServerPlatform.current.log($0) }))
     }
 
     /// The settings as the engine takes them, for this Mac: the checkouts'
-    /// folder the setting's, else the Sources volume when it's mounted
-    /// (`sources`), shared at the same path; and agent-proxy's MCP
-    /// pass-through's servers for the Claude folder on Sessions (`sessions`),
-    /// and its CLAUDE.md, importing the checkouts' AGENTS.md.
-    static func configuration(_ settings: ServerSettings, admin: Bool = false, manifest: ContainerManifest?, sources: String?,
-                              sessions: String) -> ContainerEngineConfiguration {
+    /// folder the setting's (shared at the same path), else the Sources
+    /// folder when it's there (`sources`: the Sources volume, or the Visor
+    /// volume's Sources/ at /Volumes/Sources); and agent-proxy's MCP
+    /// pass-through's servers for the Claude folder in Sessions
+    /// (`sessions`), and its CLAUDE.md, importing the checkouts' AGENTS.md.
+    /// Files are written at the host's paths; what they say is the guest's.
+    static func configuration(_ settings: ServerSettings, admin: Bool = false, manifest: ContainerManifest?, sources: SharedFolder?,
+                              sessions: SharedFolder) -> ContainerEngineConfiguration {
         let container = admin ? Self.adminSettings(settings) : settings.container ?? ContainerSettings()
-        let claudeFolder = VisorServer.containerClaudeFolder(sessions: sessions)
+        let claudeFolder = VisorServer.containerClaudeFolder(sessions: sessions.host)
         let info = ProcessInfo.processInfo
         if admin {
             // Its Admin volume alone (`sessions`): no checkouts' folder, no
@@ -116,21 +124,23 @@ final class MacSessionsContainer: SessionsContainer {
                 relayPort: settings.agentProxy?.relayPort,
                 checkouts: nil,
                 claudeMCP: ContainerClaudeMCP(folder: claudeFolder, servers: VisorServer.containerMCPServers(settings.agentProxy), strict: true))
-            configuration.managedClaude = ContainerManagedClaude(instructions: VisorServer.adminClaudeInstructions(admin: sessions),
+            configuration.managedClaude = ContainerManagedClaude(instructions: VisorServer.adminClaudeInstructions(admin: sessions.guest),
                                                                  userFolder: claudeFolder)
             return configuration
         }
-        let checkouts = container.checkouts ?? sources
-        return ContainerEngineConfiguration(
+        let checkouts = container.checkouts.map { SharedFolder($0) } ?? sources
+        var configuration = ContainerEngineConfiguration(
             enabled: container.enabled,
             cpus: container.resolvedCPUs(cores: info.activeProcessorCount),
             memoryGiB: container.resolvedMemoryGiB(availableBytes: HostMemory.availableBytes, physicalBytes: HostMemory.physicalBytes),
             idleMinutes: container.idleMinutes,
             image: ContainerAssets.image(manifest: manifest, override: container.imageDigest),
             relayPort: settings.agentProxy?.relayPort,
-            checkouts: checkouts,
+            checkouts: checkouts?.guest,
             claudeMCP: ContainerClaudeMCP(folder: claudeFolder, servers: VisorServer.containerMCPServers(settings.agentProxy)),
-            claudeInstructions: ContainerClaudeInstructions(folder: claudeFolder, checkouts: checkouts))
+            claudeInstructions: ContainerClaudeInstructions(folder: claudeFolder, checkouts: checkouts?.guest, sessions: sessions.guest))
+        configuration.checkoutsOnHost = checkouts?.host
+        return configuration
     }
 
     /// The admin container's settings: its own, its image digest the
@@ -152,6 +162,8 @@ final class MacSessionsContainer: SessionsContainer {
     func restart() async -> ContainerStatus { await engine.restart() }
 
     var sharedFolders: [String] { engine.sharedFolders(engine.context.configuration()) }
+
+    var shares: [SharedFolder] { engine.sharedFolderPairs(engine.context.configuration()) }
 
     func startAgent(_ agent: ContainerAgent) async throws -> any ContainerAgentRun { try await engine.startAgent(agent) }
 

@@ -66,8 +66,10 @@ enum MacServer {
         VisorServer.keepsAdminToken = true
         let server = VisorServer.shared
         // Sessions moved in from another computer, and Super Compact's new
-        // sessions, on the Sessions volume when it's there.
-        server.arrivalRoot = DiskVolumes.locate(dataDirectory: MacPlaces.folders.data).sessions.readyPath
+        // sessions, in the Sessions folder when it's there (the Sessions
+        // volume, or the Visor volume's Sessions/).
+        let volumes = DiskVolumes.locate(dataDirectory: MacPlaces.folders.data)
+        server.arrivalRoot = VisorLayout.locate(volumes).readyHost(.sessions, in: volumes)
         // Visor.app is this server's client at its socket file, from the
         // start (password or none, sshEnabled or not), and its menu's own
         // calls are taken from it alone: by the key the keychain keeps,
