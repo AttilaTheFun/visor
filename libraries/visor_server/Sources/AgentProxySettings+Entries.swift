@@ -116,6 +116,7 @@ extension AgentProxySettings {
             }
             for (header, value) in headers {
                 if !Self.isHeaderName(header) { return "\(name)'s header \(header) isn't a header's name (letters, digits, - and _)." }
+                if Self.reservedHeaders.contains(header.lowercased()) { return "\(name)'s header \(header) is the request's own: an entry doesn't set it." }
                 if value.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) { return "\(name)'s header \(header) has a line break in its value." }
             }
             if let auth {
@@ -123,6 +124,7 @@ extension AgentProxySettings {
                     return "\(name): an https url with auth names its host, not an address: agent-proxy's certificates are for names alone."
                 }
                 if !Self.isHeaderName(auth.header) { return "\(name)'s header \(auth.header) isn't a header's name (letters, digits, - and _)." }
+                if Self.reservedHeaders.contains(auth.header.lowercased()) { return "\(name)'s header \(auth.header) is the request's own: an entry doesn't set it." }
                 if !Self.isEntryToken(auth.token) {
                     return "\(name)'s token is entries/<name>, mcp/<server>/<header> or admin/<server>/authorization, not \(auth.token)."
                 }
@@ -132,7 +134,7 @@ extension AgentProxySettings {
                 if let prefix = auth.prefix, prefix.isEmpty || prefix.unicodeScalars.contains(where: { $0.properties.isWhitespace }) {
                     return "\(name)'s prefix must be one word (Bearer), not \(prefix)."
                 }
-                if let session = auth.sessionHeader, !Self.isHeaderName(session) {
+                if let session = auth.sessionHeader, !Self.isHeaderName(session) || Self.reservedHeaders.contains(session.lowercased()) {
                     return "\(name)'s session header \(session) isn't a header's name."
                 }
             }
@@ -180,11 +182,17 @@ extension AgentProxySettings {
         /// (`10`, `0x7f`, `017`: `2130706433` and `0x7f.0.0.1` are addresses to
         /// some resolvers). agent-proxy's entries' authority signs for neither.
         static func isAddress(_ host: String) -> Bool {
-            host.contains(":") || host.hasPrefix("[") || host.split(separator: ".").contains { label in
-                let lower = label.lowercased()
-                return lower.hasPrefix("0x") ? lower.dropFirst(2).allSatisfy(\.isHexDigit) : lower.allSatisfy(\.isNumber)
-            }
+            if host.contains(":") || host.hasPrefix("[") { return true }
+            // Its last label (a trailing dot aside) a number: read as IPv4 by URL parsers and resolvers (AgentProxyCA.isIPv4Literal).
+            let trimmed = host.hasSuffix(".") ? String(host.dropLast()) : host
+            guard let last = trimmed.split(separator: ".", omittingEmptySubsequences: false).last, !last.isEmpty else { return false }
+            let lower = last.lowercased()
+            return lower.hasPrefix("0x") ? lower.dropFirst(2).allSatisfy(\.isHexDigit) : lower.allSatisfy { $0.isASCII && $0.isNumber }
         }
+
+        /// Header names an entry never sets: the request's own framing and
+        /// host, which the relay keeps (Host would go twice on the plain path).
+        static let reservedHeaders: Set<String> = ["host", "content-length", "transfer-encoding"]
 
         static func isHeaderName(_ name: String) -> Bool {
             !name.isEmpty && name.count <= 64 && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }

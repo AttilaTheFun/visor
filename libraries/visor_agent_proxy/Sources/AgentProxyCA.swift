@@ -153,12 +153,11 @@ public struct AgentProxyCA: Sendable {
     }
 
     /// Whether the entries' authority may sign for `host`: a name (letters,
-    /// digits, - and .), no label of it one an IPv4 address could be read
-    /// from (`10`, `0x7f`, `017`: `2130706433` and `0x7f.0.0.1` are
-    /// addresses to some resolvers), never GitHub's or Anthropic's.
+    /// digits, - and .), never one read as an IPv4 address (`isIPv4Literal`:
+    /// `2130706433`, `0x7f.0.0.1`), nor GitHub's or Anthropic's.
     static func isEntryHost(_ host: String) -> Bool {
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard !host.isEmpty, host.count <= 253, labels.allSatisfy({ !$0.isEmpty && $0.count <= 63 && !isIPv4Component($0) }),
+        guard !host.isEmpty, host.count <= 253, labels.allSatisfy({ !$0.isEmpty && $0.count <= 63 }), !isIPv4Literal(host),
               host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") }) else { return false }
         for scope in [Scope.github, Scope.anthropic] {
             if let domain = scope.domain, host == domain || host.hasSuffix("." + domain) { return false }
@@ -166,12 +165,18 @@ public struct AgentProxyCA: Sendable {
         return !GitHubHosts.all.contains(host) && !host.hasSuffix(".githubusercontent.com")
     }
 
-    /// Whether `label` reads as a number in an IPv4 address: decimal (or
-    /// octal) digits, or 0x and hexadecimal ones.
-    static func isIPv4Component(_ label: Substring) -> Bool {
-        let lower = label.lowercased()
+    /// Whether `host` is read as an IPv4 address, as URL parsers and
+    /// resolvers read one: its last label (a trailing dot aside) a number,
+    /// decimal, octal or 0x-hexadecimal (`2130706433`, `0x7f.0.0.1`,
+    /// `017.0.0.1`, `127.1`). A host whose last label is a number is an
+    /// address or no host at all; one with numbers elsewhere
+    /// (`123.example.com`) is a name.
+    static func isIPv4Literal(_ host: String) -> Bool {
+        let trimmed = host.hasSuffix(".") ? String(host.dropLast()) : host
+        guard let last = trimmed.split(separator: ".", omittingEmptySubsequences: false).last, !last.isEmpty else { return false }
+        let lower = last.lowercased()
         if lower.hasPrefix("0x") { return lower.dropFirst(2).allSatisfy(\.isHexDigit) }
-        return lower.allSatisfy(\.isNumber)
+        return lower.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
     /// A leaf for any name, unchecked: the tests' way to show a client refuses
