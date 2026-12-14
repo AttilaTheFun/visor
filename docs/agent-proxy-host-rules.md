@@ -17,7 +17,7 @@ pass-through) and the GitHub interceptor's hard-wired hosts. Until it ships, ses
 ## An entry
 
 ```json
-{"name": "studio-mcp", "url": "https://mac-b.example.ts.net:7481/nimbus",
+{"name": "studio-mcp", "url": "https://mac-b.example.ts.net:7481/mcp",
  "auth": {"header": "API_KEY", "token": "entries/studio-mcp"},
  "mcp": true, "containers": ["sessions", "admin"]}
 ```
@@ -82,7 +82,7 @@ Moving a server to another computer is then one live change: the entry's URL. Th
 token's value only ever on standard input:
 
 ```sh
-Visor agent-proxy entry-set studio-mcp --url=https://mac-b.example.ts.net:7481/nimbus --header=API_KEY --token=entries/studio-mcp --mcp
+Visor agent-proxy entry-set studio-mcp --url=https://mac-b.example.ts.net:7481/mcp --header=API_KEY --token=entries/studio-mcp --mcp
 printf '%s' "$KEY" | Visor agent-proxy secret-set entries/studio-mcp
 ```
 
