@@ -42,21 +42,21 @@ extension ServerTests {
     private var kept: [Entry] { ServerSettings.kept(at: VisorServer.settingsURL).agentProxy?.entries ?? [] }
 
     @Test func anEntryIsForItsHostPortAndContainers() {
-        let studio = Entry(name: "studio", url: "http://mac-b.example.ts.net:7481/mcp", auth: .init(header: "API_KEY", token: "entries/studio"),
-                           mcp: true)
-        let admin = Entry(name: "studio-admin", url: "http://mac-b.example.ts.net:7481/mcp",
+        let studio = Entry(name: "studio", url: "http://mac-b.example.ts.net:7481/api", auth: .init(header: "API_KEY", token: "entries/studio"))
+        let admin = Entry(name: "studio-admin", url: "http://mac-b.example.ts.net:7481/api",
                           auth: .init(header: "Authorization", token: "entries/studio-admin", prefix: "Bearer"), containers: ["admin"])
+        let mcp = Entry(name: "tools", url: "http://mac-b.example.ts.net:7482/mcp", auth: .init(header: "API_KEY", token: "entries/tools"), mcp: true)
         let open = Entry(name: "docs", url: "https://docs.example.com/mcp", mcp: true)
-        let settings = AgentProxySettings(entries: [studio, admin, open])
+        let settings = AgentProxySettings(entries: [studio, admin, mcp, open])
         #expect(settings.entries(host: "MAC-B.example.ts.net", port: 7481, lease: AgentProxySettings.sessionsLease).map(\.name) == ["studio"])
         #expect(settings.entries(host: "mac-b.example.ts.net", port: 7481, lease: AgentProxySettings.adminLease).map(\.name) == ["studio", "studio-admin"],
-                "each matching entry's header, for the admin container both")
+                "both are the admin container's (the relay takes the one for it alone)")
         #expect(settings.entries(host: "mac-b.example.ts.net", port: 80, lease: AgentProxySettings.sessionsLease).isEmpty)
-        #expect(settings.entries(host: "docs.example.com", port: 443, lease: AgentProxySettings.sessionsLease).isEmpty, "no auth: nothing put on")
-        #expect(settings.lists(host: "docs.example.com", port: 443))
+        #expect(settings.entries(host: "mac-b.example.ts.net", port: 7482, lease: AgentProxySettings.sessionsLease).isEmpty,
+                "an MCP entry is never the relay's: the pass-through alone serves it")
+        #expect(!settings.lists(host: "mac-b.example.ts.net", port: 7482) && settings.lists(host: "mac-b.example.ts.net", port: 7481))
         #expect(settings.mcpServers(forLease: AgentProxySettings.sessionsLease)
-                == ["studio": "http://mac-b.example.ts.net:7481/mcp", "docs": "https://docs.example.com/mcp"])
-        #expect(settings.mcpServers(forLease: AgentProxySettings.adminLease).keys.sorted() == ["docs", "studio"], "the admin entry isn't an MCP")
+                == ["tools": "http://mac-b.example.ts.net:7482/mcp", "docs": "https://docs.example.com/mcp"])
         #expect(admin.auth?.value("k") == "Bearer k")
         #expect(studio.problem == nil && admin.problem == nil && open.problem == nil)
         for wrong in [Entry(name: "Studio", url: "http://a"), Entry(name: "visor", url: "http://a"), Entry(name: "a", url: "ftp://a"),
@@ -67,7 +67,8 @@ extension ServerTests {
                       Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "github-token")),
                       Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "claude/oauth-token")),
                       Entry(name: "a", url: "http://api.github.com:8080/x"), Entry(name: "a", url: "http://a.example:443/x"),
-                      Entry(name: "a", url: "http://a", headers: ["X": "a\r\nB: c"])] {
+                      Entry(name: "a", url: "http://a", headers: ["X": "a\r\nB: c"]),
+                      Entry(name: "a", url: "http://a", auth: .init(header: "Authorization", token: "admin/nimbus/authorization"))] {
             #expect(wrong.problem != nil, "\(wrong)")
         }
     }

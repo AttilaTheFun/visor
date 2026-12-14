@@ -232,9 +232,12 @@ public final class EntryTunnel: Sendable {
         /// A request target as origin-form (`/path?query`): an absolute-form
         /// one's path and query; anything else that isn't a path, `/`.
         static func originForm(_ uri: String) -> String {
+            // `//host/…` would read as another authority: one slash alone.
+            if uri.hasPrefix("//") { return "/" + uri.drop(while: { $0 == "/" }) }
             if uri.hasPrefix("/") { return uri }
             guard let parts = URLComponents(string: uri), parts.scheme != nil else { return "/" }
-            let path = parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath
+            let raw = parts.percentEncodedPath
+            let path = raw.isEmpty ? "/" : "/" + raw.drop(while: { $0 == "/" })
             return parts.percentEncodedQuery.map { path + "?" + $0 } ?? path
         }
 

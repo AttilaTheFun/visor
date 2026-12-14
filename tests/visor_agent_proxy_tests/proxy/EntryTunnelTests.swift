@@ -99,6 +99,14 @@ import VisorServer
         #expect(again.contains("api_key: second-token"), "\(again)")
     }
 
+    @Test func aTargetIsOriginFormAndNeverAnotherAuthority() {
+        #expect(EntryTunnel.RequestHandler.originForm("/mcp?x=1") == "/mcp?x=1")
+        #expect(EntryTunnel.RequestHandler.originForm("http://attacker.example/mcp?x=1") == "/mcp?x=1")
+        #expect(EntryTunnel.RequestHandler.originForm("//attacker.example/mcp") == "/attacker.example/mcp")
+        #expect(EntryTunnel.RequestHandler.originForm("http://h//attacker.example/x") == "/attacker.example/x")
+        #expect(EntryTunnel.RequestHandler.originForm("*") == "/")
+    }
+
     @Test func plainHTTPToAnEntrysHostIsGivenItsHeadersToo() throws {
         let server = try #require(FakeEndpoint())
         defer { server.stop() }
@@ -136,28 +144,56 @@ import VisorServer
 /// a container (the admin container's own over a shared one), its plain
 /// headers and token put on, a session header never filled from the guest.
 @Suite struct EntriesReaderTests {
-    @Test func oneEntryWinsAndTheSessionHeaderIsNeverTheGuests() throws {
+    private func reader(_ entries: [String]) throws -> (EntriesReader, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("entries-reader-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let file = folder.appendingPathComponent("settings.json")
-        let json = #"{"agentProxy":{"entries":["#
-            + #"{"name":"studio","url":"http://mac.example:7481/mcp","auth":{"header":"API_KEY","token":"entries/studio","sessionHeader":"CLIENT_ID"},"headers":{"X-Client":"visor"},"mcp":true},"#
-            + #"{"name":"studio-admin","url":"http://mac.example:7481/mcp","auth":{"header":"Authorization","token":"entries/studio-admin","prefix":"Bearer"},"containers":["admin"]}"#
-            + "]}}"
-        try Data(json.utf8).write(to: file)
+        try Data((#"{"agentProxy":{"mcp":{},"entries":["# + entries.joined(separator: ",") + "]}}").utf8).write(to: folder.appendingPathComponent("settings.json"))
         let secrets = MemorySecrets()
-        secrets.set("agent-proxy/entries/studio", "shared-key")
-        secrets.set("agent-proxy/entries/studio-admin", "admin-key")
-        let reader = EntriesReader(file: file, initial: [], secrets: secrets, log: { _ in })
+        secrets.set("agent-proxy/entries/rest", "shared-key")
+        secrets.set("agent-proxy/entries/rest-admin", "admin-key")
+        secrets.set("agent-proxy/entries/mcp", "mcp-key")
+        secrets.set("agent-proxy/entries/broken", "a\r\nInjected: b")
+        return (EntriesReader(file: folder.appendingPathComponent("settings.json"), initial: [], secrets: secrets, log: { _ in }), folder)
+    }
+
+    @Test func theRelayTakesOneNonMCPEntryAndNeverASessionFromTheGuest() throws {
+        let (reader, folder) = try reader([
+            #"{"name":"rest","url":"http://mac.example:7481/api","auth":{"header":"API_KEY","token":"entries/rest","sessionHeader":"CLIENT_ID"},"headers":{"X-Client":"visor"}}"#,
+            #"{"name":"rest-admin","url":"http://mac.example:7481/api","auth":{"header":"Authorization","token":"entries/rest-admin","prefix":"Bearer"},"containers":["admin"]}"#,
+            #"{"name":"mcp","url":"http://mac.example:7482/mcp","auth":{"header":"API_KEY","token":"entries/mcp"},"mcp":true}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
         let sessions = try #require(reader.headers(host: "mac.example", port: 7481, caller: .init(lease: "visor-sessions", agent: "spoofed")))
         #expect(sessions.set.map { "\($0.name)=\($0.value)" } == ["X-Client=visor", "API_KEY=shared-key"])
         #expect(sessions.removed.contains("client_id"), "the guest's own session header taken off, none put on")
         let admin = try #require(reader.headers(host: "mac.example", port: 7481, caller: .init(lease: "visor-admin")))
         #expect(admin.set.map { "\($0.name)=\($0.value)" } == ["Authorization=Bearer admin-key"], "the admin container's own alone")
-        #expect(reader.headers(host: "mac.example", port: 80, caller: .init(lease: "visor-sessions")) == nil)
-        #expect(reader.mcpNames == ["studio"])
-        let endpoint = try #require(reader.mcpEndpoints(excluding: []).first)
-        #expect(endpoint.headers == ["X-Client": "visor", "API_KEY": "shared-key", "CLIENT_ID": "$SESSION_ID"], "filled by the pass-through, from the token")
+        #expect(reader.headers(host: "mac.example", port: 7482, caller: .init(lease: "visor-sessions")) == nil,
+                "an MCP entry's host isn't the relay's: the pass-through alone serves it")
+    }
+
+    @Test func thePassThroughsEntriesAreTheCallersContainers() throws {
+        let (reader, folder) = try reader([
+            #"{"name":"mcp","url":"http://mac.example:7482/mcp","auth":{"header":"API_KEY","token":"entries/mcp","sessionHeader":"CLIENT_ID"},"mcp":true,"containers":["sessions"]}"#,
+            #"{"name":"mcp-admin","url":"http://mac.example:7482/mcp","auth":{"header":"Authorization","token":"admin/nimbus/authorization","prefix":"Bearer"},"mcp":true,"containers":["admin"]}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(reader.mcpNames(for: .native) == ["mcp"] && reader.mcpNames(for: .sessions) == ["mcp"] && reader.mcpNames(for: .admin) == ["mcp-admin"])
+        let endpoint = try #require(reader.mcpEndpoints(for: .sessions, excluding: []).first)
+        #expect(endpoint.headers == ["API_KEY": "mcp-key", "CLIENT_ID": "$SESSION_ID"], "filled by the pass-through, from the token")
+        #expect(reader.mcpEndpoints(for: .native, excluding: ["mcp"]).isEmpty, "an upstream of that name stands")
+    }
+
+    @Test func anEntryThatCantBeOneIsPassedOverHoweverItWasWritten() throws {
+        let (reader, folder) = try reader([
+            #"{"name":"github","url":"http://api.github.com:8080/x","auth":{"header":"Authorization","token":"entries/rest"}}"#,
+            #"{"name":"steal","url":"http://mac.example:7481/x","auth":{"header":"Authorization","token":"github-token"}}"#,
+            #"{"name":"crlf","url":"http://mac.example:7481/x","headers":{"X":"a\r\nInjected: b"}}"#,
+            #"{"name":"broken","url":"http://mac.example:7483/x","auth":{"header":"K","token":"entries/broken"}}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(reader.current.map(\.name) == ["broken"])
+        let broken = try #require(reader.headers(host: "mac.example", port: 7483, caller: .init(lease: "visor-sessions")))
+        #expect(broken.set.isEmpty, "a token with a line break is never put on")
     }
 }

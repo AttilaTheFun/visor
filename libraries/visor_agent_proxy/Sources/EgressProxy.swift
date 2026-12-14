@@ -173,7 +173,9 @@ public final class EgressProxy: Sendable {
         var dropped: Set<String> = ["proxy-authorization", "proxy-connection", "connection", "keep-alive"]
         // An entry's: its headers on, and its own Host (never the guest's, which could steer the credential elsewhere).
         if let entry { dropped.formUnion(entry.removed.union([EntryHeaders.mark, "host"])) }
-        var head = "\(request.method) \(path) HTTP/1.1\r\n"
+        // An entry's: `//host/…` would read as another authority, so one slash alone.
+        let target = entry == nil ? path : "/" + path.drop(while: { $0 == "/" })
+        var head = "\(request.method) \(target) HTTP/1.1\r\n"
         for header in request.headers where !dropped.contains(header.name.lowercased()) {
             head += "\(header.name): \(header.value)\r\n"
         }

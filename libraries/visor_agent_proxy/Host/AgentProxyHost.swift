@@ -312,14 +312,17 @@ public enum AgentProxyHost {
         // With the MCP entries (AgentProxySettings+Entries), read at each call, each
         // its token's header put on: native sessions reach them here (their
         // mcpEndpoints), as before.
-        guard let proxy = NativeMCPProxy(port: UInt16(mcp.port), endpoints: { upstreams + entries.mcpEndpoints(excluding: Set(upstreams.map(\.name))) },
+        let upstreamNames = Set(upstreams.map(\.name))
+        guard let proxy = NativeMCPProxy(port: UInt16(mcp.port), endpoints: { upstreams },
                                          admits: { token.admits($0) },
                                          secret: { upstream, header in
                                              secrets.get(AgentProxySettings.secretKey(AgentProxySettings.mcpSecretName(upstream: upstream,
                                                                                                                        header: header)))
                                          }, agentSession: agentSession,
                                          agentTokenCheck: agentTokenCheck,
-                                         agentServers: { NativeMCPProxy.containerServers.union(entries.mcpNames) }, admin: admin, log: log) else {
+                                         agentServers: { caller in NativeMCPProxy.containerServers.union(entries.mcpNames(for: caller)) },
+                                         entryEndpoints: { caller in entries.mcpEndpoints(for: caller, excluding: upstreamNames) },
+                                         admin: admin, log: log) else {
             log("loopback port \(mcp.port) can't be had for the MCP pass-through (another listener on it?)")
             return nil
         }

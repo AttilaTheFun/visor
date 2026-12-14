@@ -519,4 +519,33 @@ final class NativeMCPProxyTests: XCTestCase {
         XCTAssertEqual(sent, [["X-Forwarded-Host: nimbus.agent.internal:7480", "X-Forwarded-Proto: http"], []],
                        "the container agent's call says the dial-in's host; neither carries the caller's own")
     }
+
+    /// agent-proxy's MCP entries by the caller's container: one for the admin container alone is never reached by a
+    /// native session (no such server) or a Sessions container agent (refused), and is by an admin container agent,
+    /// its container as the server says from its token.
+    func testAnAdminOnlyEntryIsTheAdminContainersAlone() throws {
+        let endpoint = try XCTUnwrap(FakeEndpoint())
+        defer { endpoint.stop() }
+        let shared = NativeMCPProxy.Endpoint(name: "shared", url: "http://127.0.0.1:\(endpoint.port)/mcp")
+        let adminOnly = NativeMCPProxy.Endpoint(name: "adminonly", url: "http://127.0.0.1:\(endpoint.port)/mcp",
+                                                headers: ["Authorization": "Bearer admin-key"])
+        var proxy: NativeMCPProxy?
+        for _ in 0..<20 where proxy == nil {
+            proxy = NativeMCPProxy(port: UInt16.random(in: 20000...45000), endpoints: { [] }, admits: { $0 == "one-token" }, secret: { _, _ in nil },
+                                   agentSession: { ["sessions.agent.token": "s-1", "admin.agent.token": "s-2"][$0] },
+                                   agentServers: { $0 == .admin ? ["shared", "adminonly"] : ["shared"] },
+                                   entryEndpoints: { $0 == .admin ? [shared, adminOnly] : [shared] },
+                                   admin: AdminMCP(isAdmin: { $0 == "admin.agent.token" }, key: { nil }, called: { _ in }))
+        }
+        let running = try XCTUnwrap(proxy, "no free port")
+        running.start()
+        defer { running.stop() }
+        XCTAssertEqual(try ask(running.port, "/mcp/adminonly", token: "sessions.agent.token").status, "403", "the Sessions container's agent")
+        XCTAssertEqual(try ask(running.port, "/mcp/adminonly", token: "one-token").status, "404", "a native session: no such server")
+        XCTAssertTrue(endpoint.requests.withLock { $0.isEmpty }, "neither reached it")
+        XCTAssertEqual(try ask(running.port, "/mcp/adminonly", token: "admin.agent.token").status, "200", "the admin container's agent")
+        XCTAssertEqual(try ask(running.port, "/mcp/shared", token: "sessions.agent.token").status, "200")
+        XCTAssertEqual(try ask(running.port, "/mcp/shared", token: "one-token").status, "200")
+        XCTAssertTrue(endpoint.requests.withLock { $0.first }?.contains("Bearer admin-key") == true)
+    }
 }

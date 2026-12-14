@@ -92,9 +92,18 @@ public final class NativeMCPProxy: Sendable {
     /// Whether a token may be a container agent's, said here at once with no wait (the server's keys: its signature,
     /// audience and end); nil: not asked, `agentSession` alone says.
     private let agentTokenCheck: (@Sendable (String) -> Bool)?
-    /// The servers a container agent's call may reach, asked at each call (`containerServers` and
-    /// agent-proxy's MCP entries; `containerServers` alone unless the host or a test says).
-    private let agentServers: @Sendable () -> Set<String>
+    /// Who a call is from: a native session (the sessions' token), or a container agent of the Sessions
+    /// container or the admin container (its own token, the server saying which).
+    public enum Caller: Sendable, Equatable {
+        case native, sessions, admin
+    }
+
+    /// The servers a container agent's call may reach, asked at each call, for its container (`containerServers`
+    /// and agent-proxy's MCP entries for that container; `containerServers` alone unless the host or a test says).
+    private let agentServers: @Sendable (Caller) -> Set<String>
+    /// agent-proxy's MCP entries for a caller, asked at each call (none unless the host says): an entry for the
+    /// admin container alone is never one a native session or the Sessions container reaches.
+    private let entryEndpoints: @Sendable (Caller) -> [Endpoint]
     /// The admin container's agents' calls (AdminMCP): the admin key on its endpoints, each tool call to the trail.
     private let admin: AdminMCP?
     /// Whether a late answer to `isAdmin` was said in the log since the last one in time.
@@ -122,7 +131,8 @@ public final class NativeMCPProxy: Sendable {
                  inProcess: [String: any InProcessMCP] = [:], inProcessWithheld: [String: [String]] = [:],
                  agentSession: (@Sendable (String) async -> String?)? = nil,
                  agentTokenCheck: (@Sendable (String) -> Bool)? = nil,
-                 agentServers: @escaping @Sendable () -> Set<String> = { NativeMCPProxy.containerServers },
+                 agentServers: @escaping @Sendable (Caller) -> Set<String> = { _ in NativeMCPProxy.containerServers },
+                 entryEndpoints: @escaping @Sendable (Caller) -> [Endpoint] = { _ in [] },
                  maxConnections: Int = NativeMCPProxy.defaultMaxConnections,
                  maxVouches: Int = NativeMCPProxy.defaultMaxVouches,
                  admin: AdminMCP? = nil,
@@ -140,6 +150,7 @@ public final class NativeMCPProxy: Sendable {
         self.agentSession = agentSession
         self.agentTokenCheck = agentTokenCheck
         self.agentServers = agentServers
+        self.entryEndpoints = entryEndpoints
         self.admin = admin
         self.maxConnections = maxConnections
         self.maxVouches = maxVouches
@@ -295,6 +306,7 @@ public final class NativeMCPProxy: Sendable {
         // The sessions' token (a native session's call, through Visor's server), else a container agent's own.
         var session: String?
         var adminKey: String?
+        var caller = Caller.native
         if !admits(token) {
             let agents: String
             switch agentsSession(of: token) {
@@ -306,14 +318,16 @@ public final class NativeMCPProxy: Sendable {
                 return Self.reply(client, "401 Unauthorized", "No sessions' token for this proxy.")
             case .busy: return Self.reply(client, "503 Service Unavailable", "Too many container agents' tokens being checked at once.")
             }
-            // A container's agent reaches the servers it's given alone.
-            guard agentServers().contains(Self.serverName(request.path)) else {
-                return Self.reply(client, "403 Forbidden", "This MCP server isn't one the Sessions container's agents are given.")
+            // Its container, as the server says (never what the guest says).
+            caller = admin != nil && isAdmin(token) ? .admin : .sessions
+            // A container's agent reaches the servers its container is given alone.
+            guard agentServers(caller).contains(Self.serverName(request.path)) else {
+                return Self.reply(client, "403 Forbidden", "This MCP server isn't one this container's agents are given.")
             }
             session = agents
             request = Self.asSession(request, agents)
             // An admin container agent's call to an admin endpoint: the admin key, where one is kept.
-            if let admin, admin.endpoints.contains(Self.serverName(request.path)), let key = admin.key(), !key.isEmpty, isAdmin(token) {
+            if caller == .admin, let admin, admin.endpoints.contains(Self.serverName(request.path)), let key = admin.key(), !key.isEmpty {
                 adminKey = key
             }
         }
@@ -321,7 +335,7 @@ public final class NativeMCPProxy: Sendable {
         guard request.header("transfer-encoding") == nil else {
             return Self.reply(client, "411 Length Required", "Send the body with a Content-Length.")
         }
-        answerMCP(client, request, session: session, adminKey: adminKey)
+        answerMCP(client, request, session: session, adminKey: adminKey, caller: caller)
     }
 
     /// Whether the server says `token` is an admin container agent's (AdminMCP), waited for on this call's own thread
@@ -474,10 +488,10 @@ public final class NativeMCPProxy: Sendable {
     /// A call to `/mcp/<name>`: passed on to that MCP server with its secret headers, a withheld tool refused; or, with
     /// no upstream of that name, answered by the one served here of that name. `session`: a container agent's call, as
     /// its token's session.
-    func answerMCP(_ client: Int32, _ request: Request, session: String? = nil, adminKey: String? = nil) {
+    func answerMCP(_ client: Int32, _ request: Request, session: String? = nil, adminKey: String? = nil, caller: Caller = .native) {
         var request = request
         let name = Self.serverName(request.path)
-        guard let endpoint = endpoints().first(where: { $0.name == name }) else {
+        guard let endpoint = endpoints().first(where: { $0.name == name }) ?? entryEndpoints(caller).first(where: { $0.name == name }) else {
             guard let server = inProcess[name] else { return Self.reply(client, "404 Not Found", "No MCP server \(name).") }
             // Its withheld tools kept from the sessions as an upstream's are: a call refused, the listing without them.
             let withheld = inProcessWithheld[name] ?? []

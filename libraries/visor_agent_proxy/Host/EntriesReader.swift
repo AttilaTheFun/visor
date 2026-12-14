@@ -29,7 +29,7 @@ public final class EntriesReader: Sendable {
         self.file = file
         self.secrets = secrets
         self.log = log
-        read = Mutex(Read(stamp: nil, entries: initial))
+        read = Mutex(Read(stamp: nil, entries: initial.filter { $0.problem == nil }))
     }
 
     /// The entries now: the file's, read again when it has changed; the last
@@ -40,7 +40,12 @@ public final class EntriesReader: Sendable {
         if let held = read.withLock({ $0.stamp == stamp && stamp != nil ? $0.entries : nil }) { return held }
         guard let stamp else { return read.withLock { $0.entries } }
         guard let settings = try? AgentProxyHost.configured(at: file) else { return read.withLock { $0.entries } }
-        let entries = settings.entries
+        // Whatever wrote them (the settings API, the file by hand): one that can't be an entry is passed over, and said.
+        let entries = settings.entries.filter { entry in
+            guard let problem = entry.problem else { return true }
+            log("entry \(entry.name) passed over: \(problem)")
+            return false
+        }
         read.withLock { $0 = Read(stamp: stamp, entries: entries) }
         return entries
     }
@@ -69,13 +74,15 @@ public final class EntriesReader: Sendable {
         return EntryHeaders(set: set, removed: removed)
     }
 
-    /// The MCP entries as the pass-through's endpoints, for native sessions
-    /// and the containers' agents alike: each with its plain headers and its
-    /// token's header, and its session header as `$SESSION_ID`, which the
-    /// pass-through fills from the caller's own token. Those named in
-    /// `excluding` (an upstream still of that name) left out.
-    public func mcpEndpoints(excluding: Set<String>) -> [NativeMCPProxy.Endpoint] {
-        current.filter { $0.mcp && !excluding.contains($0.name) }.map { entry in
+    /// The MCP entries for `caller` as the pass-through's endpoints: those
+    /// for the Sessions container to a native session or the Sessions
+    /// container's agents, those for the admin container to its agents;
+    /// each with its plain headers and its token's header, and its session
+    /// header as `$SESSION_ID`, which the pass-through fills from the caller's
+    /// own token. Those named in `excluding` (an upstream still of that name)
+    /// left out.
+    public func mcpEndpoints(for caller: NativeMCPProxy.Caller, excluding: Set<String>) -> [NativeMCPProxy.Endpoint] {
+        mcpEntries(for: caller).filter { !excluding.contains($0.name) }.map { entry in
             var headers = entry.headers
             if let auth = entry.auth {
                 if let value = token(auth.token), !value.isEmpty { headers[auth.header] = auth.value(value) }
@@ -86,8 +93,13 @@ public final class EntriesReader: Sendable {
         }
     }
 
-    /// The MCP entries' names: servers the containers' agents may reach through the pass-through.
-    public var mcpNames: Set<String> { Set(current.filter(\.mcp).map(\.name)) }
+    /// The MCP entries' names for `caller`: servers its agents may reach through the pass-through.
+    public func mcpNames(for caller: NativeMCPProxy.Caller) -> Set<String> { Set(mcpEntries(for: caller).map(\.name)) }
+
+    private func mcpEntries(for caller: NativeMCPProxy.Caller) -> [AgentProxySettings.Entry] {
+        let lease = caller == .admin ? AgentProxySettings.adminLease : AgentProxySettings.sessionsLease
+        return current.filter { $0.mcp && $0.applies(toLease: lease) }
+    }
 
     /// A token's value now, read again within a minute.
     private func token(_ name: String) -> String? {
@@ -97,8 +109,9 @@ public final class EntriesReader: Sendable {
             held[name] = made
             return made
         }
-        let value = kept.value
-        if value != nil { missing.withLock { _ = $0.remove(name) } }
+        // A value with a line break would end the header it's put in: never used.
+        guard let value = kept.value, !value.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) else { return nil }
+        missing.withLock { _ = $0.remove(name) }
         return value
     }
 }

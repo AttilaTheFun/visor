@@ -123,6 +123,9 @@ extension AgentProxySettings {
                 if !Self.isEntryToken(auth.token) {
                     return "\(name)'s token is entries/<name>, mcp/<server>/<header> or admin/<server>/authorization, not \(auth.token)."
                 }
+                if auth.token.hasPrefix("admin/"), containers != [Self.adminContainer] {
+                    return "\(name)'s token \(auth.token) is the admin container's: the entry is for the admin container alone."
+                }
                 if let prefix = auth.prefix, prefix.isEmpty || prefix.unicodeScalars.contains(where: { $0.properties.isWhitespace }) {
                     return "\(name)'s prefix must be one word (Bearer), not \(prefix)."
                 }
@@ -168,21 +171,22 @@ extension AgentProxySettings {
     }
 
     /// The entries with auth for `host`:`port`, for the container of
-    /// `lease`: each puts its header on (one for the Sessions container and
-    /// both, another for the admin container alone, say).
+    /// `lease`, as the relay puts them on: never an MCP entry's, which the
+    /// pass-through alone serves (its withheld tools, its session header).
     public func entries(host: String, port: Int, lease: String) -> [Entry] {
         let host = host.lowercased()
         return entries.filter { entry in
-            guard entry.auth != nil, let destination = entry.destination else { return false }
+            guard !entry.mcp, entry.auth != nil, let destination = entry.destination else { return false }
             return destination.host == host && destination.port == port && entry.applies(toLease: lease)
         }
     }
 
-    /// Whether some entry is for `host`:`port`: one its relay lets through, as
-    /// an `egressAllow` destination is.
+    /// Whether some entry the relay serves (not an MCP one) is for
+    /// `host`:`port`: one its relay lets through, as an `egressAllow`
+    /// destination is.
     public func lists(host: String, port: Int) -> Bool {
         let host = host.lowercased()
-        return entries.contains { $0.destination.map { $0.host == host && $0.port == port } ?? false }
+        return entries.contains { !$0.mcp && ($0.destination.map { $0.host == host && $0.port == port } ?? false) }
     }
 
     /// The MCP servers the container of `lease` is told of: each MCP entry
