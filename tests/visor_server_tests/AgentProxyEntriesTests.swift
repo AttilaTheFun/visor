@@ -47,13 +47,17 @@ extension ServerTests {
                           auth: .init(header: "Authorization", token: "entries/studio-admin", prefix: "Bearer"), containers: ["admin"])
         let mcp = Entry(name: "tools", url: "http://mac-b.example.ts.net:7482/mcp", auth: .init(header: "API_KEY", token: "entries/tools"), mcp: true)
         let open = Entry(name: "docs", url: "https://docs.example.com/mcp", mcp: true)
-        let settings = AgentProxySettings(entries: [studio, admin, mcp, open])
+        let shadow = Entry(name: "tools-direct", url: "http://mac-b.example.ts.net:7482/mcp",
+                           auth: .init(header: "Authorization", token: "entries/tools-direct", prefix: "Bearer"), containers: ["admin"])
+        let settings = AgentProxySettings(entries: [studio, admin, mcp, open, shadow])
         #expect(settings.entries(host: "MAC-B.example.ts.net", port: 7481, lease: AgentProxySettings.sessionsLease).map(\.name) == ["studio"])
         #expect(settings.entries(host: "mac-b.example.ts.net", port: 7481, lease: AgentProxySettings.adminLease).map(\.name) == ["studio", "studio-admin"],
                 "both are the admin container's (the relay takes the one for it alone)")
         #expect(settings.entries(host: "mac-b.example.ts.net", port: 80, lease: AgentProxySettings.sessionsLease).isEmpty)
         #expect(settings.entries(host: "mac-b.example.ts.net", port: 7482, lease: AgentProxySettings.sessionsLease).isEmpty,
                 "an MCP entry is never the relay's: the pass-through alone serves it")
+        #expect(settings.entries(host: "mac-b.example.ts.net", port: 7482, lease: AgentProxySettings.adminLease).isEmpty,
+                "nor is another entry at an MCP entry's host:port: none shadows it")
         #expect(!settings.lists(host: "mac-b.example.ts.net", port: 7482) && settings.lists(host: "mac-b.example.ts.net", port: 7481))
         #expect(settings.mcpServers(forLease: AgentProxySettings.sessionsLease)
                 == ["tools": "http://mac-b.example.ts.net:7482/mcp", "docs": "https://docs.example.com/mcp"])
@@ -80,17 +84,15 @@ extension ServerTests {
                   secretHeaders: ["API_KEY"], withheldTools: ["delete_everything"], containerHost: "nimbus.agent.internal:7480"),
             .init(name: "two", url: "http://two.example/mcp", secretHeaders: ["A", "B"]),
         ]))
-        let said = settings.migrateUpstreamsToEntries(adminKeyKept: { $0 == "admin/nimbus/authorization" })
-        #expect(said.count == 3, "\(said)")
+        let said = settings.migrateUpstreamsToEntries()
+        #expect(said.count == 2, "\(said)")
         #expect(settings.agentProxy?.entries == [
             Entry(name: "nimbus", url: "http://mac-a.example.ts.net:7481/nimbus",
                   auth: .init(header: "API_KEY", token: "mcp/nimbus/api_key", sessionHeader: "CLIENT_ID"), headers: ["X-Client": "visor"], mcp: true,
                   withheldTools: ["delete_everything"], containerHost: "nimbus.agent.internal:7480"),
-            Entry(name: "nimbus-admin", url: "http://mac-a.example.ts.net:7481/nimbus",
-                  auth: .init(header: "Authorization", token: "admin/nimbus/authorization", prefix: "Bearer"), containers: ["admin"]),
-        ])
+        ], "an admin key stays the pass-through's (AdminMCP): no entry is made of it")
         #expect(settings.agentProxy?.mcp?.upstreams.map(\.name) == ["two"], "nimbus goes, the pass-through serves its entry; two, with two secret headers, stays")
-        #expect(settings.migrateUpstreamsToEntries(adminKeyKept: { _ in true }).count == 1, "once: two is said again, and left")
+        #expect(settings.migrateUpstreamsToEntries().count == 1, "once: two is said again, and left")
     }
 
     @Test func anEntryIsMadeChangedAndTakenOutWithNoTokenSaid() async throws {

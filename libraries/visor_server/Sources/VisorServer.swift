@@ -281,7 +281,7 @@ public final class VisorServer {
         // agent-proxy's MCP upstreams made entries, once (ServerSettings+Entries):
         // the settings before kept beside.
         var migrated = settings
-        let moved = migrated.migrateUpstreamsToEntries(adminKeyKept: { !(Self.secrets.get(AgentProxySettings.secretKey($0)) ?? "").isEmpty })
+        let moved = migrated.migrateUpstreamsToEntries()
         if !moved.isEmpty {
             // Only once the settings before are kept beside: else left as they are, and said.
             let before = Self.settingsURL.deletingLastPathComponent().appendingPathComponent("settings.json.before-entries")

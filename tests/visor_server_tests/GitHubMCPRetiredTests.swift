@@ -55,7 +55,7 @@ extension ServerTests {
         var settings = settingsAsTheMiniHasThem()
         #expect(settings.retireGitHubMCP().count == 2)
         // Its upstreams made entries already, as a start after this release's first has them.
-        settings.migrateUpstreamsToEntries(adminKeyKept: { _ in false })
+        settings.migrateUpstreamsToEntries()
         settings.keep(at: VisorServer.settingsURL)
         let before = try Data(contentsOf: VisorServer.settingsURL)
         let server = VisorServer(port: ServerTestCase.freePort())

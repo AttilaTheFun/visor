@@ -3,8 +3,8 @@
 // entry of its name and url, marked `mcp`, its secret header the entry's auth
 // (the keychain item's name kept: no secret moves), a plain header of the
 // session's id its `sessionHeader`. An admin key kept for one of them
-// (`admin/<server>/authorization`) becomes a second entry for the same url,
-// for the admin container alone, `Authorization: Bearer`. The upstreams go
+// (`admin/<server>/authorization`) stays the pass-through's (AdminMCP), with
+// its audit: no entry is made of it. The upstreams go
 // from the settings once they're entries: the loopback pass-through serves the
 // MCP entries from then on (AgentProxyHost), so native sessions' mcpEndpoints
 // that point at it go on working.
@@ -13,9 +13,9 @@ import Foundation
 
 extension ServerSettings {
     /// The upstreams made entries: what changed, a line each (none: nothing
-    /// to do). `adminKeyKept`: whether a secret of that name is kept.
+    /// to do).
     @discardableResult
-    public mutating func migrateUpstreamsToEntries(adminKeyKept: (String) -> Bool) -> [String] {
+    public mutating func migrateUpstreamsToEntries() -> [String] {
         guard var proxy = agentProxy, var mcp = proxy.mcp, !mcp.upstreams.isEmpty else { return [] }
         var said: [String] = []
         for upstream in mcp.upstreams where upstream.name != Self.retiredGitHubMCP {
@@ -43,16 +43,6 @@ extension ServerSettings {
             }
             proxy.entries.append(entry)
             said.append("upstream \(upstream.name) (\(upstream.url)) is the entry \(upstream.name), for MCP")
-            let adminKey = "admin/\(upstream.name)/authorization"
-            if adminKeyKept(adminKey) {
-                let admin = AgentProxySettings.Entry(name: upstream.name + "-admin", url: upstream.url,
-                                                     auth: .init(header: "Authorization", token: adminKey, prefix: "Bearer"),
-                                                     containers: [AgentProxySettings.Entry.adminContainer])
-                if admin.problem == nil, !proxy.entries.contains(where: { $0.name == admin.name }) {
-                    proxy.entries.append(admin)
-                    said.append("the admin container's key for \(upstream.name) is the entry \(admin.name)")
-                }
-            }
             mcp.upstreams.removeAll { $0.name == upstream.name }
         }
         guard !said.isEmpty else { return [] }
