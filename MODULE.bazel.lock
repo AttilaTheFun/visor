@@ -1142,7 +1142,7 @@
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved 5c3ccc54b8f5a5ec873552de2db20b3d93d3f6615aecbc987ca8a79ed141846b"
+          "FILE:@@//third_party/swift_packages/Package.resolved 7d91884fbdbca8868ba229e22595b797280229d35ce027ba304a97342cc280bd"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
