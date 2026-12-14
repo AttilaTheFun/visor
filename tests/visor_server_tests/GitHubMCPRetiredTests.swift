@@ -44,7 +44,8 @@ extension ServerTests {
         let kept = ServerSettings.kept(at: VisorServer.settingsURL)
         for settings in [server.settings, kept] {
             #expect(settings.mcpEndpoints.map(\.name) == ["nimbus"], "the gh endpoint gone, nimbus kept")
-            #expect(settings.agentProxy?.mcp?.upstreams.map(\.name) == ["nimbus"], "agent-proxy's gh upstream gone")
+            #expect(settings.agentProxy?.mcp?.upstreams.map(\.name) == [], "agent-proxy's gh upstream gone, the other made an entry")
+            #expect(settings.agentProxy?.entries.map(\.name) == ["nimbus"], "an upstream of before is an entry (ServerSettings+Entries)")
             #expect(settings.agentProxy?.relayPort == 7438, "the relay, the containers' way to GitHub, kept")
             #expect(settings.sshEnabled == false, "the rest as it was")
         }
@@ -53,6 +54,8 @@ extension ServerTests {
     @Test func settingsWithoutItAreLeftAlone() throws {
         var settings = settingsAsTheMiniHasThem()
         #expect(settings.retireGitHubMCP().count == 2)
+        // Its upstreams made entries already, as a start after this release's first has them.
+        settings.migrateUpstreamsToEntries(adminKeyKept: { _ in false })
         settings.keep(at: VisorServer.settingsURL)
         let before = try Data(contentsOf: VisorServer.settingsURL)
         let server = VisorServer(port: ServerTestCase.freePort())
