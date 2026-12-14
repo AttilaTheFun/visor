@@ -24,7 +24,7 @@ public struct InProcessMCPAnswer: Sendable, Equatable {
         for (name, value) in headers.sorted(by: { $0.key < $1.key }) {
             let lowered = name.lowercased()
             guard lowered != "content-length", lowered != "connection", lowered != "transfer-encoding",
-                  !(name + value).contains(where: { $0 == "\r" || $0 == "\n" }) else { continue }
+                  !(name + value).unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) else { continue }
             head += "\(name): \(value)\r\n"
         }
         head += "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"

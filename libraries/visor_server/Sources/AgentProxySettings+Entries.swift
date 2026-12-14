@@ -113,7 +113,7 @@ extension AgentProxySettings {
             }
             for (header, value) in headers {
                 if !Self.isHeaderName(header) { return "\(name)'s header \(header) isn't a header's name (letters, digits, - and _)." }
-                if value.contains(where: { $0 == "\r" || $0 == "\n" }) { return "\(name)'s header \(header) has a line break in its value." }
+                if value.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) { return "\(name)'s header \(header) has a line break in its value." }
             }
             if let auth {
                 if destination.tls {
@@ -123,7 +123,7 @@ extension AgentProxySettings {
                 if !Self.isEntryToken(auth.token) {
                     return "\(name)'s token is entries/<name>, mcp/<server>/<header> or admin/<server>/authorization, not \(auth.token)."
                 }
-                if let prefix = auth.prefix, prefix.isEmpty || prefix.contains(where: { $0.isWhitespace || $0.isNewline }) {
+                if let prefix = auth.prefix, prefix.isEmpty || prefix.unicodeScalars.contains(where: { $0.properties.isWhitespace }) {
                     return "\(name)'s prefix must be one word (Bearer), not \(prefix)."
                 }
                 if let session = auth.sessionHeader, !Self.isHeaderName(session) {

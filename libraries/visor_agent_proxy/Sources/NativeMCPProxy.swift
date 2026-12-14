@@ -524,7 +524,7 @@ public final class NativeMCPProxy: Sendable {
         let overriding = adminKey.map { ["Authorization": "Bearer " + $0] } ?? [:]
         for header in forwarded(request, to: endpoint, host: "\(host):\(port)", session: session, overriding: overriding) {
             // No line break in a header: it would be another header, or another request.
-            guard !(header.name + header.value).contains(where: { $0 == "\r" || $0 == "\n" }) else {
+            guard !(header.name + header.value).unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) else {
                 return Self.reply(client, "400 Bad Request", "A header with a line break.")
             }
             head += "\(header.name): \(header.value)\r\n"
