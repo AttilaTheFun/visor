@@ -61,11 +61,23 @@ let status = await ServerCommand(system: LinuxSystem(), beforeServer: {
     agentProtocol = VisorDriver.Listening.fromEnvironment(environment, log: { VisorServer.log($0) })
     agentProtocol?.listen()
 }, onServer: { server in
+    let log: @Sendable (String) -> Void = { VisorServer.log("agent-proxy: \($0)") }
     if let settings = server.settings.agentProxy {
         let places = AgentProxyHost.Places(dataDirectory: ServerPlatform.current.host.dataDirectory)
         // Its listeners run on threads of their own, holding what they use.
-        _ = AgentProxyHost.start(settings, places: places, secrets: ServerPlatform.current.secrets,
-                                 version: ServerPlatform.current.host.version, log: { VisorServer.log("agent-proxy: \($0)") })
+        LinuxAgentProxy.running = AgentProxyHost.start(settings, places: places, secrets: ServerPlatform.current.secrets,
+                                                       version: ServerPlatform.current.host.version, log: log)
+        LinuxAgentProxy.settings = settings
+    }
+    // An upstream set through the API taken live; any other change of
+    // agentProxy at visor-server's next start, as before.
+    server.agentProxyChanged = { settings in
+        if AgentProxyHost.differInUpstreamsAlone(LinuxAgentProxy.settings, settings),
+           LinuxAgentProxy.running?.updateUpstreams(settings?.mcp?.upstreams ?? [], log: log) == true {
+            LinuxAgentProxy.settings = settings
+        } else {
+            log("its settings changed: taken at visor-server's next start")
+        }
     }
     guard let agentProtocol else { return }
     agentProtocol.serve(server)
@@ -80,3 +92,10 @@ let status = await ServerCommand(system: LinuxSystem(), beforeServer: {
     }
 }, agentProxy: { arguments, secrets in AgentProxyCommand.main(arguments, secrets: secrets) }).main()
 exit(status)
+
+/// The agent-proxy this server runs, and the settings it runs with.
+@MainActor
+enum LinuxAgentProxy {
+    static var running: AgentProxyHost.Running?
+    static var settings: AgentProxySettings?
+}

@@ -55,6 +55,7 @@
 
 import Crypto
 import Foundation
+import Synchronization
 import VisorAgentProxy
 import VisorServer
 #if canImport(Glibc)
@@ -94,6 +95,11 @@ public enum AgentProxyHost {
     public final class Running: Sendable {
         public let relay: RelayListener?
         public let nativeMCP: NativeMCPProxy?
+        /// The pass-through's upstreams as it serves them now: read at each
+        /// call, so a change (`updateUpstreams`) is taken by the next call,
+        /// and a call in flight finishes on the one it started with. Nil
+        /// without a pass-through.
+        let upstreams: UpstreamTable?
         /// GitHub's and Anthropic's interceptors, each in place now or made
         /// again until it can be (LateInterceptor); none without a relay.
         let interceptor: LateInterceptor<GitHubInterceptor>?
@@ -101,14 +107,31 @@ public enum AgentProxyHost {
         /// Whether each listener configured is listening.
         public let complete: Bool
 
-        init(relay: RelayListener?, nativeMCP: NativeMCPProxy?, interceptor: LateInterceptor<GitHubInterceptor>?,
-             anthropic: LateInterceptor<AnthropicInterceptor>?, complete: Bool) {
+        init(relay: RelayListener?, nativeMCP: NativeMCPProxy?, upstreams: UpstreamTable? = nil,
+             interceptor: LateInterceptor<GitHubInterceptor>?, anthropic: LateInterceptor<AnthropicInterceptor>?, complete: Bool) {
             self.relay = relay
             self.nativeMCP = nativeMCP
+            self.upstreams = upstreams
             self.interceptor = interceptor
             self.anthropic = anthropic
             self.complete = complete
         }
+
+        /// The pass-through's upstreams replaced by `given`, live: no
+        /// listener restarted, the next call to each going where it says.
+        /// False without a pass-through (nothing to change: a restart's).
+        @discardableResult
+        public func updateUpstreams(_ given: [AgentProxySettings.Upstream], log: @Sendable (String) -> Void) -> Bool {
+            guard let upstreams else { return false }
+            let endpoints = AgentProxyHost.endpoints(given)
+            upstreams.replace(endpoints)
+            log("the MCP pass-through's upstreams changed, live: "
+                + (endpoints.isEmpty ? "none" : endpoints.map { "/mcp/\($0.name) → \($0.url)" }.joined(separator: ", ")))
+            return true
+        }
+
+        /// What it serves now (tests, the log).
+        public var servedUpstreams: [NativeMCPProxy.Endpoint] { upstreams?.current ?? [] }
 
         public func stop() {
             relay?.stop()
@@ -160,16 +183,20 @@ public enum AgentProxyHost {
             failed = relay == nil
         }
         var nativeMCP: NativeMCPProxy?
+        var upstreams: UpstreamTable?
         if let mcp = settings.mcp {
             log("the MCP pass-through")
-            nativeMCP = startMCP(mcp, secrets: secrets, agentSession: agentSession, agentTokenCheck: agentTokenCheck, adminMCP: adminMCP,
-                                 log: log)
+            let table = UpstreamTable(endpoints(mcp.upstreams))
+            nativeMCP = startMCP(mcp, table: table, secrets: secrets, agentSession: agentSession, agentTokenCheck: agentTokenCheck,
+                                 adminMCP: adminMCP, log: log)
+            upstreams = nativeMCP == nil ? nil : table
             failed = failed || nativeMCP == nil
         }
         let serving = [relay == nil ? nil : "the relay listener", nativeMCP == nil ? nil : "the MCP pass-through"].compactMap { $0 }
         log((version.isEmpty ? "" : "\(version), ") + "pid \(getpid()): agent-proxy serves " + (serving.isEmpty ? "nothing" : serving.joined(separator: " and "))
             + (failed ? ", not all it was asked for" : ""))
-        return Running(relay: relay, nativeMCP: nativeMCP, interceptor: interceptor, anthropic: anthropic, complete: !failed)
+        return Running(relay: relay, nativeMCP: nativeMCP, upstreams: upstreams, interceptor: interceptor, anthropic: anthropic,
+                       complete: !failed)
     }
 
     /// The relay listener, its egress proxy, GitHub's and Anthropic's
@@ -282,7 +309,7 @@ public enum AgentProxyHost {
 
     /// The native sessions' MCP pass-through. An upstream named gh (gh_mcp,
     /// retired) is passed over.
-    private static func startMCP(_ mcp: AgentProxySettings.MCP, secrets: any SecretStore,
+    private static func startMCP(_ mcp: AgentProxySettings.MCP, table: UpstreamTable, secrets: any SecretStore,
                                  agentSession: (@Sendable (String) async -> String?)?,
                                  agentTokenCheck: (@Sendable (String) -> Bool)?,
                                  adminMCP: AdminMCPCallers? = nil,
@@ -294,17 +321,14 @@ public enum AgentProxyHost {
         if mcp.upstreams.contains(where: { $0.name == "gh" }) {
             log("agentProxy.mcp's upstream gh passed over: gh_mcp is retired (GitHub through the relay, or the Mac's own gh)")
         }
-        let upstreams = mcp.upstreams.filter { $0.name != "gh" }.map { given in
-            NativeMCPProxy.Endpoint(name: given.name, url: given.url, headers: given.headers, secretHeaders: given.secretHeaders,
-                                    withheldTools: given.withheldTools, containerHost: given.containerHost)
-        }
+        let upstreams = table.current
         let token = KeptSecret(AgentProxySettings.mcpTokenName, in: secrets)
         // The admin container's Nimbus key, read here (a minute at most), never the guest's.
         let adminKey = KeptSecret(AgentProxySettings.adminNimbusKeyName, in: secrets)
         let admin = adminMCP.map { callers in
             AdminMCP(isAdmin: callers.isAdmin, key: { adminKey.value }, called: callers.called)
         }
-        guard let proxy = NativeMCPProxy(port: UInt16(mcp.port), endpoints: { upstreams }, admits: { token.admits($0) },
+        guard let proxy = NativeMCPProxy(port: UInt16(mcp.port), endpoints: { table.current }, admits: { token.admits($0) },
                                          secret: { upstream, header in
                                              secrets.get(AgentProxySettings.secretKey(AgentProxySettings.mcpSecretName(upstream: upstream,
                                                                                                                        header: header)))
@@ -406,6 +430,27 @@ public enum AgentProxyHost {
         }
     }
 
+    /// The pass-through's endpoints for the settings' upstreams: gh (gh_mcp,
+    /// retired) passed over.
+    static func endpoints(_ upstreams: [AgentProxySettings.Upstream]) -> [NativeMCPProxy.Endpoint] {
+        upstreams.filter { $0.name != "gh" }.map { given in
+            NativeMCPProxy.Endpoint(name: given.name, url: given.url, headers: given.headers, secretHeaders: given.secretHeaders,
+                                    withheldTools: given.withheldTools, containerHost: given.containerHost)
+        }
+    }
+
+    /// Whether `old` and `new` differ in their MCP upstreams alone (the
+    /// pass-through there in both): a change the running proxy takes live
+    /// (Running.updateUpstreams), with no restart. Anything else (a port, the
+    /// relay, egress, dial-ins, the pass-through added or taken away) is a
+    /// restart's.
+    public static func differInUpstreamsAlone(_ old: AgentProxySettings?, _ new: AgentProxySettings?) -> Bool {
+        guard var old, var new, old != new, old.mcp != nil, new.mcp != nil else { return false }
+        old.mcp?.upstreams = []
+        new.mcp?.upstreams = []
+        return old == new
+    }
+
     /// A digest of `settings`, as the launchd job's plist carries it: a job
     /// of other settings is started again (AgentProxyJob).
     public static func digest(_ settings: AgentProxySettings?) -> String {
@@ -414,4 +459,15 @@ public enum AgentProxyHost {
         let data = (try? encoder.encode(settings)) ?? Data()
         return SHA256.hash(data: data).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
+}
+
+/// The pass-through's upstreams, read at each call and replaced whole.
+final class UpstreamTable: Sendable {
+    private let endpoints: Mutex<[NativeMCPProxy.Endpoint]>
+
+    init(_ endpoints: [NativeMCPProxy.Endpoint]) { self.endpoints = Mutex(endpoints) }
+
+    var current: [NativeMCPProxy.Endpoint] { endpoints.withLock { $0 } }
+
+    func replace(_ given: [NativeMCPProxy.Endpoint]) { endpoints.withLock { $0 = given } }
 }

@@ -82,6 +82,10 @@ enum MacServer {
         // start (password or none, sshEnabled or not), and its menu's own
         // calls are taken from it alone: by the key the keychain keeps,
         // asked again when a call doesn't show it (AppKeyKeeper).
+        // A change of agentProxy kept (an upstream set through the API) given
+        // to the proxy folded in: an upstream's live, anything else a restart
+        // of the proxy alone (MacAgentProxy.refold).
+        server.agentProxyChanged = { MacAgentProxy.refold($0) }
         server.appKey = MacAppKey.made()
         server.appKeyAskedAgain = { MacAppKey.reconciled($0) }
         // An unattended setup (a leased test VM, tools/e2e): the first

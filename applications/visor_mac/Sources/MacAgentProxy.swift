@@ -21,6 +21,8 @@ import VisorAgentProxy
 import VisorAgentProxyHost
 import VisorServer
 import VisorServerApple
+import VisorServerPOSIX
+import VisorServerCLI
 
 @MainActor
 enum MacAgentProxy {
@@ -40,6 +42,29 @@ enum MacAgentProxy {
             MacPlaces.settle(runsServer: false, client: false, log: { NSLog("Visor agent-proxy: %@", $0) })
             AgentProxyHost.run(AgentProxyHost.Launch(places: places, secrets: secrets, version: VisorMacApp.bundleVersion,
                                                      logFile: AgentProxyJob.logPath(logs: MacPlaces.folders.logs.path)))
+        }
+        if given.first == "agent-proxy", let verb = given.dropFirst().first, UpstreamCommand.verbs.contains(verb) {
+            // The MCP upstreams, asked of the server running in Visor.app
+            // over its socket file, with the admin token the keychain keeps
+            // (as `Visor admin-token` reads it), so a change is live in its
+            // proxy (UpstreamCommand). Nothing secret is printed.
+            MacServer.prepare(runsServer: false, client: false)
+            let token = ServerPlatform.current.secrets.get(VisorServer.adminTokenSecret)
+            let rest = Array(given.dropFirst())
+            Task { @MainActor in
+                let status = await UpstreamCommand.main(rest) { method, path, body in
+                    do {
+                        return try await LocalServerCall(method: method, path: path, bearer: token, body: body)
+                            .send(connect: { await POSIXUnixSocket.connect($0) })
+                    } catch {
+                        switch error {
+                        case .failed(let why), .usage(let why): throw UpstreamChangeError(why)
+                        }
+                    }
+                }
+                exit(status)
+            }
+            dispatchMain()
         }
         if given.first == "agent-proxy" {
             // The admin container's secrets (`admin/…`) go to the data-protection
@@ -64,6 +89,9 @@ enum MacAgentProxy {
     /// it's folded in.
     private static var folded: AgentProxyHost.Running?
     private static var foldedDigest: String?
+    /// The settings what's folded in runs with now (its upstreams changed
+    /// live included); nil until it's folded in.
+    private static var foldedSettings: AgentProxySettings?
     /// Whose a container agent's token is, as the server in this process
     /// says (VisorServer.passThroughSession), once it's folded in; and
     /// whether a token may be one at all, said at once from the server's
@@ -102,6 +130,7 @@ enum MacAgentProxy {
         await AgentProxyJob.settle(bundleID: MacPlaces.own, version: VisorMacApp.bundleVersion, places: places, folded: true,
                                    logs: MacPlaces.folders.logs.path, log: { ServerPlatform.current.log($0) })
         foldedDigest = AgentProxyHost.digest(server.settings.agentProxy)
+        foldedSettings = server.settings.agentProxy
         let session: @Sendable (String) async -> String? = { token in await server.passThroughSession(for: token) }
         agentSession = session
         let check = server.passThroughTokenCheck
@@ -146,12 +175,23 @@ enum MacAgentProxy {
         }
     }
 
-    /// In the server, once folded in: started again with `settings`
-    /// when they aren't what it runs with (the Sessions container turned
-    /// on, giving it a relay port: docs/containers.md). Else nothing.
+    /// In the server, once folded in: given `settings` when they aren't what
+    /// it runs with. A change of its MCP upstreams alone (an upstream set
+    /// through the API: VisorServer+AgentProxyUpstreams) is taken live, with
+    /// nothing restarted and a call in flight finishing where it started;
+    /// any other (the Sessions container turned on, giving it a relay port:
+    /// docs/containers.md) starts it again. Else nothing.
     static func refold(_ settings: AgentProxySettings?) {
         guard let digest = foldedDigest, digest != AgentProxyHost.digest(settings) else { return }
+        let log: @Sendable (String) -> Void = { ServerPlatform.current.log("agent-proxy: \($0)") }
+        if AgentProxyHost.differInUpstreamsAlone(foldedSettings, settings), let folded,
+           folded.updateUpstreams(settings?.mcp?.upstreams ?? [], log: log) {
+            foldedDigest = AgentProxyHost.digest(settings)
+            foldedSettings = settings
+            return
+        }
         foldedDigest = AgentProxyHost.digest(settings)
+        foldedSettings = settings
         folded?.stop()
         folded = nil
         guard let settings else { return }

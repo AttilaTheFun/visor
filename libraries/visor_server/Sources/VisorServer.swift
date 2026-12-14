@@ -74,6 +74,7 @@ public final class VisorServer {
             if settings.lan != oldValue.lan || settings.vpn != oldValue.vpn { refusedPaths.removeAll() }
             // Asking nothing: a server with no password yet starts now.
             if settings.asksNothing, !oldValue.asksNothing, listener == nil { start() }
+            if settings.agentProxy != oldValue.agentProxy { agentProxyChanged?(settings.agentProxy) }
             if settings.mcpEndpoints != oldValue.mcpEndpoints {
                 fillMCPSwitches()
                 broadcastSessions()
@@ -446,6 +447,11 @@ public final class VisorServer {
     /// whom (the Mac's shared sign-in, asked of the app: OwnerGitHub); nil
     /// where this server can't say. Said in `GET /api/admin-sessions`.
     @ObservationIgnored public var ownerGitHub: (@Sendable () async -> OwnerGitHubStanding)?
+    /// Told each change of `agentProxy` once it's kept (an upstream set
+    /// through the API, the relay port given): the host gives it to the
+    /// agent-proxy it runs (MacAgentProxy.refold; the Linux server's own),
+    /// an upstream's change live, with no restart.
+    @ObservationIgnored public var agentProxyChanged: (@MainActor (AgentProxySettings?) -> Void)?
     @ObservationIgnored public var containerGitIdentity: (@Sendable (PlacedContainer) async -> ContainerGitIdentity?)? {
         didSet { if let containerGitIdentity { containerGitIdentityGiven(containerGitIdentity) } }
     }
