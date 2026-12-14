@@ -56,7 +56,7 @@ enum MacAgentProxy {
                     do {
                         return try await LocalServerCall(method: method, path: path, bearer: token, body: body)
                             .send(connect: { await POSIXUnixSocket.connect($0) })
-                    } catch {
+                    } catch let error as CommandLineError {
                         switch error {
                         case .failed(let why), .usage(let why): throw EntryCommand.Refusal(why)
                         }

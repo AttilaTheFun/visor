@@ -40,7 +40,7 @@ public final class EntriesReader: Sendable {
         if let held = read.withLock({ $0.stamp == stamp && stamp != nil ? $0.entries : nil }) { return held }
         guard let stamp else { return read.withLock { $0.entries } }
         guard let settings = try? AgentProxyHost.configured(at: file) else { return read.withLock { $0.entries } }
-        let entries = settings?.entries ?? []
+        let entries = settings.entries
         read.withLock { $0 = Read(stamp: stamp, entries: entries) }
         return entries
     }

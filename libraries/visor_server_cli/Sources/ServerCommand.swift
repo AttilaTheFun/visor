@@ -195,7 +195,7 @@ public struct ServerCommand {
                 return await EntryCommand.main(rest) { method, path, body in
                     do {
                         return try await LocalServerCall(method: method, path: path, bearer: bearer, body: body).send(through: system)
-                    } catch {
+                    } catch let error as CommandLineError {
                         switch error {
                         case .failed(let why), .usage(let why): throw EntryCommand.Refusal(why)
                         }
