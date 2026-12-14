@@ -129,6 +129,25 @@ import VisorServer
         #expect(heard.contains("host: 127.0.0.1:\(server.port)") && !heard.contains("attacker.example"), "the entry's own Host: \(heard)")
     }
 
+    @Test func plainHTTPToAnHTTPSEntrysHostNeverCarriesItsHeader() throws {
+        let server = try #require(FakeEndpoint())
+        defer { server.stop() }
+        let (relay, port, entries) = try relay { host, entryPort, _ in
+            host == "127.0.0.1" && entryPort == Int(server.port)
+                ? EntryHeaders(set: [("Authorization", "Bearer kept")], removed: ["authorization"], tls: true) : nil
+        }
+        defer { relay.stop(); entries.stop() }
+        let connection = agent_proxy_connect_tcp("127.0.0.1", UInt16(port))
+        #expect(connection >= 0)
+        let head = "POST http://127.0.0.1:\(server.port)/x HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
+        let bytes = ProxyProtocolHeader.relayed(lease: "visor-sessions", relayToken: Self.relayToken).encoded() + Array(head.utf8)
+        _ = bytes.withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
+        _ = Self.readAll(connection)
+        close(connection)
+        let heard = server.requests.withLock { $0.first }?.lowercased() ?? ""
+        #expect(!heard.contains("bearer kept"), "an https entry's header never goes in the clear: \(heard)")
+    }
+
     @Test func aHostNoEntryIsForIsATunnelAsBefore() throws {
         let upper = try #require(Upper())
         defer { upper.stop() }

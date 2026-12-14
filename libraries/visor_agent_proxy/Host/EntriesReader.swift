@@ -53,15 +53,16 @@ public final class EntriesReader: Sendable {
     /// The headers an entry puts on a request to `host`:`port` from
     /// `caller`, nil when no entry with auth is for it. One entry wins: for
     /// the admin container, one for it alone over one it shares with the
-    /// Sessions container. An https entry's are not put on here (its TLS is
-    /// the host's own, end to end), nor any of another container's. A session
+    /// Sessions container. An https entry's are put on inside agent-proxy's
+    /// own TLS (`tls`, EntryTunnel); none of another container's. A session
     /// header is never filled here, where the calling agent can't be told
     /// for sure (the guest's own is taken off): the MCP pass-through fills it,
     /// from the agent's own token.
     public func headers(host: String, port: Int, caller: EgressProxy.Caller) -> EntryHeaders? {
         let settings = AgentProxySettings(entries: current)
-        let matched = settings.entries(host: host, port: port, lease: caller.lease).filter { $0.destination?.tls == false }
-        guard let entry = matched.min(by: { $0.containers.count < $1.containers.count }), let auth = entry.auth else { return nil }
+        let matched = settings.entries(host: host, port: port, lease: caller.lease)
+        guard let entry = matched.min(by: { $0.containers.count < $1.containers.count }), let auth = entry.auth,
+              let destination = entry.destination else { return nil }
         var set: [(name: String, value: String)] = entry.headers.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
         var removed = Set(entry.headers.keys.map { $0.lowercased() })
         removed.insert(auth.header.lowercased())
@@ -71,7 +72,7 @@ public final class EntriesReader: Sendable {
         } else if missing.withLock({ $0.insert(auth.token).inserted }) {
             log("entry \(entry.name): no token kept as \(auth.token) (agent-proxy secret-set \(auth.token)): its requests go on without it")
         }
-        return EntryHeaders(set: set, removed: removed)
+        return EntryHeaders(set: set, removed: removed, tls: destination.tls)
     }
 
     /// The MCP entries for `caller` as the pass-through's endpoints: those
