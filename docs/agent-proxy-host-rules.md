@@ -44,7 +44,10 @@ pass-through) and the GitHub interceptor's hard-wired hosts. Until it ships, ses
     trust), and the header added. The authority signs only for a host that has an entry for that container at that
     moment, never an address or GitHub's or Anthropic's hosts. Its key stays in the host's keychain and never enters a
     guest. A name constraint can't follow entries that change live, so its constraint excludes IP addresses alone; the
-    relay decides what it signs for. Without it (a locked keychain), an https entry's connections are closed, never
+    relay decides what it signs for. So the guests trust it for any DNS name, container-wide: its key
+    (`agent-proxy/entries-ca-key.pem` in the host's keychain) is as sensitive as GitHub's authority's, and is never
+    exported, logged or copied into a guest. No label of a host it signs for may read as part of an IPv4 address
+    (`2130706433`, `0x7f.0.0.1`). Without it (a locked keychain), an https entry's connections are closed, never
     tunnelled;
   - an http host gets the header on the plain request;
   - anything else is relayed untouched, as egress allows. An entry's host is allowed.

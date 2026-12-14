@@ -168,9 +168,15 @@ extension AgentProxySettings {
             }
         }
 
-        /// Whether `host` is an IP address (IPv4's digits and dots, or IPv6's colons) rather than a name.
+        /// Whether `host` is, or could be read as, an IP address rather than a
+        /// name: IPv6's colons, or any label an IPv4 address could be read from
+        /// (`10`, `0x7f`, `017`: `2130706433` and `0x7f.0.0.1` are addresses to
+        /// some resolvers). agent-proxy's entries' authority signs for neither.
         static func isAddress(_ host: String) -> Bool {
-            host.contains(":") || host.hasPrefix("[") || host.allSatisfy { $0.isNumber || $0 == "." }
+            host.contains(":") || host.hasPrefix("[") || host.split(separator: ".").contains { label in
+                let lower = label.lowercased()
+                return lower.hasPrefix("0x") ? lower.dropFirst(2).allSatisfy(\.isHexDigit) : lower.allSatisfy(\.isNumber)
+            }
         }
 
         static func isHeaderName(_ name: String) -> Bool {
