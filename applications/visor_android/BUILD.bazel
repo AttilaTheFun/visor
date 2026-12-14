@@ -30,8 +30,8 @@ isomer_android_app(
     label = "Visor",
     icon = "//artwork/visor_isomer_icon:ic_launcher.png",
     package = "com.loganshire.visor",
-    version_code = 84001,
-    version_name = "0.84.1",
+    version_code = 85001,
+    version_name = "0.85.1",
     services_installer = "dev.isomer.runtime.VisorAndroidServices.install(intent)",
     # visor://connect?code=… links (a scanned QR code, a pasted code) open the app.
     url_scheme = "visor",
