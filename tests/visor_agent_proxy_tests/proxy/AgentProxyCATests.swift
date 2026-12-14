@@ -86,7 +86,7 @@ final class AgentProxyCATests: XCTestCase {
     /// check), GitHub's or Anthropic's; and no other authority makes one.
     func testTheEntriesAuthoritySignsForNamesAloneAndNeverGitHubsOrAnthropics() async throws {
         let ca = try AgentProxyCA.kept(in: MemoryProxySecrets(), scope: .entries)
-        for host in ["mac-b.example.ts.net", "mcp.example.com"] {
+        for host in ["mac-b.example.ts.net", "mcp.example.com", "123.example.com", "a.10.example"] {
             let leaf = try ca.leaf(forEntry: host).certificate
             var verifier = Verifier(rootCertificates: CertificateStore([ca.certificate])) {
                 RFC5280Policy()
@@ -96,7 +96,7 @@ final class AgentProxyCATests: XCTestCase {
                 return XCTFail("\(host)'s leaf was not taken")
             }
         }
-        for host in ["10.0.0.7", "2130706433", "0x7f.0.0.1", "0x7F000001", "017.0.0.1", "127.1", "a.10.example", "github.com", "api.github.com", "raw.githubusercontent.com", "api.anthropic.com", "", "a..b", "a b.example"] {
+        for host in ["10.0.0.7", "2130706433", "0x7f.0.0.1", "0x7F000001", "017.0.0.1", "127.1", "10.0.0.7.", "github.com", "api.github.com", "raw.githubusercontent.com", "api.anthropic.com", "", "a..b", "a b.example"] {
             XCTAssertThrowsError(try ca.leaf(forEntry: host), host)
         }
         XCTAssertThrowsError(try AgentProxyCA.kept(in: MemoryProxySecrets()).leaf(forEntry: "mcp.example.com"), "GitHub's makes none")
