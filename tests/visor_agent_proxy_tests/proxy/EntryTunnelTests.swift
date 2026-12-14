@@ -22,10 +22,15 @@ import VisorServer
                        refusing: Bool = false) throws -> (RelayListener, Int, EntryTunnel) {
         let dial: @Sendable (EgressProxy.Destination) -> Int32 = { agent_proxy_connect_tcp($0.host, $0.port) }
         let entries = EntryTunnel(lookup: lookup, listed: listed, dial: dial, log: { _ in })
-        let policy: @Sendable (EgressProxy.Destination) -> Int32 = refusing ? { _ in
-            errno = EACCES
-            return -1
-        } : dial
+        let policy: @Sendable (EgressProxy.Destination) -> Int32
+        if refusing {
+            policy = { _ in
+                errno = EACCES
+                return -1
+            }
+        } else {
+            policy = dial
+        }
         let proxy = EgressProxy(connect: policy, entries: entries, log: { _ in })
         for _ in 0..<20 {
             let port = Int.random(in: 20000...45000)
