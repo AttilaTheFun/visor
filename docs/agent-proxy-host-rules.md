@@ -40,8 +40,12 @@ pass-through) and the GitHub interceptor's hard-wired hosts. Until it ships, ses
 ## How it applies
 
 - **Container sessions:** every request leaves through the relay, which matches it against the entries as it comes:
-  - an https host is intercepted as GitHub's is today (TLS ended with agent-proxy's authority, which the guests trust),
-    and the header added;
+  - an https host is intercepted as GitHub's is (TLS ended with agent-proxy's entries' authority, which the guests
+    trust), and the header added. The authority signs only for a host that has an entry for that container at that
+    moment, never an address or GitHub's or Anthropic's hosts. Its key stays in the host's keychain and never enters a
+    guest. A name constraint can't follow entries that change live, so its constraint excludes IP addresses alone; the
+    relay decides what it signs for. Without it (a locked keychain), an https entry's connections are closed, never
+    tunnelled;
   - an http host gets the header on the plain request;
   - anything else is relayed untouched, as egress allows. An entry's host is allowed.
   A guest's own value for an entry's header is always replaced. The agent's config holds the URL alone: the token

@@ -108,6 +108,9 @@ extension AgentProxySettings {
             if destination.host == "github.com" || destination.host.hasSuffix(".github.com") || destination.host.hasSuffix(".githubusercontent.com") {
                 return "\(name): GitHub's hosts are the GitHub gate's, not an entry's."
             }
+            if destination.host == "api.anthropic.com" || destination.host.hasSuffix(".api.anthropic.com") {
+                return "\(name): Anthropic's API is agent-proxy's, with the Claude credential, not an entry's."
+            }
             if !destination.tls, destination.port == 443 {
                 return "\(name): an http:// url on port 443 isn't taken: give https://, or another port."
             }
@@ -116,8 +119,8 @@ extension AgentProxySettings {
                 if value.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) { return "\(name)'s header \(header) has a line break in its value." }
             }
             if let auth {
-                if destination.tls {
-                    return "\(name)'s auth is for an http:// url for now: an https one's is put on with agent-proxy's own TLS, which comes next."
+                if destination.tls, Self.isAddress(destination.host) {
+                    return "\(name): an https url with auth names its host, not an address: agent-proxy's certificates are for names alone."
                 }
                 if !Self.isHeaderName(auth.header) { return "\(name)'s header \(auth.header) isn't a header's name (letters, digits, - and _)." }
                 if !Self.isEntryToken(auth.token) {
@@ -163,6 +166,11 @@ extension AgentProxySettings {
             case "admin": return parts.count == 3 && parts[2] == "authorization"
             default: return false
             }
+        }
+
+        /// Whether `host` is an IP address (IPv4's digits and dots, or IPv6's colons) rather than a name.
+        static func isAddress(_ host: String) -> Bool {
+            host.contains(":") || host.hasPrefix("[") || host.allSatisfy { $0.isNumber || $0 == "." }
         }
 
         static func isHeaderName(_ name: String) -> Bool {

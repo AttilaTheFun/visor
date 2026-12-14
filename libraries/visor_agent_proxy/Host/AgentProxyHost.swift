@@ -35,8 +35,9 @@
 //   `default`), with `claude/accounts` naming them, the active one and
 //   whether to fail over (ClaudeAccountsSource); how they stand is written
 //   to `agent-proxy/claude-accounts.json` for the server (names alone);
-// - `ca.pem` and `ca-key.pem`, the GitHub authority, and `anthropic-ca.pem`
-//   and `anthropic-ca-key.pem`, Anthropic's: each made here the first time,
+// - `ca.pem` and `ca-key.pem`, the GitHub authority, `anthropic-ca.pem`
+//   and `anthropic-ca-key.pem`, Anthropic's, and `entries-ca.pem` and
+//   `entries-ca-key.pem`, the https entries': each made here the first time,
 //   its certificate written for the containers to trust;
 // - `mcp/token`, the sessions' token (`X-Visor-Proxy`); none: every call
 //   refused;
@@ -55,6 +56,7 @@
 
 import Crypto
 import Foundation
+import Synchronization
 import VisorAgentProxy
 import VisorServer
 #if canImport(Glibc)
@@ -86,6 +88,8 @@ public enum AgentProxyHost {
         public var caCertificate: String { folder.appendingPathComponent("ca.pem").path }
         /// The Anthropic authority's certificate, beside GitHub's.
         public var anthropicCertificate: String { folder.appendingPathComponent("anthropic-ca.pem").path }
+        /// The entries' authority's certificate, beside them.
+        public var entriesCertificate: String { folder.appendingPathComponent("entries-ca.pem").path }
         public var gateRules: String { folder.appendingPathComponent("gate.json").path }
     }
 
@@ -245,10 +249,14 @@ public enum AgentProxyHost {
         } else {
             anthropic.retry(every: Self.interceptorRetry) { makeAnthropic({ _ in }) }
         }
-        // The entries' http hosts: read from settings.json at each request, live.
+        // The entries' hosts: read from settings.json at each request, live;
+        // an https one's opened with the entries' authority, made now, or at
+        // the first https entry's connection once it can be (a locked keychain).
         let reader = EntriesReader(file: places.settingsFile, initial: settings.entries, secrets: secrets, log: log)
+        let entriesTLS = Self.entriesTLS(store: store, certificate: places.entriesCertificate, log: log)
+        _ = entriesTLS()
         let entries = EntryTunnel(lookup: { host, port, caller in reader.headers(host: host, port: port, caller: caller) },
-                                  dial: { policy.connect($0, listed: true) }, log: log)
+                                  dial: { policy.connect($0, listed: true) }, tls: entriesTLS, log: log)
         let proxy = EgressProxy(policy: policy, interceptor: Interceptors([interceptor, anthropic]), entries: entries, egress: egress, log: log)
         var dns = DNSSettings(hosts: [])
         if let split = settings.dns {
@@ -284,6 +292,45 @@ public enum AgentProxyHost {
 
     /// How often an interceptor that couldn't be made is made again.
     static let interceptorRetry: Duration = .seconds(30)
+
+    /// The https entries' TLS, as it can be had: the entries' authority read
+    /// from (or made in) `store` the first time it's asked for, its
+    /// certificate written to `certificate` for the containers to trust, and
+    /// held from then on; one that can't be had is asked for again at most
+    /// every 30 s (the reason said once).
+    static func entriesTLS(store: any AgentProxySecrets, certificate: String,
+                           log: @escaping @Sendable (String) -> Void) -> @Sendable () -> EntryTLS? {
+        struct Held: Sendable {
+            var tls: EntryTLS?
+            var tried: ContinuousClock.Instant?
+            var said = false
+        }
+        let held = Mutex(Held())
+        return {
+            held.withLock { state in
+                if let tls = state.tls { return tls }
+                let now = ContinuousClock.now
+                if let tried = state.tried, now - tried < interceptorRetry { return nil }
+                state.tried = now
+                do {
+                    let ca = try AgentProxyCA.kept(in: store, scope: .entries)
+                    do {
+                        try ca.writeCertificate(to: certificate)
+                    } catch {
+                        // Containers that don't trust it fail their TLS to the https entries: said, and opened all the same.
+                        log("entries: the authority's certificate couldn't be written to \(certificate): \(error)")
+                    }
+                    state.tls = try EntryTLS(ca: ca)
+                    log("entries: https entries' hosts are opened with the authority in \(certificate)")
+                    return state.tls
+                } catch {
+                    if !state.said { log("entries: the https entries' authority can't be had (\(error)): their connections are closed until it can") }
+                    state.said = true
+                    return nil
+                }
+            }
+        }
+    }
 
     /// The native sessions' MCP pass-through. An upstream named gh (gh_mcp,
     /// retired) is passed over.
