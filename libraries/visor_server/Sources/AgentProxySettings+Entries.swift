@@ -136,6 +136,13 @@ extension AgentProxySettings {
                     return "\(name)'s session header \(session) isn't a header's name."
                 }
             }
+            if let containerHost, containerHost.isEmpty || containerHost.contains(where: { $0.isWhitespace || $0.isNewline || $0 == "/" })
+                || containerHost.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) {
+                return "\(name)'s containerHost is a host and port (nimbus.agent.internal:7480), not \(containerHost)."
+            }
+            if withheldTools.contains(where: { $0.isEmpty || $0.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) }) {
+                return "\(name)'s withheld tools are tools' names."
+            }
             if containers.isEmpty || containers.contains(where: { !Self.allContainers.contains($0) }) {
                 return "\(name)'s containers are sessions and/or admin."
             }
@@ -197,12 +204,15 @@ extension AgentProxySettings {
         }
     }
 
-    /// Whether some entry the relay serves (not an MCP one) is for
-    /// `host`:`port`: one its relay lets through, as an `egressAllow`
-    /// destination is.
-    public func lists(host: String, port: Int) -> Bool {
+    /// Whether some entry the relay serves (not an MCP one), with auth or
+    /// without, is for `host`:`port` (and for the container of `lease`, where
+    /// given): one its relay lets through, as an `egressAllow` destination is.
+    public func lists(host: String, port: Int, lease: String? = nil) -> Bool {
         let host = host.lowercased()
-        return !servesMCP(host: host, port: port) && entries.contains { !$0.mcp && ($0.destination.map { $0.host == host && $0.port == port } ?? false) }
+        return !servesMCP(host: host, port: port) && entries.contains { entry in
+            guard !entry.mcp, let destination = entry.destination, destination.host == host, destination.port == port else { return false }
+            return lease.map { entry.applies(toLease: $0) } ?? true
+        }
     }
 
     /// Whether an MCP entry is at `host`:`port`.

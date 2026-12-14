@@ -120,7 +120,8 @@ public final class EgressProxy: Sendable {
             interceptor.adopt(client, host: destination.host.lowercased(), caller: caller)
             return
         }
-        let server = connect(destination)
+        // An entry's host with nothing to put on (no auth): let through, as listed.
+        let server = entries?.lists(destination, caller: caller) == true ? entries?.dial(destination) ?? -1 : connect(destination)
         guard server >= 0 else {
             let refused = errno == EACCES
             log("\(caller.session) CONNECT \(destination.host):\(destination.port) \(refused ? "refused: not the internet's" : Self.unreachable())")
@@ -158,7 +159,8 @@ public final class EgressProxy: Sendable {
         }
         // An entry's http host: its headers on this request, reached as listed. (An https entry's never go on in the clear.)
         let entry = entries?.lookup(destination.host.lowercased(), Int(destination.port), caller).flatMap { $0.tls ? nil : $0 }
-        let server = entry != nil ? entries?.dial(destination) ?? -1 : connect(destination)
+        let listed = entry != nil || entries?.lists(destination, caller: caller) == true
+        let server = listed ? entries?.dial(destination) ?? -1 : connect(destination)
         guard server >= 0 else {
             let refused = errno == EACCES
             log("\(caller.session) \(request.method) \(destination.host):\(destination.port) \(refused ? "refused: not the internet's" : Self.unreachable())")
