@@ -21,6 +21,8 @@ import VisorAgentProxy
 import VisorAgentProxyHost
 import VisorServer
 import VisorServerApple
+import VisorServerPOSIX
+import VisorServerCLI
 
 @MainActor
 enum MacAgentProxy {
@@ -40,6 +42,29 @@ enum MacAgentProxy {
             MacPlaces.settle(runsServer: false, client: false, log: { NSLog("Visor agent-proxy: %@", $0) })
             AgentProxyHost.run(AgentProxyHost.Launch(places: places, secrets: secrets, version: VisorMacApp.bundleVersion,
                                                      logFile: AgentProxyJob.logPath(logs: MacPlaces.folders.logs.path)))
+        }
+        if given.first == "agent-proxy", let verb = given.dropFirst().first, EntryCommand.verbs.contains(verb) {
+            // The entries, asked of the server running in Visor.app over its
+            // socket file, with the admin token the keychain keeps (as `Visor
+            // admin-token` reads it), so a change is live in its proxy
+            // (EntryCommand). Nothing secret is printed.
+            MacServer.prepare(runsServer: false, client: false)
+            let token = ServerPlatform.current.secrets.get(VisorServer.adminTokenSecret)
+            let rest = Array(given.dropFirst())
+            Task { @MainActor in
+                let status = await EntryCommand.main(rest) { method, path, body in
+                    do {
+                        return try await LocalServerCall(method: method, path: path, bearer: token, body: body)
+                            .send(connect: { await POSIXUnixSocket.connect($0) })
+                    } catch {
+                        switch error {
+                        case .failed(let why), .usage(let why): throw EntryCommand.Refusal(why)
+                        }
+                    }
+                }
+                exit(status)
+            }
+            dispatchMain()
         }
         if given.first == "agent-proxy" {
             // The admin container's secrets (`admin/…`) go to the data-protection

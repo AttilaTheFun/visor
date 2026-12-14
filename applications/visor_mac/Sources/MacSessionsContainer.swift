@@ -123,7 +123,8 @@ final class MacSessionsContainer: SessionsContainer {
                 image: ContainerAssets.image(manifest: manifest, override: container.imageDigest),
                 relayPort: settings.agentProxy?.relayPort,
                 checkouts: nil,
-                claudeMCP: ContainerClaudeMCP(folder: claudeFolder, servers: VisorServer.containerMCPServers(settings.agentProxy), strict: true))
+                claudeMCP: ContainerClaudeMCP(folder: claudeFolder, servers: VisorServer.containerMCPServers(settings.agentProxy),
+                                              direct: settings.agentProxy?.mcpServers(forLease: AgentProxySettings.adminLease) ?? [:], strict: true))
             configuration.managedClaude = ContainerManagedClaude(instructions: VisorServer.adminClaudeInstructions(admin: sessions.guest),
                                                                  userFolder: claudeFolder)
             return configuration
@@ -137,7 +138,8 @@ final class MacSessionsContainer: SessionsContainer {
             image: ContainerAssets.image(manifest: manifest, override: container.imageDigest),
             relayPort: settings.agentProxy?.relayPort,
             checkouts: checkouts?.guest,
-            claudeMCP: ContainerClaudeMCP(folder: claudeFolder, servers: VisorServer.containerMCPServers(settings.agentProxy)),
+            claudeMCP: ContainerClaudeMCP(folder: claudeFolder, servers: VisorServer.containerMCPServers(settings.agentProxy),
+                                          direct: settings.agentProxy?.mcpServers(forLease: AgentProxySettings.sessionsLease) ?? [:]),
             claudeInstructions: ContainerClaudeInstructions(folder: claudeFolder, checkouts: checkouts?.guest, sessions: sessions.guest))
         configuration.checkoutsOnHost = checkouts?.host
         return configuration

@@ -159,6 +159,9 @@ public actor ContainerEngine {
     /// effect at its next start.
     public func configurationChanged() async {
         let configuration = context.configuration()
+        // Its Claude's MCP servers written again where they changed (an
+        // entry of agent-proxy's edited): read by each agent at its start.
+        if machine != nil { configuration.claudeMCP?.write(log: context.log) }
         if (!configuration.enabled || !context.host.canRunContainer), machine != nil || starting != nil {
             held = "it was turned off in Settings"
             await stop(reason: "turned off in Settings")

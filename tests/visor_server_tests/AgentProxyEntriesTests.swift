@@ -1,0 +1,137 @@
+// agent-proxy's entries (docs/agent-proxy-host-rules.md): what an entry is
+// and which requests it's for, the MCP servers the containers are told of,
+// the named upstreams of before made entries once, and the settings API and
+// command line that change them live, never a token's value said.
+
+import Foundation
+import VisorProtocol
+@testable import VisorServer
+import Testing
+
+extension ServerTests {
+@Suite @MainActor final class AgentProxyEntriesTests {
+    private typealias Entry = AgentProxySettings.Entry
+    private var server: VisorServer!
+    private var root: URL!
+    private let secrets = MemorySecrets()
+
+    init() async throws {
+        TestPlatform.install()
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("visor-entries-tests-" + UUID().uuidString)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        VisorServer.storeRoot = root
+        VisorServer.secrets = secrets
+        server = VisorServer(port: ServerTestCase.freePort())
+        server.password = "pw"
+    }
+
+    isolated deinit {
+        server.stop()
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    private func call(_ method: String, _ path: String, body: String = "") async -> HTTPResponse {
+        let request = HTTPRequest(method: method, path: path, headers: ["authorization": "Bearer pw"], body: body, trusted: false)
+        return await withCheckedContinuation { done in server.route(request) { done.resume(returning: $0) } }
+    }
+
+    private func object(_ response: HTTPResponse) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(response.body.utf8))) as? [String: Any] ?? [:]
+    }
+
+    private var kept: [Entry] { ServerSettings.kept(at: VisorServer.settingsURL).agentProxy?.entries ?? [] }
+
+    @Test func anEntryIsForItsHostPortAndContainers() {
+        let studio = Entry(name: "studio", url: "http://mac-b.example.ts.net:7481/mcp", auth: .init(header: "API_KEY", token: "entries/studio"),
+                           mcp: true)
+        let admin = Entry(name: "studio-admin", url: "http://mac-b.example.ts.net:7481/mcp",
+                          auth: .init(header: "Authorization", token: "entries/studio-admin", prefix: "Bearer"), containers: ["admin"])
+        let open = Entry(name: "docs", url: "https://docs.example.com/mcp", mcp: true)
+        let settings = AgentProxySettings(entries: [studio, admin, open])
+        #expect(settings.entries(host: "MAC-B.example.ts.net", port: 7481, lease: AgentProxySettings.sessionsLease).map(\.name) == ["studio"])
+        #expect(settings.entries(host: "mac-b.example.ts.net", port: 7481, lease: AgentProxySettings.adminLease).map(\.name) == ["studio", "studio-admin"],
+                "each matching entry's header, for the admin container both")
+        #expect(settings.entries(host: "mac-b.example.ts.net", port: 80, lease: AgentProxySettings.sessionsLease).isEmpty)
+        #expect(settings.entries(host: "docs.example.com", port: 443, lease: AgentProxySettings.sessionsLease).isEmpty, "no auth: nothing put on")
+        #expect(settings.lists(host: "docs.example.com", port: 443))
+        #expect(settings.mcpServers(forLease: AgentProxySettings.sessionsLease)
+                == ["studio": "http://mac-b.example.ts.net:7481/mcp", "docs": "https://docs.example.com/mcp"])
+        #expect(settings.mcpServers(forLease: AgentProxySettings.adminLease).keys.sorted() == ["docs", "studio"], "the admin entry isn't an MCP")
+        #expect(admin.auth?.value("k") == "Bearer k")
+        #expect(studio.problem == nil && admin.problem == nil && open.problem == nil)
+        for wrong in [Entry(name: "Studio", url: "http://a"), Entry(name: "visor", url: "http://a"), Entry(name: "a", url: "ftp://a"),
+                      Entry(name: "a", url: "http://a", auth: .init(header: "API KEY", token: "entries/a")),
+                      Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "../x")),
+                      Entry(name: "a", url: "https://a", auth: .init(header: "K", token: "entries/a")),
+                      Entry(name: "a", url: "http://a", containers: ["somewhere"])] {
+            #expect(wrong.problem != nil, "\(wrong)")
+        }
+    }
+
+    @Test func theUpstreamsOfBeforeAreMadeEntriesOnceKeepingTheirSecretsNames() {
+        var settings = ServerSettings()
+        settings.agentProxy = AgentProxySettings(mcp: .init(upstreams: [
+            .init(name: "nimbus", url: "http://mac-a.example.ts.net:7481/nimbus", headers: ["CLIENT_ID": "$SESSION_ID"], secretHeaders: ["API_KEY"]),
+        ]))
+        let said = settings.migrateUpstreamsToEntries(adminKeyKept: { $0 == "admin/nimbus/authorization" })
+        #expect(said.count == 2, "\(said)")
+        #expect(settings.agentProxy?.entries == [
+            Entry(name: "nimbus", url: "http://mac-a.example.ts.net:7481/nimbus",
+                  auth: .init(header: "API_KEY", token: "mcp/nimbus/api_key", sessionHeader: "CLIENT_ID"), mcp: true),
+            Entry(name: "nimbus-admin", url: "http://mac-a.example.ts.net:7481/nimbus",
+                  auth: .init(header: "Authorization", token: "admin/nimbus/authorization", prefix: "Bearer"), containers: ["admin"]),
+        ])
+        #expect(settings.agentProxy?.mcp?.upstreams == [], "the upstream goes; the pass-through serves the entry")
+        #expect(settings.migrateUpstreamsToEntries(adminKeyKept: { _ in true }).isEmpty, "once")
+    }
+
+    @Test func anEntryIsMadeChangedAndTakenOutWithNoTokenSaid() async throws {
+        let missing = await call("PUT", "/api/agent-proxy/entries/studio", body: #"{"mcp":true}"#)
+        #expect(missing.status == 400 && missing.body.contains("give its url"))
+        let made = await call("PUT", "/api/agent-proxy/entries/studio",
+                              body: #"{"url":"http://mac-a.example:7481/mcp","auth":{"header":"API_KEY","token":"entries/studio"},"mcp":true}"#)
+        #expect(made.status == 200, "\(made.body)")
+        #expect(kept.first?.auth?.token == "entries/studio" && kept.first?.mcp == true)
+        #expect(object(made)["tokenKept"] as? Bool == false)
+        secrets.set("agent-proxy/entries/studio", "very-secret-key")
+        let moved = await call("PUT", "/api/agent-proxy/entries/studio", body: #"{"url":"http://mac-b.example:7481/mcp"}"#)
+        #expect(moved.status == 200 && kept.first?.url == "http://mac-b.example:7481/mcp" && kept.first?.auth?.header == "API_KEY", "the rest kept")
+        #expect(object(moved)["tokenKept"] as? Bool == true && !moved.body.contains("very-secret-key"))
+        let noAuth = await call("PUT", "/api/agent-proxy/entries/studio", body: #"{"auth":null}"#)
+        #expect(noAuth.status == 200 && kept.first?.auth == nil)
+        for body in [#"{"url":"https://x.example/mcp","auth":{"header":"K","token":"entries/x"}}"#, #"{"port":1}"#, #"{"containers":["elsewhere"]}"#, "nope"] {
+            #expect(await call("PUT", "/api/agent-proxy/entries/studio", body: body).status == 400, "\(body)")
+        }
+        let list = await call("GET", "/api/agent-proxy/entries")
+        #expect(((object(list)["entries"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String } == ["studio"])
+        #expect(await call("DELETE", "/api/agent-proxy/entries/studio").status == 200 && kept.isEmpty)
+        #expect(await call("DELETE", "/api/agent-proxy/entries/studio").status == 404)
+    }
+
+    @Test func theCommandLineSaysTheCallAndNoToken() async throws {
+        let set = try EntryCommand.parse(["entry-set", "studio", "--url=http://mac-b.example:7481/mcp", "--header", "API_KEY",
+                                          "--token=entries/studio", "--session-header=CLIENT_ID", "--mcp", "--containers=sessions"]).get()
+        #expect(set.method == "PUT" && set.path == "/api/agent-proxy/entries/studio")
+        let body = try #require((try? JSONSerialization.jsonObject(with: Data(set.body.utf8))) as? [String: Any])
+        #expect(body["url"] as? String == "http://mac-b.example:7481/mcp" && body["mcp"] as? Bool == true)
+        #expect((body["auth"] as? [String: String]) == ["header": "API_KEY", "token": "entries/studio", "sessionHeader": "CLIENT_ID"])
+        #expect(try EntryCommand.parse(["entry-set", "studio", "--url=http://x"]).get().body == #"{"url":"http://x"}"#, "only what's given")
+        for wrong in [["entry-set"], ["entry-set", "studio", "--header=K"], ["entry-set", "studio", "--no-auth", "--token=t"],
+                      ["entry-set", "studio", "--port=1"], ["entries", "x"], ["entry-set", "Studio", "--url=http://x"]] {
+            if case .success = EntryCommand.parse(wrong) { Issue.record("\(wrong) was taken") }
+        }
+        secrets.set("agent-proxy/entries/studio", "very-secret-key")
+        var printed: [String] = []
+        var said: [String] = []
+        let status = await EntryCommand.main(["entry-set", "studio", "--url=http://mac-b.example:7481/mcp", "--header=API_KEY",
+                                              "--token=entries/studio", "--mcp"],
+                                             call: { method, path, body in
+                                                 let answer = await self.call(method, path, body: body)
+                                                 return (answer.status, answer.body)
+                                             }, out: { printed.append($0) }, err: { said.append($0) })
+        #expect(status == 0, "\(said)")
+        #expect(printed == ["studio: http://mac-b.example:7481/mcp · API_KEY: <entries/studio: kept> · MCP · for sessions, admin"])
+        #expect(!(printed + said).joined().contains("very-secret-key"))
+    }
+}
+}
