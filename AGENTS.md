@@ -31,10 +31,13 @@ change was verified.
 CI's rules step (tools/check_rules.py, in the `container` job) checks the ones that must hold:
 signing material, the strict Swift copts, `nonisolated(unsafe)` and
 `@unchecked Sendable`, Combine, networking in visor_client and visor_ui,
-platform checks in the server library, and attribution lines in a pull
-request's commits. A rule that matters and can be checked goes there too.
+platform checks in the server library, scripts that lost their executable
+mode, and attribution lines in a pull request's commits. A rule that matters
+and can be checked goes there too.
 
 - No attribution lines in commits.
+- A script that starts with `#!` stays executable in git (100755): an edit on
+  a mounted checkout can drop the mode, so check `git diff --cached --summary`.
 - No Apple team ids, certificates, provisioning profiles or device UDIDs in
   the repository: the team comes from the builder's own `.bazelrc.user`
   (tools/signing), which is not checked in.
