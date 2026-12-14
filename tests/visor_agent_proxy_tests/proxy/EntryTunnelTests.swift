@@ -103,7 +103,9 @@ import Testing
         defer { relay.stop(); entries.stop() }
         let connection = agent_proxy_connect_tcp("127.0.0.1", UInt16(port))
         #expect(connection >= 0)
-        let head = "GET http://127.0.0.1:\(server.port)/x HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer guest\r\nX-Visor-Entry: n\r\n\r\n"
+        // A body: the stand-in server reads one (FakeEndpoint).
+        let head = "POST http://127.0.0.1:\(server.port)/x HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer guest\r\nX-Visor-Entry: n\r\n"
+            + "Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
         let bytes = ProxyProtocolHeader.relayed(lease: "visor-sessions", relayToken: Self.relayToken).encoded() + Array(head.utf8)
         _ = bytes.withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
         let answer = Self.readAll(connection)
