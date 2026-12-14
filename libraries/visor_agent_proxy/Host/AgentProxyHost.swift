@@ -256,6 +256,7 @@ public enum AgentProxyHost {
         let entriesTLS = Self.entriesTLS(store: store, certificate: places.entriesCertificate, log: log)
         _ = entriesTLS()
         let entries = EntryTunnel(lookup: { host, port, caller in reader.headers(host: host, port: port, caller: caller) },
+                                  listed: { host, port, caller in reader.lists(host: host, port: port, caller: caller) },
                                   dial: { policy.connect($0, listed: true) }, tls: entriesTLS, log: log)
         let proxy = EgressProxy(policy: policy, interceptor: Interceptors([interceptor, anthropic]), entries: entries, egress: egress, log: log)
         var dns = DNSSettings(hosts: [])

@@ -59,6 +59,11 @@ extension ServerTests {
         #expect(settings.entries(host: "mac-b.example.ts.net", port: 7482, lease: AgentProxySettings.adminLease).isEmpty,
                 "nor is another entry at an MCP entry's host:port: none shadows it")
         #expect(!settings.lists(host: "mac-b.example.ts.net", port: 7482) && settings.lists(host: "mac-b.example.ts.net", port: 7481))
+        // One with no auth lets its host through all the same, for its containers alone.
+        let through = AgentProxySettings(entries: [Entry(name: "grants", url: "http://mac-b.example.ts.net:7480", containers: ["sessions"])])
+        #expect(through.lists(host: "mac-b.example.ts.net", port: 7480, lease: AgentProxySettings.sessionsLease))
+        #expect(!through.lists(host: "mac-b.example.ts.net", port: 7480, lease: AgentProxySettings.adminLease))
+        #expect(through.entries(host: "mac-b.example.ts.net", port: 7480, lease: AgentProxySettings.sessionsLease).isEmpty, "nothing put on")
         #expect(settings.mcpServers(forLease: AgentProxySettings.sessionsLease)
                 == ["tools": "http://mac-b.example.ts.net:7482/mcp", "docs": "https://docs.example.com/mcp"])
         #expect(admin.auth?.value("k") == "Bearer k")
@@ -115,7 +120,14 @@ extension ServerTests {
         #expect(object(moved)["tokenKept"] as? Bool == true && !moved.body.contains("very-secret-key"))
         let noAuth = await call("PUT", "/api/agent-proxy/entries/studio", body: #"{"auth":null}"#)
         #expect(noAuth.status == 200 && kept.first?.auth == nil)
-        for body in [#"{"url":"https://10.0.0.7/mcp","auth":{"header":"K","token":"entries/x"}}"#, #"{"port":1}"#, #"{"containers":["elsewhere"]}"#, "nope"] {
+        let more = await call("PUT", "/api/agent-proxy/entries/studio",
+                              body: #"{"containerHost":"studio.agent.internal:7480","withheldTools":["delete_everything"],"headers":{"X-Client":"visor"}}"#)
+        #expect(more.status == 200 && kept.first?.containerHost == "studio.agent.internal:7480", "\(more.body)")
+        #expect(kept.first?.withheldTools == ["delete_everything"] && kept.first?.headers == ["X-Client": "visor"])
+        #expect(object(more)["containerHost"] as? String == "studio.agent.internal:7480")
+        #expect(await call("PUT", "/api/agent-proxy/entries/studio", body: #"{"containerHost":null}"#).status == 200 && kept.first?.containerHost == nil)
+        for body in [#"{"url":"https://10.0.0.7/mcp","auth":{"header":"K","token":"entries/x"}}"#, #"{"containerHost":"a b:1"}"#,
+                     #"{"headers":{"X":"a\r\nB: c"}}"#, #"{"withheldTools":"x"}"#, #"{"port":1}"#, #"{"containers":["elsewhere"]}"#, "nope"] {
             #expect(await call("PUT", "/api/agent-proxy/entries/studio", body: body).status == 400, "\(body)")
         }
         let list = await call("GET", "/api/agent-proxy/entries")
@@ -132,6 +144,9 @@ extension ServerTests {
         #expect(body["url"] as? String == "http://mac-b.example:7481/mcp" && body["mcp"] as? Bool == true)
         #expect((body["auth"] as? [String: String]) == ["header": "API_KEY", "token": "entries/studio", "sessionHeader": "CLIENT_ID"])
         #expect(try EntryCommand.parse(["entry-set", "studio", "--url=http://x"]).get().body == #"{"url":"http://x"}"#, "only what's given")
+        #expect(try EntryCommand.parse(["entry-set", "studio", "--container-host=studio.agent.internal:7480", "--withheld-tools=a,b"]).get().body
+                == #"{"containerHost":"studio.agent.internal:7480","withheldTools":["a","b"]}"#)
+        #expect(try EntryCommand.parse(["entry-set", "studio", "--no-container-host"]).get().body == #"{"containerHost":null}"#)
         for wrong in [["entry-set"], ["entry-set", "studio", "--header=K"], ["entry-set", "studio", "--no-auth", "--token=t"],
                       ["entry-set", "studio", "--port=1"], ["entries", "x"], ["entry-set", "Studio", "--url=http://x"]] {
             if case .success = EntryCommand.parse(wrong) { Issue.record("\(wrong) was taken") }
