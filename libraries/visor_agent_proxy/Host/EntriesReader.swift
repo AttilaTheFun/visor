@@ -75,6 +75,13 @@ public final class EntriesReader: Sendable {
         return EntryHeaders(set: set, removed: removed, tls: destination.tls)
     }
 
+    /// Whether an entry the relay serves (not an MCP one), with auth or
+    /// without, is for `host`:`port` and `caller`'s container: its host let
+    /// through, as an `egressAllow` destination is.
+    public func lists(host: String, port: Int, caller: EgressProxy.Caller) -> Bool {
+        AgentProxySettings(entries: current).lists(host: host, port: port, lease: caller.lease)
+    }
+
     /// The MCP entries for `caller` as the pass-through's endpoints: those
     /// for the Sessions container to a native session or the Sessions
     /// container's agents, those for the admin container to its agents;

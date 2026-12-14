@@ -69,6 +69,9 @@ public final class EntryTunnel: Sendable {
     public typealias Lookup = @Sendable (_ host: String, _ port: Int, _ caller: EgressProxy.Caller) -> EntryHeaders?
 
     let lookup: Lookup
+    /// Whether an entry, with auth or without, is for `host`:`port` and the
+    /// caller: its host let through (dialled as listed) where nothing is put on.
+    let listed: @Sendable (_ host: String, _ port: Int, _ caller: EgressProxy.Caller) -> Bool
     /// A connection to a destination, by the egress policy (an entry's host
     /// counted as listed: never this computer's own), or -1.
     let dial: @Sendable (EgressProxy.Destination) -> Int32
@@ -80,9 +83,11 @@ public final class EntryTunnel: Sendable {
     /// leaf is good for a week and made again after a day.
     private let leaves = Locked<[String: (context: NIOSSLContext, made: Date)]>([:])
 
-    public init(lookup: @escaping Lookup, dial: @escaping @Sendable (EgressProxy.Destination) -> Int32,
+    public init(lookup: @escaping Lookup, listed: @escaping @Sendable (String, Int, EgressProxy.Caller) -> Bool = { _, _, _ in false },
+                dial: @escaping @Sendable (EgressProxy.Destination) -> Int32,
                 tls: @escaping @Sendable () -> EntryTLS? = { nil }, log: @escaping @Sendable (String) -> Void) {
         self.lookup = lookup
+        self.listed = listed
         self.dial = dial
         self.tls = tls
         self.log = log
@@ -93,6 +98,12 @@ public final class EntryTunnel: Sendable {
     /// Whether `destination` is an entry's for `caller`.
     public func takes(_ destination: EgressProxy.Destination, caller: EgressProxy.Caller) -> Bool {
         lookup(destination.host.lowercased(), Int(destination.port), caller) != nil
+    }
+
+    /// Whether `destination` is let through for `caller` by an entry (one
+    /// with no auth among them): reached as an `egressAllow` one is.
+    public func lists(_ destination: EgressProxy.Destination, caller: EgressProxy.Caller) -> Bool {
+        listed(destination.host.lowercased(), Int(destination.port), caller)
     }
 
     /// The client's stream, its CONNECT answered: its requests, each sent on
