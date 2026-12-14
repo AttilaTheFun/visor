@@ -171,12 +171,16 @@ public final class EgressProxy: Sendable {
         log("\(caller.session) \(request.method) \(destination.host):\(destination.port) forwarded")
         record(caller, destination, .forwarded)
         var dropped: Set<String> = ["proxy-authorization", "proxy-connection", "connection", "keep-alive"]
-        if let entry { dropped.formUnion(entry.removed.union([EntryHeaders.mark])) }
+        // An entry's: its headers on, and its own Host (never the guest's, which could steer the credential elsewhere).
+        if let entry { dropped.formUnion(entry.removed.union([EntryHeaders.mark, "host"])) }
         var head = "\(request.method) \(path) HTTP/1.1\r\n"
         for header in request.headers where !dropped.contains(header.name.lowercased()) {
             head += "\(header.name): \(header.value)\r\n"
         }
-        for header in entry?.set ?? [] { head += "\(header.name): \(header.value)\r\n" }
+        if let entry {
+            head += "Host: \(destination.port == 80 ? destination.host : "\(destination.host):\(destination.port)")\r\n"
+            for header in entry.set { head += "\(header.name): \(header.value)\r\n" }
+        }
         head += "Connection: close\r\n\r\n"
         // Not half-closed after: a server may take that as the client gone
         // and close without answering (CDNs do). The request is whole by its

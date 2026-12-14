@@ -283,10 +283,15 @@ public final class VisorServer {
         var migrated = settings
         let moved = migrated.migrateUpstreamsToEntries(adminKeyKept: { !(Self.secrets.get(AgentProxySettings.secretKey($0)) ?? "").isEmpty })
         if !moved.isEmpty {
+            // Only once the settings before are kept beside: else left as they are, and said.
             let before = Self.settingsURL.deletingLastPathComponent().appendingPathComponent("settings.json.before-entries")
-            if !FileManager.default.fileExists(atPath: before.path) { try? FileManager.default.copyItem(at: Self.settingsURL, to: before) }
-            settings = migrated
-            for line in moved { Self.log("agent-proxy: \(line)") }
+            do {
+                if !FileManager.default.fileExists(atPath: before.path) { try FileManager.default.copyItem(at: Self.settingsURL, to: before) }
+                settings = migrated
+                for line in moved { Self.log("agent-proxy: \(line)") }
+            } catch {
+                Self.log("agent-proxy: the upstreams weren't made entries: settings.json couldn't be kept beside as \(before.lastPathComponent) (\(error))")
+            }
         }
         retireHostFiles()
         if settings.serverID.isEmpty { settings.serverID = UUID().uuidString.lowercased() }

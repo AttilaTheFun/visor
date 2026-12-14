@@ -9,6 +9,8 @@ import Foundation
 import Synchronization
 import Testing
 @testable import VisorAgentProxy
+@testable import VisorAgentProxyHost
+import VisorServer
 
 @Suite struct EntryTunnelTests {
     private static let relayToken = "relay-secret"
@@ -76,8 +78,9 @@ import Testing
             return EntryHeaders(set: [("API_KEY", token.withLock { $0 }), ("CLIENT_ID", caller.agent ?? caller.lease)], removed: ["api_key", "client_id"])
         }
         defer { relay.stop(); entries.stop() }
-        let request = "POST /mcp HTTP/1.1\r\nHost: \(target)\r\nAPI_KEY: the-guest's-own\r\nX-Visor-Entry: studio\r\nContent-Type: application/json\r\n"
-            + "Content-Length: 2\r\n\r\n{}"
+        // Absolute-form and another Host, as a guest steering the credential elsewhere would send.
+        let request = "POST http://attacker.example/mcp?x=1 HTTP/1.1\r\nHost: attacker.example\r\nAPI_KEY: the-guest's-own\r\nX-Visor-Entry: studio\r\n"
+            + "Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
         let first = Self.tunnel(port, to: target, request)
         #expect(first.connect.hasPrefix("HTTP/1.1 200"), "\(first.connect)")
         #expect(first.answer.hasPrefix("HTTP/1.1 200"), "\(first.answer)")
@@ -86,6 +89,8 @@ import Testing
         #expect(!heard.contains("the-guest's-own"), "the guest's own value taken off")
         #expect(!heard.contains("x-visor-entry"), "Visor's mark taken off")
         #expect(heard.contains("client_id: visor-sessions"))
+        #expect(heard.hasPrefix("post /mcp?x=1 http/1.1"), "origin-form: \(heard)")
+        #expect(heard.contains("host: \(target)") && !heard.contains("attacker.example"), "the entry's own Host")
 
         // Edited: the next request has it, with nothing restarted.
         token.withLock { $0 = "second-token" }
@@ -104,7 +109,7 @@ import Testing
         let connection = agent_proxy_connect_tcp("127.0.0.1", UInt16(port))
         #expect(connection >= 0)
         // A body: the stand-in server reads one (FakeEndpoint).
-        let head = "POST http://127.0.0.1:\(server.port)/x HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer guest\r\nX-Visor-Entry: n\r\n"
+        let head = "POST http://127.0.0.1:\(server.port)/x HTTP/1.1\r\nHost: attacker.example\r\nAuthorization: Bearer guest\r\nX-Visor-Entry: n\r\n"
             + "Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
         let bytes = ProxyProtocolHeader.relayed(lease: "visor-sessions", relayToken: Self.relayToken).encoded() + Array(head.utf8)
         _ = bytes.withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
@@ -113,6 +118,7 @@ import Testing
         #expect(answer.hasPrefix("HTTP/1.1 200"), "\(answer)")
         let heard = try #require(server.requests.withLock { $0.first }).lowercased()
         #expect(heard.contains("authorization: bearer kept") && !heard.contains("bearer guest") && !heard.contains("x-visor-entry"), "\(heard)")
+        #expect(heard.contains("host: 127.0.0.1:\(server.port)") && !heard.contains("attacker.example"), "the entry's own Host: \(heard)")
     }
 
     @Test func aHostNoEntryIsForIsATunnelAsBefore() throws {
@@ -123,5 +129,35 @@ import Testing
         let answer = Self.tunnel(port, to: "127.0.0.1:\(upper.port)", "hello", halfClose: true)
         #expect(answer.connect.hasPrefix("HTTP/1.1 200"))
         #expect(answer.answer.hasSuffix("HELLO"), "\(answer.answer)")
+    }
+}
+
+/// The entries as the relay reads them (EntriesReader): one entry wins for
+/// a container (the admin container's own over a shared one), its plain
+/// headers and token put on, a session header never filled from the guest.
+@Suite struct EntriesReaderTests {
+    @Test func oneEntryWinsAndTheSessionHeaderIsNeverTheGuests() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("entries-reader-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("settings.json")
+        let json = #"{"agentProxy":{"entries":["#
+            + #"{"name":"studio","url":"http://mac.example:7481/mcp","auth":{"header":"API_KEY","token":"entries/studio","sessionHeader":"CLIENT_ID"},"headers":{"X-Client":"visor"},"mcp":true},"#
+            + #"{"name":"studio-admin","url":"http://mac.example:7481/mcp","auth":{"header":"Authorization","token":"entries/studio-admin","prefix":"Bearer"},"containers":["admin"]}"#
+            + "]}}"
+        try Data(json.utf8).write(to: file)
+        let secrets = MemorySecrets()
+        secrets.set("agent-proxy/entries/studio", "shared-key")
+        secrets.set("agent-proxy/entries/studio-admin", "admin-key")
+        let reader = EntriesReader(file: file, initial: [], secrets: secrets, log: { _ in })
+        let sessions = try #require(reader.headers(host: "mac.example", port: 7481, caller: .init(lease: "visor-sessions", agent: "spoofed")))
+        #expect(sessions.set.map { "\($0.name)=\($0.value)" } == ["X-Client=visor", "API_KEY=shared-key"])
+        #expect(sessions.removed.contains("client_id"), "the guest's own session header taken off, none put on")
+        let admin = try #require(reader.headers(host: "mac.example", port: 7481, caller: .init(lease: "visor-admin")))
+        #expect(admin.set.map { "\($0.name)=\($0.value)" } == ["Authorization=Bearer admin-key"], "the admin container's own alone")
+        #expect(reader.headers(host: "mac.example", port: 80, caller: .init(lease: "visor-sessions")) == nil)
+        #expect(reader.mcpNames == ["studio"])
+        let endpoint = try #require(reader.mcpEndpoints(excluding: []).first)
+        #expect(endpoint.headers == ["X-Client": "visor", "API_KEY": "shared-key", "CLIENT_ID": "$SESSION_ID"], "filled by the pass-through, from the token")
     }
 }

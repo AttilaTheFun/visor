@@ -63,7 +63,11 @@ extension ServerTests {
                       Entry(name: "a", url: "http://a", auth: .init(header: "API KEY", token: "entries/a")),
                       Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "../x")),
                       Entry(name: "a", url: "https://a", auth: .init(header: "K", token: "entries/a")),
-                      Entry(name: "a", url: "http://a", containers: ["somewhere"])] {
+                      Entry(name: "a", url: "http://a", containers: ["somewhere"]),
+                      Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "github-token")),
+                      Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "claude/oauth-token")),
+                      Entry(name: "a", url: "http://api.github.com:8080/x"), Entry(name: "a", url: "http://a.example:443/x"),
+                      Entry(name: "a", url: "http://a", headers: ["X": "a\r\nB: c"])] {
             #expect(wrong.problem != nil, "\(wrong)")
         }
     }
@@ -71,18 +75,21 @@ extension ServerTests {
     @Test func theUpstreamsOfBeforeAreMadeEntriesOnceKeepingTheirSecretsNames() {
         var settings = ServerSettings()
         settings.agentProxy = AgentProxySettings(mcp: .init(upstreams: [
-            .init(name: "nimbus", url: "http://mac-a.example.ts.net:7481/nimbus", headers: ["CLIENT_ID": "$SESSION_ID"], secretHeaders: ["API_KEY"]),
+            .init(name: "nimbus", url: "http://mac-a.example.ts.net:7481/nimbus", headers: ["CLIENT_ID": "$SESSION_ID", "X-Client": "visor"],
+                  secretHeaders: ["API_KEY"], withheldTools: ["delete_everything"], containerHost: "nimbus.agent.internal:7480"),
+            .init(name: "two", url: "http://two.example/mcp", secretHeaders: ["A", "B"]),
         ]))
         let said = settings.migrateUpstreamsToEntries(adminKeyKept: { $0 == "admin/nimbus/authorization" })
-        #expect(said.count == 2, "\(said)")
+        #expect(said.count == 3, "\(said)")
         #expect(settings.agentProxy?.entries == [
             Entry(name: "nimbus", url: "http://mac-a.example.ts.net:7481/nimbus",
-                  auth: .init(header: "API_KEY", token: "mcp/nimbus/api_key", sessionHeader: "CLIENT_ID"), mcp: true),
+                  auth: .init(header: "API_KEY", token: "mcp/nimbus/api_key", sessionHeader: "CLIENT_ID"), headers: ["X-Client": "visor"], mcp: true,
+                  withheldTools: ["delete_everything"], containerHost: "nimbus.agent.internal:7480"),
             Entry(name: "nimbus-admin", url: "http://mac-a.example.ts.net:7481/nimbus",
                   auth: .init(header: "Authorization", token: "admin/nimbus/authorization", prefix: "Bearer"), containers: ["admin"]),
         ])
-        #expect(settings.agentProxy?.mcp?.upstreams == [], "the upstream goes; the pass-through serves the entry")
-        #expect(settings.migrateUpstreamsToEntries(adminKeyKept: { _ in true }).isEmpty, "once")
+        #expect(settings.agentProxy?.mcp?.upstreams.map(\.name) == ["two"], "nimbus goes, the pass-through serves its entry; two, with two secret headers, stays")
+        #expect(settings.migrateUpstreamsToEntries(adminKeyKept: { _ in true }).count == 1, "once: two is said again, and left")
     }
 
     @Test func anEntryIsMadeChangedAndTakenOutWithNoTokenSaid() async throws {

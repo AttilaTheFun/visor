@@ -106,23 +106,22 @@ extension EngineTests {
         #expect(said.first?.contains("isn't a JSON object") == true, "\(said)")
     }
 
-    /// agent-proxy's MCP entries: each by its name at its own URL, called
-    /// straight (the relay puts the credential on), with Visor's mark and no
-    /// headersHelper; whatever its name (no list of servers), in place of the
-    /// pass-through's of that name; taken out once it's no longer given.
-    @Test func theMCPEntriesAreWrittenByTheirOwnURLWithVisorsMark() throws {
+    /// agent-proxy's MCP entries: each by its name, at the pass-through, with
+    /// Visor's headersHelper (the pass-through puts on the credential and the
+    /// session from the agent's own token); whatever its name (no list of
+    /// servers), in place of an upstream's of that name; taken out once it's
+    /// no longer given.
+    @Test func theMCPEntriesAreWrittenAtThePassThrough() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("claude-entries-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let given = ContainerClaudeMCP(folder: folder.path, servers: ["nimbus": "http://mcp.agent.internal/mcp/nimbus"],
-                                       direct: ["nimbus": "http://mac-b.example:7481/mcp", "docs": "https://docs.example.com/mcp"])
+                                       entries: ["nimbus": "http://mcp.agent.internal/mcp/nimbus", "docs": "http://mcp.agent.internal/mcp/docs"])
         given.write { _ in }
         let config = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: given.file)) as? [String: Any])
         let servers = try #require(config["mcpServers"] as? [String: [String: Any]])
         #expect(servers.keys.sorted() == ["docs", "nimbus"])
-        #expect(servers["nimbus"]?["url"] as? String == "http://mac-b.example:7481/mcp", "the entry in place of the pass-through's")
-        #expect(servers["nimbus"]?["headersHelper"] == nil, "no agent token goes to a server outside")
-        #expect((servers["docs"]?["headers"] as? [String: String]) == [ContainerClaudeMCP.entryMark: "docs"])
-        ContainerClaudeMCP(folder: folder.path, servers: [:], direct: ["docs": "https://docs.example.com/mcp"]).write { _ in }
+        #expect(servers["docs"]?["headersHelper"] as? String == ContainerClaudeMCP.headersHelper, "an entry of any name, Visor's")
+        ContainerClaudeMCP(folder: folder.path, servers: [:], entries: ["docs": "http://mcp.agent.internal/mcp/docs"]).write { _ in }
         let after = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: given.file)) as? [String: Any])
         #expect((after["mcpServers"] as? [String: Any])?.keys.sorted() == ["docs"], "one no longer given taken out")
     }

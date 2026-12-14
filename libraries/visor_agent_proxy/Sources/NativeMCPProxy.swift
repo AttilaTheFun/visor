@@ -92,8 +92,9 @@ public final class NativeMCPProxy: Sendable {
     /// Whether a token may be a container agent's, said here at once with no wait (the server's keys: its signature,
     /// audience and end); nil: not asked, `agentSession` alone says.
     private let agentTokenCheck: (@Sendable (String) -> Bool)?
-    /// The servers a container agent's call may reach (`containerServers` unless a test says).
-    private let agentServers: Set<String>
+    /// The servers a container agent's call may reach, asked at each call (`containerServers` and
+    /// agent-proxy's MCP entries; `containerServers` alone unless the host or a test says).
+    private let agentServers: @Sendable () -> Set<String>
     /// The admin container's agents' calls (AdminMCP): the admin key on its endpoints, each tool call to the trail.
     private let admin: AdminMCP?
     /// Whether a late answer to `isAdmin` was said in the log since the last one in time.
@@ -121,7 +122,7 @@ public final class NativeMCPProxy: Sendable {
                  inProcess: [String: any InProcessMCP] = [:], inProcessWithheld: [String: [String]] = [:],
                  agentSession: (@Sendable (String) async -> String?)? = nil,
                  agentTokenCheck: (@Sendable (String) -> Bool)? = nil,
-                 agentServers: Set<String> = NativeMCPProxy.containerServers,
+                 agentServers: @escaping @Sendable () -> Set<String> = { NativeMCPProxy.containerServers },
                  maxConnections: Int = NativeMCPProxy.defaultMaxConnections,
                  maxVouches: Int = NativeMCPProxy.defaultMaxVouches,
                  admin: AdminMCP? = nil,
@@ -306,7 +307,7 @@ public final class NativeMCPProxy: Sendable {
             case .busy: return Self.reply(client, "503 Service Unavailable", "Too many container agents' tokens being checked at once.")
             }
             // A container's agent reaches the servers it's given alone.
-            guard agentServers.contains(Self.serverName(request.path)) else {
+            guard agentServers().contains(Self.serverName(request.path)) else {
                 return Self.reply(client, "403 Forbidden", "This MCP server isn't one the Sessions container's agents are given.")
             }
             session = agents

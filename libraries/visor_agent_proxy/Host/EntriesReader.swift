@@ -45,47 +45,49 @@ public final class EntriesReader: Sendable {
         return entries
     }
 
-    /// The headers the entries put on a request to `host`:`port` from
-    /// `caller`, nil when no entry with auth is for it. An https entry's are
-    /// not put on here (its TLS is the host's own, end to end), nor any of
-    /// another container's.
+    /// The headers an entry puts on a request to `host`:`port` from
+    /// `caller`, nil when no entry with auth is for it. One entry wins: for
+    /// the admin container, one for it alone over one it shares with the
+    /// Sessions container. An https entry's are not put on here (its TLS is
+    /// the host's own, end to end), nor any of another container's. A session
+    /// header is never filled here, where the calling agent can't be told
+    /// for sure (the guest's own is taken off): the MCP pass-through fills it,
+    /// from the agent's own token.
     public func headers(host: String, port: Int, caller: EgressProxy.Caller) -> EntryHeaders? {
         let settings = AgentProxySettings(entries: current)
         let matched = settings.entries(host: host, port: port, lease: caller.lease).filter { $0.destination?.tls == false }
-        guard !matched.isEmpty else { return nil }
-        var set: [(name: String, value: String)] = []
-        var removed: Set<String> = []
-        for entry in matched {
-            guard let auth = entry.auth else { continue }
-            removed.insert(auth.header.lowercased())
-            if let value = token(auth.token), !value.isEmpty {
-                set.append((auth.header, auth.value(value)))
-            } else if missing.withLock({ $0.insert(auth.token).inserted }) {
-                log("entry \(entry.name): no token kept as \(auth.token) (agent-proxy secret-set \(auth.token)): its requests go on without it")
-            }
-            if let session = auth.sessionHeader {
-                removed.insert(session.lowercased())
-                set.append((session, caller.agent ?? caller.lease))
-            }
+        guard let entry = matched.min(by: { $0.containers.count < $1.containers.count }), let auth = entry.auth else { return nil }
+        var set: [(name: String, value: String)] = entry.headers.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        var removed = Set(entry.headers.keys.map { $0.lowercased() })
+        removed.insert(auth.header.lowercased())
+        if let session = auth.sessionHeader { removed.insert(session.lowercased()) }
+        if let value = token(auth.token), !value.isEmpty {
+            set.append((auth.header, auth.value(value)))
+        } else if missing.withLock({ $0.insert(auth.token).inserted }) {
+            log("entry \(entry.name): no token kept as \(auth.token) (agent-proxy secret-set \(auth.token)): its requests go on without it")
         }
         return EntryHeaders(set: set, removed: removed)
     }
 
-    /// The MCP entries for the Sessions container as the pass-through's
-    /// endpoints, each with its token's header (and its session header as
-    /// `$SESSION_ID`, which the pass-through fills); an https one's url as it
-    /// is (the pass-through reaches http alone, and says so). Those named in
+    /// The MCP entries as the pass-through's endpoints, for native sessions
+    /// and the containers' agents alike: each with its plain headers and its
+    /// token's header, and its session header as `$SESSION_ID`, which the
+    /// pass-through fills from the caller's own token. Those named in
     /// `excluding` (an upstream still of that name) left out.
     public func mcpEndpoints(excluding: Set<String>) -> [NativeMCPProxy.Endpoint] {
-        current.filter { $0.mcp && $0.applies(toLease: AgentProxySettings.sessionsLease) && !excluding.contains($0.name) }.map { entry in
-            var headers: [String: String] = [:]
+        current.filter { $0.mcp && !excluding.contains($0.name) }.map { entry in
+            var headers = entry.headers
             if let auth = entry.auth {
                 if let value = token(auth.token), !value.isEmpty { headers[auth.header] = auth.value(value) }
                 if let session = auth.sessionHeader { headers[session] = "$SESSION_ID" }
             }
-            return NativeMCPProxy.Endpoint(name: entry.name, url: entry.url, headers: headers)
+            return NativeMCPProxy.Endpoint(name: entry.name, url: entry.url, headers: headers, withheldTools: entry.withheldTools,
+                                           containerHost: entry.containerHost)
         }
     }
+
+    /// The MCP entries' names: servers the containers' agents may reach through the pass-through.
+    public var mcpNames: Set<String> { Set(current.filter(\.mcp).map(\.name)) }
 
     /// A token's value now, read again within a minute.
     private func token(_ name: String) -> String? {

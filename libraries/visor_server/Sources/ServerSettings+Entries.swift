@@ -23,17 +23,20 @@ extension ServerSettings {
                 said.append("upstream \(upstream.name) left out: an entry of that name is there already")
                 continue
             }
+            // Nothing lost: one with more secret headers than an entry has is left as it was.
+            guard upstream.secretHeaders.count <= 1 else {
+                said.append("upstream \(upstream.name) left as it was: it has \(upstream.secretHeaders.count) secret headers, and an entry has one")
+                continue
+            }
             let session = upstream.headers.first { $0.value == "$SESSION_ID" }?.key
             let auth = upstream.secretHeaders.first.map { header in
                 AgentProxySettings.Entry.Auth(header: header, token: AgentProxySettings.mcpSecretName(upstream: upstream.name, header: header),
                                               sessionHeader: session)
             }
-            if upstream.secretHeaders.count > 1 {
-                said.append("upstream \(upstream.name)'s secret headers past \(upstream.secretHeaders[0]) left out: an entry has one")
-            }
-            let others = upstream.headers.keys.filter { upstream.headers[$0] != "$SESSION_ID" }.sorted()
-            if !others.isEmpty { said.append("upstream \(upstream.name)'s plain headers \(others.joined(separator: ", ")) left out") }
-            let entry = AgentProxySettings.Entry(name: upstream.name, url: upstream.url, auth: auth, mcp: true)
+            // Its plain headers kept as they were; the session's id is the auth's sessionHeader (filled by the pass-through).
+            let plain = upstream.headers.filter { $0.value != "$SESSION_ID" || auth == nil }
+            let entry = AgentProxySettings.Entry(name: upstream.name, url: upstream.url, auth: auth, headers: plain, mcp: true,
+                                                 withheldTools: upstream.withheldTools, containerHost: upstream.containerHost)
             if let problem = entry.problem {
                 said.append("upstream \(upstream.name) left as it was: \(problem)")
                 continue

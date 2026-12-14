@@ -20,6 +20,13 @@ extension AgentProxySettings {
         /// The header put on each request to its host; none: the host is let
         /// through as it is.
         public var auth: Auth?
+        /// Plain headers put on with it (an upstream's of before, say).
+        public var headers: [String: String]
+        /// An MCP entry's tools no session is given (the pass-through keeps them back).
+        public var withheldTools: [String]
+        /// Where a container's agents reach an MCP entry's own URLs (its grants'),
+        /// sent as X-Forwarded-Host by the pass-through; none: none.
+        public var containerHost: String?
         /// Listed to the agents as an MCP server.
         public var mcp: Bool
         /// The containers it applies to: `sessions`, `admin`, or both.
@@ -52,10 +59,14 @@ extension AgentProxySettings {
         public static let adminContainer = "admin"
         public static let allContainers = [sessionsContainer, adminContainer]
 
-        public init(name: String, url: String, auth: Auth? = nil, mcp: Bool = false, containers: [String] = Entry.allContainers) {
+        public init(name: String, url: String, auth: Auth? = nil, headers: [String: String] = [:], mcp: Bool = false,
+                    containers: [String] = Entry.allContainers, withheldTools: [String] = [], containerHost: String? = nil) {
             self.name = name
             self.url = url
             self.auth = auth
+            self.headers = headers
+            self.withheldTools = withheldTools
+            self.containerHost = containerHost
             self.mcp = mcp
             self.containers = containers
         }
@@ -65,6 +76,9 @@ extension AgentProxySettings {
             name = try c.decode(String.self, forKey: .name)
             url = try c.decode(String.self, forKey: .url)
             auth = try c.decodeIfPresent(Auth.self, forKey: .auth)
+            headers = try c.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
+            withheldTools = try c.decodeIfPresent([String].self, forKey: .withheldTools) ?? []
+            containerHost = try c.decodeIfPresent(String.self, forKey: .containerHost)
             mcp = try c.decodeIfPresent(Bool.self, forKey: .mcp) ?? false
             containers = try c.decodeIfPresent([String].self, forKey: .containers) ?? Self.allContainers
         }
@@ -90,14 +104,24 @@ extension AgentProxySettings {
         /// Why it can't be an entry, for a person; nil when it can.
         public var problem: String? {
             if let why = Self.nameProblem(name) { return why }
-            guard destination != nil else { return "\(name)'s url must be an http:// or https:// address with a host, not \(url.isEmpty ? "nothing" : url)." }
+            guard let destination else { return "\(name)'s url must be an http:// or https:// address with a host, not \(url.isEmpty ? "nothing" : url)." }
+            if destination.host == "github.com" || destination.host.hasSuffix(".github.com") || destination.host.hasSuffix(".githubusercontent.com") {
+                return "\(name): GitHub's hosts are the GitHub gate's, not an entry's."
+            }
+            if !destination.tls, destination.port == 443 {
+                return "\(name): an http:// url on port 443 isn't taken: give https://, or another port."
+            }
+            for (header, value) in headers {
+                if !Self.isHeaderName(header) { return "\(name)'s header \(header) isn't a header's name (letters, digits, - and _)." }
+                if value.contains(where: { $0 == "\r" || $0 == "\n" }) { return "\(name)'s header \(header) has a line break in its value." }
+            }
             if let auth {
                 if destination?.tls == true {
                     return "\(name)'s auth is for an http:// url for now: an https one's is put on with agent-proxy's own TLS, which comes next."
                 }
                 if !Self.isHeaderName(auth.header) { return "\(name)'s header \(auth.header) isn't a header's name (letters, digits, - and _)." }
-                if AgentProxySettings.importableName(auth.token) == nil {
-                    return "\(name)'s token \(auth.token) isn't a name a secret can be kept under (agent-proxy secret-set's)."
+                if !Self.isEntryToken(auth.token) {
+                    return "\(name)'s token is entries/<name>, mcp/<server>/<header> or admin/<server>/authorization, not \(auth.token)."
                 }
                 if let prefix = auth.prefix, prefix.isEmpty || prefix.contains(where: { $0.isWhitespace || $0.isNewline }) {
                     return "\(name)'s prefix must be one word (Bearer), not \(prefix)."
@@ -122,6 +146,20 @@ extension AgentProxySettings {
             }
             if name == "visor" { return "visor is Visor's own MCP server, built in." }
             return nil
+        }
+
+        /// Whether `token` is one an entry may name: `entries/<name>`,
+        /// `mcp/<server>/<header>` or `admin/<server>/authorization`; never
+        /// the GitHub gate's, the Claude credentials or the App's key.
+        static func isEntryToken(_ token: String) -> Bool {
+            guard AgentProxySettings.importableName(token) == token else { return false }
+            let parts = token.split(separator: "/", omittingEmptySubsequences: false)
+            switch parts.first {
+            case "entries": return parts.count == 2
+            case "mcp": return parts.count == 3
+            case "admin": return parts.count == 3 && parts[2] == "authorization"
+            default: return false
+            }
         }
 
         static func isHeaderName(_ name: String) -> Bool {

@@ -114,21 +114,28 @@ public final class EntryTunnel: Sendable {
                 // The entry as it is now; taken away meanwhile, the request goes on as it came.
                 let headers = tunnel.lookup(destination.host.lowercased(), Int(destination.port), caller)
                 head.headers = headers?.applied(to: given.headers) ?? given.headers
+                // To the entry's own host alone: its target origin-form, its Host the entry's (never one
+                // the guest names, which could steer the credential to another site on the same address).
+                head.uri = Self.originForm(given.uri)
                 head.headers.replaceOrAdd(name: "host", value: Self.hostHeader(destination))
-                tunnel.log("\(caller.session) \(given.method.rawValue) \(destination.host):\(destination.port)\(Self.template(given.uri)) "
+                tunnel.log("\(caller.session) \(given.method.rawValue) \(destination.host):\(destination.port)\(Self.template(head.uri)) "
                     + (headers == nil ? "forwarded (its entry gone)" : "forwarded with its entry's headers"))
+                // One already on its way to being sent: this after it, in order.
+                if phase == .connecting {
+                    waiting.append(.head(head))
+                    return
+                }
                 send(context, head)
             case .body(let buffer):
                 switch phase {
                 case .connecting: waiting.append(part)
-                case .forwarding: upstream?.writeAndFlush(HTTPClientRequestPart.body(.byteBuffer(buffer)), promise: nil)
-                case .idle: break
+                // Answered before its body ended (idle again): the rest still goes on, never dropped.
+                case .forwarding, .idle: upstream?.writeAndFlush(HTTPClientRequestPart.body(.byteBuffer(buffer)), promise: nil)
                 }
             case .end:
                 switch phase {
                 case .connecting: waiting.append(part)
-                case .forwarding: upstream?.writeAndFlush(HTTPClientRequestPart.end(nil), promise: nil)
-                case .idle: break
+                case .forwarding, .idle: upstream?.writeAndFlush(HTTPClientRequestPart.end(nil), promise: nil)
                 }
             }
         }
@@ -172,7 +179,7 @@ public final class EntryTunnel: Sendable {
                         switch part {
                         case .body(let buffer): channel.write(HTTPClientRequestPart.body(.byteBuffer(buffer)), promise: nil)
                         case .end: channel.write(HTTPClientRequestPart.end(nil), promise: nil)
-                        case .head: break
+                        case .head(let next): channel.write(HTTPClientRequestPart.head(next), promise: nil)
                         }
                     }
                     handled.waiting = []
@@ -220,6 +227,15 @@ public final class EntryTunnel: Sendable {
 
         static func hostHeader(_ destination: EgressProxy.Destination) -> String {
             destination.port == 80 ? destination.host : "\(destination.host):\(destination.port)"
+        }
+
+        /// A request target as origin-form (`/path?query`): an absolute-form
+        /// one's path and query; anything else that isn't a path, `/`.
+        static func originForm(_ uri: String) -> String {
+            if uri.hasPrefix("/") { return uri }
+            guard let parts = URLComponents(string: uri), parts.scheme != nil else { return "/" }
+            let path = parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath
+            return parts.percentEncodedQuery.map { path + "?" + $0 } ?? path
         }
 
         static func template(_ uri: String) -> String {

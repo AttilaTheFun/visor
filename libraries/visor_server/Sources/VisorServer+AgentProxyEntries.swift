@@ -36,7 +36,10 @@ extension VisorServer {
             case .failure(let why):
                 return HTTPResponse(400, Envelope.error(why.message).encoded())
             case .success(let entry):
-                settings.agentProxy = (settings.agentProxy ?? AgentProxySettings()).setting(entry)
+                var proxy = (settings.agentProxy ?? AgentProxySettings()).setting(entry)
+                // An MCP entry is served by the pass-through: made where there's none.
+                if entry.mcp, proxy.mcp == nil { proxy.mcp = AgentProxySettings.MCP() }
+                settings.agentProxy = proxy
                 Self.log("agent-proxy: entry \(name) \(current == nil ? "added" : "changed"): \(entry.url)")
                 containerSettingsChanged()
                 return .json(Self.encodedObject(entryJSON(entry)))
