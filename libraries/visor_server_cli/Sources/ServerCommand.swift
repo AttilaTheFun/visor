@@ -98,6 +98,10 @@ public struct ServerCommand {
                    github-app/installation, mcp/token, or
                    mcp/<upstream>/<header>;
                    `agent-proxy secret-remove <name>` removes it. Linux's.
+                   `agent-proxy entries`, `agent-proxy entry-set <name>
+                   --url=… [--header=… --token=…] [--mcp]` and `agent-proxy
+                   entry-remove <name>`: the proxy's entries, asked of the
+                   running server, live in its proxy (no restart).
 
         Options for run and start:
           --port <n>   The port, for the socket and the REST side alike (7433).
@@ -182,6 +186,21 @@ public struct ServerCommand {
             case "keep-messages": try keepMessages(rest.first)
             case "admin-token": try await adminToken(rest)
             case "keys": try await keys(rest)
+            case "agent-proxy" where rest.first.map(EntryCommand.verbs.contains) == true:
+                // The entries, asked of the running server over its trusted
+                // socket (the admin token from VISOR_ADMIN_TOKEN when it's
+                // set), so a change is live in its proxy.
+                let bearer = ProcessInfo.processInfo.environment["VISOR_ADMIN_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
+                let system = system
+                return await EntryCommand.main(rest) { method, path, body in
+                    do {
+                        return try await LocalServerCall(method: method, path: path, bearer: bearer, body: body).send(through: system)
+                    } catch let error as CommandLineError {
+                        switch error {
+                        case .failed(let why), .usage(let why): throw EntryCommand.Refusal(why)
+                        }
+                    }
+                }
             case "agent-proxy":
                 guard let agentProxy else { throw CommandLineError.usage("this visor-server has no agent-proxy") }
                 return agentProxy(rest, ServerPlatform.current.secrets)

@@ -162,7 +162,8 @@ public enum AgentProxyHost {
         var nativeMCP: NativeMCPProxy?
         if let mcp = settings.mcp {
             log("the MCP pass-through")
-            nativeMCP = startMCP(mcp, secrets: secrets, agentSession: agentSession, agentTokenCheck: agentTokenCheck, adminMCP: adminMCP,
+            nativeMCP = startMCP(mcp, entries: EntriesReader(file: places.settingsFile, initial: settings.entries, secrets: secrets, log: log),
+                                 secrets: secrets, agentSession: agentSession, agentTokenCheck: agentTokenCheck, adminMCP: adminMCP,
                                  log: log)
             failed = failed || nativeMCP == nil
         }
@@ -244,7 +245,11 @@ public enum AgentProxyHost {
         } else {
             anthropic.retry(every: Self.interceptorRetry) { makeAnthropic({ _ in }) }
         }
-        let proxy = EgressProxy(policy: policy, interceptor: Interceptors([interceptor, anthropic]), egress: egress, log: log)
+        // The entries' http hosts: read from settings.json at each request, live.
+        let reader = EntriesReader(file: places.settingsFile, initial: settings.entries, secrets: secrets, log: log)
+        let entries = EntryTunnel(lookup: { host, port, caller in reader.headers(host: host, port: port, caller: caller) },
+                                  dial: { policy.connect($0, listed: true) }, log: log)
+        let proxy = EgressProxy(policy: policy, interceptor: Interceptors([interceptor, anthropic]), entries: entries, egress: egress, log: log)
         var dns = DNSSettings(hosts: [])
         if let split = settings.dns {
             if let suffixes = split.tailnetSuffixes { dns.tailnetSuffixes = suffixes }
@@ -282,7 +287,7 @@ public enum AgentProxyHost {
 
     /// The native sessions' MCP pass-through. An upstream named gh (gh_mcp,
     /// retired) is passed over.
-    private static func startMCP(_ mcp: AgentProxySettings.MCP, secrets: any SecretStore,
+    private static func startMCP(_ mcp: AgentProxySettings.MCP, entries: EntriesReader, secrets: any SecretStore,
                                  agentSession: (@Sendable (String) async -> String?)?,
                                  agentTokenCheck: (@Sendable (String) -> Bool)?,
                                  adminMCP: AdminMCPCallers? = nil,
@@ -304,12 +309,20 @@ public enum AgentProxyHost {
         let admin = adminMCP.map { callers in
             AdminMCP(isAdmin: callers.isAdmin, key: { adminKey.value }, called: callers.called)
         }
-        guard let proxy = NativeMCPProxy(port: UInt16(mcp.port), endpoints: { upstreams }, admits: { token.admits($0) },
+        // With the MCP entries (AgentProxySettings+Entries), read at each call, each
+        // its token's header put on: native sessions reach them here (their
+        // mcpEndpoints), as before.
+        let upstreamNames = Set(upstreams.map(\.name))
+        guard let proxy = NativeMCPProxy(port: UInt16(mcp.port), endpoints: { upstreams },
+                                         admits: { token.admits($0) },
                                          secret: { upstream, header in
                                              secrets.get(AgentProxySettings.secretKey(AgentProxySettings.mcpSecretName(upstream: upstream,
                                                                                                                        header: header)))
                                          }, agentSession: agentSession,
-                                         agentTokenCheck: agentTokenCheck, admin: admin, log: log) else {
+                                         agentTokenCheck: agentTokenCheck,
+                                         agentServers: { caller in NativeMCPProxy.containerServers.union(entries.mcpNames(for: caller)) },
+                                         entryEndpoints: { caller in entries.mcpEndpoints(for: caller, excluding: upstreamNames) },
+                                         admin: admin, log: log) else {
             log("loopback port \(mcp.port) can't be had for the MCP pass-through (another listener on it?)")
             return nil
         }
@@ -411,6 +424,10 @@ public enum AgentProxyHost {
     public static func digest(_ settings: AgentProxySettings?) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
+        // Its entries aren't in it: the relay reads them at each request, so a
+        // change of them takes no restart.
+        var settings = settings
+        settings?.entries = []
         let data = (try? encoder.encode(settings)) ?? Data()
         return SHA256.hash(data: data).prefix(12).map { String(format: "%02x", $0) }.joined()
     }

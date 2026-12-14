@@ -278,6 +278,21 @@ public final class VisorServer {
             Self.log("gh_mcp is retired: " + retired.joined(separator: ", ") + " taken out of settings.json. Container sessions reach "
                 + "GitHub through agent-proxy's relay as the GitHub App; native sessions use gh and git with this Mac's own sign-in")
         }
+        // agent-proxy's MCP upstreams made entries, once (ServerSettings+Entries):
+        // the settings before kept beside.
+        var migrated = settings
+        let moved = migrated.migrateUpstreamsToEntries()
+        if !moved.isEmpty {
+            // Only once the settings before are kept beside: else left as they are, and said.
+            let before = Self.settingsURL.deletingLastPathComponent().appendingPathComponent("settings.json.before-entries")
+            do {
+                if !FileManager.default.fileExists(atPath: before.path) { try FileManager.default.copyItem(at: Self.settingsURL, to: before) }
+                settings = migrated
+                for line in moved { Self.log("agent-proxy: \(line)") }
+            } catch {
+                Self.log("agent-proxy: the upstreams weren't made entries: settings.json couldn't be kept beside as \(before.lastPathComponent) (\(error))")
+            }
+        }
         retireHostFiles()
         if settings.serverID.isEmpty { settings.serverID = UUID().uuidString.lowercased() }
         agentTokens.issuer = id

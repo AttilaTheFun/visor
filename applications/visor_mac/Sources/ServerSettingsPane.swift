@@ -75,6 +75,7 @@ struct ServerSettingsPane: View {
             pathsSection(controls)
             ContainerSettingsSection(settings: controls.settings, limits: controls.containerLimits, client: local.client, send: send)
             ContainerSettingsSection(settings: controls.settings, admin: true, limits: controls.containerLimits, client: local.client, send: send)
+            AgentProxySettingsSection(client: local.client)
             devicesSection(controls)
             pushSection(controls)
             whereItRunsSection

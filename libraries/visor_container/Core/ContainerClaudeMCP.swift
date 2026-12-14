@@ -19,6 +19,13 @@
 // with that helper: set by its name over whatever was there, and taken out
 // once the pass-through no longer serves it. The rest of the file, and every
 // other entry, is left as it was.
+//
+// agent-proxy's MCP entries (docs/agent-proxy-host-rules.md) are written
+// beside them (`entries`), at the pass-through too, which serves them with
+// their credential and fills a session header from the agent's own token
+// (never anything the guest says), and keeps the admin container's calls to
+// the trail. Of the pass-through's upstreams, `served` alone; of the entries,
+// every one marked MCP.
 
 import Foundation
 import VisorAgentProxy
@@ -30,6 +37,8 @@ public struct ContainerClaudeMCP: Equatable, Sendable {
     /// The pass-through's servers its agents are given, each name's URL in
     /// the guest: of those given, `served` alone.
     public let servers: [String: String]
+    /// The MCP entries its agents are told of, each name's URL at the pass-through.
+    public let entries: [String: String]
     /// Every other entry taken out too, not only Visor's own no longer
     /// served: the admin container's, whose MCP servers are Visor's alone.
     public var strict = false
@@ -41,11 +50,13 @@ public struct ContainerClaudeMCP: Equatable, Sendable {
 
     /// `servers`: what the pass-through serves, each at its URL; only
     /// `served` of them are kept.
-    public init(folder: String, servers: [String: String], strict: Bool = false) {
+    public init(folder: String, servers: [String: String], entries: [String: String] = [:], strict: Bool = false) {
         self.folder = folder
-        self.servers = servers.filter { Self.served.contains($0.key) }
+        self.servers = servers.filter { Self.served.contains($0.key) && entries[$0.key] == nil }
+        self.entries = entries
         self.strict = strict
     }
+
 
     /// What each entry's headers come from, in the guest.
     public static let headersHelper = ContainerEngine.toolsInGuest + "/visor-agent-host mcp-headers"
@@ -67,7 +78,7 @@ public struct ContainerClaudeMCP: Equatable, Sendable {
             }
             config = object
         }
-        guard let merged = Self.merged(config, servers: servers, strict: strict) else { return }
+        guard let merged = Self.merged(config, servers: servers.merging(entries) { _, entry in entry }, strict: strict) else { return }
         let staged = file.deletingLastPathComponent().appendingPathComponent(".claude.json.visor-\(UUID().uuidString.prefix(8))")
         do {
             let data = try JSONSerialization.data(withJSONObject: merged, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
@@ -82,7 +93,7 @@ public struct ContainerClaudeMCP: Equatable, Sendable {
             return
         }
         log("container: its Claude's MCP servers from agent-proxy's pass-through: "
-            + (servers.isEmpty ? "none" : servers.keys.sorted().joined(separator: ", ")))
+            + (servers.isEmpty && entries.isEmpty ? "none" : (Array(servers.keys) + Array(entries.keys)).sorted().joined(separator: ", ")))
     }
 
     /// `config` (Claude's `.claude.json`, as read) with Visor's entries in

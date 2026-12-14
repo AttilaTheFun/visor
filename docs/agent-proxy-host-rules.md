@@ -71,8 +71,8 @@ For each `agentProxy.mcp.upstreams` entry:
    says who's calling. If a server still needs it, `auth` takes an optional `sessionHeader`.
 3. `containerHost` (X-Forwarded-Host for a guest) is dropped: a guest reaching the server by its real URL reaches its
    URLs the same way.
-4. The admin container's key for that server becomes a second entry for the same URL, `containers: ["admin"]`, its
-   keychain item kept.
+4. The admin container's key for that server stays the pass-through's, with its audit and withheld tools: no entry is
+   made of it. The relay refuses any host:port an MCP entry uses, so no other entry can shadow one.
 5. `mcpEndpoints` entries that pointed at the pass-through (`127.0.0.1:7439/mcp/<upstream>`) are dropped: the entry
    lists itself now.
 

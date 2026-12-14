@@ -81,7 +81,13 @@ public struct EgressPolicy: Sendable, Equatable {
     /// A connection to `destination` within the policy: -1 with errno
     /// EACCES when every address it resolves to is refused.
     public func connect(_ destination: EgressProxy.Destination) -> Int32 {
-        agent_proxy_connect_tcp_egress_pinned(destination.host, destination.port, ranges.joined(separator: "\n"), lists(destination) ? 1 : 0,
+        connect(destination, listed: lists(destination))
+    }
+
+    /// The same, `destination` taken as listed where `listed` says (an
+    /// agent-proxy entry's host: AgentProxySettings+Entries).
+    public func connect(_ destination: EgressProxy.Destination, listed: Bool) -> Int32 {
+        agent_proxy_connect_tcp_egress_pinned(destination.host, destination.port, ranges.joined(separator: "\n"), listed ? 1 : 0,
                                               pin(destination))
     }
 }

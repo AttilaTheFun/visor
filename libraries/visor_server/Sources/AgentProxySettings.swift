@@ -167,10 +167,14 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
     /// A gate.json in place of the gate's standard rules; none:
     /// `agent-proxy/gate.json` in the data folder where there is one.
     public var gateRules: String?
+    /// The proxy's entries (AgentProxySettings+Entries): each a host its
+    /// requests get an auth header for, and an MCP server agents are told
+    /// of where it's marked so. Read again at each request the relay takes.
+    public var entries: [Entry]
 
     public init(mcp: MCP? = nil, relayPort: Int? = nil, egressAllow: [String] = [], dns: DNS? = nil, dialIns: [DialIn] = [],
                 maxConnections: Int? = nil, maxConnectionsPerLease: Int? = nil, egressLog: String? = nil, caCertificate: String? = nil,
-                gateRules: String? = nil) {
+                gateRules: String? = nil, entries: [Entry] = []) {
         self.mcp = mcp
         self.relayPort = relayPort
         self.egressAllow = egressAllow
@@ -181,6 +185,7 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
         self.egressLog = egressLog
         self.caCertificate = caCertificate
         self.gateRules = gateRules
+        self.entries = entries
     }
 
     public init(from decoder: Decoder) throws {
@@ -195,6 +200,7 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
         egressLog = try c.decodeIfPresent(String.self, forKey: .egressLog)
         caCertificate = try c.decodeIfPresent(String.self, forKey: .caCertificate)
         gateRules = try c.decodeIfPresent(String.self, forKey: .gateRules)
+        entries = try c.decodeIfPresent([Entry].self, forKey: .entries) ?? []
     }
 
     // MARK: Its secrets
@@ -265,6 +271,12 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
         if [githubTokenName, claudeTokenName, githubAppKeyName, githubAppIDName, githubAppInstallationName, mcpTokenName,
             adminNimbusKeyName].contains(name) { return name }
         let parts = name.split(separator: "/", omittingEmptySubsequences: false)
+        // An entry's token (AgentProxySettings+Entries): `entries/<name>`.
+        if parts.count == 2, parts[0] == "entries" {
+            let part = parts[1]
+            let valid = !part.isEmpty && part.count <= 64 && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }
+            return valid ? name : nil
+        }
         guard parts.count == 3, parts[0] == "mcp" else { return nil }
         let valid = parts.dropFirst().allSatisfy { part in
             !part.isEmpty && part.count <= 64 && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }

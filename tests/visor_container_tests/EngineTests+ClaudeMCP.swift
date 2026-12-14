@@ -105,4 +105,24 @@ extension EngineTests {
         #expect(try String(contentsOf: one.file, encoding: .utf8) == "{not json", "a file that isn't JSON is left alone")
         #expect(said.first?.contains("isn't a JSON object") == true, "\(said)")
     }
+
+    /// agent-proxy's MCP entries: each by its name, at the pass-through, with
+    /// Visor's headersHelper (the pass-through puts on the credential and the
+    /// session from the agent's own token); whatever its name (no list of
+    /// servers), in place of an upstream's of that name; taken out once it's
+    /// no longer given.
+    @Test func theMCPEntriesAreWrittenAtThePassThrough() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("claude-entries-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let given = ContainerClaudeMCP(folder: folder.path, servers: ["nimbus": "http://mcp.agent.internal/mcp/nimbus"],
+                                       entries: ["nimbus": "http://mcp.agent.internal/mcp/nimbus", "docs": "http://mcp.agent.internal/mcp/docs"])
+        given.write { _ in }
+        let config = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: given.file)) as? [String: Any])
+        let servers = try #require(config["mcpServers"] as? [String: [String: Any]])
+        #expect(servers.keys.sorted() == ["docs", "nimbus"])
+        #expect(servers["docs"]?["headersHelper"] as? String == ContainerClaudeMCP.headersHelper, "an entry of any name, Visor's")
+        ContainerClaudeMCP(folder: folder.path, servers: [:], entries: ["docs": "http://mcp.agent.internal/mcp/docs"]).write { _ in }
+        let after = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: given.file)) as? [String: Any])
+        #expect((after["mcpServers"] as? [String: Any])?.keys.sorted() == ["docs"], "one no longer given taken out")
+    }
 }

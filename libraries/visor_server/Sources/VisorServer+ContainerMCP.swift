@@ -48,6 +48,18 @@ extension VisorServer {
         return servers
     }
 
+    /// The MCP entries the container of `lease` is told of, each at the
+    /// pass-through, which serves it with its credential (none without the
+    /// pass-through).
+    public nonisolated static func containerMCPEntries(_ settings: AgentProxySettings?, lease: String) -> [String: String] {
+        guard let settings, settings.mcp != nil else { return [:] }
+        var entries: [String: String] = [:]
+        for name in settings.mcpServers(forLease: lease).keys where AgentProxySettings.isServerName(name) {
+            entries[name] = AgentProxySettings.containerURL(of: name)
+        }
+        return entries
+    }
+
     /// The container's Claude folder (CLAUDE_CONFIG_DIR), on the Sessions
     /// volume at `sessions`.
     public nonisolated static func containerClaudeFolder(sessions: String) -> String {
