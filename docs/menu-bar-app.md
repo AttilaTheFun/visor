@@ -2,59 +2,46 @@
 
 **The direction (14 Dec 2026):** Visor.app runs in the menu bar and shows its window only when the menu bar icon is
 clicked and "Open Visor" chosen. It has no Dock icon and no window at launch; closing the window leaves it running;
-it starts at login. Shireworks and Nimbus follow the same pattern, so the wording and behaviour match theirs.
+it starts at login. Shireworks and Nimbus follow the same pattern: the shared part is Shireworks' docs/MENU_BAR.md
+(shireworks#684), and Visor matches it.
 
-## What Visor does already
+## The pattern
 
-Most of this has been true since 0.72.1 (docs/sandboxed.md, section 2):
+- **The menu, in order:**
+  1. Open Visor (⌘O)
+  2. the app's own lines (this Mac's server: what is serving, the connection codes, the password, clients and sessions)
+  3. —
+  4. Report a Bug…
+  5. Settings… (⌘,)
+  6. Check for Updates, for an app that checks its own (Visor's updates come through Applications: it has none)
+  7. Start at Login (a checkmark)
+  8. —
+  9. Quit Visor (⌘Q)
+- **Start at Login:** the same name in the menu and in Settings. It's Visor's own launchd agent, registered with
+  SMAppService, which also starts Visor again after a crash, never after Quit. On by default at the first launch;
+  after that, the person's choice is kept.
+- **The Dock icon** shows only while a window is open.
+- **Closing:** closing the window, or ⌘Q in it, leaves Visor in the menu bar. Only the menu's Quit Visor quits.
 
-- **No Dock icon:** Visor.app is an LSUIElement app. It has a Dock icon only while one of its windows is open, and
-  none once the last one closes (AppDelegate.followWindows).
-- **The menu:**
-  - "Open Visor" (⌘O);
-  - "Report a Bug…";
-  - the server's items;
-  - "Settings…";
-  - "Start at Login";
-  - "Quit Visor".
-- **Closing leaves it running:** closing the window, or ⌘Q in the window, closes the windows and leaves Visor in the
-  menu bar. Only "Quit Visor" in the menu quits.
-- **Start at login:** Visor's own launchd agent starts it at login and again after a crash, never after Quit. The
-  agent is registered with SMAppService. "Start at Login" is on by default and is a toggle in the menu and in
-  Settings.
-- **Launchd's starts:** a start at login, or after a crash, shows no window.
-
-## What changes
-
-| When | Now | From this design |
+| When | Visor now | From this design |
 |---|---|---|
-| A person opens Visor from the Finder, Spotlight or Launchpad, and it isn't running | the window shows | the menu bar alone |
-| Opened again while it runs (the Finder, `open -a Visor`, a second instance) | the window shows | nothing more: Visor is already in the menu bar |
-| The first run, with no password yet | the window, with Settings over it | the menu bar alone. The icon is the crossed-out eye, and the menu's first server item is "Set a password in Settings…" (as now) |
-| A notification clicked, a `visor://` link | the window, at what it's about | the same: an explicit act that needs the window |
-| An update's relaunch with the window open | the window again | the same: it isn't a launch to the person, and the window they had open comes back |
+| (a) A launch by hand: the Finder, Spotlight, Launchpad | the window shows | **no window**: the menu bar item alone |
+| A start by launchd: at login, after a crash | the menu bar alone | the same |
+| (b) Opened again while it runs (`applicationShouldHandleReopen`, a second instance) | the window shows | the same, as Open Visor |
+| (c) A first run that can't serve yet (no password) | the window, with Settings over it | **Settings alone**, once, at that launch |
+| (d) A notification clicked, a `visor://` link | the window, at what it names | the same |
+| An update's relaunch with the window open | the window again | the same: it comes back as it was |
 
-So the window opens only from:
-- "Open Visor" and "Settings…" in the menu;
-- a notification or a link;
-- an update reopening the window that was open.
+## What changes in the code
 
-## In the code
-
-- **The launch:** `defaultLaunchBehavior` becomes `.suppressed` at every launch except an update's relaunch with a
-  window open. That relaunch keeps its present marker (AppRelauncher, `AppAgentJob.presentMarker`).
-- **A person's open:** an open handed to launchd no longer writes the present marker, and
-  `AppAgentJob.showsWindow(fromAgent: false, …)` is false.
-- **A second instance:** it still ends at once, but asks the first for nothing.
-  `applicationShouldHandleReopen` shows no window either. The `showWindow` distributed notification stays only for a
-  `visor://` link that reached the second instance.
-- **Asking for a password:** `askForPasswordIfNeeded` runs only when the window first shows, as now. A first run
-  therefore opens nothing until "Open Visor" or "Settings…" is chosen.
+- **(a) A launch by hand:**
+  - `defaultLaunchBehavior` is `.suppressed`, except at an update's relaunch with the window open, which keeps its
+    present marker (AppRelauncher, `AppAgentJob.presentMarker`).
+  - A person's open that is handed to launchd no longer writes the marker.
+  - `AppAgentJob.showsWindow(fromAgent: false, …)` is false.
+- **(c) A first run:** `askForPasswordIfNeeded` is asked once the app has launched, rather than when the window first
+  shows (SceneOpeners). With no password, Settings opens alone (AppDelegate.openSettings), and the window doesn't.
+- **The menu:** VisorMenu and ServerMenu put their lines in the order above. Report a Bug… moves down beside Settings…,
+  and Start at Login moves after Settings….
 - **Tests:** AppAgentJobTests and AppRelaunchWatchTests are updated to match. The proof's macOS shot opens the window
-  through the fixture, as it does now.
-
-## Open questions
-
-- **First run:** should a fresh install's first launch show something, or keep to the menu bar? Opening Settings at a
-  first launch with no password would be the one exception. This follows whatever Shireworks and Nimbus do.
-- **Wording:** "Open Visor", "Start at Login" and "Quit Visor" change to Shireworks' names where those differ.
+  through its fixture, as it does now.
