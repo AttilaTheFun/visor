@@ -23,6 +23,7 @@ Checked in every file git tracks (third_party/ aside):
   SystemPlatform's;
 - every app's Info.plist on the version line: its CFBundleShortVersionString
   is MODULE.bazel's version (CI stamps each build's own, never committed).
+- every shell script that starts with #! executable in git (100755).
 With --commits, the pull request's commits carry no attribution lines.
 
 Exits 1 when anything breaks a rule, saying what. Standard library only.
@@ -70,6 +71,28 @@ def tracked():
     files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, check=True).stdout
     # third_party/ is others' code.
     return [name for name in files.decode().split("\0") if name and not name.startswith("third_party/")]
+
+
+def check_script_modes():
+    """A shell script that starts with #! is run, so git keeps it executable (100755). The index's mode is the one a
+    clone gets: a script edited on a mounted checkout can lose it (#702's android_sign.sh, which stopped a release in
+    #713's run). A sourced one (`lib.sh`, no #!) is left as it is."""
+    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-s", "-z", "--", "*.sh"], capture_output=True, check=True).stdout
+    for entry in listed.decode().split("\0"):
+        if not entry or "\t" not in entry:
+            continue
+        info, name = entry.split("\t", 1)
+        if name.startswith("third_party/"):
+            continue
+        mode = info.split(" ")[0]
+        try:
+            with open(ROOT / name, "rb") as handle:
+                runs = handle.read(2) == b"#!"
+        except OSError:
+            continue
+        if runs and mode != "100755":
+            problem(name, f"a script (it starts with #!) that isn't executable in git ({mode}): "
+                          f"git update-index --chmod=+x {name}")
 
 
 def line_of(text, index):
@@ -165,6 +188,7 @@ def main():
     args = parser.parse_args()
     names = tracked()
     check_version_line(names)
+    check_script_modes()
     for name in names:
         path = ROOT / name
         if not path.is_file():
