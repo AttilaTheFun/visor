@@ -1,0 +1,102 @@
+# agent-proxy's entries: a forward proxy, and the MCP servers agents are told of (design, 14 Dec 2026)
+
+Decided 14 Dec 2026:
+- **One list.** agent-proxy is a plain forward proxy, configured with a list of entries. Each entry is a host plus an
+  auth injection.
+- **MCP servers are a subset.** An entry marked as an MCP server is also listed to the agents: agents must know which
+  MCP servers exist. Visor's own MCP is built in. GitHub is an entry with no MCP mark, since agents already know how to
+  use it.
+- **Nothing product-specific.** Visor has no code or name for any one server: each is an entry the person added.
+- **Live, by construction.** The proxy reads its entries at each request it proxies, so an edit applies to the very next
+  request, a plain one or an MCP call. There's nothing to restart and no refold. The list and its tokens are edited in
+  Settings, through the settings API, or with a host command; tokens go into the keychain from standard input.
+
+Planned, not built. It replaces today's named MCP upstreams (`agentProxy.mcp.upstreams`, the `/mcp/<name>`
+pass-through) and the GitHub interceptor's hard-wired hosts. Until it ships, sessions stay on today's setup.
+
+## An entry
+
+```json
+{"name": "studio-mcp", "url": "https://mac-b.example.ts.net:7481/mcp",
+ "auth": {"header": "API_KEY", "token": "entries/studio-mcp"},
+ "mcp": true, "containers": ["sessions", "admin"]}
+```
+
+- **`url`:** what the entry is for. Its scheme, host and port are what requests are matched on. For an MCP server,
+  it's also the URL agents are given. GitHub's entry has a host alone (`github.com`, `api.github.com`, …).
+- **`auth`:** the header added to each request to that host.
+  - `token` names a keychain item (`agent-proxy/<token>`), set with
+    `Visor agent-proxy secret-set <token>` from standard input and read at each request.
+  - For GitHub, the GitHub App's installation token, as the gate mints it today (`"token": {"githubApp": true}`).
+  - With no auth, the entry only lets the host through.
+- **`mcp`:** listed to agents as an MCP server, by the entry's `name`. Claude names its tools `mcp__<name>__<tool>`.
+- **`containers`:** which containers it applies to (the Sessions container, the admin container, or both). That's how
+  the admin container gets its own token for a host: a second entry, without Visor knowing what the host is.
+- **Built in:**
+  - Visor's own MCP (send_message and the rest), listed to every agent, its auth the server's own;
+  - GitHub's entries, their auth the gate's.
+  Both are shown in the list and can be switched off. The gate's repository checks are its own and unchanged.
+
+## How it applies
+
+- **Container sessions:** every request leaves through the relay, which matches it against the entries as it comes:
+  - an https host is intercepted as GitHub's is today (TLS ended with agent-proxy's authority, which the guests trust),
+    and the header added;
+  - an http host gets the header on the plain request;
+  - anything else is relayed untouched, as egress allows. An entry's host is allowed.
+  A guest's own value for an entry's header is always replaced. The agent's config holds the URL alone: the token
+  never enters the guest.
+- **Native sessions:** they reach the same hosts directly, with no proxy in between. Their MCP config gets each MCP
+  entry's URL, and its header with the token filled in from the keychain at the session's start. That's what
+  `mcpEndpoints` does today, so a change of token or URL reaches a native session at its next start.
+- **Told to the agents:** each MCP entry is written into the session's MCP config: a container's `.claude.json`
+  (ContainerClaudeMCP), a native session's `--mcp-config`. The session's instructions also list them by name and URL,
+  so an agent knows what exists even before calling one.
+- **Live:** the relay reads the entries (`agentProxy.entries` in settings.json, held by the server) and their tokens at
+  each request, so an edit applies to the next one. A container agent's MCP config is written at each boot, and on a
+  change for agents already running (Claude reads `.claude.json` again at its next start; the instructions say so).
+
+## Tool names
+
+An entry's `name` is the MCP server's name in the agent's config, so tools are `mcp__<name>__<tool>`. The migration
+keeps today's name for each server, so every tool's name stays as it is. Visor aggregates no server's tools: there's no
+pass-through left to do it.
+
+## Migration (at the first start of the release that ships it)
+
+For each `agentProxy.mcp.upstreams` entry:
+1. An entry of the same `name`, `url` the upstream's, `mcp: true`. Its secret header becomes `auth`, the keychain item's
+   name kept (`mcp/<upstream>/<header>`), so no secret moves.
+2. The upstream's `$SESSION_ID` header, a session's id filled in, is dropped, with the server's agreement: the token
+   says who's calling. If a server still needs it, `auth` takes an optional `sessionHeader`.
+3. `containerHost` (X-Forwarded-Host for a guest) is dropped: a guest reaching the server by its real URL reaches its
+   URLs the same way.
+4. The admin container's key for that server becomes a second entry for the same URL, `containers: ["admin"]`, its
+   keychain item kept.
+5. `mcpEndpoints` entries that pointed at the pass-through (`127.0.0.1:7439/mcp/<upstream>`) are dropped: the entry
+   lists itself now.
+
+Each step is logged, and the old settings are kept beside (`settings.json.before-entries`).
+
+Moving a server to another computer is then one live change: the entry's URL. The command line does it, with the
+token's value only ever on standard input:
+
+```sh
+Visor agent-proxy entry-set studio-mcp --url=https://mac-b.example.ts.net:7481/mcp --header=API_KEY --token=entries/studio-mcp --mcp
+printf '%s' "$KEY" | Visor agent-proxy secret-set entries/studio-mcp
+```
+
+## The API, Settings and the command line
+
+- **API:** `GET /api/agent-proxy/entries`, and `PUT` and `DELETE /api/agent-proxy/entries/<name>`. A `PUT` sets the
+  fields given. Each token is said as set or not, never its value.
+- **Settings:** a Proxy & MCP Servers section with the list. Each entry shows its URL, header, whether its token is set,
+  MCP or not, and its containers. Set Token… takes the value once, into the keychain.
+- **Command line:** `Visor agent-proxy entries|entry-set|entry-remove`, over the server's socket with the admin token from
+  the keychain, and `secret-set` for tokens, from standard input. Nothing secret is printed.
+
+## Open
+
+1. Native sessions reach entries directly, the token filled into their MCP config at start, rather than through the
+   proxy. OK?
+2. `sessionHeader`: keep it as an option of `auth` (a server attributing work to sessions), or drop it?
