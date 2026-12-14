@@ -96,7 +96,7 @@ final class AgentProxyCATests: XCTestCase {
                 return XCTFail("\(host)'s leaf was not taken")
             }
         }
-        for host in ["10.0.0.7", "github.com", "api.github.com", "raw.githubusercontent.com", "api.anthropic.com", "", "a..b", "a b.example"] {
+        for host in ["10.0.0.7", "2130706433", "0x7f.0.0.1", "0x7F000001", "017.0.0.1", "127.1", "a.10.example", "github.com", "api.github.com", "raw.githubusercontent.com", "api.anthropic.com", "", "a..b", "a b.example"] {
             XCTAssertThrowsError(try ca.leaf(forEntry: host), host)
         }
         XCTAssertThrowsError(try AgentProxyCA.kept(in: MemoryProxySecrets()).leaf(forEntry: "mcp.example.com"), "GitHub's makes none")

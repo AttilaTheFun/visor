@@ -153,16 +153,25 @@ public struct AgentProxyCA: Sendable {
     }
 
     /// Whether the entries' authority may sign for `host`: a name (letters,
-    /// digits, - and ., not all digits and dots), never GitHub's or Anthropic's.
+    /// digits, - and .), no label of it one an IPv4 address could be read
+    /// from (`10`, `0x7f`, `017`: `2130706433` and `0x7f.0.0.1` are
+    /// addresses to some resolvers), never GitHub's or Anthropic's.
     static func isEntryHost(_ host: String) -> Bool {
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard !host.isEmpty, host.count <= 253, labels.allSatisfy({ !$0.isEmpty && $0.count <= 63 }),
-              host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") }),
-              !host.allSatisfy({ $0.isNumber || $0 == "." }) else { return false }
+        guard !host.isEmpty, host.count <= 253, labels.allSatisfy({ !$0.isEmpty && $0.count <= 63 && !isIPv4Component($0) }),
+              host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") }) else { return false }
         for scope in [Scope.github, Scope.anthropic] {
             if let domain = scope.domain, host == domain || host.hasSuffix("." + domain) { return false }
         }
         return !GitHubHosts.all.contains(host) && !host.hasSuffix(".githubusercontent.com")
+    }
+
+    /// Whether `label` reads as a number in an IPv4 address: decimal (or
+    /// octal) digits, or 0x and hexadecimal ones.
+    static func isIPv4Component(_ label: Substring) -> Bool {
+        let lower = label.lowercased()
+        if lower.hasPrefix("0x") { return lower.dropFirst(2).allSatisfy(\.isHexDigit) }
+        return lower.allSatisfy(\.isNumber)
     }
 
     /// A leaf for any name, unchecked: the tests' way to show a client refuses

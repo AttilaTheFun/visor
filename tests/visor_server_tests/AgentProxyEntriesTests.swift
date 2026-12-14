@@ -70,6 +70,8 @@ extension ServerTests {
                       Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "../x")),
                       Entry(name: "a", url: "https://10.0.0.7", auth: .init(header: "K", token: "entries/a")),
                       Entry(name: "a", url: "https://[fd00::7]:8443", auth: .init(header: "K", token: "entries/a")),
+                      Entry(name: "a", url: "https://2130706433", auth: .init(header: "K", token: "entries/a")),
+                      Entry(name: "a", url: "https://0x7f.0.0.1", auth: .init(header: "K", token: "entries/a")),
                       Entry(name: "a", url: "https://api.anthropic.com/v1"),
                       Entry(name: "a", url: "http://a", containers: ["somewhere"]),
                       Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "github-token")),
