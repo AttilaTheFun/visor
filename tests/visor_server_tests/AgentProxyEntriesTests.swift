@@ -130,6 +130,13 @@ extension ServerTests {
                      #"{"headers":{"X":"a\r\nB: c"}}"#, #"{"withheldTools":"x"}"#, #"{"port":1}"#, #"{"containers":["elsewhere"]}"#, "nope"] {
             #expect(await call("PUT", "/api/agent-proxy/entries/studio", body: body).status == 400, "\(body)")
         }
+        // An MCP entry's host:port is its alone: no entry without auth (or with it) beside it, nor the other way.
+        #expect(await call("PUT", "/api/agent-proxy/entries/tools", body: #"{"url":"http://mac-c.example:7481/mcp","mcp":true}"#).status == 200)
+        let beside = await call("PUT", "/api/agent-proxy/entries/grants", body: #"{"url":"http://mac-c.example:7481/files"}"#)
+        #expect(beside.status == 400 && beside.body.contains("tools"), "\(beside.body)")
+        #expect(await call("PUT", "/api/agent-proxy/entries/grants", body: #"{"url":"http://mac-c.example:7480/files"}"#).status == 200, "another port")
+        #expect(await call("PUT", "/api/agent-proxy/entries/tools", body: #"{"url":"http://mac-c.example:7480/mcp"}"#).status == 400, "nor an MCP entry moved onto it")
+        #expect(await call("DELETE", "/api/agent-proxy/entries/tools").status == 200 && (await call("DELETE", "/api/agent-proxy/entries/grants")).status == 200)
         let list = await call("GET", "/api/agent-proxy/entries")
         #expect(((object(list)["entries"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String } == ["studio"])
         #expect(await call("DELETE", "/api/agent-proxy/entries/studio").status == 200 && kept.isEmpty)

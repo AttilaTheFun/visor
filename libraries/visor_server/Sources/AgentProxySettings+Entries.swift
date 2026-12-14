@@ -215,6 +215,20 @@ extension AgentProxySettings {
         }
     }
 
+    /// Why `entry` can't sit beside the others (`entries` but its own name):
+    /// an MCP entry's host:port is the pass-through's alone, so no other
+    /// entry, with auth or without, may share it, and an MCP entry may not
+    /// take one another entry has. Nil when it can.
+    public func clash(_ entry: Entry) -> String? {
+        guard let mine = entry.destination else { return nil }
+        for other in entries where other.name != entry.name && other.mcp != entry.mcp {
+            guard let theirs = other.destination, theirs.host == mine.host, theirs.port == mine.port else { continue }
+            let mcp = entry.mcp ? entry.name : other.name
+            return "\(mine.host):\(mine.port) is the MCP entry \(mcp)'s, served by the pass-through alone: no other entry may share it."
+        }
+        return nil
+    }
+
     /// Whether an MCP entry is at `host`:`port`.
     func servesMCP(host: String, port: Int) -> Bool {
         let host = host.lowercased()
