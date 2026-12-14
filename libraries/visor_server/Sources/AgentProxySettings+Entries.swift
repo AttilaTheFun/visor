@@ -116,7 +116,7 @@ extension AgentProxySettings {
                 if value.contains(where: { $0 == "\r" || $0 == "\n" }) { return "\(name)'s header \(header) has a line break in its value." }
             }
             if let auth {
-                if destination?.tls == true {
+                if destination.tls {
                     return "\(name)'s auth is for an http:// url for now: an https one's is put on with agent-proxy's own TLS, which comes next."
                 }
                 if !Self.isHeaderName(auth.header) { return "\(name)'s header \(auth.header) isn't a header's name (letters, digits, - and _)." }
