@@ -74,8 +74,19 @@ public final class NativeVisorMicrophone: VisorMicrophone {
     private static func microphoneAuthorized() async -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: return true
-        case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
+        case .notDetermined: return await withCheckedContinuation { Self.askForMicrophone($0) }
         default: return false
         }
+    }
+
+    /// Asks for the microphone outside the main actor, its answer handed to
+    /// `continuation`: the system answers on a queue of its own (TCC's), and
+    /// the async form awaited in this main-actor class left the main thread's
+    /// executor broken once the person answered (a Mac VM, 15 Dec 2026: every
+    /// later MainActor.assumeIsolated crashed), as the Speech framework's
+    /// handler trapped in 0.29. Built in a nonisolated synchronous function,
+    /// as a system callback is here.
+    nonisolated private static func askForMicrophone(_ continuation: CheckedContinuation<Bool, Never>) {
+        AVCaptureDevice.requestAccess(for: .audio) { continuation.resume(returning: $0) }
     }
 }
