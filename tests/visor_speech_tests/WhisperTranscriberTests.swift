@@ -18,19 +18,21 @@ import Testing
         throw WhisperTranscriber.Failure(description: "\(name) isn't among the test's runfiles")
     }
 
-    @Test func aSpokenSentenceComesOutAsItsWords() throws {
+    @Test func aSpokenSentenceComesOutAsItsWords() async throws {
         let model = try Self.runfile("ggml-tiny.bin")
         let wav = try Data(contentsOf: try Self.runfile("samples/jfk.wav"))
         let samples = try #require(PCMClip.samples(wav: wav))
         #expect(samples.count > WhisperTranscriber.sampleRate * 10, "about 11 seconds")
         let transcriber = try WhisperTranscriber(modelPath: model.path)
         let started = Date()
-        let text = try transcriber.transcribe(samples, language: "en")
+        let text = try await transcriber.transcribe(samples, language: "en")
         let words = text.lowercased().filter { $0.isLetter || $0 == " " }
         #expect(words.contains("ask not what your country can do for you"), "\(text)")
         print("tiny: \(samples.count / WhisperTranscriber.sampleRate) s of speech in \(Date().timeIntervalSince(started)) s")
-        #expect(try transcriber.transcribe([Float](repeating: 0, count: WhisperTranscriber.sampleRate)).count < 20, "silence: little or nothing")
-        #expect(try transcriber.transcribe([]) == "")
+        let silence = try await transcriber.transcribe([Float](repeating: 0, count: WhisperTranscriber.sampleRate))
+        #expect(silence.count < 20, "silence: little or nothing")
+        let none = try await transcriber.transcribe([])
+        #expect(none == "")
     }
 
     @Test func aFileThatIsntAModelIsRefused() throws {
