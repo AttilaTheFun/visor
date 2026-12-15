@@ -18,6 +18,10 @@
 //   --no-auth                         no header: the host let through as it is
 //   --mcp, --no-mcp                   listed to the agents as an MCP server, or not
 //   --containers=sessions,admin
+//   --container-host=<host:port>      where the guests reach the server's own
+//                                     URLs (X-Forwarded-Host on container
+//                                     agents' MCP calls); --no-container-host
+//   --withheld-tools=<a,b>            tools never listed or called
 //
 // Nothing secret is printed: a token by its name, kept or not. The host
 // gives `call`: Visor.app's executable over the server's socket file with the
@@ -37,6 +41,7 @@ public enum EntryCommand {
         Usage: agent-proxy entries
                agent-proxy entry-set <name> [--url=URL] [--header=NAME --token=SECRET [--prefix=WORD] [--session-header=NAME]]
                    [--no-auth] [--mcp | --no-mcp] [--containers=sessions,admin]
+                   [--container-host=HOST:PORT | --no-container-host] [--withheld-tools=A,B]
                agent-proxy entry-remove <name>
         """
 
@@ -106,6 +111,7 @@ public enum EntryCommand {
             case "--no-auth": noAuth = true; continue
             case "--mcp": object["mcp"] = true; continue
             case "--no-mcp": object["mcp"] = false; continue
+            case "--no-container-host": object["containerHost"] = NSNull(); continue
             default: break
             }
             let option: String, value: String
@@ -125,6 +131,8 @@ public enum EntryCommand {
             case "--prefix": auth["prefix"] = value
             case "--session-header": auth["sessionHeader"] = value
             case "--containers": object["containers"] = value.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
+            case "--container-host": object["containerHost"] = value
+            case "--withheld-tools": object["withheldTools"] = value.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
             default: return .failure(Refusal("\(option) isn't an option of entry-set"))
             }
         }
@@ -153,6 +161,8 @@ public enum EntryCommand {
         }
         if entry["mcp"] as? Bool == true { parts.append("MCP") }
         if let containers = entry["containers"] as? [String] { parts.append("for " + containers.joined(separator: ", ")) }
+        if let host = entry["containerHost"] as? String { parts.append("guests reach its URLs at \(host)") }
+        if let tools = entry["withheldTools"] as? [String], !tools.isEmpty { parts.append("withholds " + tools.joined(separator: ", ")) }
         return parts.joined(separator: " · ")
     }
 }

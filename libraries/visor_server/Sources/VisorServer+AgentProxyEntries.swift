@@ -4,7 +4,9 @@
 //                                           `tokenKept` (never a token's value)
 //   GET    /api/agent-proxy/entries/<name>  that one
 //   PUT    /api/agent-proxy/entries/<name>  the fields given set (url, auth: an
-//                                           object or null, mcp, containers); a
+//                                           object or null, mcp, containers,
+//                                           headers, withheldTools,
+//                                           containerHost: a string or null); a
 //                                           new one made with its url; the
 //                                           entry as it is now
 //   DELETE /api/agent-proxy/entries/<name>  taken out
@@ -36,6 +38,9 @@ extension VisorServer {
             case .failure(let why):
                 return HTTPResponse(400, Envelope.error(why.message).encoded())
             case .success(let entry):
+                if let why = (settings.agentProxy ?? AgentProxySettings()).clash(entry) {
+                    return HTTPResponse(400, Envelope.error(why).encoded())
+                }
                 var proxy = (settings.agentProxy ?? AgentProxySettings()).setting(entry)
                 // An MCP entry is served by the pass-through: made where there's none.
                 if entry.mcp, proxy.mcp == nil { proxy.mcp = AgentProxySettings.MCP() }
@@ -65,9 +70,9 @@ extension VisorServer {
     /// `url`, `auth` (an object, or null for none), `mcp`, `containers`.
     static func changedEntry(_ current: AgentProxySettings.Entry?, name: String, body: Data) -> Result<AgentProxySettings.Entry, EntryRefusal> {
         guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else {
-            return .failure(EntryRefusal(message: "Send a JSON object of the fields to set: url, auth, mcp, containers."))
+            return .failure(EntryRefusal(message: "Send a JSON object of the fields to set: url, auth, mcp, containers, headers, withheldTools, containerHost."))
         }
-        let known: Set<String> = ["name", "url", "auth", "mcp", "containers", "tokenKept"]
+        let known: Set<String> = ["name", "url", "auth", "mcp", "containers", "headers", "withheldTools", "containerHost", "tokenKept"]
         if let unknown = object.keys.sorted().first(where: { !known.contains($0) }) {
             return .failure(EntryRefusal(message: "\(unknown) isn't an entry's field."))
         }
@@ -106,13 +111,31 @@ extension VisorServer {
             guard let containers = value as? [String] else { return .failure(EntryRefusal(message: "containers is a list: sessions, admin.")) }
             entry.containers = containers
         }
+        if let value = object["headers"] {
+            guard let headers = value as? [String: String] else { return .failure(EntryRefusal(message: "headers is an object of names and values.")) }
+            entry.headers = headers
+        }
+        if let value = object["withheldTools"] {
+            guard let tools = value as? [String] else { return .failure(EntryRefusal(message: "withheldTools is a list of tools' names.")) }
+            entry.withheldTools = tools
+        }
+        if let value = object["containerHost"] {
+            if value is NSNull {
+                entry.containerHost = nil
+            } else {
+                guard let host = value as? String else { return .failure(EntryRefusal(message: "containerHost is a host and port, or null for none.")) }
+                entry.containerHost = host
+            }
+        }
         if let problem = entry.problem { return .failure(EntryRefusal(message: problem)) }
         return .success(entry)
     }
 
     /// An entry as the API says it, and whether its token is kept (never its value).
     func entryJSON(_ entry: AgentProxySettings.Entry) -> [String: Any] {
-        var object: [String: Any] = ["name": entry.name, "url": entry.url, "mcp": entry.mcp, "containers": entry.containers]
+        var object: [String: Any] = ["name": entry.name, "url": entry.url, "mcp": entry.mcp, "containers": entry.containers,
+                                     "headers": entry.headers, "withheldTools": entry.withheldTools,
+                                     "containerHost": entry.containerHost.map { $0 as Any } ?? NSNull()]
         if let auth = entry.auth {
             var said: [String: Any] = ["header": auth.header, "token": auth.token]
             if let prefix = auth.prefix { said["prefix"] = prefix }

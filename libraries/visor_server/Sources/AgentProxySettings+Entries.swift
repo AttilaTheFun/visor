@@ -108,18 +108,23 @@ extension AgentProxySettings {
             if destination.host == "github.com" || destination.host.hasSuffix(".github.com") || destination.host.hasSuffix(".githubusercontent.com") {
                 return "\(name): GitHub's hosts are the GitHub gate's, not an entry's."
             }
+            if destination.host == "api.anthropic.com" || destination.host.hasSuffix(".api.anthropic.com") {
+                return "\(name): Anthropic's API is agent-proxy's, with the Claude credential, not an entry's."
+            }
             if !destination.tls, destination.port == 443 {
                 return "\(name): an http:// url on port 443 isn't taken: give https://, or another port."
             }
             for (header, value) in headers {
                 if !Self.isHeaderName(header) { return "\(name)'s header \(header) isn't a header's name (letters, digits, - and _)." }
+                if Self.reservedHeaders.contains(header.lowercased()) { return "\(name)'s header \(header) is the request's own: an entry doesn't set it." }
                 if value.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) { return "\(name)'s header \(header) has a line break in its value." }
             }
             if let auth {
-                if destination.tls {
-                    return "\(name)'s auth is for an http:// url for now: an https one's is put on with agent-proxy's own TLS, which comes next."
+                if destination.tls, Self.isAddress(destination.host) {
+                    return "\(name): an https url with auth names its host, not an address: agent-proxy's certificates are for names alone."
                 }
                 if !Self.isHeaderName(auth.header) { return "\(name)'s header \(auth.header) isn't a header's name (letters, digits, - and _)." }
+                if Self.reservedHeaders.contains(auth.header.lowercased()) { return "\(name)'s header \(auth.header) is the request's own: an entry doesn't set it." }
                 if !Self.isEntryToken(auth.token) {
                     return "\(name)'s token is entries/<name>, mcp/<server>/<header> or admin/<server>/authorization, not \(auth.token)."
                 }
@@ -129,9 +134,16 @@ extension AgentProxySettings {
                 if let prefix = auth.prefix, prefix.isEmpty || prefix.unicodeScalars.contains(where: { $0.properties.isWhitespace }) {
                     return "\(name)'s prefix must be one word (Bearer), not \(prefix)."
                 }
-                if let session = auth.sessionHeader, !Self.isHeaderName(session) {
+                if let session = auth.sessionHeader, !Self.isHeaderName(session) || Self.reservedHeaders.contains(session.lowercased()) {
                     return "\(name)'s session header \(session) isn't a header's name."
                 }
+            }
+            if let containerHost, containerHost.isEmpty || containerHost.contains(where: { $0.isWhitespace || $0.isNewline || $0 == "/" })
+                || containerHost.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) {
+                return "\(name)'s containerHost is a host and port (nimbus.agent.internal:7480), not \(containerHost)."
+            }
+            if withheldTools.contains(where: { $0.isEmpty || $0.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) }) {
+                return "\(name)'s withheld tools are tools' names."
             }
             if containers.isEmpty || containers.contains(where: { !Self.allContainers.contains($0) }) {
                 return "\(name)'s containers are sessions and/or admin."
@@ -165,6 +177,23 @@ extension AgentProxySettings {
             }
         }
 
+        /// Whether `host` is, or could be read as, an IP address rather than a
+        /// name: IPv6's colons, or any label an IPv4 address could be read from
+        /// (`10`, `0x7f`, `017`: `2130706433` and `0x7f.0.0.1` are addresses to
+        /// some resolvers). agent-proxy's entries' authority signs for neither.
+        static func isAddress(_ host: String) -> Bool {
+            if host.contains(":") || host.hasPrefix("[") { return true }
+            // Its last label (a trailing dot aside) a number: read as IPv4 by URL parsers and resolvers (AgentProxyCA.isIPv4Literal).
+            let trimmed = host.hasSuffix(".") ? String(host.dropLast()) : host
+            guard let last = trimmed.split(separator: ".", omittingEmptySubsequences: false).last, !last.isEmpty else { return false }
+            let lower = last.lowercased()
+            return lower.hasPrefix("0x") ? lower.dropFirst(2).allSatisfy(\.isHexDigit) : lower.allSatisfy { $0.isASCII && $0.isNumber }
+        }
+
+        /// Header names an entry never sets: the request's own framing and
+        /// host, which the relay keeps (Host would go twice on the plain path).
+        static let reservedHeaders: Set<String> = ["host", "content-length", "transfer-encoding"]
+
         static func isHeaderName(_ name: String) -> Bool {
             !name.isEmpty && name.count <= 64 && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
         }
@@ -183,12 +212,29 @@ extension AgentProxySettings {
         }
     }
 
-    /// Whether some entry the relay serves (not an MCP one) is for
-    /// `host`:`port`: one its relay lets through, as an `egressAllow`
-    /// destination is.
-    public func lists(host: String, port: Int) -> Bool {
+    /// Whether some entry the relay serves (not an MCP one), with auth or
+    /// without, is for `host`:`port` (and for the container of `lease`, where
+    /// given): one its relay lets through, as an `egressAllow` destination is.
+    public func lists(host: String, port: Int, lease: String? = nil) -> Bool {
         let host = host.lowercased()
-        return !servesMCP(host: host, port: port) && entries.contains { !$0.mcp && ($0.destination.map { $0.host == host && $0.port == port } ?? false) }
+        return !servesMCP(host: host, port: port) && entries.contains { entry in
+            guard !entry.mcp, let destination = entry.destination, destination.host == host, destination.port == port else { return false }
+            return lease.map { entry.applies(toLease: $0) } ?? true
+        }
+    }
+
+    /// Why `entry` can't sit beside the others (`entries` but its own name):
+    /// an MCP entry's host:port is the pass-through's alone, so no other
+    /// entry, with auth or without, may share it, and an MCP entry may not
+    /// take one another entry has. Nil when it can.
+    public func clash(_ entry: Entry) -> String? {
+        guard let mine = entry.destination else { return nil }
+        for other in entries where other.name != entry.name && other.mcp != entry.mcp {
+            guard let theirs = other.destination, theirs.host == mine.host, theirs.port == mine.port else { continue }
+            let mcp = entry.mcp ? entry.name : other.name
+            return "\(mine.host):\(mine.port) is the MCP entry \(mcp)'s, served by the pass-through alone: no other entry may share it."
+        }
+        return nil
     }
 
     /// Whether an MCP entry is at `host`:`port`.

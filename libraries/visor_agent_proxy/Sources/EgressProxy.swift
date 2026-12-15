@@ -94,7 +94,7 @@ public final class EgressProxy: Sendable {
     /// the interceptor where there is one, any other a tunnel off this
     /// computer.
     func tunnel(_ client: Int32, _ request: HTTPRequest, to destination: Destination, caller: Caller) {
-        // An entry's http host: its requests read, each given the entry's headers.
+        // An entry's host: its requests read (an https one's inside the entries' authority's TLS), each given the entry's headers.
         if let entries, entries.takes(destination, caller: caller) {
             log("\(caller.session) CONNECT \(destination.host):\(destination.port) an entry's")
             record(caller, destination, .opened)
@@ -120,7 +120,8 @@ public final class EgressProxy: Sendable {
             interceptor.adopt(client, host: destination.host.lowercased(), caller: caller)
             return
         }
-        let server = connect(destination)
+        // An entry's host with nothing to put on (no auth): let through, as listed.
+        let server = entries?.lists(destination, caller: caller) == true ? entries?.dial(destination) ?? -1 : connect(destination)
         guard server >= 0 else {
             let refused = errno == EACCES
             log("\(caller.session) CONNECT \(destination.host):\(destination.port) \(refused ? "refused: not the internet's" : Self.unreachable())")
@@ -156,9 +157,10 @@ public final class EgressProxy: Sendable {
             close(client)
             return
         }
-        // An entry's host: its headers on this request, reached as listed.
-        let entry = entries?.lookup(destination.host.lowercased(), Int(destination.port), caller)
-        let server = entry != nil ? entries?.dial(destination) ?? -1 : connect(destination)
+        // An entry's http host: its headers on this request, reached as listed. (An https entry's never go on in the clear.)
+        let entry = entries?.lookup(destination.host.lowercased(), Int(destination.port), caller).flatMap { $0.tls ? nil : $0 }
+        let listed = entry != nil || entries?.lists(destination, caller: caller) == true
+        let server = listed ? entries?.dial(destination) ?? -1 : connect(destination)
         guard server >= 0 else {
             let refused = errno == EACCES
             log("\(caller.session) \(request.method) \(destination.host):\(destination.port) \(refused ? "refused: not the internet's" : Self.unreachable())")
