@@ -1,0 +1,33 @@
+# Voice input's speech models (docs/voice-input.md): whisper.cpp's ggml files,
+# fetched from Hugging Face at the commit the app pins, checked against the
+# app's SHA-256 pins (//tools/speech_models, reading
+# //libraries/visor_speech_models), and attached to a draft release of their
+# own. Dispatched by hand; publishing the draft makes its tag, and the app
+# downloads from there.
+name: speech-models
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release's tag: the app's SpeechModel.releaseTag."
+        default: speech-models-1
+permissions:
+  contents: read
+jobs:
+  models:
+    runs-on: [self-hosted, ci]
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: The models, fetched and checked
+        run: bazel run //tools/speech_models -- fetch --into "$RUNNER_TEMP/models"
+      - name: The draft
+        run: |
+          . tools/ci/gh_ready.sh
+          bazel run //tools/speech_models -- notes > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Speech models ($TAG)" --notes-file "$RUNNER_TEMP/notes.md"
+          tools/ci/attach_release.sh --extra "$TAG" "$RUNNER_TEMP/models"
