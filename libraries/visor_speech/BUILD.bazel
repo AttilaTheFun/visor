@@ -1,0 +1,19 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("//tools/swift:defs.bzl", "STRICT_SWIFT")
+
+# Speech into text on the device (docs/voice-input.md): whisper.cpp
+# (@whisper_cpp, third_party/whisper_cpp) behind WhisperTranscriber, and the
+# clip's samples as whisper reads them (PCMClip). arm64 alone: Apple silicon,
+# Android's arm64 and Linux's.
+swift_library(
+    name = "visor_speech",
+    srcs = glob(["Sources/*.swift"]),
+    copts = STRICT_SWIFT,
+    module_name = "VisorSpeech",
+    target_compatible_with = ["@platforms//cpu:aarch64"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//:foundation",
+        "@whisper_cpp//:whisper",
+    ],
+)

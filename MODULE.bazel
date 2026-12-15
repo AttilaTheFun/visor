@@ -213,6 +213,32 @@ use_repo(
     "swiftpkg_swift_sql",
 )
 
+# whisper.cpp and ggml, for voice input (docs/voice-input.md), pinned by the
+# release tarball's SHA-256, built by third_party/whisper_cpp's BUILD file;
+# and whisper's tiny model, the tests' (the app downloads its models itself:
+# //libraries/visor_speech_models).
+speech_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+speech_archive(
+    name = "whisper_cpp",
+    build_file = "//third_party/whisper_cpp:whisper_cpp.BUILD",
+    sha256 = "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445",
+    strip_prefix = "whisper.cpp-1.9.6",
+    url = "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz",
+)
+
+speech_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+speech_file(
+    name = "whisper_tiny_model",
+    downloaded_file_path = "ggml-tiny.bin",
+    sha256 = "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+    urls = [
+        "https://github.com/AttilaTheFun/visor/releases/download/speech-models-1/ggml-tiny.bin",
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin",
+    ],
+)
+
 # CI's signing tools (//tools/ci:rcodesign, :dmg), pinned by SHA-256 for
 # each Linux architecture, as build_tools' README lists them: rcodesign
 # (apple-platform-rs), which build_tools' `sign apple` signs and notarizes
