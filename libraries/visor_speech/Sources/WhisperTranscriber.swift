@@ -18,7 +18,10 @@ public actor WhisperTranscriber {
         public let description: String
     }
 
-    private let context: OpaquePointer
+    /// whisper's context, kept as its address: a plain number, so the
+    /// deinit (outside the actor) may read it and free the context.
+    private let address: UInt
+    private var context: OpaquePointer { OpaquePointer(bitPattern: address)! }
 
     /// The model at `path` loaded; throws if it isn't one whisper reads.
     public init(modelPath: String) throws {
@@ -28,10 +31,10 @@ public actor WhisperTranscriber {
         guard let context = whisper_init_from_file_with_params(modelPath, parameters) else {
             throw Failure(description: "\(modelPath) isn't a whisper model this build reads")
         }
-        self.context = context
+        self.address = UInt(bitPattern: context)
     }
 
-    isolated deinit { whisper_free(context) }
+    deinit { whisper_free(OpaquePointer(bitPattern: address)) }
 
     /// `samples` (16 kHz mono, -1…1) as text: whisper's segments joined, trimmed.
     /// `language`: a two-letter code, or nil to detect it. `prompt`: the
