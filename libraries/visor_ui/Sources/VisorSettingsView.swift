@@ -2,7 +2,7 @@
 // has one, from a Settings button in the navigation bar, and no tab bar):
 // the computers, each one's settings a page of its own; the accounts, the
 // fork's and each Runner's; this device's notifications and appearance
-// (VisorPreferences); About; and, where the host can
+// (VisorPreferences); its voice input's models (VoiceSettingsSection); About; and, where the host can
 // (VisorHost.forgetEverything), Forget Everything. The window's one trailing pane
 // (VisorRootView, TrailingPane) shows it beside the detail in two columns
 // and as a sheet in one; the Mac's server keeps its own settings in the
@@ -115,6 +115,7 @@ struct VisorSettingsView: View {
             if let account = VisorAccounts.current { AccountSection(account: account) }
             notifications
             appearance
+            VoiceSettingsSection()
             Section {
                 LabeledContent("Visor", value: VisorHost.appVersion.isEmpty ? "Development build" : VisorHost.appVersion)
             } header: {

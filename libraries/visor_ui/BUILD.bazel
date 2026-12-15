@@ -17,6 +17,7 @@ swift_library(
         "//libraries/visor_client",
         "//libraries/visor_protocol",
         "//libraries/visor_services",
+        "//libraries/visor_speech_models",
         "@swiftpkg_agent_ui//:AgentUI",
         "@swiftpkg_agent_ui//:NavigationUI",
     ],
