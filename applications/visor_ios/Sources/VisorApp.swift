@@ -30,7 +30,7 @@ struct VisorApp: App {
         // The host's services first: the store connects through them.
         installVisorServices(socket: NativeVisorSocketService(), http: NativeVisorHTTPService(), settings: NativeVisorSettingsService(),
                              notifications: NativeVisorNotificationService(), widget: WidgetFeed(), ssh: NativeVisorSSHService(), network: NativeVisorNetworkService(),
-                             dictation: WhisperDictationService(microphone: NativeVisorMicrophone()), deviceName: UIDevice.current.name,
+                             dictation: WhisperDictationService(microphone: NativeVisorMicrophone(), cleanup: NativeVisorTextCleanup()), deviceName: UIDevice.current.name,
                              appVersion: Self.bundleVersion, platformName: UIDevice.current.userInterfaceIdiom == .pad ? "iPadOS" : "iOS")
         // Asked once, at first launch: turns finished, goals done, agents
         // waiting for approval.

@@ -76,7 +76,7 @@ struct VisorMacApp: App {
                              http: SocketFileRoutedHTTPService(socketFile: socketFile, other: NativeVisorHTTPService()),
                              settings: MacClientSettings(moving: !VisorFixture.active),
                              notifications: NativeVisorNotificationService(), ssh: NativeVisorSSHService(), network: NativeVisorNetworkService(),
-                             dictation: WhisperDictationService(microphone: NativeVisorMicrophone()), deviceName: Host.current().localizedName ?? "",
+                             dictation: WhisperDictationService(microphone: NativeVisorMicrophone(), cleanup: NativeVisorTextCleanup()), deviceName: Host.current().localizedName ?? "",
                              appVersion: Self.bundleVersion, platformName: "macOS")
         if !VisorFixture.active {
             // (The push token is asked for once launched: AppDelegate.)
