@@ -9,19 +9,29 @@ import SwiftUI
 struct VisorMenu: View {
     var local: LocalServer
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         ServerStatusLines(local: local)
         Divider()
         // The containers are set up in Settings until they have a window of their own (docs/menu-bar-app.md, section 4).
         Menu("Containers") {
-            Button("Set Up Containers…") { AppDelegate.openSettings() }
+            Button("Set Up Containers…") {
+                handOver()
+                AppDelegate.openSettings()
+            }
         }
         Divider()
-        Button("Open Visor") { AppDelegate.show(window: VisorMacApp.mainWindow, with: openWindow) }
+        Button("Open Visor") {
+            handOver()
+            AppDelegate.show(window: VisorMacApp.mainWindow, with: openWindow)
+        }
             .keyboardShortcut("o")
         // Not SettingsLink: it opens the window behind other apps'.
-        Button("Settings…") { AppDelegate.openSettings() }
+        Button("Settings…") {
+            handOver()
+            AppDelegate.openSettings()
+        }
             .keyboardShortcut(",")
         // Report a Bug…, filed in Visor's repository (Shireworks Kit: in
         // a build with the shared sign-in alone).
@@ -30,5 +40,12 @@ struct VisorMenu: View {
         // Quits: the server in the app ends its agents first (AppDelegate).
         Button("Quit Visor") { local.quitApp() }
             .keyboardShortcut("q")
+    }
+
+    /// SwiftUI's ways to the window and Settings, handed to AppKit's side
+    /// (AppDelegate): no window has shown since the launch, which shows none,
+    /// so the menu is the first view to have them.
+    private func handOver() {
+        AppDelegate.keep(openWindow: openWindow, openSettings: openSettings)
     }
 }
