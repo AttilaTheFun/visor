@@ -4,6 +4,14 @@
 # //libraries/visor_speech_models), and attached to a draft release of their
 # own. Dispatched by hand; publishing the draft makes its tag, and the app
 # downloads from there.
+#
+# Set up as pr.yml's Linux steps are: tools/ci/job_tools.sh (Bazel, and clang
+# as CC and CXX for the job's later steps: rules_swift's Linux toolchain wants
+# it) and Nimbus' Bazel settings. Bazel runs only in the steps without the
+# token: the job's token (contents: write) is the last step's alone, which runs
+# gh and tools/ci/attach_release.sh, no Bazel, so no repository rule (a
+# third-party Package.swift) ever has it. VISOR_GIT_AUTH is not set, for the
+# same reason: github.com's fetches stay anonymous.
 name: speech-models
 on:
   workflow_dispatch:
@@ -13,21 +21,31 @@ on:
         default: speech-models-1
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
 jobs:
   models:
     runs-on: [self-hosted, ci]
+    timeout-minutes: 60
     permissions:
       contents: write
     env:
       TAG: ${{ inputs.tag }}
-      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - name: The models, fetched and checked
-        run: bazel run //tools/speech_models -- fetch --into "$RUNNER_TEMP/models"
+      - uses: actions/checkout@v5
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - uses: ./.github/actions/nimbus_bazel
+      - name: The models, fetched and checked, and the release's notes
+        run: |
+          bazel run //tools/speech_models -- fetch --into "$RUNNER_TEMP/models"
+          bazel run //tools/speech_models -- notes > "$RUNNER_TEMP/notes.md"
+          bazel shutdown
       - name: The draft
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           . tools/ci/gh_ready.sh
-          bazel run //tools/speech_models -- notes > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Speech models ($TAG)" --notes-file "$RUNNER_TEMP/notes.md"
           tools/ci/attach_release.sh --extra "$TAG" "$RUNNER_TEMP/models"
