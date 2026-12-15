@@ -9,6 +9,8 @@ import VisorSpeechModels
 @MainActor
 struct VoiceSettingsSection: View {
     private var models: SpeechModelStore { .shared }
+    /// The clean-up pass (WhisperDictationService.cleanupKey): on unless turned off.
+    @AppStorage("VisorVoiceCleanup") private var cleanup = true
 
     var body: some View {
         Section {
@@ -19,10 +21,13 @@ struct VoiceSettingsSection: View {
             }
             .accessibilityIdentifier("settings-voice-model")
             ForEach(SpeechModel.offered) { model in row(model) }
+            Toggle("Clean Up What I Say", isOn: $cleanup)
+                .accessibilityIdentifier("settings-voice-cleanup")
         } header: {
             Text("Voice")
         } footer: {
-            Text("Voice input runs on this device: what you say never leaves it. Accurate reads code talk best; Fast is quicker on older devices.")
+            Text("Voice input runs on this device: what you say never leaves it. Accurate reads code talk best; Fast is quicker on older devices. "
+                 + "Clean Up drops fillers and applies your corrections with Apple Intelligence, where this device has it; Original puts back what was heard.")
         }
     }
 

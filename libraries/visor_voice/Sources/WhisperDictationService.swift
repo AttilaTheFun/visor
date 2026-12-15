@@ -15,6 +15,8 @@ import VisorSpeechModels
 public final class WhisperDictationService: VisorDictationService {
     private let microphone: any VisorMicrophone
     private let models: SpeechModelStore
+    /// The clean-up pass, where the device has one and the person keeps it on.
+    private let cleanup: (any VisorTextCleanup)?
     /// The session's own words for whisper's prompt (its repository, title, names), asked at each start.
     @ObservationIgnored public var vocabulary: @MainActor () -> String? = { nil }
     public private(set) var level: Double = 0
@@ -24,10 +26,17 @@ public final class WhisperDictationService: VisorDictationService {
     @ObservationIgnored private var prompt: String?
 
     /// `models`: the device's (SpeechModelStore.shared) unless given.
-    public init(microphone: any VisorMicrophone, models: SpeechModelStore? = nil) {
+    public init(microphone: any VisorMicrophone, models: SpeechModelStore? = nil, cleanup: (any VisorTextCleanup)? = nil) {
         self.microphone = microphone
         self.models = models ?? .shared
+        self.cleanup = cleanup
     }
+
+    /// Whether the clean-up pass runs: on unless the person turned it off
+    /// (Settings › Voice), where the device has one.
+    public static let cleanupKey = "VisorVoiceCleanup"
+
+    static var cleanupWanted: Bool { UserDefaults.standard.object(forKey: cleanupKey) as? Bool ?? true }
 
     public var readiness: VisorDictationReadiness {
         let model = models.chosen
@@ -86,8 +95,15 @@ public final class WhisperDictationService: VisorDictationService {
         guard let transcriber = loaded?.transcriber else { throw VisorDictationRefused("The speech model isn't loaded.") }
         // Less than a quarter second is a tap with nothing said.
         guard samples.count >= WhisperTranscriber.sampleRate / 4 else { return VisorDictationResult(text: "", original: "") }
-        let text = try await transcriber.transcribe(samples, prompt: prompt)
-        return VisorDictationResult(text: text, original: text)
+        let heard = try await transcriber.transcribe(samples, prompt: prompt)
+        guard !heard.isEmpty, Self.cleanupWanted, let cleanup, cleanup.isAvailable else {
+            return VisorDictationResult(text: heard, original: heard)
+        }
+        // Cleaned where it can be, and only if the result can stand in for what was heard.
+        guard let cleaned = try? await cleanup.clean(heard, vocabulary: prompt), VisorCleanupCheck.accepts(cleaned, for: heard) else {
+            return VisorDictationResult(text: heard, original: heard)
+        }
+        return VisorDictationResult(text: cleaned, original: heard)
     }
 
     public func cancel() {
