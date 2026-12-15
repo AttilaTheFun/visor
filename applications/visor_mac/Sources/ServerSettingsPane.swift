@@ -86,6 +86,7 @@ struct ServerSettingsPane: View {
             }
             if navigation.pane == .general {
                 generalSection
+                VoiceShortcutSection()
             } else if let controls = local.controls {
                 switch navigation.pane {
                 case .general: EmptyView()
