@@ -16,6 +16,7 @@ import VisorServerPOSIX
 import VisorServices
 import VisorSocketFile
 import VisorUI
+import VisorVoice
 
 /// Started by VisorMacMain, once it's no command or agent of its own, and
 /// the only instance.
@@ -75,7 +76,7 @@ struct VisorMacApp: App {
                              http: SocketFileRoutedHTTPService(socketFile: socketFile, other: NativeVisorHTTPService()),
                              settings: MacClientSettings(moving: !VisorFixture.active),
                              notifications: NativeVisorNotificationService(), ssh: NativeVisorSSHService(), network: NativeVisorNetworkService(),
-                             dictation: NativeVisorDictationService(), deviceName: Host.current().localizedName ?? "",
+                             dictation: WhisperDictationService(microphone: NativeVisorMicrophone()), deviceName: Host.current().localizedName ?? "",
                              appVersion: Self.bundleVersion, platformName: "macOS")
         if !VisorFixture.active {
             // (The push token is asked for once launched: AppDelegate.)

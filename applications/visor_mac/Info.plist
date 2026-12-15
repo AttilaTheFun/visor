@@ -20,9 +20,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Visor reaches your computers on your Wi-Fi.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Dictate a message to the agent.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Turn what you say into the message.</string>
+	<string>Dictate a message to the agent. What you say is transcribed on this device.</string>
 	<key>VisorReplaces</key>
 	<array>
 		<string>com.LoganShire.VisorServer.macOS</string>
