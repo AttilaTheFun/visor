@@ -87,7 +87,10 @@ import Testing
         let store = makeStore([model], fetch: Self.fetch(other))
         store.download(model)
         await settled(store, model)
-        guard case .failed(let why) = store.state(of: model) else { return Issue.record("\(store.state(of: model))") }
+        guard case .failed(let why) = store.state(of: model) else {
+            Issue.record("\(store.state(of: model))")
+            return
+        }
         #expect(why.contains("SHA-256"), "\(why)")
         #expect(!FileManager.default.fileExists(atPath: store.location(of: model).path))
     }
@@ -99,7 +102,10 @@ import Testing
                           free: Int64(bytes.count))
         #expect(store.roomProblem(for: model) != nil, "the file and a tenth more")
         store.download(model)
-        guard case .failed(let why) = store.state(of: model) else { return Issue.record("\(store.state(of: model))") }
+        guard case .failed(let why) = store.state(of: model) else {
+            Issue.record("\(store.state(of: model))")
+            return
+        }
         #expect(why.contains("room"))
     }
 
