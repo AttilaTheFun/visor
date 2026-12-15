@@ -23,9 +23,10 @@ public final class WhisperDictationService: VisorDictationService {
     @ObservationIgnored private var loaded: (model: SpeechModel, transcriber: WhisperTranscriber)?
     @ObservationIgnored private var prompt: String?
 
-    public init(microphone: any VisorMicrophone, models: SpeechModelStore = .shared) {
+    /// `models`: the device's (SpeechModelStore.shared) unless given.
+    public init(microphone: any VisorMicrophone, models: SpeechModelStore? = nil) {
         self.microphone = microphone
-        self.models = models
+        self.models = models ?? .shared
     }
 
     public var readiness: VisorDictationReadiness {
@@ -63,10 +64,10 @@ public final class WhisperDictationService: VisorDictationService {
         heard.clear()
         prompt = vocabulary()
         let microphone = self.microphone, heard = self.heard
-        let task = Task { @MainActor in
+        let task = Task { @MainActor [weak self] in
             try await microphone.start(heard: { samples in heard.append(samples) }, level: { [weak self] value in self?.level = value })
             // The model, loaded while the person speaks (about a second, once).
-            if self.loaded?.model != model {
+            if let self, self.loaded?.model != model {
                 let path = file.path
                 let transcriber = try await Task.detached { try WhisperTranscriber(modelPath: path) }.value
                 self.loaded = (model, transcriber)
