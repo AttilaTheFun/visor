@@ -110,6 +110,7 @@ swift_library(
         "//libraries/visor_socket_file",
         "//libraries/visor_system",
         "//libraries/visor_ui",
+        "//libraries/visor_voice",
         "//libraries/visor_update_install",
     ],
 )
