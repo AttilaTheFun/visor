@@ -1,7 +1,6 @@
 // A downloaded model checked against its pins before it's used: its size, then
 // its SHA-256, read a megabyte at a time so a 550 MB file never sits in memory.
 
-import Crypto
 import Foundation
 
 public enum SpeechModelCheck {
@@ -45,7 +44,7 @@ public enum SpeechModelCheck {
             throw Failure.unreadable("\(error)")
         }
         defer { try? handle.close() }
-        var hasher = SHA256()
+        var hasher = SHA256Digest()
         while true {
             let chunk: Data?
             do {
@@ -54,7 +53,7 @@ public enum SpeechModelCheck {
                 throw Failure.unreadable("\(error)")
             }
             guard let chunk, !chunk.isEmpty else { break }
-            hasher.update(data: chunk)
+            hasher.update(chunk)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
