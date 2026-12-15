@@ -7,15 +7,34 @@ import FoundationNetworking
 #endif
 import Foundation
 
-final class ProgressDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+final class ProgressDownload: NSObject, URLSessionDownloadDelegate, Sendable {
     struct Refused: Error, CustomStringConvertible {
         let description: String
     }
 
+    /// Where the download's end is awaited: set once, finished once.
+    private actor Waiter {
+        private var continuation: CheckedContinuation<URL, Error>?
+        private var early: Result<URL, Error>?
+
+        func wait(_ continuation: CheckedContinuation<URL, Error>) {
+            if let early { return continuation.resume(with: early) }
+            self.continuation = continuation
+        }
+
+        func finish(_ result: Result<URL, Error>) {
+            guard let continuation else {
+                if early == nil { early = result }
+                return
+            }
+            self.continuation = nil
+            continuation.resume(with: result)
+        }
+    }
+
     let url: URL
     let progress: @Sendable (Double) -> Void
-    private var continuation: CheckedContinuation<URL, Error>?
-    private let lock = NSLock()
+    private let waiter = Waiter()
 
     init(url: URL, progress: @escaping @Sendable (Double) -> Void) {
         self.url = url
@@ -26,10 +45,13 @@ final class ProgressDownload: NSObject, URLSessionDownloadDelegate, @unchecked S
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         let task = session.downloadTask(with: url)
+        let waiter = self.waiter
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                lock.withLock { self.continuation = continuation }
-                task.resume()
+                Task {
+                    await waiter.wait(continuation)
+                    task.resume()
+                }
             }
         } onCancel: {
             task.cancel()
@@ -37,11 +59,8 @@ final class ProgressDownload: NSObject, URLSessionDownloadDelegate, @unchecked S
     }
 
     private func finish(_ result: Result<URL, Error>) {
-        let continuation = lock.withLock { () -> CheckedContinuation<URL, Error>? in
-            defer { self.continuation = nil }
-            return self.continuation
-        }
-        continuation?.resume(with: result)
+        let waiter = self.waiter
+        Task { await waiter.finish(result) }
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
@@ -53,6 +72,7 @@ final class ProgressDownload: NSObject, URLSessionDownloadDelegate, @unchecked S
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { return finish(.failure(Refused(description: "\(url.host ?? "") answered \(status)"))) }
+        // Moved before this returns: URLSession deletes its own file then.
         let kept = FileManager.default.temporaryDirectory.appendingPathComponent("speech-model-\(UUID().uuidString)")
         do {
             try FileManager.default.moveItem(at: location, to: kept)
