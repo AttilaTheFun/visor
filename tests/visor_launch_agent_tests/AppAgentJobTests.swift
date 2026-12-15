@@ -66,11 +66,11 @@ import VisorServer
         #expect(launch(held: true, wanted: false, problem: elsewhere) == .second(showFirst: true), "whatever the copy")
         // launchd's own, and the watcher's fallback, run where they are.
         #expect(launch(agent: true) == .run)
-        #expect(launch(agent: true, wanted: false) == .run, "Start at Login just turned off: the watcher unregisters it")
+        #expect(launch(agent: true, wanted: false) == .run, "Open at Login just turned off: the watcher unregisters it")
         #expect(launch(without: true) == .run, "launchd didn't start it: never asked again in a loop")
         // A person's open: launchd's, so a crash is answered.
         #expect(launch() == .handToLaunchd)
-        #expect(launch(wanted: false) == .run, "Start at Login off")
+        #expect(launch(wanted: false) == .run, "Open at Login off")
         #expect(launch(problem: elsewhere) == .run, "a build to run here registers nothing")
     }
 
@@ -97,7 +97,7 @@ import VisorServer
         #expect(launch(held: true, watched: true) == .second(showFirst: true))
         #expect(launch(agent: true, watched: true) == .run, "launchd's own: this build's watcher started it through its agent")
         #expect(launch(without: true, watched: true) == .run, "this build's watcher's fallback")
-        #expect(launch(wanted: false, watched: true) == .run, "Start at Login off: nothing to hand off later")
+        #expect(launch(wanted: false, watched: true) == .run, "Open at Login off: nothing to hand off later")
         #expect(launch(problem: "elsewhere", watched: true) == .run)
         #expect(AppAgentJob.launch(lockHeld: false, fromAgent: false, withoutAgent: false, wanted: true, installProblem: nil) == .handToLaunchd,
                 "unsaid is no watch")
@@ -111,7 +111,7 @@ import VisorServer
         #expect(handOff(watching: true) == .wait, "never inside the watch: it would read as a quit")
         #expect(handOff(inApp: false) == .wait, "not mid hand-back: the restart would reach the server agent")
         #expect(handOff(watching: true, inApp: false) == .wait)
-        #expect(handOff(wanted: false) == .never, "Start at Login turned off meanwhile")
+        #expect(handOff(wanted: false) == .never, "Open at Login turned off meanwhile")
         #expect(handOff(watching: true, problem: "elsewhere") == .never)
         #expect(AppAgentJob.watchPoll == .seconds(5) && AppAgentJob.handOffTries > 1)
     }
@@ -128,9 +128,9 @@ import VisorServer
     }
 }
 
-/// The window at a launch (Logan, 25 Nov 2026): launchd's own, at login
-/// and after a crash, keeps to the menu bar; a person's open shows it, and
-/// so does launchd's process a person's open was handed to.
+/// The window at a launch (14 Dec 2026, docs/menu-bar-app.md): no launch
+/// shows it, launchd's or a person's; only an update's relaunch with the
+/// window open (its marker) gives it back.
 @Suite struct WindowAtLaunchTests {
     let now = 1_795_000_000
 
@@ -138,12 +138,12 @@ import VisorServer
         #expect(!AppAgentJob.showsWindow(fromAgent: true, askedAt: nil, now: now))
     }
 
-    @Test func aPersonsOpenShowsTheWindow() {
-        #expect(AppAgentJob.showsWindow(fromAgent: false, askedAt: nil, now: now), "the Finder, the Dock, open")
-        #expect(AppAgentJob.showsWindow(fromAgent: false, askedAt: now - 3_600, now: now), "whatever marker is about")
+    @Test func aPersonsOpenKeepsToTheMenuBar() {
+        #expect(!AppAgentJob.showsWindow(fromAgent: false, askedAt: nil, now: now), "the Finder, the Dock, open")
+        #expect(!AppAgentJob.showsWindow(fromAgent: false, askedAt: now - 2, now: now), "whatever marker is about")
     }
 
-    @Test func aPersonsOpenHandedToLaunchdShowsTheWindow() {
+    @Test func anUpdatesRelaunchWithTheWindowOpenShowsIt() {
         #expect(AppAgentJob.showsWindow(fromAgent: true, askedAt: now - 2, now: now))
         #expect(AppAgentJob.showsWindow(fromAgent: true, askedAt: now - AppAgentJob.presentWithin, now: now), "a slow registration")
     }

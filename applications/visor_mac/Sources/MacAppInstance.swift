@@ -10,7 +10,7 @@
 //   brought forward with its window, unless launchd started this one (a
 //   crash's restart that met a person's open: the first is left as it is).
 // - Opened by a person (the Finder, the Dock, Spotlight, `open`), with the
-//   agent wanted (Start at Login) and the app in /Applications: launchd is
+//   agent wanted (Open at Login) and the app in /Applications: launchd is
 //   asked to start the app as the agent (AppAgentService.start: `launchctl
 //   kickstart`, else the agent registered afresh from this bundle), and
 //   this one exits 0 once that one holds the lock. If it doesn't within a
@@ -29,13 +29,13 @@
 // - Started by launchd (the agent's `VISOR_APP_AGENT`), or by the update
 //   watcher's open (`--without-agent`: it asked launchd already), it runs
 //   here.
-// - The window: a person's open shows it, and so does launchd's process
-//   that a person's open was handed to (a marker beside the lock, written
-//   before launchd is asked and taken away by launchd's process), and an
-//   update's relaunch when a window was open as the app went (the watcher
-//   writes the same marker: AppRelauncher); launchd's own launches, at
-//   login and after a crash, keep to the menu bar (AppAgentJob.showsWindow;
-//   Logan, 25 Nov 2026).
+// - The window: no launch shows it, whether a person's, launchd's at login
+//   or after a crash, or a person's handed to launchd (docs/menu-bar-app.md,
+//   14 Dec 2026); only an update's relaunch when a window was open as the
+//   app went (a marker beside the lock, written by the watcher just before
+//   it starts the app, and taken away by the process it starts:
+//   AppRelauncher, AppAgentJob.showsWindow). Opening Visor again while it
+//   runs (a second instance) shows the running one's window.
 // - `Visor app-agent start` (the update's watcher, AppRelauncher): the
 //   same start, waited out as long as a registration takes, ending 0 once
 //   launchd runs the app; 1 when it doesn't, or the agent isn't wanted (it's
@@ -76,10 +76,10 @@ enum MacAppInstance {
     /// it isn't the copy in /Applications (AppAgentJob.clientOnly).
     private(set) static var noServer: String?
 
-    /// Whether Visor's window shows at this launch: a person's open, or
-    /// one handed to launchd, does; launchd's own, at login or after a
-    /// crash, keeps to the menu bar (AppAgentJob.showsWindow).
-    private(set) static var showsWindow = true
+    /// Whether Visor's window shows at this launch: only an update's
+    /// relaunch with the window open; every other launch keeps to the menu
+    /// bar (AppAgentJob.showsWindow, docs/menu-bar-app.md).
+    private(set) static var showsWindow = false
 
     /// Whether this process was opened while an update's watch held its
     /// lock, and runs here until it ends rather than hand itself to launchd
@@ -134,9 +134,8 @@ enum MacAppInstance {
         let marker = AppAgentJob.presentMarker(bundleID: MacPlaces.own)
         let withoutAgent = arguments.contains(AppRelauncher.withoutAgent)
         if fromAgent || withoutAgent {
-            // A person's open handed to launchd, or an update's relaunch
-            // with a window open, asked for the window; taken away, so a
-            // crash's restart later doesn't show it.
+            // An update's relaunch with a window open asked for the window;
+            // taken away, so a crash's restart later doesn't show it.
             let asked = AppAgentJob.askedAt(try? String(contentsOfFile: marker, encoding: .utf8))
             showsWindow = AppAgentJob.showsWindow(fromAgent: true, askedAt: asked, now: Int(Date().timeIntervalSince1970))
             try? FileManager.default.removeItem(atPath: marker)
@@ -153,8 +152,7 @@ enum MacAppInstance {
             exit(0)
         case .handToLaunchd:
             let bundleID = MacPlaces.own
-            // launchd's process shows the window this person opened Visor for.
-            try? "\(Int(Date().timeIntervalSince1970))\n".write(toFile: marker, atomically: true, encoding: .utf8)
+            // launchd's process keeps to the menu bar, as every launch does.
             let started = finished {
                 await AppAgentService.start(bundleID: bundleID, attempts: 1, refusedBackoff: [],
                                             started: { InstanceLock.isHeld(path) }, log: { NSLog("Visor: %@", $0) })
@@ -163,7 +161,6 @@ enum MacAppInstance {
                 NSLog("Visor: launchd runs Visor as its agent (process %d): this one ends", InstanceLock.holder(path) ?? 0)
                 exit(0)
             }
-            try? FileManager.default.removeItem(atPath: marker)
             NSLog("Visor: launchd didn't start Visor as its agent: it runs here, with no restart after a crash until it's next started at login")
         case .runWhileWatched:
             handsOffAfterWatch = true
@@ -196,8 +193,7 @@ enum MacAppInstance {
             return
         }
         guard let lock = taken else {
-            // launchd's process took it meanwhile, after all.
-            if !fromAgent { show(holder: InstanceLock.holder(path)) }
+            // launchd's process took it meanwhile, after all: a launch, which shows no window.
             exit(0)
         }
         held = lock
@@ -229,7 +225,7 @@ enum MacAppInstance {
         let log: @Sendable (String) -> Void = { print("\(Date().formatted(.iso8601)) \($0)") }
         guard AppAgentService.wanted else {
             let problem = finished { await AppAgentService.unregister(bundleID: bundleID) }
-            log("the app's agent isn't wanted (Start at Login is off)\(problem.map { ": couldn't be unregistered: \($0)" } ?? ": unregistered")")
+            log("the app's agent isn't wanted (Open at Login is off)\(problem.map { ": couldn't be unregistered: \($0)" } ?? ": unregistered")")
             return false
         }
         if let problem = LaunchAgentJob.installProblem(LaunchAgentJob.ownExecutable) {

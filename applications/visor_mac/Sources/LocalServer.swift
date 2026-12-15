@@ -3,7 +3,7 @@
 // the menu-bar app, so that I can always tell when it's running, and its
 // windows are the clients." docs/DEVELOPMENT.md, The server in the app).
 // The app is started at login, and again after a crash, by its own launchd
-// agent (AppAgentJob, MacAppInstance: Start at Login); Quit Visor stops the
+// agent (AppAgentJob, MacAppInstance: Open at Login); Quit Visor stops the
 // server with it; an update relaunches it (AppRelauncher: its watch and
 // rollback). The server agent of the builds before (`Visor --server`) is
 // no longer a place it runs, and the `ServerAsAgent` default isn't read.
@@ -64,7 +64,7 @@ final class LocalServer {
     /// What the hand-back says, for the menu and Settings, while it runs or
     /// when another server stays.
     private(set) var note: String?
-    /// Whether the app's own launchd agent is wanted: Start at Login, which
+    /// Whether the app's own launchd agent is wanted: Open at Login, which
     /// also starts Visor again after a crash (AppAgentJob).
     private(set) var startsAtLogin = AppAgentService.wanted
     /// How the server stands, as it last said (`GET /api/settings`); nil
@@ -94,7 +94,7 @@ final class LocalServer {
         !VisorFixture.active && ServerAgentService.isRegisteredOrLegacy(bundleID: MacPlaces.own)
     }
 
-    /// Why Start at Login can't be changed from this copy of the app (a
+    /// Why Open at Login can't be changed from this copy of the app (a
     /// build to run here, a copy outside /Applications), or nil.
     static var startsAtLoginProblem: String? { LaunchAgentJob.installProblem(LaunchAgentJob.ownExecutable) }
 
@@ -195,20 +195,6 @@ final class LocalServer {
             unreachable = VisorAgentServer.problem(error)
         }
         join()
-        askForPasswordIfNeeded()
-    }
-
-    /// Whether Settings has been opened for a password this launch.
-    @ObservationIgnored private var askedForPassword = false
-
-    /// Settings opened over the window, once, when the server answers with
-    /// no password: there is no serving without one. Once the window can
-    /// open it (SceneOpeners); not on the screenshot fixture, whose
-    /// computer is canned.
-    func askForPasswordIfNeeded() {
-        guard !askedForPassword, needsPassword, AppDelegate.canOpenSettings, !VisorFixture.active else { return }
-        askedForPassword = true
-        AppDelegate.openSettings()
     }
 
     /// What a change of the server's own settings left it as.
@@ -338,7 +324,7 @@ final class LocalServer {
         }
     }
 
-    /// Start at Login turned on or off: the app's agent registered or not.
+    /// Open at Login turned on or off: the app's agent registered or not.
     /// Unregistering from a process launchd didn't start ends nothing, so
     /// it's done at once; otherwise the app restarts (its agents' hosts
     /// left running), and the relaunch's watcher registers the agent, which
@@ -347,7 +333,7 @@ final class LocalServer {
     /// nil.
     func setStartsAtLogin(_ on: Bool) async -> String? {
         guard on != startsAtLogin else { return nil }
-        if let problem = Self.startsAtLoginProblem { return "Start at Login is for Visor in /Applications: \(problem)" }
+        if let problem = Self.startsAtLoginProblem { return "Open at Login is for Visor in /Applications: \(problem)" }
         UserDefaults.standard.set(on, forKey: AppAgentJob.defaultsKey)
         startsAtLogin = on
         if !on, !MacAppInstance.fromAgent {

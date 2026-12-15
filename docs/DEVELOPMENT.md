@@ -98,7 +98,7 @@ fails when the copy differs from what the protos make.
 6. Xcode: `bazel run //:xcodeproj` generates Visor.xcodeproj
    (rules_xcodeproj); it is not committed.
 7. Keeping the server up: Visor.app registers its own launchd agent,
-   which starts the app at login and again after a crash (Start at Login,
+   which starts the app at login and again after a crash (Open at Login,
    on by default: section 3, The server in the app).
 
 ## 3. Architecture, as built
@@ -679,7 +679,7 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   so the app knows launchd started it (and takes it out of its own
   environment at once). launchd starts Visor at login, and again after a
   crash (a signal, or an exit that isn't 0); never after Quit Visor, which
-  exits 0. **Start at Login** (the menu, and Settings › Where it runs: the
+  exits 0. **Open at Login** (Settings › General: the
   `StartsAtLogin` default, on unless turned off) registers or unregisters
   it; only for an app in /Applications. There's no SMAppService.mainApp
   login item.
@@ -721,19 +721,20 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   login (`disableRelaunchOnLogin`: launchd's is the one start), and its
   window is never restored from the launch before (`restorationBehavior
   (.disabled)`), so a login keeps to the menu bar.
-- **The window at launch** (Logan, 25 Nov 2026; AppAgentJob.showsWindow):
-  launchd's own launches, at login and after a crash (and so the start of
-  an update's new build), keep to the menu bar (the window scene's
-  `.suppressed`). A person's open shows it, and so does launchd's process
-  a person's open was handed to: the opener writes a marker beside the
-  lock (`<bundle id>.present`, the time) before it asks launchd, and
-  launchd's process reads it and takes it away; one older than three
-  minutes says nothing. An update's relaunch gives back the window it
-  found: with a window open as the app went, the watcher writes the same
-  marker just before each start (AppRelauncher, AppRelaunchWatch's
-  `present`); with none, the new build keeps to the menu bar. Opening
-  Visor again while it runs shows the window, as before
-  (applicationShouldHandleReopen).
+- **The window at launch** (14 Dec 2026, docs/menu-bar-app.md;
+  AppAgentJob.showsWindow): no launch shows it, whether launchd's at login
+  or after a crash, or a person's from the Finder or Spotlight (handed to
+  launchd or not); the window scene is `.suppressed`, and there's no setup
+  at launch. An update's relaunch gives back the window it found: with a
+  window open as the app went, the watcher writes a marker beside the lock
+  (`<bundle id>.present`, the time) just before each start (AppRelauncher,
+  AppRelaunchWatch's `present`), which the process started reads and takes
+  away; one older than three minutes says nothing. With none, the new build
+  keeps to the menu bar. Open Visor in the menu, opening Visor again while
+  it runs (applicationShouldHandleReopen, a second instance), a
+  notification or a `visor://` link shows it. **Hide Dock Icon** (Settings ›
+  General, the `HideDockIcon` default, on unless turned off): on, the Dock
+  icon shows only while a window is open; off, throughout.
 - **Failing closed** (NCH's check of #537): an instance lock that can't
   be had at all (its file can't be opened or locked) has that copy run as
   a client alone, with no server of its own, saying why in the menu,
@@ -741,7 +742,7 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   left by an update's watch whose process id now names another process
   (its start time, from the system, isn't when the lock says the watcher
   started: RelaunchWatchHolder) holds the hand-back up for nothing.
-- **Quitting** (Quit Visor in the menu; ⌘Q in the window only closes it):
+- **Quitting** (Quit Visor in the menu, or ⌘Q):
   the server ends its agents (`/api/quit`), then the app exits 0, which the
   agent leaves stopped until the next login or the next time Visor is
   opened.
@@ -760,7 +761,7 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   bundle it was registered from: launchd won't start the job from another
   until it is) and waits until launchd runs the app. Exiting 0 first, and
   the watcher starting it, means launchd and the watcher never race: KeepAlive
-  never answers an exit of 0. With Start at Login off it unregisters the
+  never answers an exit of 0. With Open at Login off it unregisters the
   agent and ends 1, and the watcher opens the app itself (`open -a …
   --without-agent`, in the background: `open -g`), as it does if launchd
   doesn't start it and its copy hasn't come up meanwhile. The app that goes

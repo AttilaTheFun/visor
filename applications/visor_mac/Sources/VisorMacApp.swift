@@ -122,9 +122,9 @@ struct VisorMacApp: App {
                 .shireworks()
         }
         .handlesExternalEvents(matching: ["*"])
-        // Shown at a person's launch: a menu bar app's window is not, unless
-        // asked. launchd's, at login and after a crash, keeps to the menu
-        // bar (MacAppInstance.showsWindow).
+        // No launch shows it (docs/menu-bar-app.md), but an update's relaunch
+        // with the window open: Open Visor, opening Visor again, a
+        // notification or a link does (MacAppInstance.showsWindow).
         .defaultLaunchBehavior(MacAppInstance.showsWindow ? .presented : .suppressed)
         // Never restored from the launch before: whether it shows is the
         // launch's to say (above), not what was open when Visor last went,
@@ -135,13 +135,8 @@ struct VisorMacApp: App {
         // fixture.width: the content at its narrowest, FixtureWindow).
         .defaultSize(width: FixtureWindow.openingWidth ?? 1200, height: 820)
         .commands {
-            // ⌘Q closes the window, back to the menu bar: quitting ends the
-            // agents of the server in the app, which only the menu's Quit
-            // Visor does.
-            CommandGroup(replacing: .appTermination) {
-                Button("Close Visor") { AppDelegate.backToTheMenuBar() }
-                    .keyboardShortcut("q")
-            }
+            // ⌘Q quits Visor, as the menu's Quit Visor does (docs/menu-bar-app.md):
+            // the server in the app ends its agents first (AppDelegate).
             // A session as one file (Session archive v1), and one imported
             // to restore: the view opens each (VisorRootView).
             CommandGroup(after: .newItem) {

@@ -20,7 +20,9 @@ struct ServerSettingsPane: View {
     var local: LocalServer
     @State private var draft = ""
     @State private var message: String?
-    /// Why Start at Login wasn't changed.
+    /// Hide Dock Icon, as kept (AppDelegate).
+    @State private var hidesDockIcon = AppDelegate.hidesDockIcon
+    /// Why Open at Login wasn't changed.
     @State private var loginProblem: String?
     /// Whether this Mac's sshd answers on port 22 (Remote Login), as last
     /// checked; nil before the check.
@@ -69,6 +71,7 @@ struct ServerSettingsPane: View {
             if let wait = UpdateWait.shared.said {
                 Section("Update") { Text(wait).accessibilityIdentifier("update-wait") }
             }
+            generalSection
             connectSection(controls)
             passwordSection(controls)
             adminTokenSection(controls)
@@ -78,7 +81,6 @@ struct ServerSettingsPane: View {
             AgentProxySettingsSection(client: local.client)
             devicesSection(controls)
             pushSection(controls)
-            whereItRunsSection
         }
         .formStyle(.grouped)
         .frame(width: 520, height: 760)
@@ -173,8 +175,14 @@ struct ServerSettingsPane: View {
         Section {
             Button("Create Admin Token…") { Task { await ServerTokenAlerts.create(local) } }
                 .disabled(controls.hasAdminToken)
+            // Reset, and the signing keys dropped in an emergency, from here alone on a Mac (ServerTokenAlerts).
+            HStack {
+                Button("Reset Admin Token…") { Task { await ServerTokenAlerts.reset(local) } }
+                Button("Rotate Signing Keys") { Task { await ServerTokenAlerts.rotateKeys(local, emergency: false) } }
+                Button("Emergency Key Rotation…") { Task { await ServerTokenAlerts.rotateKeys(local, emergency: true) } }
+            }
             Text(controls.hasAdminToken
-                 ? "There is an admin token. Rotate it with the current one (visor-server admin-token rotate), or reset it from the menu."
+                 ? "There is an admin token. Rotate it with the current one (visor-server admin-token rotate), or reset it here."
                  : "A token for the admin side over REST (Authorization: Bearer), beside the password: for deploys, restarts and backups. "
                     + "Shown once; only its hash is kept.")
                 .font(.caption).foregroundColor(.secondary)
@@ -283,16 +291,22 @@ struct ServerSettingsPane: View {
         }
     }
 
-    private var whereItRunsSection: some View {
+    private var generalSection: some View {
         Section {
             if let note = local.note { Text(note).font(.caption) }
             Text(local.mode == .elsewhere
                  ? "Another server answers on this Mac, and Visor is its client: Visor runs no server of its own while it does."
                  : "This Mac's server runs in Visor itself: the eye in the menu bar is it. Quitting Visor stops it, its agents ended; an update restarts it, its agents left running.")
+            Toggle("Hide Dock Icon", isOn: Binding(get: { hidesDockIcon }, set: { hides in
+                hidesDockIcon = hides
+                AppDelegate.setHidesDockIcon(hides)
+            }))
+            Text("With every window closed, Visor is in the menu bar alone. Off, its Dock icon stays while it runs.")
+                .font(.caption).foregroundColor(.secondary)
             if let problem = LocalServer.startsAtLoginProblem {
-                Text("Start at Login is for Visor in /Applications: \(problem).").font(.caption).foregroundColor(.secondary)
+                Text("Open at Login is for Visor in /Applications: \(problem).").font(.caption).foregroundColor(.secondary)
             } else {
-                Toggle("Start at Login", isOn: Binding(get: { local.startsAtLogin }, set: { on in
+                Toggle("Open at Login", isOn: Binding(get: { local.startsAtLogin }, set: { on in
                     Task { loginProblem = await local.setStartsAtLogin(on) }
                 }))
                 Text("Visor opens when you log in, and opens again if it crashes (a launchd agent, in Login Items). Changing it restarts Visor.")
@@ -300,7 +314,7 @@ struct ServerSettingsPane: View {
                 if let loginProblem { Text(loginProblem).font(.caption).foregroundColor(.red) }
             }
         } header: {
-            Text("Where it runs")
+            Text("General")
         }
     }
 
