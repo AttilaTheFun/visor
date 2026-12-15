@@ -19,7 +19,7 @@ enum MacAdminTokenCommand {
         MacServer.prepare(runsServer: false, client: false)
         guard let token = ServerPlatform.current.secrets.get(VisorServer.adminTokenSecret), !token.isEmpty else {
             FileHandle.standardError.write(Data(("Visor: no admin token is kept to print. One made before 0.65 isn't: rotate it once "
-                + "(POST /api/admin-token/rotate, or Settings › Reset Admin Token…), or make one (Settings › Create Admin Token…), and it's kept from then.\n").utf8))
+                + "(POST /api/admin-token/rotate, or Settings › Server › Reset Admin Token…), or make one (Settings › Create Admin Token…), and it's kept from then.\n").utf8))
             exit(1)
         }
         print(token)
