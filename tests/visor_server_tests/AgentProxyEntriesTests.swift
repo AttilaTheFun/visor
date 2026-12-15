@@ -68,6 +68,8 @@ extension ServerTests {
                 == ["tools": "http://mac-b.example.ts.net:7482/mcp", "docs": "https://docs.example.com/mcp"])
         #expect(admin.auth?.value("k") == "Bearer k")
         #expect(studio.problem == nil && admin.problem == nil && open.problem == nil)
+        #expect(Entry(name: "numbered", url: "https://123.example.com/mcp", auth: .init(header: "API_KEY", token: "entries/numbered")).problem == nil,
+                "a number in a name's other labels is a name")
         #expect(Entry(name: "secure", url: "https://mcp.example.com/mcp", auth: .init(header: "API_KEY", token: "entries/secure")).problem == nil,
                 "an https host's header goes on inside agent-proxy's own TLS")
         for wrong in [Entry(name: "Studio", url: "http://a"), Entry(name: "visor", url: "http://a"), Entry(name: "a", url: "ftp://a"),
@@ -83,6 +85,9 @@ extension ServerTests {
                       Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "claude/oauth-token")),
                       Entry(name: "a", url: "http://api.github.com:8080/x"), Entry(name: "a", url: "http://a.example:443/x"),
                       Entry(name: "a", url: "http://a", headers: ["X": "a\r\nB: c"]),
+                      Entry(name: "a", url: "http://a", headers: ["Host": "elsewhere.example"]),
+                      Entry(name: "a", url: "http://a", headers: ["Transfer-Encoding": "chunked"]),
+                      Entry(name: "a", url: "http://a", auth: .init(header: "Content-Length", token: "entries/a")),
                       Entry(name: "a", url: "http://a", auth: .init(header: "Authorization", token: "admin/nimbus/authorization"))] {
             #expect(wrong.problem != nil, "\(wrong)")
         }

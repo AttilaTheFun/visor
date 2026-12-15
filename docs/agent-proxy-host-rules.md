@@ -46,9 +46,12 @@ pass-through) and the GitHub interceptor's hard-wired hosts. Until it ships, ses
     guest. A name constraint can't follow entries that change live, so its constraint excludes IP addresses alone; the
     relay decides what it signs for. So the guests trust it for any DNS name, container-wide: its key
     (`agent-proxy/entries-ca-key.pem` in the host's keychain) is as sensitive as GitHub's authority's, and is never
-    exported, logged or copied into a guest. No label of a host it signs for may read as part of an IPv4 address
-    (`2130706433`, `0x7f.0.0.1`). Without it (a locked keychain), an https entry's connections are closed, never
-    tunnelled;
+    exported, logged or copied into a guest. It never signs for a host that reads as an IPv4 address, one whose last
+    label is a number (`2130706433`, `0x7f.0.0.1`, `127.1`); `123.example.com` is a name. Without it (a locked
+    keychain), an https entry's connections are closed, never tunnelled;
+  - an entry's name is looked up by the host's resolver at each connection. An https entry's host is checked by its
+    certificate, but an http entry's token goes to whatever the name resolves to: where that DNS isn't trusted, use
+    https, or pin the address in the http entry's url (`http://100.64.0.7:7481/…`);
   - an http host gets the header on the plain request;
   - anything else is relayed untouched, as egress allows. An entry's host is allowed.
   A guest's own value for an entry's header is always replaced. The agent's config holds the URL alone: the token
