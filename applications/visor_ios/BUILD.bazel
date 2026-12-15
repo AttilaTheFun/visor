@@ -83,6 +83,7 @@ swift_library(
         "//libraries/visor_protocol",
         "//libraries/visor_services",
         "//libraries/visor_ui",
+        "//libraries/visor_voice",
     ],
 )
 
