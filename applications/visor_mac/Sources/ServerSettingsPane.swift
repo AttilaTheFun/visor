@@ -1,7 +1,9 @@
-// Settings: this Mac's server's own, as Visor Server had them (the
-// connection code and its QR code, the password, the admin token, the
-// network paths and TLS, agents, the Sessions container, devices, push),
-// read and changed over the server's API at its socket file
+// Settings: one split-view window (docs/menu-bar-app.md, section 3), its
+// panes in the sidebar: General (Hide Dock Icon, Open at Login: this app's
+// own), then this Mac's server's: Server (the password, the admin token, the
+// network paths and TLS), Pairing (the connection codes and the QR code),
+// Containers, Proxy & MCP Servers, and Notifications (devices, push). The
+// server's are read and changed over its API at its socket file
 // (`/api/settings`, LocalServer), whichever process runs it. A change is
 // sent as it is made; what the server answers is what shows.
 
@@ -44,48 +46,25 @@ struct ServerSettingsPane: View {
     /// The fields filled from the server once, when it first answers.
     @State private var filled = false
 
-    var body: some View {
-        Group {
-            if let controls = local.controls {
-                form(controls)
-            } else {
-                Form {
-                    Section {
-                        Text(local.mode == .handingBack ? "This Mac's server is starting."
-                                                        : "This Mac's server isn't answering\(local.unreachable.map { ": \($0)" } ?? ".")")
-                        if let message { Text(message).font(.caption).foregroundColor(.red) }
-                    }
-                }
-                .formStyle(.grouped)
-                .frame(width: 520)
-                .padding()
-            }
-        }
-        .task { await local.refresh() }
-    }
+    /// The pane shown (SettingsNavigation: the menu's Set Up Containers… picks Containers).
+    private var navigation: SettingsNavigation { .shared }
 
-    private func form(_ controls: ServerControls) -> some View {
-        Form {
-            // An update waiting for sessions to finish their turns: said
-            // first, with whom it waits for.
-            if let wait = UpdateWait.shared.said {
-                Section("Update") { Text(wait).accessibilityIdentifier("update-wait") }
+    var body: some View {
+        NavigationSplitView {
+            List(SettingsNavigation.Pane.allCases, selection: Binding(get: { navigation.pane }, set: { if let pane = $0 { navigation.pane = pane } })) { pane in
+                Label(pane.title, systemImage: pane.symbol).tag(pane)
             }
-            generalSection
-            connectSection(controls)
-            passwordSection(controls)
-            adminTokenSection(controls)
-            pathsSection(controls)
-            ContainerSettingsSection(settings: controls.settings, limits: controls.containerLimits, client: local.client, send: send)
-            ContainerSettingsSection(settings: controls.settings, admin: true, limits: controls.containerLimits, client: local.client, send: send)
-            AgentProxySettingsSection(client: local.client)
-            devicesSection(controls)
-            pushSection(controls)
+            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
+            // A Settings window's sidebar stays: no button to hide it.
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            detail
+                .navigationTitle(navigation.pane.title)
         }
-        .formStyle(.grouped)
-        .frame(width: 520, height: 760)
+        .frame(minWidth: 760, idealWidth: 820, minHeight: 560, idealHeight: 680)
+        .task { await local.refresh() }
         .task { remoteLogin = await Self.sshdAnswers() }
-        .onAppear { fill(controls) }
+        .task(id: local.controls == nil) { if let controls = local.controls { fill(controls) } }
         // Leaving a field applies it, as Return does; so does closing the
         // window with one still being edited.
         .onChange(of: editing) { left, _ in if let left { apply(left) } }
@@ -93,6 +72,48 @@ struct ServerSettingsPane: View {
             apply(.publicAddress)
             apply(.tlsPath)
         }
+    }
+
+    /// The chosen pane's sections. General is this app's own, and shows
+    /// whether or not the server answers; the rest are the server's.
+    @ViewBuilder
+    private var detail: some View {
+        Form {
+            // An update waiting for sessions to finish their turns: said
+            // first, with whom it waits for.
+            if let wait = UpdateWait.shared.said {
+                Section("Update") { Text(wait).accessibilityIdentifier("update-wait") }
+            }
+            if navigation.pane == .general {
+                generalSection
+            } else if let controls = local.controls {
+                switch navigation.pane {
+                case .general: EmptyView()
+                case .server:
+                    passwordSection(controls)
+                    adminTokenSection(controls)
+                    pathsSection(controls)
+                case .pairing:
+                    connectSection(controls)
+                case .containers:
+                    ContainerSettingsSection(settings: controls.settings, limits: controls.containerLimits, client: local.client, send: send)
+                    ContainerSettingsSection(settings: controls.settings, admin: true, limits: controls.containerLimits, client: local.client,
+                                             send: send)
+                case .proxy:
+                    AgentProxySettingsSection(client: local.client)
+                case .notifications:
+                    devicesSection(controls)
+                    pushSection(controls)
+                }
+            } else {
+                Section {
+                    Text(local.mode == .handingBack ? "This Mac's server is starting."
+                                                    : "This Mac's server isn't answering\(local.unreachable.map { ": \($0)" } ?? ".")")
+                    if let message { Text(message).font(.caption).foregroundColor(.red) }
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 
     /// The fields as the server has them, the first time it answers.
@@ -135,7 +156,7 @@ struct ServerSettingsPane: View {
                 Text("The code holds this Mac's address and password: share it only with your own devices. Each copy leads with that kind of path (the others follow it); a device that has this Mac shows the same codes in its settings, to hand it on.")
                     .font(.caption).foregroundColor(.secondary)
             } else {
-                Text(controls.password.isEmpty ? "Set a password below to get a connection code." : "Open the server to the network, or set an address, below, to get a connection code.")
+                Text(controls.password.isEmpty ? "Set a password in Server to get a connection code." : "Open the server to the network, or set an address, in Server, to get a connection code.")
                     .font(.caption).foregroundColor(.secondary)
             }
         } header: {
