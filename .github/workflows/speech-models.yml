@@ -3,7 +3,8 @@
 # app's SHA-256 pins (//tools/speech_models, reading
 # //libraries/visor_speech_models), and attached to a draft release of their
 # own. Dispatched by hand; publishing the draft makes its tag, and the app
-# downloads from there.
+# downloads from there. Never the repository's Latest release (--latest=false):
+# releases/latest is Visor's own (the onboarding's and the site's Download).
 #
 # Set up as pr.yml's Linux steps are: tools/ci/job_tools.sh (Bazel, and clang
 # as CC and CXX for the job's later steps: rules_swift's Linux toolchain wants
@@ -47,5 +48,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           . tools/ci/gh_ready.sh
-          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Speech models ($TAG)" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --draft --latest=false --target "$GITHUB_SHA" --title "Speech models ($TAG)" --notes-file "$RUNNER_TEMP/notes.md"
           tools/ci/attach_release.sh --extra "$TAG" "$RUNNER_TEMP/models"
