@@ -12,7 +12,10 @@ struct DefaultOnboardingView: View {
     /// onboarding shows), from the same button as the sidebar's.
     @Environment(\.trailingPane) private var pane
 
-    static let releases = URL(string: "https://github.com/AttilaTheFun/visor/releases/latest")!
+    /// Visor's site, whose Download finds the newest Visor release itself:
+    /// never releases/latest, which another release of the repository (the
+    /// speech models') can take.
+    static let releases = URL(string: "https://attilathefun.github.io/visor/#download")!
     static let readme = URL(string: "https://github.com/AttilaTheFun/visor#readme")!
     static let tailscale = URL(string: "https://tailscale.com/download")!
 
@@ -24,12 +27,12 @@ struct DefaultOnboardingView: View {
                         .foregroundStyle(.secondary)
                 }
                 Section {
-                    Text("On a Mac, download Visor Server, drag it to Applications and open it: it lives in the menu bar. Choose a password in its Settings. The agents' command-line tools (Claude Code, Codex) are yours to install there.")
-                    Link("Download Visor Server", destination: Self.releases)
+                    Text("On a Mac, download Visor, drag it to Applications and open it: it lives in the menu bar, and runs the Mac's server. Choose a password in its Settings. The agents' command-line tools (Claude Code, Codex) are yours to install there.")
+                    Link("Download Visor for Mac", destination: Self.releases)
                     Text("On Linux, the visor-server command line does the same.").font(.footnote).foregroundStyle(.secondary)
                     Link("How to run visor-server", destination: Self.readme).font(.footnote)
                 } header: {
-                    Text("1. Run Visor Server on your computer").noHeaderCase()
+                    Text("1. Run Visor on your computer").noHeaderCase()
                 }
                 Section {
                     Text("At home this device reaches the computer over your Wi-Fi. To reach it from anywhere, put both on a VPN of your own, such as Tailscale: install it on the computer and on this device, and sign in to the same account on each.")
