@@ -13,9 +13,9 @@ struct VisorMenu: View {
     var body: some View {
         ServerStatusLines(local: local)
         Divider()
-        // The containers are set up in Settings until they have a window of their own (docs/menu-bar-app.md, section 4).
+        // The containers are set up in Settings › Containers until they have a window of their own (docs/menu-bar-app.md, section 4).
         Menu("Containers") {
-            Button("Set Up Containers…") { AppDelegate.openSettings() }
+            Button("Set Up Containers…") { SettingsNavigation.shared.open(.containers) }
         }
         Divider()
         Button("Open Visor") { AppDelegate.show(window: VisorMacApp.mainWindow, with: openWindow) }
