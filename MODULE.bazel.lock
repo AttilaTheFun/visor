@@ -1251,9 +1251,9 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_agent_ui",
-              "commit": "1fd5783e456cdece38dc1504401611913d898528",
+              "commit": "7b5471f9a0e3356fa972f34c6b2a40fc4b0052b6",
               "remote": "https://github.com/AttilaTheFun/agent_ui.git",
-              "version": "",
+              "version": "0.57.0",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
