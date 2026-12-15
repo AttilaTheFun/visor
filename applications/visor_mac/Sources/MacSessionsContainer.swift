@@ -10,8 +10,8 @@
 // the server's secrets; and the driver link's socket beside it, carried to
 // this server's driver (agent_protocol's AgentDriver, 127.0.0.1:7434); and
 // agent-proxy's authorities' certificates (GitHub's, at agentProxy's
-// `caCertificate` or the data folder's `agent-proxy/ca.pem`, and Anthropic's
-// beside it), which its guest trusts; and the servers of agent-proxy's MCP
+// `caCertificate` or the data folder's `agent-proxy/ca.pem`, Anthropic's
+// and the https entries' beside it), which its guest trusts; and the servers of agent-proxy's MCP
 // pass-through, for its Claude (the container's Claude folder on Sessions).
 // The sessions placed in it (the server's
 // container runner) have their agent-wrappers started in it, and keep it
@@ -84,7 +84,8 @@ final class MacSessionsContainer: SessionsContainer {
             driverSocket: driverSocket.map { URL(fileURLWithPath: $0) } ?? run.appendingPathComponent(driverName),
             driverPort: MacServer.agentProtocolPort,
             authorities: {
-                [kept.current.agentProxy?.caCertificate ?? proxyPlaces.caCertificate, proxyPlaces.anthropicCertificate]
+                [kept.current.agentProxy?.caCertificate ?? proxyPlaces.caCertificate, proxyPlaces.anthropicCertificate,
+                 proxyPlaces.entriesCertificate]
                     .map { URL(fileURLWithPath: $0) }
             },
             assets: images,

@@ -81,6 +81,30 @@ final class AgentProxyCATests: XCTestCase {
         }
     }
 
+    /// The entries' authority: a name's leaf taken, for whatever name the
+    /// relay asks it for; never an address's (its constraint, and its own
+    /// check), GitHub's or Anthropic's; and no other authority makes one.
+    func testTheEntriesAuthoritySignsForNamesAloneAndNeverGitHubsOrAnthropics() async throws {
+        let ca = try AgentProxyCA.kept(in: MemoryProxySecrets(), scope: .entries)
+        for host in ["mac-b.example.ts.net", "mcp.example.com"] {
+            let leaf = try ca.leaf(forEntry: host).certificate
+            var verifier = Verifier(rootCertificates: CertificateStore([ca.certificate])) {
+                RFC5280Policy()
+                ServerIdentityPolicy(serverHostname: host, serverIP: nil)
+            }
+            guard case .validCertificate = await verifier.validate(leaf: leaf, intermediates: CertificateStore()) else {
+                return XCTFail("\(host)'s leaf was not taken")
+            }
+        }
+        for host in ["10.0.0.7", "2130706433", "0x7f.0.0.1", "0x7F000001", "017.0.0.1", "127.1", "a.10.example", "github.com", "api.github.com", "raw.githubusercontent.com", "api.anthropic.com", "", "a..b", "a b.example"] {
+            XCTAssertThrowsError(try ca.leaf(forEntry: host), host)
+        }
+        XCTAssertThrowsError(try AgentProxyCA.kept(in: MemoryProxySecrets()).leaf(forEntry: "mcp.example.com"), "GitHub's makes none")
+        let constraints = try XCTUnwrap(ca.certificate.extensions.nameConstraints)
+        XCTAssertTrue(constraints.permittedDNSDomains.isEmpty)
+        XCTAssertEqual(ca.certificate.extensions[oid: .X509ExtensionID.nameConstraints]?.critical, true)
+    }
+
     /// The certificate the containers mount: public, mode 644, its folder
     /// made, and nothing of the key in it.
     func testItsCertificateIsWrittenForTheContainersAndItsKeyIsnt() throws {

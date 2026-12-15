@@ -1,12 +1,14 @@
 // agent-proxy's authorities trusted in the Sessions container (docs/containers.md,
-// "Claude's credential"): GitHub's and Anthropic's certificates (public,
+// "Claude's credential"): GitHub's, Anthropic's and the https entries'
+// certificates (public,
 // never a key), staged each boot on the Visor volume (`sessions/trust/`) and
 // shared read-only at /opt/visor/trust: each as a `.crt`, which the guest's
 // system trust takes in (Debian's update-ca-certificates, so git, curl and
 // the rest take agent-proxy's leaves for those hosts), and all as one file,
 // agent-proxy-ca.pem, which Node's TLS (Claude Code's) takes through
-// NODE_EXTRA_CA_CERTS. Each is constrained to its own names (AgentProxyCA),
-// so trusting it trusts nothing else. Without them (a build or a test that
+// NODE_EXTRA_CA_CERTS. GitHub's and Anthropic's are constrained to their own
+// names (AgentProxyCA); the entries' to names alone, its leaves made only for
+// the hosts that have an entry, its key never leaving the host. Without them (a build or a test that
 // gives none, or agent-proxy hasn't made them yet), nothing is shared or
 // trusted, and those hosts' TLS fails in the guest.
 

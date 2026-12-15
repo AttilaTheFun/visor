@@ -59,14 +59,25 @@ extension ServerTests {
         #expect(settings.entries(host: "mac-b.example.ts.net", port: 7482, lease: AgentProxySettings.adminLease).isEmpty,
                 "nor is another entry at an MCP entry's host:port: none shadows it")
         #expect(!settings.lists(host: "mac-b.example.ts.net", port: 7482) && settings.lists(host: "mac-b.example.ts.net", port: 7481))
+        // One with no auth lets its host through all the same, for its containers alone.
+        let through = AgentProxySettings(entries: [Entry(name: "grants", url: "http://mac-b.example.ts.net:7480", containers: ["sessions"])])
+        #expect(through.lists(host: "mac-b.example.ts.net", port: 7480, lease: AgentProxySettings.sessionsLease))
+        #expect(!through.lists(host: "mac-b.example.ts.net", port: 7480, lease: AgentProxySettings.adminLease))
+        #expect(through.entries(host: "mac-b.example.ts.net", port: 7480, lease: AgentProxySettings.sessionsLease).isEmpty, "nothing put on")
         #expect(settings.mcpServers(forLease: AgentProxySettings.sessionsLease)
                 == ["tools": "http://mac-b.example.ts.net:7482/mcp", "docs": "https://docs.example.com/mcp"])
         #expect(admin.auth?.value("k") == "Bearer k")
         #expect(studio.problem == nil && admin.problem == nil && open.problem == nil)
+        #expect(Entry(name: "secure", url: "https://mcp.example.com/mcp", auth: .init(header: "API_KEY", token: "entries/secure")).problem == nil,
+                "an https host's header goes on inside agent-proxy's own TLS")
         for wrong in [Entry(name: "Studio", url: "http://a"), Entry(name: "visor", url: "http://a"), Entry(name: "a", url: "ftp://a"),
                       Entry(name: "a", url: "http://a", auth: .init(header: "API KEY", token: "entries/a")),
                       Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "../x")),
-                      Entry(name: "a", url: "https://a", auth: .init(header: "K", token: "entries/a")),
+                      Entry(name: "a", url: "https://10.0.0.7", auth: .init(header: "K", token: "entries/a")),
+                      Entry(name: "a", url: "https://[fd00::7]:8443", auth: .init(header: "K", token: "entries/a")),
+                      Entry(name: "a", url: "https://2130706433", auth: .init(header: "K", token: "entries/a")),
+                      Entry(name: "a", url: "https://0x7f.0.0.1", auth: .init(header: "K", token: "entries/a")),
+                      Entry(name: "a", url: "https://api.anthropic.com/v1"),
                       Entry(name: "a", url: "http://a", containers: ["somewhere"]),
                       Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "github-token")),
                       Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "claude/oauth-token")),
@@ -109,9 +120,25 @@ extension ServerTests {
         #expect(object(moved)["tokenKept"] as? Bool == true && !moved.body.contains("very-secret-key"))
         let noAuth = await call("PUT", "/api/agent-proxy/entries/studio", body: #"{"auth":null}"#)
         #expect(noAuth.status == 200 && kept.first?.auth == nil)
-        for body in [#"{"url":"https://x.example/mcp","auth":{"header":"K","token":"entries/x"}}"#, #"{"port":1}"#, #"{"containers":["elsewhere"]}"#, "nope"] {
+        let more = await call("PUT", "/api/agent-proxy/entries/studio",
+                              body: #"{"containerHost":"studio.agent.internal:7480","withheldTools":["delete_everything"],"headers":{"X-Client":"visor"}}"#)
+        #expect(more.status == 200 && kept.first?.containerHost == "studio.agent.internal:7480", "\(more.body)")
+        #expect(kept.first?.withheldTools == ["delete_everything"] && kept.first?.headers == ["X-Client": "visor"])
+        #expect(object(more)["containerHost"] as? String == "studio.agent.internal:7480")
+        #expect(await call("PUT", "/api/agent-proxy/entries/studio", body: #"{"containerHost":null}"#).status == 200 && kept.first?.containerHost == nil)
+        for body in [#"{"url":"https://10.0.0.7/mcp","auth":{"header":"K","token":"entries/x"}}"#, #"{"containerHost":"a b:1"}"#,
+                     #"{"headers":{"X":"a\r\nB: c"}}"#, #"{"withheldTools":"x"}"#, #"{"port":1}"#, #"{"containers":["elsewhere"]}"#, "nope"] {
             #expect(await call("PUT", "/api/agent-proxy/entries/studio", body: body).status == 400, "\(body)")
         }
+        // An MCP entry's host:port is its alone: no entry without auth (or with it) beside it, nor the other way.
+        #expect(await call("PUT", "/api/agent-proxy/entries/tools", body: #"{"url":"http://mac-c.example:7481/mcp","mcp":true}"#).status == 200)
+        let beside = await call("PUT", "/api/agent-proxy/entries/grants", body: #"{"url":"http://mac-c.example:7481/files"}"#)
+        #expect(beside.status == 400 && beside.body.contains("tools"), "\(beside.body)")
+        #expect(await call("PUT", "/api/agent-proxy/entries/grants", body: #"{"url":"http://mac-c.example:7480/files"}"#).status == 200, "another port")
+        #expect(await call("PUT", "/api/agent-proxy/entries/tools", body: #"{"url":"http://mac-c.example:7480/mcp"}"#).status == 400, "nor an MCP entry moved onto it")
+        let toolsGone = await call("DELETE", "/api/agent-proxy/entries/tools")
+        let grantsGone = await call("DELETE", "/api/agent-proxy/entries/grants")
+        #expect(toolsGone.status == 200 && grantsGone.status == 200)
         let list = await call("GET", "/api/agent-proxy/entries")
         #expect(((object(list)["entries"] as? [[String: Any]]) ?? []).compactMap { $0["name"] as? String } == ["studio"])
         #expect(await call("DELETE", "/api/agent-proxy/entries/studio").status == 200 && kept.isEmpty)
@@ -126,6 +153,9 @@ extension ServerTests {
         #expect(body["url"] as? String == "http://mac-b.example:7481/mcp" && body["mcp"] as? Bool == true)
         #expect((body["auth"] as? [String: String]) == ["header": "API_KEY", "token": "entries/studio", "sessionHeader": "CLIENT_ID"])
         #expect(try EntryCommand.parse(["entry-set", "studio", "--url=http://x"]).get().body == #"{"url":"http://x"}"#, "only what's given")
+        #expect(try EntryCommand.parse(["entry-set", "studio", "--container-host=studio.agent.internal:7480", "--withheld-tools=a,b"]).get().body
+                == #"{"containerHost":"studio.agent.internal:7480","withheldTools":["a","b"]}"#)
+        #expect(try EntryCommand.parse(["entry-set", "studio", "--no-container-host"]).get().body == #"{"containerHost":null}"#)
         for wrong in [["entry-set"], ["entry-set", "studio", "--header=K"], ["entry-set", "studio", "--no-auth", "--token=t"],
                       ["entry-set", "studio", "--port=1"], ["entries", "x"], ["entry-set", "Studio", "--url=http://x"]] {
             if case .success = EntryCommand.parse(wrong) { Issue.record("\(wrong) was taken") }

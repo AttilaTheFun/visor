@@ -1,4 +1,4 @@
-// A container's connection to one of agent-proxy's entries' http hosts
+// A container's connection to one of agent-proxy's entries' hosts
 // (docs/agent-proxy-host-rules.md): its CONNECT answered, then each request
 // in it read as HTTP and sent on to the host with the entry's headers put on
 // (the credential, read at that request; the calling agent where the entry
@@ -6,25 +6,36 @@
 // (X-Visor-Entry), taken off. The answer streams back as it comes. The
 // headers are asked for at each request, so an entry edited applies to the
 // next one. A host with no entry for this container is never handed here.
+//
+// An https entry's host is opened as GitHub's is: TLS ended here with a leaf
+// of the entries' authority (AgentProxyCA.Scope.entries), made only for a host
+// that has an entry for this caller at that moment, and the host reached over
+// TLS of its own, checked against the system's trust. Without the authority
+// (the keychain locked) such a connection is closed, never a plain tunnel.
 
 import Foundation
 import NIOCore
 import NIOHTTP1
 import NIOPosix
+import NIOSSL
 
 /// The headers an entry puts on a request to `host`:`port` for `caller`, and
 /// the names taken off first; nil when no entry is for it.
 public struct EntryHeaders: Equatable, Sendable {
     public var set: [(name: String, value: String)]
     public var removed: Set<String>
+    /// Whether the entry's url is https: its requests go on inside TLS alone.
+    public var tls: Bool
 
-    public init(set: [(name: String, value: String)], removed: Set<String>) {
+    public init(set: [(name: String, value: String)], removed: Set<String>, tls: Bool = false) {
         self.set = set
         self.removed = removed
+        self.tls = tls
     }
 
     public static func == (one: EntryHeaders, other: EntryHeaders) -> Bool {
-        one.removed == other.removed && one.set.map { "\($0.name)=\($0.value)" } == other.set.map { "\($0.name)=\($0.value)" }
+        one.removed == other.removed && one.tls == other.tls
+            && one.set.map { "\($0.name)=\($0.value)" } == other.set.map { "\($0.name)=\($0.value)" }
     }
 
     /// The header that marks a container's MCP entry as Visor's own (ContainerClaudeMCP): always taken off.
@@ -39,21 +50,46 @@ public struct EntryHeaders: Equatable, Sendable {
     }
 }
 
+/// How the entries' https hosts are opened: the entries' authority, whose
+/// leaves the guests are shown, and the TLS the hosts themselves are reached
+/// with (the system's trust; a test's stand-in's).
+public struct EntryTLS: Sendable {
+    public let ca: AgentProxyCA
+    let upstream: NIOSSLContext
+
+    public init(ca: AgentProxyCA, upstream: TLSConfiguration = .makeClientConfiguration()) throws {
+        self.ca = ca
+        self.upstream = try NIOSSLContext(configuration: upstream)
+    }
+}
+
 public final class EntryTunnel: Sendable {
     /// The headers for a request to `host`:`port` from `caller`, as the
     /// entries say now; nil: not an entry's.
     public typealias Lookup = @Sendable (_ host: String, _ port: Int, _ caller: EgressProxy.Caller) -> EntryHeaders?
 
     let lookup: Lookup
+    /// Whether an entry, with auth or without, is for `host`:`port` and the
+    /// caller: its host let through (dialled as listed) where nothing is put on.
+    let listed: @Sendable (_ host: String, _ port: Int, _ caller: EgressProxy.Caller) -> Bool
     /// A connection to a destination, by the egress policy (an entry's host
     /// counted as listed: never this computer's own), or -1.
     let dial: @Sendable (EgressProxy.Destination) -> Int32
     let log: @Sendable (String) -> Void
+    /// The entries' authority and the hosts' TLS, as they can be had now (nil: not yet).
+    let tls: @Sendable () -> EntryTLS?
     let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
+    /// Each https host's TLS context, with its leaf, and when it was made: a
+    /// leaf is good for a week and made again after a day.
+    private let leaves = Locked<[String: (context: NIOSSLContext, made: Date)]>([:])
 
-    public init(lookup: @escaping Lookup, dial: @escaping @Sendable (EgressProxy.Destination) -> Int32, log: @escaping @Sendable (String) -> Void) {
+    public init(lookup: @escaping Lookup, listed: @escaping @Sendable (String, Int, EgressProxy.Caller) -> Bool = { _, _, _ in false },
+                dial: @escaping @Sendable (EgressProxy.Destination) -> Int32,
+                tls: @escaping @Sendable () -> EntryTLS? = { nil }, log: @escaping @Sendable (String) -> Void) {
         self.lookup = lookup
+        self.listed = listed
         self.dial = dial
+        self.tls = tls
         self.log = log
     }
 
@@ -64,18 +100,45 @@ public final class EntryTunnel: Sendable {
         lookup(destination.host.lowercased(), Int(destination.port), caller) != nil
     }
 
+    /// Whether `destination` is let through for `caller` by an entry (one
+    /// with no auth among them): reached as an `egressAllow` one is.
+    public func lists(_ destination: EgressProxy.Destination, caller: EgressProxy.Caller) -> Bool {
+        listed(destination.host.lowercased(), Int(destination.port), caller)
+    }
+
     /// The client's stream, its CONNECT answered: its requests, each sent on
     /// with the entry's headers. Returns once the stream has closed.
     public func adopt(_ client: Int32, destination: EgressProxy.Destination, caller: EgressProxy.Caller) {
         let tunnel = self
+        let host = destination.host.lowercased()
+        // Its entry now: gone since it was taken, the connection goes.
+        guard let entry = lookup(host, Int(destination.port), caller) else {
+            log("\(caller.session) \(host):\(destination.port): its entry has gone")
+            close(client)
+            return
+        }
+        let opened: (server: NIOSSLContext, upstream: NIOSSLContext)?
+        if entry.tls {
+            do {
+                opened = try open(host)
+            } catch {
+                log("\(caller.session) \(host):\(destination.port): an https entry's host can't be opened (\(error)): closed")
+                close(client)
+                return
+            }
+        } else {
+            opened = nil
+        }
         let channel: Channel
         do {
             channel = try ClientBootstrap(group: group)
                 .channelInitializer { channel in
                     channel.eventLoop.makeCompletedFuture {
                         let operations = channel.pipeline.syncOperations
+                        if let opened { try operations.addHandler(NIOSSLServerHandler(context: opened.server)) }
                         try operations.configureHTTPServerPipeline(withErrorHandling: true)
-                        try operations.addHandler(RequestHandler(tunnel: tunnel, destination: destination, caller: caller))
+                        try operations.addHandler(RequestHandler(tunnel: tunnel, destination: destination, caller: caller,
+                                                                 upstreamTLS: opened?.upstream))
                     }
                 }
                 .withConnectedSocket(client)
@@ -87,6 +150,23 @@ public final class EntryTunnel: Sendable {
         try? channel.closeFuture.wait()
     }
 
+    /// The TLS `host` is shown (a leaf of the entries' authority, made only
+    /// here, for a host the relay has just found an https entry for) and the
+    /// TLS it is reached with.
+    private func open(_ host: String) throws -> (server: NIOSSLContext, upstream: NIOSSLContext) {
+        guard let tls = tls() else { throw EntryTunnelError.unreachable("the entries' authority can't be had yet") }
+        if let held = leaves.withLock({ $0[host] }), Date().timeIntervalSince(held.made) < 24 * 3600 { return (held.context, tls.upstream) }
+        let (leaf, key) = try tls.ca.leaf(forEntry: host)
+        var configuration = TLSConfiguration.makeServerConfiguration(
+            certificateChain: [.certificate(try NIOSSLCertificate(bytes: Array(try leaf.serializeAsPEM().pemString.utf8), format: .pem)),
+                               .certificate(try NIOSSLCertificate(bytes: Array(try tls.ca.pem.utf8), format: .pem))],
+            privateKey: .privateKey(try NIOSSLPrivateKey(bytes: Array(key.pemRepresentation.utf8), format: .pem)))
+        configuration.applicationProtocols = ["http/1.1"]
+        let made = try NIOSSLContext(configuration: configuration)
+        leaves.withLock { $0[host] = (made, Date()) }
+        return (made, tls.upstream)
+    }
+
     final class RequestHandler: ChannelInboundHandler {
         typealias InboundIn = HTTPServerRequestPart
         typealias OutboundOut = HTTPServerResponsePart
@@ -96,14 +176,17 @@ public final class EntryTunnel: Sendable {
         let tunnel: EntryTunnel
         let destination: EgressProxy.Destination
         let caller: EgressProxy.Caller
+        /// The host's own TLS, for an https entry's; nil: plain HTTP.
+        let upstreamTLS: NIOSSLContext?
         private var phase = Phase.idle
         private var waiting: [HTTPServerRequestPart] = []
         private var upstream: Channel?
 
-        init(tunnel: EntryTunnel, destination: EgressProxy.Destination, caller: EgressProxy.Caller) {
+        init(tunnel: EntryTunnel, destination: EgressProxy.Destination, caller: EgressProxy.Caller, upstreamTLS: NIOSSLContext? = nil) {
             self.tunnel = tunnel
             self.destination = destination
             self.caller = caller
+            self.upstreamTLS = upstreamTLS
         }
 
         func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -111,13 +194,14 @@ public final class EntryTunnel: Sendable {
             switch part {
             case .head(let given):
                 var head = given
-                // The entry as it is now; taken away meanwhile, the request goes on as it came.
+                // The entry as it is now; taken away meanwhile (or no longer of this connection's kind), the request goes on as it came.
                 let headers = tunnel.lookup(destination.host.lowercased(), Int(destination.port), caller)
+                    .flatMap { $0.tls == (upstreamTLS != nil) ? $0 : nil }
                 head.headers = headers?.applied(to: given.headers) ?? given.headers
                 // To the entry's own host alone: its target origin-form, its Host the entry's (never one
                 // the guest names, which could steer the credential to another site on the same address).
                 head.uri = Self.originForm(given.uri)
-                head.headers.replaceOrAdd(name: "host", value: Self.hostHeader(destination))
+                head.headers.replaceOrAdd(name: "host", value: hostHeader(destination))
                 tunnel.log("\(caller.session) \(given.method.rawValue) \(destination.host):\(destination.port)\(Self.template(head.uri)) "
                     + (headers == nil ? "forwarded (its entry gone)" : "forwarded with its entry's headers"))
                 // One already on its way to being sent: this after it, in order.
@@ -198,7 +282,7 @@ public final class EntryTunnel: Sendable {
             let handler = NIOLoopBound(self, eventLoop: context.eventLoop)
             let eventLoop = context.eventLoop
             let promise = eventLoop.makePromise(of: Channel.self)
-            let dial = tunnel.dial, destination = destination
+            let dial = tunnel.dial, destination = destination, upstreamTLS = upstreamTLS
             DispatchQueue.global().async {
                 let socket = dial(destination)
                 guard socket >= 0 else {
@@ -209,6 +293,10 @@ public final class EntryTunnel: Sendable {
                     .channelInitializer { channel in
                         channel.eventLoop.makeCompletedFuture {
                             let operations = channel.pipeline.syncOperations
+                            // An https entry's host: its own TLS, checked as the system checks it, by its name.
+                            if let upstreamTLS {
+                                try operations.addHandler(try NIOSSLClientHandler(context: upstreamTLS, serverHostname: destination.host))
+                            }
                             try operations.addHTTPClientHandlers()
                             try operations.addHandler(UpstreamHandler(client: client, request: handler))
                         }
@@ -225,8 +313,8 @@ public final class EntryTunnel: Sendable {
         /// The answer has ended: the next request may come.
         func responded() { phase = .idle }
 
-        static func hostHeader(_ destination: EgressProxy.Destination) -> String {
-            destination.port == 80 ? destination.host : "\(destination.host):\(destination.port)"
+        func hostHeader(_ destination: EgressProxy.Destination) -> String {
+            destination.port == (upstreamTLS != nil ? 443 : 80) ? destination.host : "\(destination.host):\(destination.port)"
         }
 
         /// A request target as origin-form (`/path?query`): an absolute-form

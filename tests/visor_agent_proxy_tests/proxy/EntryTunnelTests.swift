@@ -15,11 +15,23 @@ import VisorServer
 @Suite struct EntryTunnelTests {
     private static let relayToken = "relay-secret"
 
-    /// The relay, its egress proxy with `entries` (the tests' servers on loopback).
-    private func relay(_ lookup: @escaping EntryTunnel.Lookup) throws -> (RelayListener, Int, EntryTunnel) {
+    /// The relay, its egress proxy with `entries` (the tests' servers on
+    /// loopback). `refusing`: the egress policy refuses everything not let
+    /// through by an entry (`listed`), as it refuses this computer's networks.
+    private func relay(_ lookup: @escaping EntryTunnel.Lookup, listed: @escaping @Sendable (String, Int, EgressProxy.Caller) -> Bool = { _, _, _ in false },
+                       refusing: Bool = false) throws -> (RelayListener, Int, EntryTunnel) {
         let dial: @Sendable (EgressProxy.Destination) -> Int32 = { agent_proxy_connect_tcp($0.host, $0.port) }
-        let entries = EntryTunnel(lookup: lookup, dial: dial, log: { _ in })
-        let proxy = EgressProxy(connect: dial, entries: entries, log: { _ in })
+        let entries = EntryTunnel(lookup: lookup, listed: listed, dial: dial, log: { _ in })
+        let policy: @Sendable (EgressProxy.Destination) -> Int32
+        if refusing {
+            policy = { _ in
+                errno = EACCES
+                return -1
+            }
+        } else {
+            policy = dial
+        }
+        let proxy = EgressProxy(connect: policy, entries: entries, log: { _ in })
         for _ in 0..<20 {
             let port = Int.random(in: 20000...45000)
             guard let relay = RelayListener(port: port, relayToken: { Self.relayToken }, proxy: proxy, log: { _ in }) else { continue }
@@ -127,6 +139,43 @@ import VisorServer
         let heard = try #require(server.requests.withLock { $0.first }).lowercased()
         #expect(heard.contains("authorization: bearer kept") && !heard.contains("bearer guest") && !heard.contains("x-visor-entry"), "\(heard)")
         #expect(heard.contains("host: 127.0.0.1:\(server.port)") && !heard.contains("attacker.example"), "the entry's own Host: \(heard)")
+    }
+
+    @Test func plainHTTPToAnHTTPSEntrysHostNeverCarriesItsHeader() throws {
+        let server = try #require(FakeEndpoint())
+        defer { server.stop() }
+        let (relay, port, entries) = try relay { host, entryPort, _ in
+            host == "127.0.0.1" && entryPort == Int(server.port)
+                ? EntryHeaders(set: [("Authorization", "Bearer kept")], removed: ["authorization"], tls: true) : nil
+        }
+        defer { relay.stop(); entries.stop() }
+        let connection = agent_proxy_connect_tcp("127.0.0.1", UInt16(port))
+        #expect(connection >= 0)
+        let head = "POST http://127.0.0.1:\(server.port)/x HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
+        let bytes = ProxyProtocolHeader.relayed(lease: "visor-sessions", relayToken: Self.relayToken).encoded() + Array(head.utf8)
+        _ = bytes.withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
+        _ = Self.readAll(connection)
+        close(connection)
+        let heard = server.requests.withLock { $0.first }?.lowercased() ?? ""
+        #expect(!heard.contains("bearer kept"), "an https entry's header never goes in the clear: \(heard)")
+    }
+
+    @Test func anEntryWithNoAuthLetsItsHostThroughForItsContainerAlone() throws {
+        let upper = try #require(Upper())
+        defer { upper.stop() }
+        let target = "127.0.0.1:\(upper.port)"
+        // Refused, as the tailnet is, unless an entry (here with no auth) lists it.
+        let (refused, refusedPort, none) = try relay({ _, _, _ in nil }, refusing: true)
+        let before = Self.tunnel(refusedPort, to: target, "hello", halfClose: true)
+        refused.stop(); none.stop()
+        #expect(before.connect.hasPrefix("HTTP/1.1 403"), "\(before.connect)")
+        let (relay, port, entries) = try relay({ _, _, _ in nil }, listed: { host, entryPort, caller in
+            host == "127.0.0.1" && entryPort == Int(upper.port) && caller.lease == "visor-sessions"
+        }, refusing: true)
+        defer { relay.stop(); entries.stop() }
+        let answer = Self.tunnel(port, to: target, "hello", halfClose: true)
+        #expect(answer.connect.hasPrefix("HTTP/1.1 200"), "\(answer.connect)")
+        #expect(answer.answer.hasSuffix("HELLO"), "a tunnel, byte for byte: \(answer.answer)")
     }
 
     @Test func aHostNoEntryIsForIsATunnelAsBefore() throws {
