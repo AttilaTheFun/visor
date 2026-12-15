@@ -31,7 +31,7 @@ public actor WhisperTranscriber {
         self.context = context
     }
 
-    deinit { whisper_free(context) }
+    isolated deinit { whisper_free(context) }
 
     /// `samples` (16 kHz mono, -1…1) as text: whisper's segments joined, trimmed.
     /// `language`: a two-letter code, or nil to detect it. `prompt`: the
