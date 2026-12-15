@@ -31,7 +31,7 @@
         approve what it does, from wherever your devices can reach the computer.
       </p>
       <div class="actions">
-        <a class="button primary" href="https://github.com/AttilaTheFun/visor/releases/latest">Download for Mac</a>
+        <a class="button primary" id="download" data-visor-download href="https://github.com/AttilaTheFun/visor/releases">Download for Mac</a>
         <a class="button" href="app/">Open in your browser</a>
         <a class="button" href="https://github.com/AttilaTheFun/visor">View on GitHub</a>
       </div>
@@ -95,9 +95,9 @@
       <ol class="steps">
         <li>
           <h3>Run Visor Server on your Mac</h3>
-          <p>Download <strong>Visor-Server</strong> from the
-             <a href="https://github.com/AttilaTheFun/visor/releases/latest">latest release</a>, drag it to
-             Applications and open it. It lives in the menu bar and asks you for a password first.</p>
+          <p><a data-visor-download href="https://github.com/AttilaTheFun/visor/releases">Download <strong>Visor</strong></a>,
+             drag it to Applications and open it. It lives in the menu bar and runs the Mac's server; set a
+             password in its Settings.</p>
         </li>
         <li>
           <h3>Set up your agents</h3>
@@ -130,5 +130,22 @@
     <a href="https://github.com/AttilaTheFun/visor/blob/main/docs/protocol.md">Protocol</a>
     <a href="https://github.com/AttilaTheFun/visor/blob/main/docs/DEVELOPMENT.md">Development</a>
   </footer>
+  <script>
+    // Download: the newest published Visor release (a v* tag, not a draft or a
+    // pre-release) and its Mac disk image, found here rather than by
+    // releases/latest, which another release of the repository (the speech
+    // models') can take. Without an answer, the links stay on the releases list.
+    (async () => {
+      try {
+        const answer = await fetch("https://api.github.com/repos/AttilaTheFun/visor/releases?per_page=30");
+        if (!answer.ok) return;
+        const release = (await answer.json()).find(r => !r.draft && !r.prerelease && /^v\d+\.\d+\.\d+$/.test(r.tag_name));
+        if (!release) return;
+        const dmg = release.assets.find(a => /^Visor-\d+\.\d+\.\d+-macos\.dmg$/.test(a.name));
+        const href = dmg ? dmg.browser_download_url : release.html_url;
+        document.querySelectorAll("[data-visor-download]").forEach(link => { link.href = href; });
+      } catch (_) {}
+    })();
+  </script>
 </body>
 </html>
