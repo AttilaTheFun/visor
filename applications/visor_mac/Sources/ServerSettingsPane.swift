@@ -55,6 +55,8 @@ struct ServerSettingsPane: View {
                 Label(pane.title, systemImage: pane.symbol).tag(pane)
             }
             .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
+            // A Settings window's sidebar stays: no button to hide it.
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             detail
                 .navigationTitle(navigation.pane.title)
