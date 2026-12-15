@@ -130,7 +130,12 @@ enum MacAppInstance {
     static func settle(_ arguments: [String]) {
         fromAgent = ProcessInfo.processInfo.environment[AppAgentJob.environmentVariable] != nil
         unsetenv(AppAgentJob.environmentVariable)
-        if arguments.contains("-visor.fixture") { return }
+        // A picture's fixture (the release's proof, tools/ci/proof_mac.sh): its
+        // window at launch, as the picture is of it; no lock, no launchd.
+        if arguments.contains("-visor.fixture") {
+            showsWindow = true
+            return
+        }
         let marker = AppAgentJob.presentMarker(bundleID: MacPlaces.own)
         let withoutAgent = arguments.contains(AppRelauncher.withoutAgent)
         if fromAgent || withoutAgent {
