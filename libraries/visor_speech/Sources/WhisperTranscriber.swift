@@ -4,13 +4,13 @@
 // in one pass after the person lets go (whisper reads 30-second windows, and
 // carries each window's text into the next by itself). The session's own
 // words go in as whisper's initial prompt, so names come out spelled as the
-// session spells them. One context serves one transcription at a time: the
-// calls are queued behind a lock.
+// session spells them. One context serves one transcription at a time: it's
+// an actor's, so the calls take turns.
 
 import CWhisper
 import Foundation
 
-public final class WhisperTranscriber: @unchecked Sendable {
+public actor WhisperTranscriber {
     /// The rate whisper reads, and every clip must be at.
     public static let sampleRate = 16_000
 
@@ -19,7 +19,6 @@ public final class WhisperTranscriber: @unchecked Sendable {
     }
 
     private let context: OpaquePointer
-    private let lock = NSLock()
 
     /// The model at `path` loaded; throws if it isn't one whisper reads.
     public init(modelPath: String) throws {
@@ -40,8 +39,6 @@ public final class WhisperTranscriber: @unchecked Sendable {
     public func transcribe(_ samples: [Float], language: String? = nil, prompt: String? = nil,
                            threads: Int = WhisperTranscriber.defaultThreads) throws -> String {
         guard !samples.isEmpty else { return "" }
-        lock.lock()
-        defer { lock.unlock() }
         var parameters = whisper_full_default_params(WHISPER_SAMPLING_GREEDY)
         parameters.n_threads = Int32(max(1, threads))
         parameters.print_progress = false
