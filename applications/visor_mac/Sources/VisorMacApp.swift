@@ -88,14 +88,19 @@ struct VisorMacApp: App {
         _store = State(initialValue: store)
         // This Mac's server among the computers, without pairing. (agent-proxy
         // runs inside it, folded in as it starts: MacServer.run.)
-        if !VisorFixture.active { local.follow(in: store) }
+        if !VisorFixture.active {
+            local.follow(in: store)
+            // Push-to-talk from anywhere, into the session on screen.
+            MacVoiceShortcut.shared.start(store: store)
+        }
     }
 
     var body: some Scene {
         MenuBarExtra {
             VisorMenu(local: local)
         } label: {
-            Image(systemName: local.serving ? "eye" : "eye.slash")
+            // The waveform while the voice shortcut listens.
+            Image(systemName: MacVoiceShortcut.shared.phase == .idle ? (local.serving ? "eye" : "eye.slash") : "waveform")
         }
         Window("Visor", id: Self.mainWindow) {
             VisorRootView()

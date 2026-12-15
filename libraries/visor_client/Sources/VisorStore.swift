@@ -34,6 +34,10 @@ public final class VisorStore {
     /// Mac's File › Export… exports.
     public private(set) var viewedServer: String?
     public private(set) var viewedSession: String?
+    /// Words dictated from outside the composer (the Mac's voice shortcut),
+    /// for the session they're for: its screen adds them to its draft and
+    /// clears this.
+    public var dictated: DictatedText?
     /// File › Export… (the session on screen) and File › Import… asked for
     /// from the Mac's menu bar, a scene away from the view, for the view to
     /// open; cleared once it has.
