@@ -1,0 +1,2 @@
+# whisper.cpp's BUILD file (whisper_cpp.BUILD), for the archive MODULE.bazel pins.
+exports_files(["whisper_cpp.BUILD"])
