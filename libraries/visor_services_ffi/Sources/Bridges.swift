@@ -41,7 +41,9 @@ public protocol SettingsBridge {
     func set(key: String, value: String)
 }
 
-/// Speech to text, where the host has it (the composer's microphone).
+/// Speech to text, where the host has it (the composer's microphone). No
+/// host gives one now: voice input is transcribed on the device
+/// (docs/voice-input.md), and Android's will come as its microphone, bridged.
 /// `start` listens, or throws when refused (no permission, no microphone);
 /// `next` suspends until more is heard and returns everything heard since
 /// the start, and throws once listening has stopped; `stop` stops it.
@@ -63,32 +65,6 @@ public protocol DictationBridge {
 public protocol NetworkBridge {
     func interfaces() -> String
     func changed() async throws
-}
-
-/// The client's dictation over the bridge: what is heard goes to `heard`
-/// as it comes, until the bridge stops.
-private final class DictationAdapter: VisorDictationService, @unchecked Sendable {
-    let bridge: any DictationBridge
-    private var listening: Task<Void, Never>?
-
-    init(bridge: any DictationBridge) { self.bridge = bridge }
-
-    func start(heard: @escaping @MainActor @Sendable (String) -> Void) async throws {
-        stop()
-        try await bridge.start()
-        let bridge = bridge
-        listening = Task { @MainActor in
-            while !Task.isCancelled, let text = try? await bridge.next() {
-                heard(text)
-            }
-        }
-    }
-
-    func stop() {
-        listening?.cancel()
-        listening = nil
-        bridge.stop()
-    }
 }
 
 private struct SocketAdapter: VisorSocketService {
@@ -179,9 +155,6 @@ public func installBridgedVisorServices() {
         installVisorServices(socket: SocketAdapter(bridge: socket, dropsInBackground: settings.get(key: "host.socketsDropInBackground") == "1"), http: HTTPAdapter(bridge: http), settings: SettingsAdapter(bridge: settings),
                              deviceName: hostDeviceName(settings), appVersion: settings.get(key: "host.appVersion"),
                              platformName: settings.get(key: "host.platform"))
-    }
-    if let dictation = injected(.dictation, as: (any DictationBridge).self) {
-        onHostMainActor { VisorHost.dictation = DictationAdapter(bridge: dictation) }
     }
     if let network = injected(.network, as: (any NetworkBridge).self) {
         onHostMainActor { VisorHost.network = NetworkAdapter(bridge: network) }

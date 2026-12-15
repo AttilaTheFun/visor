@@ -1,0 +1,21 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("//tools/swift:defs.bzl", "STRICT_SWIFT")
+
+# Voice input on the device (docs/voice-input.md): the composer's dictation as
+# whisper.cpp transcribes it, with the model the person chose and the host's
+# microphone. arm64 alone, as whisper.cpp's build is: iPhone, iPad, Apple
+# silicon Macs, Android.
+swift_library(
+    name = "visor_voice",
+    srcs = glob(["Sources/*.swift"]),
+    copts = STRICT_SWIFT,
+    module_name = "VisorVoice",
+    target_compatible_with = ["@platforms//cpu:aarch64"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//:foundation",
+        "//libraries/visor_services",
+        "//libraries/visor_speech",
+        "//libraries/visor_speech_models",
+    ],
+)
