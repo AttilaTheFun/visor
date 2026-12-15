@@ -64,14 +64,16 @@ actor MicrophoneEngine {
         stop()
         let engine = AVAudioEngine()
         let input = engine.inputNode
-        let given = input.outputFormat(forBus: 0)
-        guard given.sampleRate > 0, given.channelCount > 0,
-              let wanted = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false),
-              let converter = AVAudioConverter(from: given, to: wanted) else {
+        // The device's own format: none (no input device, a Mac VM) is said,
+        // never a tap made on a format that doesn't match, which AVFAudio
+        // answers with an exception Swift can't catch.
+        let hardware = input.inputFormat(forBus: 0)
+        guard hardware.sampleRate > 0, hardware.channelCount > 0,
+              let wanted = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16_000, channels: 1, interleaved: false) else {
             throw VisorDictationRefused("There's no microphone to listen with.")
         }
-        input.installTap(onBus: 0, bufferSize: 4096, format: given, block: Self.tap(given: given, wanted: wanted, converter: converter,
-                                                                                    heard: heard, level: level))
+        // The bus's own format (nil): the converter is made from the buffers as they come.
+        input.installTap(onBus: 0, bufferSize: 4096, format: nil, block: Self.tap(wanted: wanted, heard: heard, level: level))
         engine.prepare()
         try engine.start()
         self.engine = engine
@@ -86,10 +88,15 @@ actor MicrophoneEngine {
 
     /// The tap's block, built outside the actor: AVAudioEngine calls it on
     /// its own audio thread.
-    nonisolated private static func tap(given: AVAudioFormat, wanted: AVAudioFormat, converter: AVAudioConverter,
-                                        heard: @escaping @Sendable ([Float]) -> Void,
+    nonisolated private static func tap(wanted: AVAudioFormat, heard: @escaping @Sendable ([Float]) -> Void,
                                         level: @escaping @MainActor @Sendable (Double) -> Void) -> AVAudioNodeTapBlock {
-        { buffer, _ in
+        // Made from the first buffer's format, and again if it changes; the
+        // block is called on one audio thread, a buffer at a time.
+        var converter: AVAudioConverter?
+        return { buffer, _ in
+            let given = buffer.format
+            if converter?.inputFormat != given { converter = AVAudioConverter(from: given, to: wanted) }
+            guard let converter, given.sampleRate > 0 else { return }
             let capacity = AVAudioFrameCount(Double(buffer.frameLength) * 16_000 / given.sampleRate) + 32
             guard let converted = AVAudioPCMBuffer(pcmFormat: wanted, frameCapacity: capacity) else { return }
             var handed = false
