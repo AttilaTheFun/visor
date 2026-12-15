@@ -1,0 +1,19 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+load("//tools/swift:defs.bzl", "STRICT_SWIFT")
+
+# The speech-models release's files and notes (docs/voice-input.md): fetched
+# from the pinned upstream and checked against the pins the app reads
+# (//libraries/visor_speech_models). The speech-models workflow runs it:
+#
+#   bazel run //tools/speech_models -- fetch --into "$RUNNER_TEMP/models"
+#   bazel run //tools/speech_models -- notes
+swift_binary(
+    name = "speech_models",
+    srcs = glob(["Sources/*.swift"]),
+    copts = STRICT_SWIFT,
+    module_name = "SpeechModelsTool",
+    deps = [
+        "//:foundation",
+        "//libraries/visor_speech_models",
+    ],
+)
