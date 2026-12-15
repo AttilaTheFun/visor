@@ -45,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // asks for this one's window.
         DistributedNotificationCenter.default().addObserver(forName: MacAppInstance.showWindow, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
-                if let open = Self.openWindow { Self.show(window: VisorMacApp.mainWindow, with: open) } else { NSApp.activate() }
+                Self.showMainWindow()
             }
         }
     }
@@ -87,7 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Opened again (from the Finder, the Dock, Spotlight) with no window
     /// showing: Visor's window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag, let open = Self.openWindow { Self.show(window: VisorMacApp.mainWindow, with: open) }
+        if !flag { Self.showMainWindow() }
         return true
     }
 
@@ -151,6 +151,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private static func matchWindows(closing: ObjectIdentifier? = nil) {
         let wanted: NSApplication.ActivationPolicy = windows(but: closing).isEmpty && hidesDockIcon ? .accessory : .regular
         if NSApp.activationPolicy() != wanted { NSApp.setActivationPolicy(wanted) }
+    }
+
+    /// Visor's window, in front, from AppKit's side (opening Visor again, a
+    /// second instance): SwiftUI's own way to it once a view has handed it
+    /// over; before then (no window yet since the launch, which shows none),
+    /// a `visor://open` link to this app itself, which the window scene
+    /// answers (`handlesExternalEvents`) and the store passes over.
+    static func showMainWindow() {
+        if let open = openWindow { return show(window: VisorMacApp.mainWindow, with: open) }
+        NSApp.setActivationPolicy(.regular)
+        guard let link = URL(string: "visor://open") else { return }
+        NSWorkspace.shared.open([link], withApplicationAt: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration())
+        NSApp.activate()
     }
 
     /// A window of the app's, in front of every other app's.
