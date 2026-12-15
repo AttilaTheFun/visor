@@ -23,10 +23,15 @@ import Testing
                            sha256: try SpeechModelCheck.sha256(of: file))
     }
 
+    /// The URLs a fetch was asked for.
+    final class Asked: Sendable {
+        let urls = Mutex<[URL]>([])
+    }
+
     /// A fetch that writes `data` to a file of its own, telling halfway then done.
-    private static func fetch(_ data: Data, asked: Mutex<[URL]> = Mutex([])) -> SpeechModelStore.Fetch {
+    private static func fetch(_ data: Data, asked: Asked = Asked()) -> SpeechModelStore.Fetch {
         { url, progress in
-            asked.withLock { $0.append(url) }
+            asked.urls.withLock { $0.append(url) }
             progress(0.5)
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("fetched-\(UUID().uuidString)")
             try data.write(to: file)
@@ -35,7 +40,15 @@ import Testing
         }
     }
 
-    private func store(_ models: [SpeechModel], fetch: @escaping SpeechModelStore.Fetch, free: Int64? = nil,
+    /// A fetch that must never be asked: it records `why` and refuses.
+    private static func refusing(_ why: String) -> SpeechModelStore.Fetch {
+        { _, _ in
+            Issue.record(Comment(rawValue: why))
+            throw CancellationError()
+        }
+    }
+
+    private func makeStore(_ models: [SpeechModel], fetch: @escaping SpeechModelStore.Fetch, free: Int64? = nil,
                        defaults: UserDefaults? = nil) -> SpeechModelStore {
         SpeechModelStore(models: models, folder: folder, defaults: defaults ?? UserDefaults(suiteName: UUID().uuidString)!,
                          fetch: fetch, freeBytes: { _ in free })
@@ -50,17 +63,17 @@ import Testing
     @Test func aModelIsDownloadedCheckedAndTrustedLater() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let model = try model()
-        let asked = Mutex<[URL]>([])
-        let store = store([model], fetch: Self.fetch(bytes, asked: asked))
+        let asked = Asked()
+        let store = makeStore([model], fetch: Self.fetch(bytes, asked: asked))
         #expect(store.state(of: model) == .absent && store.file(of: model) == nil, "nothing fetched until asked")
         store.download(model)
         await settled(store, model)
         #expect(store.state(of: model) == .ready)
         let file = try #require(store.file(of: model))
         #expect(try Data(contentsOf: file) == bytes)
-        #expect(asked.withLock { $0 } == [model.download], "from the release, by its pinned name")
+        #expect(asked.urls.withLock { $0 } == [model.download], "from the release, by its pinned name")
         // A later launch: trusted by its size and marker, never fetched again.
-        let later = self.store([model], fetch: { _, _ in Issue.record("fetched again"); throw CancellationError() })
+        let later = makeStore([model], fetch: Self.refusing("fetched again"))
         #expect(later.state(of: model) == .ready)
         later.download(model)
         #expect(later.state(of: model) == .ready)
@@ -71,7 +84,7 @@ import Testing
         let model = try model()
         var other = bytes
         other[10] ^= 0xFF
-        let store = store([model], fetch: Self.fetch(other))
+        let store = makeStore([model], fetch: Self.fetch(other))
         store.download(model)
         await settled(store, model)
         guard case .failed(let why) = store.state(of: model) else { return Issue.record("\(store.state(of: model))") }
@@ -82,7 +95,7 @@ import Testing
     @Test func noRoomIsSaidBeforeAnythingIsFetched() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let model = try model()
-        let store = store([model], fetch: { _, _ in Issue.record("fetched with no room"); throw CancellationError() },
+        let store = makeStore([model], fetch: Self.refusing("fetched with no room"),
                           free: Int64(bytes.count))
         #expect(store.roomProblem(for: model) != nil, "the file and a tenth more")
         store.download(model)
@@ -97,12 +110,12 @@ import Testing
             try await Task.sleep(for: .seconds(30))
             throw CancellationError()
         }
-        let store = store([model], fetch: slow)
+        let store = makeStore([model], fetch: slow)
         store.download(model)
         #expect(store.state(of: model) == .downloading(fraction: 0))
         store.cancel(model)
         #expect(store.state(of: model) == .absent)
-        let done = self.store([model], fetch: Self.fetch(bytes))
+        let done = makeStore([model], fetch: Self.fetch(bytes))
         done.download(model)
         await settled(done, model)
         #expect(done.state(of: model) == .ready)
@@ -114,10 +127,10 @@ import Testing
 
     @Test func theChoiceIsKeptAccurateByDefault() throws {
         let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
-        let store = store([], fetch: Self.fetch(bytes), defaults: defaults)
+        let store = makeStore([], fetch: Self.fetch(bytes), defaults: defaults)
         #expect(store.chosen == .accurate)
         store.chosen = .fast
-        #expect(self.store([], fetch: Self.fetch(bytes), defaults: defaults).chosen == .fast)
+        #expect(makeStore([], fetch: Self.fetch(bytes), defaults: defaults).chosen == .fast)
         defaults.set("tiny", forKey: SpeechModelStore.chosenKey)
         #expect(store.chosen == .accurate, "the tests' model is never the person's")
     }
