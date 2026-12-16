@@ -2,9 +2,11 @@ import Foundation
 
 /// Every executable and library the app carries (Contents/MacOS, Helpers and
 /// Frameworks) finds each library it links by @rpath: one of its LC_RPATHs,
-/// with @executable_path and @loader_path resolved, holds the file. A system
-/// rpath (/usr/lib, /System) is taken as found: its libraries are in dyld's
-/// shared cache, not on disk. 0.85.1 and 0.86.1 shipped an agent-wrapper with
+/// with @executable_path and @loader_path resolved, holds the file, or a
+/// system rpath (/usr/lib, /System) does as dyld sees it (its shared cache
+/// included, so it's asked with dlopen). Any other absolute rpath, such as a
+/// toolchain's in Xcode that a local build carries, counts for nothing: the
+/// Macs the app runs on have no Xcode. 0.85.1 and 0.86.1 shipped an agent-wrapper with
 /// no LC_RPATH for @rpath/libswiftCompatibilitySpan.dylib, and dyld ended every
 /// native session's agent at its start; nothing ran it before the release.
 extension LaunchCheck {
@@ -23,7 +25,12 @@ extension LaunchCheck {
                 for library in image.libraries where library.hasPrefix("@rpath/") {
                     let leaf = String(library.dropFirst("@rpath/".count))
                     let found = image.rpaths.contains { rpath in
-                        if rpath.hasPrefix("/usr/lib") || rpath.hasPrefix("/System") { return true }
+                        if rpath.hasPrefix("/usr/lib/") || rpath.hasPrefix("/System/") {
+                            guard let handle = dlopen(URL(fileURLWithPath: rpath).appendingPathComponent(leaf).path, RTLD_LAZY) else { return false }
+                            dlclose(handle)
+                            return true
+                        }
+                        guard rpath.hasPrefix("@executable_path") || rpath.hasPrefix("@loader_path") else { return false }
                         let base = rpath.replacingOccurrences(of: "@executable_path", with: executable.path)
                             .replacingOccurrences(of: "@loader_path", with: executable.path)
                         return FileManager.default.fileExists(atPath: URL(fileURLWithPath: base).appendingPathComponent(leaf).standardized.path)
