@@ -70,7 +70,7 @@ extension VisorServer {
         ageMigrations()
         guard let record = session(body.session) else { return .error("No such session") }
         guard !isInContainer(record) else { return .error(Self.containerMigrationRefusal(record)) }
-        guard let resume = record.process.resumeID, !resume.isEmpty else {
+        guard let resume = localConversation(of: record) else {
             return .error("“\(record.info.title)” has no conversation to move yet: send it a message first.")
         }
         let token = UUID().uuidString.lowercased()
