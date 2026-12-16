@@ -72,7 +72,7 @@ runs on the Studio, the steps are Logan's, with the commands written here.
    login keychain alone, never the iCloud keychain. *Check, on both Macs before the move and after the scrub:* the
    iCloud keychain's item count is the same, in Keychain Access › iCloud, or Passwords on another device. Re-check
    with `git grep kSecAttrSynchronizable` if Visor's keychain code changes before the day.
-5. **Measure:** `du -sh` of `/Volumes/Visor/Data`, `/Volumes/Sessions`, `/Volumes/Sources` and `/Volumes/Admin` on the
+5. **Measure:** `du -sh` of `/Volumes/Visor/Data`, `/Volumes/Sessions`, `/Volumes/Sources` and `/Volumes/Admin` (if present) on the
    Mini. The Studio's volume must hold their sum with room to spare.
 6. **The same Visor on both:** the Studio gets the Mini's release (0.85.1, or 0.86.1 if both update first) from
    Applications. Don't update either Mac during the move.
@@ -94,13 +94,18 @@ runs on the Studio, the steps are Logan's, with the commands written here.
    Don't open Visor on the Studio yet.
 9. **Copy, in this order**, with owners, modes, extended attributes, hard links and holes kept, over the network or
    from a disk. Use `rsync -aHAX --sparse --numeric-ids`, run as the same user on both. Each separate volume goes into
-   its folder on the single volume:
+   its folder on the single volume.
+
+   macOS' own `/usr/bin/rsync` is openrsync, which refuses `-A` and `-X`. Install rsync 3.x with Homebrew on **both**
+   Macs (`brew install rsync`), run that one, and name it on the other end too. For example, from the Mini:
+   `/opt/homebrew/bin/rsync -aHAX --sparse --numeric-ids --rsync-path=/opt/homebrew/bin/rsync /Volumes/Visor/Data/ <studio>:/Volumes/Visor/Data/`, where `<studio>` is the Studio's ssh name.
+   *Check:* `/opt/homebrew/bin/rsync --version` says 3.x on each.
 
    | Order | Mini | Studio |
    | --- | --- | --- |
    | 1 | `/Volumes/Visor/Data/` | `/Volumes/Visor/Data/` |
    | 2 | `/Volumes/Sessions/` | `/Volumes/Visor/Sessions/` |
-   | 3 | `/Volumes/Admin/` | `/Volumes/Visor/Admin/` |
+   | 3 | `/Volumes/Admin/`, if present | `/Volumes/Visor/Admin/` |
    | 4 | `/Volumes/Sources/` | `/Volumes/Visor/Sources/` |
 
    - Don't copy `Caches`, `tmp` or `Containers`: the Studio makes them again. The containers' root filesystems are
