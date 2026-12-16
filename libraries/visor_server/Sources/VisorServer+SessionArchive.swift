@@ -61,7 +61,7 @@ extension VisorServer {
     func exportSession(_ id: String, to path: String?) async -> Envelope {
         ageMigrations()
         guard let record = session(id) else { return .error("No such session") }
-        guard let resume = record.process.resumeID, !resume.isEmpty else {
+        guard let resume = localConversation(of: record) else {
             return .error("“\(record.info.title)” has no conversation to export yet: send it a message first.")
         }
         let files = FileManager.default

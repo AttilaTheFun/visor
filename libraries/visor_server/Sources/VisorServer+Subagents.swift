@@ -43,9 +43,10 @@ extension VisorServer {
     /// native session's under agent-wrapper (a dial-in's), the one its
     /// wrapper said, kept here as the host's agent keeps it. Nil for a
     /// session in the Sessions container or on a runner, whose files are
-    /// that place's.
+    /// that place's. Nil too before the first turn: what a move, a backup,
+    /// an export or a super-compaction checks before reading its files.
     func localConversation(of record: SessionRecord) -> String? {
-        if let id = record.process.resumeID { return id }
+        if let id = record.process.resumeID, !id.isEmpty { return id }
         guard isDialIn(record) else { return nil }
         let id = nativeConversation(of: record)
         return id.isEmpty ? nil : id

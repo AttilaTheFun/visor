@@ -95,7 +95,7 @@ extension VisorServer {
     /// files.
     private func backUp(_ record: SessionRecord, into folder: URL) async -> SessionBackupItem {
         let item = { (outcome: String, kept: Bool) in SessionBackupItem(id: record.info.id, title: record.info.title, outcome: outcome, kept: kept) }
-        guard let resume = record.process.resumeID, !resume.isEmpty else { return item("Not backed up: it has no conversation yet.", false) }
+        guard let resume = localConversation(of: record) else { return item("Not backed up: it has no conversation yet.", false) }
         if let failure = await keep(record, resume: resume, in: folder) { return item("Not backed up: \(failure.message)", false) }
         return item("Backed up.", true)
     }

@@ -29,6 +29,8 @@ exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
 # fixtures/attached_image.jsonl) to a session under the wrapper and to one
 # in a stand-in Sessions container that runs the wrapper here: the agent
 # reads it where it was told it is, and its row shows it.
+# And a session under the wrapper with turns offered for a move to another
+# computer (MigrationEndToEndTests.swift): its conversation, the wrapper's.
 swift_test(
     name = "visor_e2e_tests",
     srcs = glob(["*.swift"]),

@@ -73,7 +73,7 @@ extension VisorServer {
             failed.finished = nil
             job = failed
         } else {
-            guard let conversation = record.process.resumeID, !conversation.isEmpty else {
+            guard let conversation = localConversation(of: record) else {
                 return HTTPResponse(400, Envelope.error("“\(record.info.title)” has no conversation to compact yet.").encoded())
             }
             guard let file = SessionCatalog.conversationFiles(agent: .claude, id: conversation, cwd: record.info.cwd).first(where: { !$0.folder })
