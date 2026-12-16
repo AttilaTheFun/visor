@@ -74,7 +74,9 @@ extension VisorServer {
             // agent is started again once the engine is given (Visor starts
             // it; no runner claims it).
             if isInContainer(record) {
-                if !record.info.archived, record.info.agentState != .stopped {
+                // Stopped with its container (a Stop, or a quit before a
+                // move): carried on too, unlike one the person stopped.
+                if !record.info.archived, record.info.agentState != .stopped || record.heldByContainer {
                     containerRunner.waiting.insert(record.info.id)
                     record.info.agentState = .starting
                 }

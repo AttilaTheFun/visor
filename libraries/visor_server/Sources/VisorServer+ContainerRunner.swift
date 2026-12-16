@@ -278,8 +278,12 @@ extension VisorServer {
             if first {
                 moveBack(id, resume: move.resume, cwd: move.cwd, why: "it couldn't start in \(placed.named): \(why)", handBack: false)
             } else {
-                holdInContainer(record, "Its agent couldn't start in \(placed.named): \(why). Start Agent tries again; "
-                    + "Move Back brings it to this computer.")
+                // The container off, or without its way out: it carries on
+                // when the container takes sessions again.
+                let byContainer = await box.status().takesSessions == false
+                holdInContainer(record, "Its agent couldn't start in \(placed.named): \(why). "
+                    + (byContainer ? "It carries on when \(placed.named) starts again; " : "")
+                    + "Start Agent tries again; Move Back brings it to this computer.", byContainer: byContainer)
             }
             return .failure(AgentJobRefusal("It couldn't start in \(placed.named): \(why)"))
         }
@@ -301,13 +305,13 @@ extension VisorServer {
         let id = record.info.id
         if let held = state.held {
             containerRunner.quickEnds[id] = nil
-            return holdInContainer(record, "Its agent in \(where_.named) ended, as \(held). Start Agent carries it on there; "
-                + "Move Back brings it to this computer.")
+            return holdInContainer(record, "Its agent in \(where_.named) ended, as \(held). It carries on when \(where_.named) starts again; "
+                + "Start Agent carries it on there now; Move Back brings it to this computer.", byContainer: true)
         }
         guard state.takesSessions else {
             containerRunner.quickEnds[id] = nil
             return holdInContainer(record, "Its agent in \(where_.named) ended, and the container can't take it now. "
-                + Self.containerRefusal(state, where_))
+                + Self.containerRefusal(state, where_), byContainer: true)
         }
         // The container started again after it did: a restart (an image's
         // update, a crash), not an agent that didn't get going.
@@ -346,6 +350,7 @@ extension VisorServer {
             containerRunner.release(move.agent)
         }
         if let drivenProcess { record.replaceProcess(drivenProcess(record.info)) }
+        record.heldByContainer = false
         move.agent = UUID().uuidString.lowercased()
         move.title = record.info.title
         move.model = record.info.model ?? ""
@@ -374,9 +379,12 @@ extension VisorServer {
     }
 
     /// A container session stopped, its agent's end said in a notice: it
-    /// waits for Start Agent (or Move Back).
-    private func holdInContainer(_ record: SessionRecord, _ words: String) {
+    /// waits for Start Agent (or Move Back), or, `byContainer` (the
+    /// container stopped, or couldn't take it), for the container to take
+    /// sessions again (resumeHeldContainerSessions).
+    private func holdInContainer(_ record: SessionRecord, _ words: String, byContainer: Bool = false) {
         Self.log("\(record.info.title) (\(record.info.id)): \(words)")
+        record.heldByContainer = byContainer
         broadcast(record.apply(.notice(Self.dated(words))), session: record)
         if record.info.busy {
             broadcast(record.apply(.activity(nil)), session: record)
@@ -398,7 +406,7 @@ extension VisorServer {
         containerRunner.waiting = []
         for id in waiting.sorted() {
             guard let record = session(id), let placed = container(of: record), !record.info.archived,
-                  record.info.agentState != .stopped else { continue }
+                  record.info.agentState != .stopped || record.heldByContainer else { continue }
             // In the admin container without a placement: takeUpAdmin takes
             // it out, rather than starting it there.
             if placed == .admin, !mayRunInAdmin(id) { continue }
@@ -413,6 +421,17 @@ extension VisorServer {
             }
             resumeInContainer(record, why: "carrying on, after the server's start, the agent in \(placed.named) of")
         }
+    }
+
+    /// The sessions in `container` whose agents ended with it (stopped,
+    /// turned off, or unable to take them), started again now that it takes
+    /// sessions: after Start or Restart in Settings. A session the person
+    /// stopped stays stopped.
+    func resumeHeldContainerSessions(in container: PlacedContainer) {
+        for record in sessions where record.heldByContainer && !record.info.archived && self.container(of: record) == container {
+            containerRunner.waiting.insert(record.info.id)
+        }
+        resumeContainerSessions()
     }
 
     /// `POST /api/sessions/<id>/moveToContainer`: the session, once its

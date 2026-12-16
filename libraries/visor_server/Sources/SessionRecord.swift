@@ -213,6 +213,12 @@ public final class SessionRecord {
     /// one cut off mid-turn is (owedNudge). Never kept: read from the
     /// stored session's list once, at load.
     var lostBackground: [String] = []
+    /// Its agent in a container ended because the container stopped (Stop,
+    /// turned off, a Mac's quit before a move) or couldn't take it: unlike a
+    /// person's Stop Agent, it's started again when the container next takes
+    /// sessions, and at the server's next start. Kept; cleared when its agent
+    /// starts again, or is stopped.
+    var heldByContainer = false
     /// What the session is owed when its agent starts again after a
     /// restart: the turn it was cut off in, or the background it lost; nil
     /// when neither.
@@ -333,7 +339,7 @@ public final class SessionRecord {
                              closedSubagents: closedSubagents.isEmpty ? nil : closedSubagents.sorted(),
                              mcpSwitched: mcpSwitched.isEmpty ? nil : mcpSwitched,
                              mailbox: mailbox.isEmpty ? nil : mailbox, driven: driven ? true : nil,
-                             move: driven ? move : nil)
+                             move: driven ? move : nil, heldByContainer: heldByContainer ? true : nil)
     }
 
     /// The session's resume command, refreshed from the process (the id is
