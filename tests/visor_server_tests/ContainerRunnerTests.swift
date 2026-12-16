@@ -836,6 +836,12 @@ extension ServerTests {
         #expect(record.notice?.contains("ended 3 times as it started") == true, "\(record.notice ?? "")")
         #expect(container.all.count == 3)
         #expect(record.driven, "it stays in the container")
+        // Its own ends, with the container running: not the container's, so
+        // the container's next start doesn't carry it on (no loop).
+        #expect(!record.heldByContainer)
+        await startContainer()
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(container.all.count == 3 && record.info.agentState == .stopped, "the container's start leaves it stopped")
 
         // Start Agent tries again.
         server.startAgent(record)
