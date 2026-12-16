@@ -6,9 +6,32 @@ package(default_visibility = ["//visibility:public"])
 # built for the Mac: the native runner in Visor.app runs each of its agents
 # under it, from the app's Helpers.
 apple_universal_binary(
-    name = "agent-wrapper",
+    name = "agent-wrapper-binary",
     binary = "@swiftpkg_agent_protocol//:agent-wrapper",
     forced_cpus = ["arm64"],
     minimum_os_version = "15.0",
     platform_type = "macos",
+)
+
+# The same, finding the app's Frameworks. Built for macOS 15, it links
+# @rpath/libswiftCompatibilitySpan.dylib (Span's back-deployment), which the
+# app carries in Contents/Frameworks; SwiftPM's executable has no LC_RPATH,
+# so from Contents/Helpers dyld found nothing and every native session's
+# agent ended at its start (0.85.1 and 0.86.1: "no LC_RPATH's found", 134).
+# The rpath is added here, and the binary signed ad hoc again for a local
+# build (a release's signing signs it for real). //tools/ci/launch_check
+# checks every bundled executable's @rpath libraries resolve.
+# The file is agent-wrapper itself (//applications/agent_wrapper:agent-wrapper),
+# so the app's Helpers hold it by that name.
+genrule(
+    name = "agent-wrapper-with-rpath",
+    srcs = [":agent-wrapper-binary"],
+    outs = ["agent-wrapper"],
+    cmd = " && ".join([
+        "cp $< $@",
+        "chmod u+w $@",
+        "xcrun install_name_tool -add_rpath @executable_path/../Frameworks $@",
+        "xcrun codesign --force --sign - $@",
+    ]),
+    target_compatible_with = ["@platforms//os:macos"],
 )
