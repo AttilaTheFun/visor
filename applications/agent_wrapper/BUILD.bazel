@@ -21,10 +21,12 @@ apple_universal_binary(
 # The rpath is added here, and the binary signed ad hoc again for a local
 # build (a release's signing signs it for real). //tools/ci/launch_check
 # checks every bundled executable's @rpath libraries resolve.
+# The file is agent-wrapper itself (//applications/agent_wrapper:agent-wrapper),
+# so the app's Helpers hold it by that name.
 genrule(
-    name = "agent-wrapper",
+    name = "agent-wrapper-with-rpath",
     srcs = [":agent-wrapper-binary"],
-    outs = ["Helpers/agent-wrapper"],
+    outs = ["agent-wrapper"],
     cmd = " && ".join([
         "cp $< $@",
         "chmod u+w $@",
