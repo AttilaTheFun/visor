@@ -42,6 +42,11 @@ extension VisorServer {
             default: { await $0.status() }
             }
             let status = admin ? await adminContainerStatus(act) : await containerStatus(act)
+            // Started (or restarted): the sessions whose agents ended with it
+            // carry on.
+            if action == "start" || action == "restart", status.takesSessions {
+                resumeHeldContainerSessions(in: admin ? .admin : .sessions)
+            }
             respond(.json(status.json.encoded()))
         }
     }

@@ -55,6 +55,10 @@ struct StoredSession: Codable {
     /// A driven session's move: the agent that carries it on, its
     /// conversation and folder here (SessionRecord.move).
     var move: AgentJobMove?
+    /// A container session whose agent ended because its container stopped
+    /// or couldn't take it (SessionRecord.heldByContainer): started again
+    /// with the container. Nil for any other.
+    var heldByContainer: Bool?
     static let currentShape = 2
 
     init(info: SessionInfo, entries: [TranscriptEntry], resumeID: String?, shape: Int?,
@@ -62,7 +66,7 @@ struct StoredSession: Codable {
          queuedImages: [[String]]? = nil, queuedOrigins: [TurnOrigin]? = nil, reportedUsage: SessionUsage? = nil, host: HostPathAgent? = nil,
          head: String? = nil, leaf: String? = nil, otherBranch: String? = nil, branchKept: Bool? = nil,
          fork: PendingFork? = nil, watchedSubagents: [String]? = nil, closedSubagents: [String]? = nil, mcpSwitched: [String: Bool]? = nil,
-         mailbox: Mailbox? = nil, driven: Bool? = nil, move: AgentJobMove? = nil) {
+         mailbox: Mailbox? = nil, driven: Bool? = nil, move: AgentJobMove? = nil, heldByContainer: Bool? = nil) {
         self.info = info
         self.entries = entries
         self.resumeID = resumeID
@@ -86,6 +90,7 @@ struct StoredSession: Codable {
         self.mailbox = mailbox
         self.driven = driven
         self.move = move
+        self.heldByContainer = heldByContainer
     }
 
     /// Every field but the session itself is optional, so a file written
@@ -118,6 +123,7 @@ struct StoredSession: Codable {
         // started a native agent in its runner's folder (visor#424).
         driven = try c.decodeIfPresent(Bool.self, forKey: .driven)
         move = try c.decodeIfPresent(AgentJobMove.self, forKey: .move)
+        heldByContainer = try c.decodeIfPresent(Bool.self, forKey: .heldByContainer)
     }
 }
 

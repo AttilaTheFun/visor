@@ -86,6 +86,7 @@ extension VisorServer {
             record.move = driven ? item.move : nil
             record.refreshResume()
             record.interrupted = item.interrupted ?? false
+            record.heldByContainer = item.heldByContainer ?? false
             record.lostBackground = lost
             record.reportedUsage = item.reportedUsage
             record.head = item.head

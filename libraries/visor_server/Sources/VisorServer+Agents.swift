@@ -180,6 +180,8 @@ extension VisorServer {
     /// A driven session's runner agent is let go, and the session stays
     /// driven (stopDriven).
     func stopAgent(_ record: SessionRecord) {
+        // The person's Stop: not started again with its container.
+        record.heldByContainer = false
         if record.driven { return stopDriven(record) }
         Self.log("stopping the agent of \(record.info.title) (\(record.info.id))")
         setAgentState(record, .stopping)

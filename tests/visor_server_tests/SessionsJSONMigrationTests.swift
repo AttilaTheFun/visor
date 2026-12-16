@@ -109,7 +109,7 @@ extension ServerTests {
           "adminPlacement":{"id":"p1","session":"container","title":"Container","movedBy":"a signed-in client","at":1764000022,"state":"inside"},
           "contextUsed":4200,"contextLimit":1000000,
           "turnOrigin":"user"},
-         "entries":[],"resumeID":"conv-k","shape":2}
+         "entries":[],"resumeID":"conv-k","shape":2,"heldByContainer":true}
         """#
 
     /// One moved to a runner, driven there by agent-wrapper.
@@ -257,6 +257,7 @@ extension ServerTests {
         #expect(!sessions[2].info.agent.startable)
         #expect(sessions[3].info.inContainer == true)
         #expect(sessions[3].info.placement == .container)
+        #expect(sessions[3].heldByContainer == true)
         #expect(sessions[4].driven == true)
         #expect(sessions[4].move?.conversation == "conv-m2")
         #expect(sessions[4].move?.sources.first?.name == "fixture")

@@ -20,7 +20,8 @@
 // taking it as its session's while its agent runs, and no other.
 //
 // And its lifecycle: an agent that ends is started again, three quick ends
-// stop it, a container held stopped stops it, Stop Agent and Start Agent,
+// stop it, a container held stopped stops it (and its next start, or the
+// server's, carries those sessions on), Stop Agent and Start Agent,
 // and a move refused, or one whose agent can't start coming straight back.
 // A session from a folder the container doesn't share works in a folder of
 // its own there, nothing cloned into it, whatever its conversation named.
@@ -835,6 +836,12 @@ extension ServerTests {
         #expect(record.notice?.contains("ended 3 times as it started") == true, "\(record.notice ?? "")")
         #expect(container.all.count == 3)
         #expect(record.driven, "it stays in the container")
+        // Its own ends, with the container running: not the container's, so
+        // the container's next start doesn't carry it on (no loop).
+        #expect(!record.heldByContainer)
+        await startContainer()
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(container.all.count == 3 && record.info.agentState == .stopped, "the container's start leaves it stopped")
 
         // Start Agent tries again.
         server.startAgent(record)
@@ -849,6 +856,65 @@ extension ServerTests {
         #expect(await eventually { record.info.agentState == .stopped ? true : nil } == true)
         #expect(record.notice?.contains("as it was stopped by hand") == true, "\(record.notice ?? "")")
         #expect(container.all.count == 1, "not started again")
+        #expect(record.heldByContainer, "held by its container, not by the person")
+    }
+
+    /// The container's Start in Settings (`POST /api/container/start`).
+    private func startContainer() async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            server.routeContainer(HTTPRequest(method: "POST", path: "/api/container/start", headers: [:], body: "", trusted: true),
+                                  parts: ["container", "start"]) { _ in done.resume() }
+        }
+    }
+
+    /// A session stopped with its container (Stop in Settings, as a move
+    /// to another Mac begins) carries on when the container starts again:
+    /// a new agent on the conversation it had there. One the person
+    /// stopped stays stopped.
+    @Test func aContainerStartedAgainCarriesOnTheSessionsItStopped() async throws {
+        let (started, wrapper, record) = try await placed("held-again")
+        let (other, otherWrapper, stopped) = try await placed("stopped-by-hand")
+        server.stopAgent(stopped)
+        otherWrapper.finish()
+        other.run.end(143)
+        #expect(await eventually { stopped.info.agentState == .stopped ? true : nil } == true)
+        container.standing.withLock { $0 = ContainerStatus(state: .stopped, enabled: true, canRun: true, since: 2, held: "it was stopped by hand") }
+        wrapper.finish()
+        started.run.end(137)
+        #expect(await eventually { record.info.agentState == .stopped ? true : nil } == true)
+        let before = container.all.count
+
+        container.standing.withLock { $0 = ContainerStatus(state: .running, enabled: true, canRun: true, since: 3) }
+        await startContainer()
+        let next = try #require(await eventually { self.container.all.count == before + 1 ? self.container.all.last : nil }, "carried on")
+        #expect(next.agent.session == "held-again" && next.agent.resumeSessionID == inContainer)
+        #expect(!record.heldByContainer && record.info.agentState == .starting)
+        #expect(stopped.info.agentState == .stopped, "the person's Stop holds")
+        #expect(container.all.count == before + 1)
+    }
+
+    /// Stopped with its container, then the server quit (a move to another
+    /// Mac): its next start carries it on, as one whose agent was running.
+    @Test func aSessionStoppedWithItsContainerIsCarriedOnAtTheServersNextStart() async throws {
+        let (started, wrapper, record) = try await placed("moved-mac")
+        container.standing.withLock { $0 = ContainerStatus(state: .stopped, enabled: true, canRun: true, since: 2, held: "it was stopped by hand") }
+        wrapper.finish()
+        started.run.end(137)
+        #expect(await eventually { record.info.agentState == .stopped ? true : nil } == true)
+        listening.stop()
+        server.stop()
+
+        let again = VisorServer(port: UInt16(ServerTestCase.freePort()))
+        defer { again.stop() }
+        let back = try #require(again.session("moved-mac"))
+        #expect(back.heldByContainer, "kept")
+        again.drivenProcess = { _ in DrivenProcess() }
+        again.takeUpDrivenSessions()
+        #expect(again.containerRunner.waiting.contains("moved-mac"), "it waits for the engine")
+        let engine = FakeContainer(shared: [sessions.path])
+        again.sessionsContainer = engine
+        let restarted = try #require(await eventually { engine.all.first })
+        #expect(restarted.agent.session == "moved-mac" && restarted.agent.resumeSessionID == inContainer)
     }
 
     @Test func aContainerRestartStartsItsAgentAgainUncounted() async throws {
