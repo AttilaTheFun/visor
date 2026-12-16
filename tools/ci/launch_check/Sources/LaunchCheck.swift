@@ -56,7 +56,7 @@ enum LaunchCheck {
 
         let app = try VisorApp.prepare(options.app, in: work)
         say("\(app.url.lastPathComponent) \(app.version) (\(app.bundleID)), from \(options.app)")
-        if let problem = wrapperProblem(app) {
+        if let problem = rpathProblem(app) ?? wrapperProblem(app) {
             say("FAILED: \(problem)")
             return false
         }
