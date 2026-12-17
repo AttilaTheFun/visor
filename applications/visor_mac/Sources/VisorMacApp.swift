@@ -57,11 +57,11 @@ struct VisorMacApp: App {
         // Visor's data is missing (nothing goes in the home folder instead).
         if !missing { MacServer.logToFile() }
         // What's left in the home folder from before the volume, said
-        // (Settings › General lists it, and removes it when asked).
+        // (Settings › General lists it, and moves it to the Trash when asked).
         let leftovers = MacPlaces.folders.homeLeftovers(bundleID: MacPlaces.own, measuring: false)
         if !leftovers.isEmpty {
             ServerPlatform.current.log("left in the home folder from before the Visor volume: "
-                + leftovers.map(\.path).joined(separator: ", ") + " (Settings › General removes them)")
+                + leftovers.map(\.path).joined(separator: ", ") + " (Settings › General moves them to the Trash)")
         }
         // With the data on a volume that isn't mounted (at login it can come
         // after the app), Visor waits for it, saying so, rather than serve

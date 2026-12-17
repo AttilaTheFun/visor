@@ -76,7 +76,7 @@ Rule (16 Dec 2026): after the move to the Studio, everything of Visor's is on th
   - every URL session ephemeral (no `~/Library/Caches` or `~/Library/HTTPStorages`);
   - no stray `messages.sqlite` in Application Support/<bundle id> (a stored static default opened by its first write).
 - **With the data on the volume and the volume missing:** Visor waits for it, with no server and nothing in the home folder (its cache in memory, no log), and opens again once it's mounted. On a Mac whose data never went to a volume, the home folder (the app's container once sandboxed) stays its place, with native sessions only.
-- **Left from before the volume:** Settings › General lists the old data folder (and whether it holds sessions' working folders), the old caches' folder, a log not moved and `~/.visor`, and removes one when asked; never by itself.
+- **Left from before the volume:** Settings › General lists the old data folder (and whether it holds sessions' working folders), the old caches' folder, a log not moved and `~/.visor`, and moves one to the Trash when asked (never deletes it); never by itself.
 - **The system's, so they stay (the app's container once sandboxed):** its preferences (`VisorDataOnVolume` must be read before the volume), keychain items, Open at Login (SMAppService), and `$TMPDIR` for what's transient (an image download before it's moved onto the volume).
 - **For Visor Agent Utility (they block the sandbox until it exists):**
   - `~/.ssh/authorized_keys` writes;

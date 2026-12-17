@@ -1,8 +1,8 @@
 // Settings › General: what Visor left in the home folder from before its
 // volume (HomeLeftovers), once its data is on the Visor volume: each with
-// its size and Show in Finder, and Remove… once asked and confirmed. A
-// folder holding sessions' working folders says so first. Never removed by
-// itself. Shown only when there is something.
+// its size and Show in Finder, and Move to Trash… once asked and confirmed
+// (to the Trash, so it can be put back; never deleted outright). A folder
+// holding sessions' working folders says so first. Never moved by itself. Shown only when there is something.
 
 import AppKit
 import DiskVolumes
@@ -10,7 +10,7 @@ import SwiftUI
 
 struct HomeLeftoversSection: View {
     @State private var found: [HomeLeftover] = []
-    @State private var removing: HomeLeftover?
+    @State private var trashing: HomeLeftover?
     @State private var problem: String?
 
     var body: some View {
@@ -27,7 +27,7 @@ struct HomeLeftoversSection: View {
                             }
                             Spacer()
                             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: leftover.path)]) }
-                            Button("Remove…", role: .destructive) { removing = leftover }
+                            Button("Move to Trash…", role: .destructive) { trashing = leftover }
                         }
                     }
                     if let problem { Text(problem).font(.caption).foregroundStyle(.red) }
@@ -39,17 +39,17 @@ struct HomeLeftoversSection: View {
             }
         }
         .task { await look() }
-        .confirmationDialog(removing.map { "Remove \($0.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))?" } ?? "",
-                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
-            Button("Remove", role: .destructive) {
-                if let leftover = removing { Task { await remove(leftover) } }
-                removing = nil
+        .confirmationDialog(trashing.map { "Move \($0.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")) to the Trash?" } ?? "",
+                            isPresented: Binding(get: { trashing != nil }, set: { if !$0 { trashing = nil } })) {
+            Button("Move to Trash", role: .destructive) {
+                if let leftover = trashing { Task { await moveToTrash(leftover) } }
+                trashing = nil
             }
-            Button("Cancel", role: .cancel) { removing = nil }
+            Button("Cancel", role: .cancel) { trashing = nil }
         } message: {
-            Text(removing?.holdsSessions == true
-                 ? "It holds the working folders of sessions moved to this Mac before the Visor volume. Anything only there is deleted with it."
-                 : "It's deleted, not moved to the Trash.")
+            Text(trashing?.holdsSessions == true
+                 ? "It holds the working folders of sessions moved to this Mac before the Visor volume. Look in it before you empty the Trash."
+                 : "It goes to the Trash, where you can put it back until you empty it.")
         }
     }
 
@@ -58,14 +58,17 @@ struct HomeLeftoversSection: View {
         found = await Task.detached { folders.homeLeftovers(bundleID: bundleID) }.value
     }
 
-    private func remove(_ leftover: HomeLeftover) async {
+    private func moveToTrash(_ leftover: HomeLeftover) async {
         let path = leftover.path
         let failure = await Task.detached { () -> String? in
             do {
-                try FileManager.default.removeItem(atPath: path)
+                // The Trash, never deleted outright: a folder of sessions
+                // may hold work that's only there. Where it can't go to the
+                // Trash, it stays, and says why.
+                try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
                 return nil
             } catch {
-                return "\(path) couldn't be removed: \(error.localizedDescription)"
+                return "\(path) couldn't be moved to the Trash, so it's where it was: \(error.localizedDescription)"
             }
         }.value
         problem = failure

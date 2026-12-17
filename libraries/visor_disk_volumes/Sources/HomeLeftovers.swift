@@ -3,8 +3,8 @@
 // where moved-in sessions' working folders stayed, and the speech models
 // before 0.89), the old caches' folder (Application Support/<bundle id>),
 // logs that weren't moved, and `~/.visor`. Found, never removed by itself:
-// Settings › General lists them, with what's in each, and removes one when
-// asked. Visor keeps nothing outside its volume and its container
+// Settings › General lists them, with what's in each, and moves one to the
+// Trash when asked. Visor keeps nothing outside its volume and its container
 // (docs/sandboxed.md). Foundation alone: tested on Linux.
 
 import Foundation
