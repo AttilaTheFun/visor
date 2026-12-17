@@ -134,8 +134,7 @@ final class LocalServer {
     }
 
     /// What the menu and Settings say while Visor waits for its volume.
-    static let waitingForVolumeNote = "Visor's data is on the Visor volume, which isn't mounted: this Mac's server waits for it. "
-        + "Visor opens again by itself once it's mounted (Visor Disk Utility mounts it)."
+    static let waitingForVolumeNote = "Waiting for the Visor volume, which holds Visor's data. Visor carries on once it's mounted."
 
     /// How often a missing Visor volume is looked for.
     static let volumeLookInterval: Duration = .seconds(5)
