@@ -398,5 +398,76 @@ extension ServerTests {
         #expect(VisorServer.isHostSocket("h-0000abcd.sock", placed: true) && !VisorServer.isHostSocket("d.sock", placed: true))
         #expect(!VisorServer.isHostSocket("server.sock", placed: true), "where the binary places them, only the hosts' short names")
     }
+
+    // MARK: Folders from separate volumes, on one
+
+    /// A dial-in session on `cwd`, its conversation `c-<id>`.
+    private func dialIn(_ server: VisorServer, _ id: String, cwd: String, runsOn: String = NativeWrappers.runsOn) -> SessionRecord {
+        let record = server.takeDriven(SessionInfo(id: id, agent: .claude, cwd: cwd, title: id, created: 0), process: WrapperStream())
+        record.move = AgentJobMove(agent: "a-\(id)", session: id, title: id, resume: "c-\(id)", cwd: cwd, runsOn: runsOn)
+        return record
+    }
+
+    /// Moved from a Mac with separate Visor volumes to one with one: a
+    /// session of this computer's whose folder was on the old Sessions or
+    /// Sources volume is taken onto the Visor volume's folder, and kept; a
+    /// container's keeps the guest's path, one whose folder is here stays,
+    /// and one the volume doesn't have either is left as it was.
+    @Test func foldersFromSeparateVolumesAreTakenOntoTheVisorVolume() throws {
+        let old = root.appendingPathComponent("old-volumes").path
+        let volume = root.appendingPathComponent("Visor").path
+        func onVolume(_ path: String) -> String? { path.hasPrefix(old + "/") ? volume + path.dropFirst(old.count) : nil }
+        for made in ["Sessions/Claude/native", "Sources/project", "Sessions/Claude/boxed"] {
+            try FileManager.default.createDirectory(atPath: volume + "/" + made, withIntermediateDirectories: true)
+        }
+        let here = try folder("here")
+        let server = VisorServer(port: ServerTestCase.freePort())
+        defer { server.stop() }
+        let native = dialIn(server, "native", cwd: old + "/Sessions/Claude/native")
+        let project = SessionRecord(info: SessionInfo(id: "project", agent: .claude, cwd: old + "/Sources/project", title: "project", created: 0),
+                                    process: WrapperStream())
+        server.sessions.append(project)
+        let boxed = dialIn(server, "boxed", cwd: old + "/Sessions/Claude/boxed", runsOn: PlacedContainer.sessions.rawValue)
+        let staying = dialIn(server, "staying", cwd: here.path)
+        let gone = dialIn(server, "gone", cwd: old + "/Sessions/Claude/gone")
+
+        let moved = server.takeFoldersOntoVolume(onVolume)
+        #expect(Set(moved) == ["native", "project"])
+        #expect(native.info.cwd == volume + "/Sessions/Claude/native" && native.move?.cwd == native.info.cwd, "its move's folder with it")
+        #expect(native.info.resumeCommand?.contains(volume + "/Sessions/Claude/native") == true, "\(native.info.resumeCommand ?? "none")")
+        #expect(project.info.cwd == volume + "/Sources/project")
+        #expect(boxed.info.cwd == old + "/Sessions/Claude/boxed", "a container's keeps the guest's path")
+        #expect(staying.info.cwd == here.path)
+        #expect(gone.info.cwd == old + "/Sessions/Claude/gone", "nowhere better to go")
+
+        // Kept: read back by the next server.
+        server.stop()
+        let again = VisorServer(port: ServerTestCase.freePort())
+        defer { again.stop() }
+        #expect(again.session("native")?.info.cwd == volume + "/Sessions/Claude/native")
+        #expect(again.session("native")?.move?.cwd == volume + "/Sessions/Claude/native")
+    }
+
+    /// A native session whose folder isn't there (and can't be made) isn't
+    /// spawned: it says its folder is missing, never that agent-wrapper is.
+    @Test func aNativeAgentWithoutItsFolderSaysItsFolderIsMissing() throws {
+        let file = root.appendingPathComponent("a-file")
+        _ = FileManager.default.createFile(atPath: file.path, contents: Data("x".utf8))
+        let missing = file.appendingPathComponent("Claude/s-missing").path
+        let logged = Lines()
+        ServerPlatform.current.log = { line in logged.lines.withLock { $0.append(line) } }
+        ServerPlatform.current.agentHosts = hosting
+        let server = VisorServer(port: ServerTestCase.freePort())
+        defer { server.stop() }
+        server.drivenProcess = { _ in WrapperStream() }
+        server.nativeWrappers.driverURL = "unix:///tmp/visor-host-path-test.sock"
+        let record = dialIn(server, "s-missing", cwd: missing)
+        #expect(!server.startNativeWrapper(record))
+        #expect(hosting.starts.withLock { $0.isEmpty }, "nothing spawned")
+        #expect(record.info.agentState == .stopped)
+        let said = logged.lines.withLock { $0 }.joined(separator: "\n")
+        #expect(said.contains("its folder \(missing) isn't on this computer"), "\(said)")
+        #expect(!said.contains("No such file or directory"))
+    }
 }
 }

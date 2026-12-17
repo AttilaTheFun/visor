@@ -71,6 +71,10 @@ enum MacServer {
         let volumes = DiskVolumes.locate(dataDirectory: MacPlaces.folders.data)
         let layout = VisorLayout.locate(volumes)
         server.arrivalRoot = layout.readyHost(.sessions, in: volumes)
+        // Moved from separate volumes to one (a new Mac): this computer's
+        // sessions' folders under the old volumes' paths taken as the Visor
+        // volume's, before any agent starts.
+        if layout.kind == .oneVolume { server.takeFoldersOntoVolume { layout.host(forGuest: $0) } }
         // On one Visor volume: each of its folders there, and left out of
         // Time Machine (VolumeFolders), whatever made it.
         if layout.kind == .oneVolume {
