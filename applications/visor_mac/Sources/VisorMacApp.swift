@@ -88,8 +88,16 @@ struct VisorMacApp: App {
         // The speech models on the Visor volume (Caches/SpeechModels), and
         // those downloaded before 0.89 to Application Support moved there,
         // once: nothing is downloaded again.
-        SpeechModelStore.placedFolder = MacPlaces.folder("SpeechModels")
-        Task { await SpeechModelStore.shared.takeModels(from: SpeechModelStore.defaultFolder) }
+        // While the volume is missing, its folder there all the same: a
+        // download is refused (/Volumes is the system's) rather than put in
+        // the home folder, and nothing is moved.
+        if missing {
+            SpeechModelStore.placedFolder = URL(fileURLWithPath: VolumeRole.visor.mountPoint, isDirectory: true)
+                .appendingPathComponent("Caches/SpeechModels", isDirectory: true)
+        } else {
+            SpeechModelStore.placedFolder = MacPlaces.folder("SpeechModels")
+            Task { await SpeechModelStore.shared.takeModels(from: SpeechModelStore.defaultFolder) }
+        }
         // This Mac's own server at its socket file (SocketFileURL), with the
         // app's key; every other computer as before.
         let socketFile = SocketFileHTTPService(connect: { await POSIXUnixSocket.connect($0) }, headers: { MacAppKey.headers })
