@@ -7,6 +7,7 @@
 // alike, at its socket file.
 
 import AppKit
+import DiskVolumes
 import ShireworksKit
 import SwiftUI
 import VisorClient
@@ -51,7 +52,16 @@ struct VisorMacApp: App {
         // (LocalServer, MacServer).
         let agentMayBeThere = LocalServer.agentMayBeThere
         let missing = MacServer.prepare(runsServer: !agentMayBeThere && MacAppInstance.noServer == nil, client: true)
-        MacServer.logToFile()
+        // Its log among Visor's, on the volume: none while the volume holding
+        // Visor's data is missing (nothing goes in the home folder instead).
+        if !missing { MacServer.logToFile() }
+        // What's left in the home folder from before the volume, said
+        // (Settings › General lists it, and removes it when asked).
+        let leftovers = MacPlaces.folders.homeLeftovers(bundleID: MacPlaces.own, measuring: false)
+        if !leftovers.isEmpty {
+            ServerPlatform.current.log("left in the home folder from before the Visor volume: "
+                + leftovers.map(\.path).joined(separator: ", ") + " (Settings › General removes them)")
+        }
         // Started by launchd (at login, the Visor volume can come after it)
         // with the data on a volume that isn't mounted: it ends rather than
         // serve from an empty folder, an exit of 1, for launchd to start it
@@ -62,10 +72,13 @@ struct VisorMacApp: App {
         }
         let local = LocalServer.shared
         self.local = local
-        local.begin(agentMayBeThere: agentMayBeThere)
+        // Opened by hand with the volume missing: Visor waits for it, with no
+        // server, and opens again once it's mounted (LocalServer).
+        local.begin(agentMayBeThere: agentMayBeThere, volumeMissing: missing)
         // The client's own: its cache and its keychain items. Then its
-        // services, which the store connects through.
-        AgentServerConnection.cache = .open(named: "messages", in: MacPlaces.folder("Client"))
+        // services, which the store connects through. Its cache in memory
+        // while the volume is missing, never in the home folder.
+        AgentServerConnection.cache = missing ? .inMemory() : .open(named: "messages", in: MacPlaces.folder("Client"))
         // An export's staging on the Visor volume (emptied at each start).
         SessionExport.staging = MacPlaces.folders.temporary
         // The client's other short-lived files there too (attachments'

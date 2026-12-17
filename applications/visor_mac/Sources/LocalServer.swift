@@ -31,6 +31,7 @@
 // started here and touched by nothing else.
 
 import AppKit
+import DiskVolumes
 import Foundation
 import Observation
 import VisorClient
@@ -55,6 +56,10 @@ final class LocalServer {
         /// Another server answers and stays (a server agent this copy of
         /// the app may not remove): the app is its client alone.
         case elsewhere
+        /// Visor's data is on the Visor volume, which isn't mounted: no
+        /// server, and nothing written in the home folder in its place,
+        /// until the volume is there (then Visor opens again).
+        case waitingForVolume
     }
 
     private(set) var mode: Mode = .inApp
@@ -104,7 +109,13 @@ final class LocalServer {
     /// At the app's launch, before its window: the server made in the app,
     /// or, with the server agent there or another server answering, the
     /// hand-back first.
-    func begin(agentMayBeThere: Bool) {
+    func begin(agentMayBeThere: Bool, volumeMissing: Bool = false) {
+        if volumeMissing {
+            note = Self.waitingForVolumeNote
+            mode = .waitingForVolume
+            waitForVolume()
+            return
+        }
         if let problem = MacAppInstance.noServer {
             // Not known to be the only Visor, or not the one in
             // /Applications: it serves nothing.
@@ -122,10 +133,40 @@ final class LocalServer {
         Task { await handBack() }
     }
 
+    /// What the menu and Settings say while Visor waits for its volume.
+    static let waitingForVolumeNote = "Visor's data is on the Visor volume, which isn't mounted: this Mac's server waits for it. "
+        + "Visor opens again by itself once it's mounted (Visor Disk Utility mounts it)."
+
+    /// How often a missing Visor volume is looked for.
+    static let volumeLookInterval: Duration = .seconds(5)
+
+    /// Waits for the Visor volume, then opens Visor again, now with its data:
+    /// a shell waits for this process to end and opens the app, and the app
+    /// quits. Nothing of it is written anywhere.
+    private func waitForVolume() {
+        guard watching == nil else { return }
+        watching = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.volumeLookInterval)
+                guard VisorFolders.locate().onVolume else { continue }
+                ServerPlatform.current.log("the Visor volume is mounted: Visor opens again with its data")
+                let reopen = Process()
+                reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
+                reopen.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$0\"",
+                                    Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)]
+                try? reopen.run()
+                NSApplication.shared.terminate(nil)
+                return
+            }
+        }
+    }
+
     /// Once launched (AppDelegate): the server in the app listens, with the
     /// Sessions container's engine and agent-proxy beside it, and the app
     /// follows it from then on.
     func launched() {
+        // Waiting for the Visor volume: nothing to follow or hand off yet.
+        guard mode != .waitingForVolume else { return }
         if let server {
             Self.run(server)
             retireServerAgent()
