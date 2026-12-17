@@ -139,6 +139,14 @@ extension VisorServer {
         let agent = NativeWrappers.key(move.agent)
         let folder = (info.cwd as NSString).expandingTildeInPath
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        // Its folder not there (and not made): said as such, not as the
+        // wrapper missing (the spawn's chdir fails the same way).
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
+            Self.log("native: the agent of \(info.title) (\(info.id)) didn't start: its folder \(folder) isn't on this computer")
+            return holdNative(record, "Its agent couldn't start: its folder, \(folder), isn't on this computer. "
+                + "Locate the folder (its project's settings) if it moved, then Start Agent.")
+        }
         // The folder may have been renamed since this conversation began:
         // its history put where the folder looks now.
         if !move.resume.isEmpty { harnesses.harness(for: info.agent)?.adoptHistory(id: move.resume, cwd: info.cwd) }
