@@ -122,6 +122,9 @@ extension ServerTests {
         #expect(record.info.queued == ["/compact", "Two"], "and nothing is lost or repeated")
         server.release(record)
         #expect(agent.said == ["One", "/compact"])
+        #expect(record.info.queued == ["Two"], "behind the command, for the turn after it")
+        server.handle(.busy(false), from: record)
+        #expect(agent.said == ["One", "/compact", "Two"])
         #expect(record.info.queued.isEmpty)
     }
 
