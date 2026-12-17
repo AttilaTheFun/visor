@@ -10,6 +10,7 @@
 // folder is its runner's.
 
 import Foundation
+import VisorSystem
 
 extension VisorServer {
     /// Each session of this computer's whose folder isn't here, but is at
