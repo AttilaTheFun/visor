@@ -270,11 +270,13 @@ extension VisorServer {
         deliverQueued(record)
     }
 
-    /// The next queued message goes over, on its own. With more behind it,
-    /// its turn is stopped at once — the agent has the message, and answers
-    /// the last one — and the next goes when the agent falls idle; the last
-    /// is answered. A message that starts no turn (Codex's /goal) is
-    /// followed at once by the next.
+    /// The next queued message goes over, on its own, and the next when the
+    /// agent falls idle again: one turn each, never stopped to reach the
+    /// next. A stop is Claude Code's Esc, which ends every tool still
+    /// running, background subagents' too (visor: a session's five
+    /// subagents lost to a second message waiting); stopping is the
+    /// person's (Stop, Send Now), never the cost of a queue. A message that
+    /// starts no turn (Codex's /goal) is followed at once by the next.
     ///
     /// Only to a session that can take a message now: one that is working,
     /// or held while the agent before it goes, keeps its queue (deliver
@@ -289,10 +291,6 @@ extension VisorServer {
             // Put back rather than taken: nothing more now.
             if record.info.queued.count > waiting { return }
             guard !record.info.queued.isEmpty else { return }
-            if record.info.busy {
-                record.process.interrupt()
-                return
-            }
         }
     }
 

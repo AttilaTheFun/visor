@@ -31,6 +31,8 @@ exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
 # reads it where it was told it is, and its row shows it.
 # And a session under the wrapper with turns offered for a move to another
 # computer (MigrationEndToEndTests.swift): its conversation, the wrapper's.
+# And messages queued while its tool runs (QueueEndToEndTests.swift): one turn
+# at a time, no interrupt reaching the agent.
 swift_test(
     name = "visor_e2e_tests",
     srcs = glob(["*.swift"]),

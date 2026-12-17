@@ -1,8 +1,9 @@
 // What the user said while the agent worked goes over a message at a
 // time, never run together: a slash command (`/goal clear`) stays a
-// command. Between messages the turn is stopped, since the agent has the
-// message and answers the last one; after the last it is not. Clearing the
-// goal while the agent works toward it stops the turn and goes first.
+// command. Each is a turn of its own, the next going when the agent falls
+// idle: a turn is never stopped to reach the next (a stop ends the agent's
+// running tools, its background subagents' too). Clearing the goal while
+// the agent works toward it stops the turn and goes first.
 
 import Foundation
 @testable import VisorAgent
@@ -61,7 +62,7 @@ extension ServerTests {
         return record
     }
 
-    @Test func testQueuedMessagesGoOverOneAtATimeWithAStopBetween() {
+    @Test func testQueuedMessagesGoOverOneTurnAtATimeNeverStopped() {
         let agent = ScriptedAgent()
         let record = working(agent)
         for text in ["Check the logs", "/compact", "Then summarize"] { server.deliver(text, to: record) }
@@ -69,18 +70,18 @@ extension ServerTests {
         #expect(agent.said.isEmpty)
 
         // The turn ends (or Send Now stops it): the first goes, and its turn
-        // is stopped since more wait.
+        // runs, though more wait.
         server.handle(.busy(false), from: record)
-        #expect(agent.said == ["Check the logs", "stop"])
+        #expect(agent.said == ["Check the logs"], "never stopped to reach the next")
         #expect(record.info.queued == ["/compact", "Then summarize"])
 
-        // The stopped turn ends: the command goes on its own, stopped too.
+        // Its turn ends: the command goes on its own.
         server.handle(.busy(false), from: record)
-        #expect(agent.said == ["Check the logs", "stop", "/compact", "stop"])
+        #expect(agent.said == ["Check the logs", "/compact"])
 
-        // The last goes, and is answered: no stop after it.
+        // The last goes, and is answered.
         server.handle(.busy(false), from: record)
-        #expect(agent.said == ["Check the logs", "stop", "/compact", "stop", "Then summarize"])
+        #expect(agent.said == ["Check the logs", "/compact", "Then summarize"])
         #expect(record.info.queued.isEmpty)
         #expect(record.info.busy, "the last message's turn runs")
         server.handle(.busy(false), from: record)
@@ -96,9 +97,9 @@ extension ServerTests {
         #expect(record.info.queued == ["/goal clear", "Also update the docs"], "ahead of what waits")
         #expect(agent.said == ["stop"], "the goal's turn is stopped now")
         server.handle(.busy(false), from: record)
-        #expect(agent.said == ["stop", "/goal clear", "stop"])
+        #expect(agent.said == ["stop", "/goal clear"], "the clearing itself isn't stopped")
         server.handle(.busy(false), from: record)
-        #expect(agent.said == ["stop", "/goal clear", "stop", "Also update the docs"])
+        #expect(agent.said == ["stop", "/goal clear", "Also update the docs"])
         #expect(SessionRecord.clearsGoal(" /goal clear\n"))
         #expect(!SessionRecord.clearsGoal("/goal clearly better"))
     }
@@ -111,15 +112,15 @@ extension ServerTests {
         let record = working(agent)
         for text in ["One", "Two"] { server.deliver(text, to: record) }
         server.handle(.busy(false), from: record)
-        #expect(agent.said == ["One", "stop"])
+        #expect(agent.said == ["One"])
         record.held = true
         server.handle(.busy(false), from: record)
         server.deliverQueued(record)
         server.resumePending()
-        #expect(agent.said == ["One", "stop"], "nothing goes while held")
+        #expect(agent.said == ["One"], "nothing goes while held")
         #expect(record.info.queued == ["Two"], "and nothing is lost or repeated")
         server.release(record)
-        #expect(agent.said == ["One", "stop", "Two"])
+        #expect(agent.said == ["One", "Two"])
         #expect(record.info.queued.isEmpty)
     }
 
