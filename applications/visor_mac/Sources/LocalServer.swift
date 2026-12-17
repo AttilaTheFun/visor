@@ -141,8 +141,9 @@ final class LocalServer {
     static let volumeLookInterval: Duration = .seconds(5)
 
     /// Waits for the Visor volume, then opens Visor again, now with its data:
-    /// a shell waits for this process to end and opens the app, and the app
-    /// quits. Nothing of it is written anywhere.
+    /// started by its launchd agent, it ends with 1 for launchd to start it
+    /// again; else a shell waits for this process to end and opens the app,
+    /// and the app quits. Nothing of it is written anywhere.
     private func waitForVolume() {
         guard watching == nil else { return }
         watching = Task {
@@ -150,6 +151,7 @@ final class LocalServer {
                 try? await Task.sleep(for: Self.volumeLookInterval)
                 guard VisorFolders.locate().onVolume else { continue }
                 ServerPlatform.current.log("the Visor volume is mounted: Visor opens again with its data")
+                if MacAppInstance.fromAgent { exit(1) }
                 let reopen = Process()
                 reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
                 reopen.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$0\"",

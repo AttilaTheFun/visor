@@ -63,14 +63,10 @@ struct VisorMacApp: App {
             ServerPlatform.current.log("left in the home folder from before the Visor volume: "
                 + leftovers.map(\.path).joined(separator: ", ") + " (Settings › General removes them)")
         }
-        // Started by launchd (at login, the Visor volume can come after it)
-        // with the data on a volume that isn't mounted: it ends rather than
-        // serve from an empty folder, an exit of 1, for launchd to start it
-        // again, as the server agent did.
-        if missing, MacAppInstance.fromAgent {
-            ServerPlatform.current.log("Visor ends for now: its data is on the Visor volume, which isn't mounted; launchd starts it again")
-            exit(1)
-        }
+        // With the data on a volume that isn't mounted (at login it can come
+        // after the app), Visor waits for it, saying so, rather than serve
+        // from an empty folder or end and be started again by launchd every
+        // minute with nothing shown (LocalServer.waitForVolume).
         let local = LocalServer.shared
         self.local = local
         // Opened by hand with the volume missing: Visor waits for it, with no
