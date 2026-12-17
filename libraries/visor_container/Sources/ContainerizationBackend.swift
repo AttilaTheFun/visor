@@ -21,7 +21,7 @@ public actor ContainerizationBackend: ContainerAssetBackend {
     static let platform = ContainerizationOCI.Platform(arch: "arm64", os: "linux")
 
     public func download(_ url: URL, to destination: URL) async throws {
-        let (file, response) = try await URLSession.shared.download(from: url)
+        let (file, response) = try await URLSession.visorEphemeral.download(from: url)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             try? FileManager.default.removeItem(at: file)
             throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: "\(url) answered \(http.statusCode)"])

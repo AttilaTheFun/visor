@@ -956,10 +956,10 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   clients of 0.64, whose command is `nc -U ~/.visor/server.sock`. A client
   of 0.65 asks `sh -c` for the volume's socket first, then `~/.visor`'s
   (VisorAgentServer.attachCommand), and `/api/hello` doesn't name the path.
-  The link stays through 0.66, whose socket file may move again, to the
-  app group's container (below). **Remove in 0.67:** the links
-  (VisorServer.linkLegacySockets, `legacySocketLinks`, and the legacy
-  socket in MacServerAgent.otherServerGone).
+  The link stayed through 0.66, whose socket file may move again, to the
+  app group's container (below). From 0.89 the server makes no links, and
+  removes those an earlier one left (VisorServer.removeLegacySocketLinks:
+  a link alone, and `~/.visor` once empty).
 - **Visor on the Mac (0.66's groundwork; the design of 24 Nov 2026).**
   docs/sandboxed.md is Logan's model: Visor.app bundles its notarized
   server, which runs native and container sessions itself, container

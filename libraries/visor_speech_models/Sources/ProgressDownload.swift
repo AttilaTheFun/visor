@@ -42,7 +42,7 @@ final class ProgressDownload: NSObject, URLSessionDownloadDelegate, Sendable {
     }
 
     func run() async throws -> URL {
-        let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+        let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         let task = session.downloadTask(with: url)
         let waiter = self.waiter

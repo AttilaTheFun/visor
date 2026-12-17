@@ -97,7 +97,7 @@ enum OwnerGitHub {
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 15
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await URLSession.visorEphemeral.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let found = account(fromUser: data) else {
             ServerPlatform.current.log("agent-proxy: github: the owner's account couldn't be read: the admin container commits with no identity")
