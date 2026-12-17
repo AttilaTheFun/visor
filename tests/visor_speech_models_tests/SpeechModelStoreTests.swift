@@ -1,7 +1,8 @@
 // The speech models on this device: one downloaded only when asked, checked
 // against its pins before it's kept, marked so a later launch trusts it
 // without reading it again; one that isn't the pinned file is deleted and
-// said; no room is said before anything is fetched; Cancel and Delete leave
+// said; models from the old folder moved once and trusted; no room is said
+// before anything is fetched; Cancel and Delete leave
 // nothing; and the person's choice is kept, Accurate by default.
 
 import Foundation
@@ -77,6 +78,35 @@ import Testing
         #expect(later.state(of: model) == .ready)
         later.download(model)
         #expect(later.state(of: model) == .ready)
+    }
+
+    /// A model downloaded where the models were before (Application Support,
+    /// before 0.89 on a Mac), moved to the store's folder with its marker,
+    /// trusted there without a fetch; the old folder goes once empty. One
+    /// that isn't a checked model stays where it was.
+    @Test func modelsFromTheOldFolderAreMovedOnceAndTrusted() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = try model()
+        let other = try self.model("accurate")
+        let old = FileManager.default.temporaryDirectory.appendingPathComponent("speech-old-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: old) }
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+        try bytes.write(to: old.appendingPathComponent(model.fileName))
+        try Data((model.sha256 + "\n").utf8).write(to: old.appendingPathComponent(model.fileName + ".checked"))
+        let store = makeStore([model], fetch: Self.refusing("fetched again"))
+        #expect(store.state(of: model) == .absent)
+        await store.takeModels(from: old)
+        #expect(store.state(of: model) == .ready)
+        #expect(try Data(contentsOf: try #require(store.file(of: model))) == bytes)
+        #expect(!FileManager.default.fileExists(atPath: old.path), "the old folder goes once it's empty")
+
+        // Unchecked (no marker): left where it was, and the folder with it.
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+        try bytes.write(to: old.appendingPathComponent(other.fileName))
+        let second = makeStore([other], fetch: Self.refusing("fetched"))
+        await second.takeModels(from: old)
+        #expect(second.state(of: other) == .absent)
+        #expect(FileManager.default.fileExists(atPath: old.appendingPathComponent(other.fileName).path))
     }
 
     @Test func aFileThatIsntThePinnedOneIsDeletedAndSaid() async throws {

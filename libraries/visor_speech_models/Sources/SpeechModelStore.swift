@@ -1,8 +1,9 @@
 // The speech models on this device (docs/voice-input.md): which one the person
 // chose, whether it's here, a download with its progress, and Delete. A model
 // is downloaded the first time voice input needs it, only after the person
-// says yes: into this app's own folder (Application Support; out of iCloud
-// and device backups), checked against its pins before it's used, and marked
+// says yes: into this app's own folder (Application Support on iOS, out of
+// iCloud and device backups; on a Mac the folder the app places it in, the
+// Visor volume's Caches/SpeechModels), checked against its pins before it's used, and marked
 // checked beside it, so a later launch needn't read 550 MB again to trust it.
 // Downloading is given (`fetch`): URLSession's, or a test's stand-in.
 
@@ -23,6 +24,7 @@ public final class SpeechModelStore {
     public typealias Fetch = @Sendable (_ url: URL, _ progress: @escaping @Sendable (Double) -> Void) async throws -> URL
 
     public let folder: URL
+    private let models: [SpeechModel]
     private let fetch: Fetch
     private let freeBytes: @Sendable (URL) -> Int64?
     private let defaults: UserDefaults
@@ -37,8 +39,13 @@ public final class SpeechModelStore {
 
     static let chosenKey = "VisorVoiceModel"
 
+    /// Where the app keeps its models, when it says (Visor on a Mac: the
+    /// Visor volume's Caches/SpeechModels): set before `shared` is first
+    /// used. Nil: `defaultFolder`.
+    public static var placedFolder: URL?
+
     /// This device's: Settings › Voice and the composer's mic share it.
-    public static let shared = SpeechModelStore()
+    public static let shared = SpeechModelStore(folder: placedFolder ?? defaultFolder)
 
     public convenience init(folder: URL = SpeechModelStore.defaultFolder, defaults: UserDefaults = .standard,
                             fetch: @escaping Fetch = SpeechModelStore.urlSessionFetch,
@@ -50,13 +57,16 @@ public final class SpeechModelStore {
     init(models: [SpeechModel], folder: URL, defaults: UserDefaults, fetch: @escaping Fetch,
          freeBytes: @escaping @Sendable (URL) -> Int64?) {
         self.folder = folder
+        self.models = models
         self.defaults = defaults
         self.fetch = fetch
         self.freeBytes = freeBytes
         for model in models where isReady(model) { states[model.id] = .ready }
     }
 
-    /// Application Support's `Visor/SpeechModels`.
+    /// Application Support's `Visor/SpeechModels`: where a model is without
+    /// a placed folder (iOS), and where a Mac's were before 0.89
+    /// (`takeModels(from:)` moves them).
     public nonisolated static var defaultFolder: URL {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
@@ -64,6 +74,33 @@ public final class SpeechModelStore {
     }
 
     public func state(of model: SpeechModel) -> State { states[model.id] ?? .absent }
+
+    /// The models checked and kept in `old` (where they were before this
+    /// folder), moved here, each with its marker, unless one is here
+    /// already; `old` removed once nothing else is in it. Once, at the app's
+    /// start: nothing is downloaded again.
+    public func takeModels(from old: URL) async {
+        guard old.standardizedFileURL != folder.standardizedFileURL, FileManager.default.fileExists(atPath: old.path) else { return }
+        let moving = models.filter { state(of: $0) != .ready && downloads[$0.id] == nil }
+        let folder = self.folder
+        let moved = await Task.detached { () -> [String] in
+            var moved: [String] = []
+            let files = FileManager.default
+            try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+            for model in moving {
+                let file = old.appendingPathComponent(model.fileName), marker = old.appendingPathComponent(model.fileName + ".checked")
+                guard files.fileExists(atPath: file.path), files.fileExists(atPath: marker.path) else { continue }
+                let to = folder.appendingPathComponent(model.fileName), toMarker = folder.appendingPathComponent(model.fileName + ".checked")
+                try? files.removeItem(at: to)
+                try? files.removeItem(at: toMarker)
+                guard (try? files.moveItem(at: file, to: to)) != nil, (try? files.moveItem(at: marker, to: toMarker)) != nil else { continue }
+                moved.append(model.id)
+            }
+            if (try? files.contentsOfDirectory(atPath: old.path))?.isEmpty == true { try? files.removeItem(at: old) }
+            return moved
+        }.value
+        for model in models where moved.contains(model.id) && isReady(model) { states[model.id] = .ready }
+    }
 
     /// The model's file, if it's here and checked.
     public func file(of model: SpeechModel) -> URL? {
