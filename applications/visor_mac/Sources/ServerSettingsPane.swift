@@ -87,6 +87,7 @@ struct ServerSettingsPane: View {
             if navigation.pane == .general {
                 generalSection
                 VoiceShortcutSection()
+                HomeLeftoversSection()
             } else if let controls = local.controls {
                 switch navigation.pane {
                 case .general: EmptyView()
@@ -318,6 +319,8 @@ struct ServerSettingsPane: View {
             if let note = local.note { Text(note).font(.caption) }
             Text(local.mode == .elsewhere
                  ? "Another server answers on this Mac, and Visor is its client: Visor runs no server of its own while it does."
+                 : local.mode == .waitingForVolume
+                 ? "This Mac's server runs in Visor itself, once the Visor volume holding its data is mounted."
                  : "This Mac's server runs in Visor itself: the eye in the menu bar is it. Quitting Visor stops it, its agents ended; an update restarts it, its agents left running.")
             Toggle("Hide Dock Icon", isOn: Binding(get: { hidesDockIcon }, set: { hides in
                 hidesDockIcon = hides

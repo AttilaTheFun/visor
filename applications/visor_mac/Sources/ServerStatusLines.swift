@@ -17,6 +17,8 @@ struct ServerStatusLines: View {
             if let note = local.note { Text(note) }
             if local.mode == .handingBack {
                 Text("Starting this Mac's server…")
+            } else if local.mode == .waitingForVolume {
+                // Its note says it all: no server yet.
             } else if let controls = local.controls {
                 if !controls.hasPassword {
                     Text("Not serving: no password (Settings…)")

@@ -64,3 +64,21 @@ There's no separate client app for the Mac: Visor.app is the client on both syst
   - *The server (2): passes.* The sandboxed app listens on 127.0.0.1 (network.server); from /Applications it registers its own SMAppService agent; with access to a volume it writes there, makes folders and leaves them out of Time Machine (isExcludedFromBackup), and without it is refused. That access was a temporary exception, which can't ship; the bookmark below replaces it.
   - *The volume by a bookmark: passes.* With only files.user-selected.read-write and files.bookmarks.app-scope, the sandboxed app is refused the volume until the person chooses it in an Open panel opened at it ("Allow Visor to use its volume", Allow); it keeps the app-scoped security-scoped bookmark, and at its next launch resolves it with no panel (not stale), writes there and leaves a folder out of Time Machine within startAccessingSecurityScopedResource.
   - *The containers (1): waits for bare metal.* No macOS VM can run Virtualization.framework (Apple gives nested virtualization to Linux guests alone), so the check, Visor 0.82.1's e2e container tool unsandboxed then sandboxed, runs on the Studio once Nimbus has moved onto it. It doesn't block the rest.
+
+## 7. What Visor writes outside its volume (audit, 17 Dec 2026)
+
+Rule (16 Dec 2026): after the move to the Studio, everything of Visor's is on the Visor volume or in Visor.app's own container, with Visor Disk Utility the one exception; native sessions keep their history in `~/.claude` and `~/.codex`, the agents' default. Every change moves toward section 6's sandbox, never away.
+
+- **On the volume from 0.89:**
+  - speech models in `Caches/SpeechModels`, once in Application Support/Visor, and moved once;
+  - the client's short-lived files (attachment previews, dropped files' copies, videos read for thumbnails) in `tmp/`;
+  - no `~/.visor/server.sock` link (removed, and `~/.visor` once empty);
+  - every URL session ephemeral (no `~/Library/Caches` or `~/Library/HTTPStorages`);
+  - no stray `messages.sqlite` in Application Support/<bundle id> (a stored static default opened by its first write).
+- **With the data on the volume and the volume missing:** Visor waits for it, with no server and nothing in the home folder (its cache in memory, no log), and opens again once it's mounted. On a Mac whose data never went to a volume, the home folder (the app's container once sandboxed) stays its place, with native sessions only.
+- **Left from before the volume:** Settings › General lists the old data folder (and whether it holds sessions' working folders), the old caches' folder, a log not moved and `~/.visor`, and moves one to the Trash when asked (never deletes it); never by itself.
+- **The system's, so they stay (the app's container once sandboxed):** its preferences (`VisorDataOnVolume` must be read before the volume), keychain items, Open at Login (SMAppService), and `$TMPDIR` for what's transient (an image download before it's moved onto the volume).
+- **For Visor Agent Utility (they block the sandbox until it exists):**
+  - `~/.ssh/authorized_keys` writes;
+  - native agents' spawns, and agent-wrapper's per-agent MCP socket in `$TMPDIR` (moving it would change every native agent's shell's `TMPDIR`);
+  - the single-instance lock and quit markers in the user's `$TMPDIR`, which the app's launch agent shares, outside the container.

@@ -90,13 +90,14 @@ enum MacServerAgent {
         let missing = MacServer.prepare(lifecycle: ServerAgentRestart(job: job), runsServer: true, client: false, log: { line in
             FileHandle.standardError.write(Data("\(Date().formatted(.iso8601)) \(line)\n".utf8))
         })
-        // Settled: the log is where Visor's logs are now.
-        openLog(ServerAgentJob.job(bundleID: MacPlaces.own, logs: MacPlaces.folders.logs.path).log)
-        let log = ServerPlatform.current.log
         if missing {
-            log("the server agent ends for now: its data is on the Visor volume, which isn't mounted; launchd starts it again")
+            ServerPlatform.current.log("the server agent ends for now: its data is on the Visor volume, which isn't mounted; launchd starts it again")
             exit(1)
         }
+        // Settled: the log is where Visor's logs are now (never opened in
+        // the home folder while the volume is missing: it ended above).
+        openLog(ServerAgentJob.job(bundleID: MacPlaces.own, logs: MacPlaces.folders.logs.path).log)
+        let log = ServerPlatform.current.log
         log("the server agent \(VisorMacApp.bundleVersion) starting: process \(ProcessInfo.processInfo.processIdentifier), "
             + "\(Bundle.main.executablePath ?? "?")")
         // Another server on this Mac's data (the app's, still going): never

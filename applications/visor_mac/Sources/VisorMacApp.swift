@@ -7,6 +7,7 @@
 // alike, at its socket file.
 
 import AppKit
+import DiskVolumes
 import ShireworksKit
 import SwiftUI
 import VisorClient
@@ -52,21 +53,29 @@ struct VisorMacApp: App {
         // (LocalServer, MacServer).
         let agentMayBeThere = LocalServer.agentMayBeThere
         let missing = MacServer.prepare(runsServer: !agentMayBeThere && MacAppInstance.noServer == nil, client: true)
-        MacServer.logToFile()
-        // Started by launchd (at login, the Visor volume can come after it)
-        // with the data on a volume that isn't mounted: it ends rather than
-        // serve from an empty folder, an exit of 1, for launchd to start it
-        // again, as the server agent did.
-        if missing, MacAppInstance.fromAgent {
-            ServerPlatform.current.log("Visor ends for now: its data is on the Visor volume, which isn't mounted; launchd starts it again")
-            exit(1)
+        // Its log among Visor's, on the volume: none while the volume holding
+        // Visor's data is missing (nothing goes in the home folder instead).
+        if !missing { MacServer.logToFile() }
+        // What's left in the home folder from before the volume, said
+        // (Settings › General lists it, and moves it to the Trash when asked).
+        let leftovers = MacPlaces.folders.homeLeftovers(bundleID: MacPlaces.own, measuring: false)
+        if !leftovers.isEmpty {
+            ServerPlatform.current.log("left in the home folder from before the Visor volume: "
+                + leftovers.map(\.path).joined(separator: ", ") + " (Settings › General moves them to the Trash)")
         }
+        // With the data on a volume that isn't mounted (at login it can come
+        // after the app), Visor waits for it, saying so, rather than serve
+        // from an empty folder or end and be started again by launchd every
+        // minute with nothing shown (LocalServer.waitForVolume).
         let local = LocalServer.shared
         self.local = local
-        local.begin(agentMayBeThere: agentMayBeThere)
+        // Opened by hand with the volume missing: Visor waits for it, with no
+        // server, and opens again once it's mounted (LocalServer).
+        local.begin(agentMayBeThere: agentMayBeThere, volumeMissing: missing)
         // The client's own: its cache and its keychain items. Then its
-        // services, which the store connects through.
-        AgentServerConnection.cache = .open(named: "messages", in: MacPlaces.folder("Client"))
+        // services, which the store connects through. Its cache in memory
+        // while the volume is missing, never in the home folder.
+        AgentServerConnection.cache = missing ? .inMemory() : .open(named: "messages", in: MacPlaces.folder("Client"))
         // An export's staging on the Visor volume (emptied at each start).
         SessionExport.staging = MacPlaces.folders.temporary
         // The client's other short-lived files there too (attachments'
@@ -75,8 +84,16 @@ struct VisorMacApp: App {
         // The speech models on the Visor volume (Caches/SpeechModels), and
         // those downloaded before 0.89 to Application Support moved there,
         // once: nothing is downloaded again.
-        SpeechModelStore.placedFolder = MacPlaces.folder("SpeechModels")
-        Task { await SpeechModelStore.shared.takeModels(from: SpeechModelStore.defaultFolder) }
+        // While the volume is missing, its folder there all the same: a
+        // download is refused (/Volumes is the system's) rather than put in
+        // the home folder, and nothing is moved.
+        if missing {
+            SpeechModelStore.placedFolder = URL(fileURLWithPath: VolumeRole.visor.mountPoint, isDirectory: true)
+                .appendingPathComponent("Caches/SpeechModels", isDirectory: true)
+        } else {
+            SpeechModelStore.placedFolder = MacPlaces.folder("SpeechModels")
+            Task { await SpeechModelStore.shared.takeModels(from: SpeechModelStore.defaultFolder) }
+        }
         // This Mac's own server at its socket file (SocketFileURL), with the
         // app's key; every other computer as before.
         let socketFile = SocketFileHTTPService(connect: { await POSIXUnixSocket.connect($0) }, headers: { MacAppKey.headers })
