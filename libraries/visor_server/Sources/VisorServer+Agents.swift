@@ -270,13 +270,15 @@ extension VisorServer {
         deliverQueued(record)
     }
 
-    /// The next queued message goes over, on its own, and the next when the
-    /// agent falls idle again: one turn each, never stopped to reach the
-    /// next. A stop is Claude Code's Esc, which ends every tool still
-    /// running, background subagents' too (visor: a session's five
-    /// subagents lost to a second message waiting); stopping is the
-    /// person's (Stop, Send Now), never the cost of a queue. A message that
-    /// starts no turn (Codex's /goal) is followed at once by the next.
+    /// What waits goes over as the next turn: the messages in front joined
+    /// into one, oldest first (SessionRecord.takeQueuedTurn), so the agent
+    /// answers them together; a slash command on its own, and what follows
+    /// it when the agent is idle again. A turn is never stopped to reach the
+    /// next: a stop is Claude Code's Esc, which ends every tool still
+    /// running, background subagents' too (a session lost five subagents
+    /// to a second message waiting); stopping is the person's (Stop, Send
+    /// Now), never the cost of a queue. A message that starts no turn
+    /// (Codex's /goal) is followed at once by the next.
     ///
     /// Only to a session that can take a message now: one that is working,
     /// or held while the agent before it goes, keeps its queue (deliver
@@ -284,7 +286,7 @@ extension VisorServer {
     /// that froze the Mac). A loop, not recursion, and it stops the moment
     /// a message was not taken.
     func deliverQueued(_ record: SessionRecord) {
-        while !record.waits, !record.info.busy, !record.info.archived, let next = record.takeNextQueued() {
+        while !record.waits, !record.info.busy, !record.info.archived, let next = record.takeQueuedTurn() {
             let waiting = record.info.queued.count
             broadcastSessions()
             deliver(next.text, to: record, images: next.images, origin: next.origin)

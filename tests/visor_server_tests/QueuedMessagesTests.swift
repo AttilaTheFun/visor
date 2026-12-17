@@ -1,9 +1,10 @@
-// What the user said while the agent worked goes over a message at a
-// time, never run together: a slash command (`/goal clear`) stays a
-// command. Each is a turn of its own, the next going when the agent falls
-// idle: a turn is never stopped to reach the next (a stop ends the agent's
-// running tools, its background subagents' too). Clearing the goal while
-// the agent works toward it stops the turn and goes first.
+// What waits while the agent works goes over when its turn ends: the
+// messages in front joined into one turn, oldest first, each as it was
+// written, so the agent answers them together; a slash command (`/goal
+// clear`) on its own, still a command. A turn is never stopped to reach the
+// next (a stop ends the agent's running tools, its background subagents'
+// too). Clearing the goal while the agent works toward it stops the turn
+// and goes first.
 
 import Foundation
 @testable import VisorAgent
@@ -110,7 +111,7 @@ extension ServerTests {
     @Test func testAHeldSessionKeepsItsQueueUntilReleased() {
         let agent = ScriptedAgent()
         let record = working(agent)
-        for text in ["One", "Two"] { server.deliver(text, to: record) }
+        for text in ["One", "/compact", "Two"] { server.deliver(text, to: record) }
         server.handle(.busy(false), from: record)
         #expect(agent.said == ["One"])
         record.held = true
@@ -118,10 +119,34 @@ extension ServerTests {
         server.deliverQueued(record)
         server.resumePending()
         #expect(agent.said == ["One"], "nothing goes while held")
-        #expect(record.info.queued == ["Two"], "and nothing is lost or repeated")
+        #expect(record.info.queued == ["/compact", "Two"], "and nothing is lost or repeated")
         server.release(record)
-        #expect(agent.said == ["One", "Two"])
+        #expect(agent.said == ["One", "/compact"])
         #expect(record.info.queued.isEmpty)
+    }
+
+    /// Several waiting at a turn's end go over as one turn, oldest first,
+    /// each as written (mail with its own header), with their pictures, and
+    /// never a stop; a command after them waits for the next turn. The turn
+    /// is the person's when any of it is.
+    @Test func testMessagesWaitingTogetherAreOneTurnInTheirOrder() {
+        let agent = ScriptedAgent()
+        let record = working(agent)
+        let mail = "@@from Manager on the Studio\n\nThe run is cancelled."
+        server.deliver(mail, to: record, origin: .mail)
+        server.deliver("Our messages crossed: not newest-per-module.", to: record, origin: .mail)
+        server.deliver("Also check the docs", to: record, images: ["/tmp/shot.png"])
+        server.deliver("/compact", to: record)
+        server.handle(.busy(false), from: record)
+        let joined = [mail, "Our messages crossed: not newest-per-module.", "Also check the docs"]
+            .joined(separator: SessionRecord.joinedSeparator)
+        #expect(agent.said.count == 1 && agent.said[0].hasPrefix(joined), "one turn, oldest first: \(agent.said)")
+        #expect(agent.said[0].contains("/tmp/shot.png"), "with its picture")
+        #expect(!agent.said.contains("stop"), "never a stop")
+        #expect(record.info.turnOrigin == .user, "the person's, since some of it is")
+        #expect(record.info.queued == ["/compact"], "the command waits for its own turn")
+        server.handle(.busy(false), from: record)
+        #expect(agent.said.last == "/compact")
     }
 
     @Test func testOneQueuedMessageIsSimplySent() {

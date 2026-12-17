@@ -1,8 +1,9 @@
 // Messages sent while a native session's agent works under agent-wrapper wait
-// in Visor's queue and go over one turn at a time: the turn running a tool
-// is never stopped to reach the next, and no interrupt reaches the agent. A
-// stop is Claude Code's Esc, which ends every tool still running, background
-// subagents' too: a session lost five of them to a second message waiting.
+// in Visor's queue, and go over together as the next turn, oldest first, once
+// the turn running a tool has ended: that turn is never stopped to reach
+// them, and no interrupt reaches the agent. A stop is Claude Code's Esc,
+// which ends every tool still running, background subagents' too: a session
+// lost five of them to a second message waiting.
 
 import Foundation
 @testable import VisorDriver
@@ -31,11 +32,16 @@ extension EndToEndTests {
         let queued = await eventually(5) { record.info.queued.count == 2 ? true : nil }
         #expect(queued == true, "both wait: \(record.info.queued)")
 
-        // Each answered in turn, the first after its tool ran to its end.
-        for (turn, text) in [(1, "first"), (2, "second"), (3, "third")] {
-            let reply = await eventually(30) { client.replies(session, containing: "Replied to turn \(turn): \(text)").first }
-            try #require(reply != nil, "turn \(turn) answered\n\(said)")
-        }
+        // The first answered after its tool ran to its end; the two waiting,
+        // one turn after it, oldest first.
+        let first = await eventually(30) { client.replies(session, containing: "Replied to turn 1: first").first }
+        try #require(first != nil, "turn 1 answered\n\(said)")
+        let joined = "second" + SessionRecord.joinedSeparator + "third"
+        let together = await eventually(30) { client.replies(session, containing: "Replied to turn 2: " + joined).first }
+        try #require(together != nil, "the two waiting answered together as turn 2, in order\n\(said)")
+        let idle = await eventually(15) { record.info.busy ? nil : true }
+        #expect(idle == true, "and nothing after them")
+        #expect(client.replies(session, containing: "Replied to turn 3").isEmpty, "no third turn")
         let log = (try? String(contentsOf: fakeLog, encoding: .utf8)) ?? ""
         #expect(!log.contains("interrupt asked"), "no interrupt reached the agent:\n\(log)")
         #expect(record.info.queued.isEmpty)
