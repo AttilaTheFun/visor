@@ -16,6 +16,7 @@ import VisorServer
 import VisorServerPOSIX
 import VisorServices
 import VisorSocketFile
+import VisorSpeechModels
 import VisorUI
 import VisorVoice
 
@@ -84,6 +85,11 @@ struct VisorMacApp: App {
         // The client's other short-lived files there too (attachments'
         // previews, drops, thumbnails).
         ClientTemporaryFolder.given.withLock { $0 = MacPlaces.folders.temporary }
+        // The speech models on the Visor volume (Caches/SpeechModels), and
+        // those downloaded before 0.89 to Application Support moved there,
+        // once: nothing is downloaded again.
+        SpeechModelStore.placedFolder = MacPlaces.folder("SpeechModels")
+        Task { await SpeechModelStore.shared.takeModels(from: SpeechModelStore.defaultFolder) }
         // This Mac's own server at its socket file (SocketFileURL), with the
         // app's key; every other computer as before.
         let socketFile = SocketFileHTTPService(connect: { await POSIXUnixSocket.connect($0) }, headers: { MacAppKey.headers })

@@ -108,6 +108,7 @@ swift_library(
         "//libraries/visor_server_posix",
         "//libraries/visor_services",
         "//libraries/visor_socket_file",
+        "//libraries/visor_speech_models",
         "//libraries/visor_system",
         "//libraries/visor_ui",
         "//libraries/visor_voice",
