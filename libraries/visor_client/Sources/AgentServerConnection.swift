@@ -948,9 +948,22 @@ public final class AgentServerConnection: Identifiable {
     /// is SQLite, so a session opens as it was last seen and syncs only
     /// what changed since; in memory on the web. An app that runs a server
     /// too sets it before connecting, apart from the server's own.
-    public static var cache: MessageCache = mended(.open(named: "messages")) {
-        didSet { mended(cache) }
+    /// The default is opened only when first read: a stored default would
+    /// be opened by the app's first write too (the Mac app's, on the Visor
+    /// volume), making a file in Application Support it never uses.
+    public static var cache: MessageCache {
+        get {
+            if let givenCache { return givenCache }
+            let opened = mended(.open(named: "messages"))
+            givenCache = opened
+            return opened
+        }
+        set {
+            givenCache = newValue
+            mended(newValue)
+        }
     }
+    private static var givenCache: MessageCache?
 
     /// The cache, with what an earlier build got wrong in its rows, and no
     /// delta can mend, mended once (`MessageCache.resyncAll`): every
