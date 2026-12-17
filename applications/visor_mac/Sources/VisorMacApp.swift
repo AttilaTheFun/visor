@@ -68,6 +68,9 @@ struct VisorMacApp: App {
         AgentServerConnection.cache = .open(named: "messages", in: MacPlaces.folder("Client"))
         // An export's staging on the Visor volume (emptied at each start).
         SessionExport.staging = MacPlaces.folders.temporary
+        // The client's other short-lived files there too (attachments'
+        // previews, drops, thumbnails).
+        ClientTemporaryFolder.given.withLock { $0 = MacPlaces.folders.temporary }
         // This Mac's own server at its socket file (SocketFileURL), with the
         // app's key; every other computer as before.
         let socketFile = SocketFileHTTPService(connect: { await POSIXUnixSocket.connect($0) }, headers: { MacAppKey.headers })

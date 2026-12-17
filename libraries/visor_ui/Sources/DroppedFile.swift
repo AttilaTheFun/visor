@@ -8,6 +8,7 @@
 
 import CoreTransferable
 import Foundation
+import VisorClient
 #if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
 #endif
@@ -21,7 +22,7 @@ struct DroppedFile: Transferable {
         ProxyRepresentation(importing: { (url: URL) in DroppedFile(url: url, isCopy: false) })
         FileRepresentation(importedContentType: .image) { received in
             // The received file is the drop's own, gone once this returns.
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dropped-" + UUID().uuidString, isDirectory: true)
+            let folder = ClientTemporaryFolder.url.appendingPathComponent("dropped-" + UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let copy = folder.appendingPathComponent(received.file.lastPathComponent)
             try FileManager.default.copyItem(at: received.file, to: copy)

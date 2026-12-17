@@ -23,7 +23,9 @@ public final class NativeVisorHTTPService: VisorHTTPService {
     }
 
     private static func makeSession() -> URLSession {
-        let http = URLSessionConfiguration.default
+        // Ephemeral: no cache, cookies or credentials written to disk
+        // (Visor keeps nothing outside its volume and its container).
+        let http = URLSessionConfiguration.ephemeral
         http.httpMaximumConnectionsPerHost = 16
         // A transcript long poll is held on the computer for a while; the
         // per-request timeout in `request` leaves room, and the resource

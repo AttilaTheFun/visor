@@ -31,7 +31,7 @@ struct GitHubAPIReader: GitHubReading {
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
         request.setValue("shireworks-agent-proxy", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 30
-        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return GitHubAnswer(status: 0, json: nil) }
+        guard let (data, response) = try? await URLSession.visorEphemeral.data(for: request) else { return GitHubAnswer(status: 0, json: nil) }
         let http = response as? HTTPURLResponse
         return GitHubAnswer(status: http?.statusCode ?? 0, json: GateJSON.parse(data), scopes: http?.value(forHTTPHeaderField: "X-OAuth-Scopes"))
     }

@@ -158,8 +158,8 @@ bundle's (SMAppService: docs/DEVELOPMENT.md, The server in the app), the
 `authorized_keys` lines Visor adds end in `visor:<device>` (Forget This
 Device, in a computer's settings over SSH, takes its own out), and, with the
 container on, the server's own `claude -p` runs in it (Containers only,
-below). `~/.visor/server.sock` is a link to the volume's socket file for
-0.65 alone, for SSH clients of 0.64, then goes. There's no Uninstall…
+below). `~/.visor/server.sock` was a link to the volume's socket file for
+0.65 and 0.66, for SSH clients of 0.64; from 0.89 the server removes it. There's no Uninstall…
 (Logan, 24 Nov 2026: "as long as everything is self contained they can
 just delete the volumes in Disk Utility"): the apps go to the Trash, and
 the three volumes are deleted in Apple's Disk Utility (docs/DEVELOPMENT.md,
