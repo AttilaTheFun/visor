@@ -84,6 +84,10 @@ extension VisorServer {
         status.claudeAccounts = claude.accounts
         status.claudeFailover = claude.failover
         status.agents = Self.containerAgents.map(\.rawValue)
+        if let codexSignIn {
+            status.codexSignedIn = codexSignIn.signedIn
+            status.codexSignInProblem = codexSignIn.problem
+        }
         return status
     }
 
