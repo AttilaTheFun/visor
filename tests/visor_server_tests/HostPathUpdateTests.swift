@@ -469,5 +469,51 @@ extension ServerTests {
         #expect(said.contains("its folder \(missing) isn't on this computer"), "\(said)")
         #expect(!said.contains("No such file or directory"))
     }
+
+    // MARK: Who a native session commits as
+
+    /// The agents file names the bot (its git identity, and a credential
+    /// helper in GIT_CONFIG_*): a session's agent gets all of it by default;
+    /// one acting as the owner gets none of git's settings, and the rest of
+    /// the file all the same. Set by REST, kept, and told to clients.
+    @Test func aSessionActingAsTheOwnerTakesNoneOfTheAgentsFilesGitSettings() throws {
+        let saved = ServerPlatform.current.host
+        defer { ServerPlatform.current.host = saved }
+        ServerPlatform.current.host.dataDirectory = root
+        let agents = root.appendingPathComponent("agents", isDirectory: true)
+        try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
+        try ("GIT_AUTHOR_NAME=the-app[bot]\nGIT_COMMITTER_EMAIL=1+the-app[bot]@users.noreply.github.com\nGIT_CONFIG_COUNT=1\n"
+             + "GIT_CONFIG_KEY_0=credential.helper\nGIT_CONFIG_VALUE_0=!/bin/agent-token credential claude\nGH_TOKEN=not-this\nEXTRA=kept\n")
+            .write(to: agents.appendingPathComponent("claude.env"), atomically: true, encoding: .utf8)
+        ServerPlatform.current.agentHosts = hosting
+        let server = VisorServer(port: ServerTestCase.freePort())
+        defer { server.stop() }
+        server.drivenProcess = { _ in WrapperStream() }
+        server.nativeWrappers.driverURL = "unix:///tmp/visor-host-path-test.sock"
+        let bot = dialIn(server, "as-bot", cwd: try folder("as-bot").path)
+        let owner = dialIn(server, "as-owner", cwd: try folder("as-owner").path)
+        let call = VisorServer.RESTCall(request: HTTPRequest(method: "POST", path: "/api/sessions/as-owner/git-identity", headers: [:], body: ""),
+                                        parts: ["sessions", "as-owner", "git-identity"], query: [:], body: {
+                                            var e = Envelope(type: "git-identity"); e.text = "owner"; return e }())
+        #expect(server.restSetGitIdentity(call).status == 200)
+        #expect(owner.info.actsAsOwner == true && bot.info.actsAsOwner == nil)
+
+        #expect(server.startNativeWrapper(bot) && server.startNativeWrapper(owner))
+        let starts = hosting.starts.withLock { $0 }
+        let botEnvironment = try #require(starts.first { $0.environment["VISOR_SESSION"] == "as-bot" }?.environment)
+        let ownerEnvironment = try #require(starts.first { $0.environment["VISOR_SESSION"] == "as-owner" }?.environment)
+        #expect(botEnvironment["GIT_AUTHOR_NAME"] == "the-app[bot]" && botEnvironment["GIT_CONFIG_VALUE_0"] != nil, "the bot's, by default")
+        #expect(!ownerEnvironment.keys.contains { $0.hasPrefix("GIT_AUTHOR_") || $0.hasPrefix("GIT_COMMITTER_") || $0.hasPrefix("GIT_CONFIG_") },
+                "none of git's: \(ownerEnvironment.keys.filter { $0.hasPrefix("GIT") }.sorted())")
+        #expect(ownerEnvironment["GH_TOKEN"] == nil, "gh's own sign-in, not the file's token")
+        #expect(ownerEnvironment["EXTRA"] == "kept" && botEnvironment["EXTRA"] == "kept", "the rest of the file all the same")
+
+        // Kept: read back by the next server.
+        server.stop()
+        let again = VisorServer(port: ServerTestCase.freePort())
+        defer { again.stop() }
+        #expect(again.session("as-owner")?.info.actsAsOwner == true)
+        #expect(again.session("as-bot")?.info.actsAsOwner == nil)
+    }
 }
 }
