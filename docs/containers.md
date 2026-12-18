@@ -922,9 +922,43 @@ before says nothing, and the sheet offers Claude Code alone).
   authorities, as Claude does.
 - Its MCP server is Visor's own, from the wrapper. Nimbus's is Claude's
   alone for now.
+- Signing it in is `/login` in a Codex session there (below, "Codex's
+  sign-in").
 - Move Back refuses a Codex session in the container: its threads are in
   the container's Codex folder, which nothing carries back yet. Moving a
   Codex session from this computer into the container is refused as before.
+
+### Codex's sign-in
+
+All the container's Codex sessions share one sign-in, the container's own,
+in `<Sessions>/.codex/auth.json`. Its tokens stay there: nothing of them
+comes to the server.
+
+- **`/login`** in a Codex session in the Sessions container runs `codex
+  login --device-auth` there. The session is told the page
+  (auth.openai.com/codex/device) and the one-time code. Open the page on
+  any device, enter the code, and Codex, which polls, signs in. Then the
+  session's agent starts again on it. `/login cancel` gives it up; the code
+  expires after 15 minutes.
+- **Refresh ahead.** Codex refreshes its sign-in itself a few minutes
+  before it expires, but it sends its refresh request before it takes its
+  file lock. So two sessions at that moment can both spend the one refresh
+  token, and the loser is signed out (`refresh_token_reused`). So the
+  server refreshes first: every 10 minutes, while the container runs and
+  has a Codex sign-in, it runs `visor-agent-host codex-refresh` there
+  (CodexRefresh). It takes Codex's own `auth.lock` (flock), reads
+  `auth.json`, and refreshes only when the access token expires within 30
+  minutes or the last refresh is over 7 days old. The request is Codex's
+  (its client id, JSON, to `<issuer>/oauth/token`). It writes the new
+  tokens and `last_refresh` back (0600, renamed over the file), keeping the
+  rest of the file, and lets go of the lock. Codex's sessions then always
+  find fresh tokens.
+- It says one JSON line: `fresh`, `refreshed`, `signedOut` or `failed`,
+  with the expiry, the HTTP status and the OAuth error code. Never a token
+  or the answer's body. Settings › Sessions Container shows "Codex sign-in:
+  Signed in" or "Not signed in", and why the last refresh failed when it
+  did. A refused refresh token there means `/login` again; anything else is
+  tried again in 10 minutes. Each failure is logged once.
 
 ## The admin container (0.79)
 

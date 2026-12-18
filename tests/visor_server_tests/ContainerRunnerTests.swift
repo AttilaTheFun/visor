@@ -124,6 +124,9 @@ private final class FakeContainer: SessionsContainer {
     func settingsChanged(_ settings: ServerSettings) {}
     func loopbackPortIsFree(_ port: Int) -> Bool { true }
 
+    /// What `visor-agent-host codex-refresh` says in it.
+    let refreshLine = Mutex(#"{"outcome":"fresh","expires":2000000000}"#)
+
     /// The commands run in it, and what each was sent as its reply.
     let commands = Mutex<[(command: ContainerCommand, reply: String?)]>([])
 
@@ -133,6 +136,22 @@ private final class FakeContainer: SessionsContainer {
         // `claude auth status`: not signed in (no credentials file here).
         if command.arguments == ["claude", "auth", "status"] {
             return ContainerCommandOutput(status: 1, text: #"{"loggedIn": false}"#, stopped: false)
+        }
+        if command.arguments.first == VisorServer.agentHostInGuest {
+            commands.withLock { $0.append((command, nil)) }
+            return ContainerCommandOutput(status: 0, text: refreshLine.withLock { $0 } + "\n", stopped: false)
+        }
+        if command.arguments.first == "codex" {
+            // Codex's device sign-in, coloured as it prints it; signed in a
+            // moment later (unless given up).
+            commands.withLock { $0.append((command, nil)) }
+            command.heard?("Welcome to Codex\n\u{1B}[94mhttps://auth.openai.com/codex/device\u{1B}[0m\n\n"
+                + "Enter this one-time code (expires in 15 minutes)\n   \u{1B}[94mABCD-12345\u{1B}[0m\n")
+            for _ in 0..<10 {
+                if command.stopping() { return ContainerCommandOutput(status: 143, text: "", stopped: true) }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            return ContainerCommandOutput(status: 0, text: "Successfully logged in\n", stopped: false)
         }
         let page = "Opening browser to sign in…\nhttps://claude.com/cai/oauth/authorize?code=true&state=s\nPaste code here if prompted > "
         command.heard?(page)
@@ -1102,6 +1121,66 @@ extension ServerTests {
         #expect(refusal(moved) == VisorServer.codexStaysInContainer)
         let wrapper = dial(started)
         wrapper.finish()
+    }
+
+    /// `/login` in a Codex session in the container: Codex's device sign-in
+    /// run there with its Codex folder, its page and code told in the
+    /// session (colours taken off), no code asked for, and signed in.
+    @Test func codexLoginInTheContainerTellsThePageAndCode() async throws {
+        guard case .success(let id) = await server.startSessionInContainer(agent: .codex, title: "Codex login") else {
+            Issue.record("not started")
+            return
+        }
+        let record = try #require(server.session(id))
+        let wrapper = dial(try #require(container.all.first))
+        server.deliver("/login", to: record)
+        #expect(record.signIn != nil && record.signIn?.url == nil, "nothing to paste back")
+        let told = VisorServer.codexDeviceNotice(page: "https://auth.openai.com/codex/device", code: "ABCD-12345")
+        #expect(await eventually { record.notice == told ? true : nil } == true, "\(record.notice ?? "")")
+        #expect(await eventually { record.signIn == nil ? true : nil } == true)
+        #expect(record.notice?.hasPrefix("Signed in to Codex in the Sessions container") == true, "\(record.notice ?? "")")
+        let ran = try #require(container.commands.withLock { $0 }.first { $0.command.arguments.first == "codex" })
+        #expect(ran.command.arguments == ["codex", "login", "--device-auth"])
+        #expect(ran.command.environment["CODEX_HOME"] == sessions.path + "/.codex")
+        #expect(!wrapper.sent.contains("/login"), "nothing for its agent")
+        wrapper.finish()
+    }
+
+    /// The container's Codex sign-in, refreshed ahead: looked at only once
+    /// it has one, its outcome in the container's status, and a failed
+    /// refresh said there (never silently).
+    @Test func codexRefreshIsShownInTheStatus() async throws {
+        await server.refreshContainerCodexSignIn()
+        #expect(container.commands.withLock { $0 }.isEmpty, "no sign-in there: nothing run")
+        #expect(server.codexSignIn == nil)
+        let codexFolder = sessions.appendingPathComponent(".codex")
+        try FileManager.default.createDirectory(at: codexFolder, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: codexFolder.appendingPathComponent("auth.json").path, contents: Data("{}".utf8))
+        await server.refreshContainerCodexSignIn()
+        let ran = try #require(container.commands.withLock { $0 }.last)
+        #expect(ran.command.arguments == [VisorServer.agentHostInGuest, "codex-refresh"])
+        #expect(ran.command.environment["CODEX_HOME"] == sessions.path + "/.codex")
+        var status = await server.containerStatus { await $0.status() }
+        #expect(status.codexSignedIn == true && status.codexSignInProblem == nil)
+        container.refreshLine.withLock { $0 = #"{"outcome":"failed","status":400,"error":"refresh_token_reused"}"# }
+        await server.refreshContainerCodexSignIn()
+        status = await server.containerStatus { await $0.status() }
+        #expect(status.codexSignedIn == false)
+        #expect(status.codexSignInProblem?.contains("HTTP 400, refresh_token_reused") == true, "\(status.codexSignInProblem ?? "")")
+        #expect(status.codexSignInProblem?.contains("/login") == true)
+        let decoded = ContainerStatus(json: status.json)
+        #expect(decoded?.codexSignInProblem == status.codexSignInProblem && decoded?.codexSignedIn == false)
+        container.refreshLine.withLock { $0 = "garbled" }
+        await server.refreshContainerCodexSignIn()
+        #expect(server.codexSignIn?.problem?.contains("said nothing it could read") == true)
+    }
+
+    /// Codex's code, picked out of what it printed.
+    @Test func codexsDeviceCodeIsFound() {
+        let found = ContainerCodexSignIn.device(in: "\u{1B}[1mOpen\u{1B}[0m https://auth.openai.com/codex/device \n code: \u{1B}[94mWXYZ-9876\u{1B}[0m\n")
+        #expect(found?.page == "https://auth.openai.com/codex/device" && found?.code == "WXYZ-9876")
+        #expect(ContainerCodexSignIn.device(in: "https://auth.openai.com/codex/device\n") == nil, "no code yet")
+        #expect(!ContainerCodexSignIn.isCode("one-time") && !ContainerCodexSignIn.isCode("--device-auth"))
     }
 
     /// The container's harness for each agent: Codex's for Codex, the

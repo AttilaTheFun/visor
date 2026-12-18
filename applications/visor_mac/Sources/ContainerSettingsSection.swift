@@ -65,6 +65,7 @@ struct ContainerSettingsSection: View {
                 }
             }
             if !admin { claudeRow }
+            if !admin { ContainerCodexSignInRow(status: status) }
             Text(imageLine)
                 .font(.caption).foregroundColor(.secondary)
                 .textSelection(.enabled)

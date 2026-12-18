@@ -182,6 +182,11 @@ public final class VisorServer {
     /// Told of each silent push of a session's state (tests listen).
     var onStatusPush: ((_ session: String, _ status: String) -> Void)?
     var modelsRefresh: Task<Void, Never>?
+    /// The container's Codex sign-in kept fresh (VisorServer+ContainerCodexLogin).
+    var codexRefresh: Task<Void, Never>?
+    /// How the container's Codex sign-in stood at its last look; nil
+    /// before one, or with no sign-in there.
+    var codexSignIn: CodexSignInState?
     /// Tokens handed out by `hello` to clients the path (or the password)
     /// let in, for the socket's login; new each launch.
     var tokens: [String] = []

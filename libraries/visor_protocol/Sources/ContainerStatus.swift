@@ -54,6 +54,12 @@ public struct ContainerStatus: Equatable, Sendable {
     /// The agents a session started in it can run ("claude", "codex"). Nil
     /// from a server that doesn't say: Claude Code alone.
     public var agents: [String]?
+    /// Whether Codex is signed in there, as the last refresh found it
+    /// (`/login` in a Codex session there). Nil before it's looked at, or
+    /// from a server that doesn't say.
+    public var codexSignedIn: Bool?
+    /// Why the last refresh of Codex's sign-in failed, when it did.
+    public var codexSignInProblem: String?
 
     public init(state: ContainerState, enabled: Bool = false, canRun: Bool = false, cpus: Int? = nil, memoryGiB: Int? = nil,
                 idleMinutes: Int? = nil, image: String? = nil, since: Double? = nil, processes: Int = 0, relayPort: Int? = nil,
