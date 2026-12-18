@@ -124,6 +124,27 @@ private final class FakeContainer: SessionsContainer {
     func settingsChanged(_ settings: ServerSettings) {}
     func loopbackPortIsFree(_ port: Int) -> Bool { true }
 
+    /// The commands run in it, and what each was sent as its reply.
+    let commands = Mutex<[(command: ContainerCommand, reply: String?)]>([])
+
+    /// `claude auth login`, as Claude Code runs it: its page printed, then
+    /// the code it's sent read, and signed in once that's "the-code".
+    func run(_ command: ContainerCommand) async throws -> ContainerCommandOutput {
+        let page = "Opening browser to sign in…\nhttps://claude.com/cai/oauth/authorize?code=true&state=s\nPaste code here if prompted > "
+        command.heard?(page)
+        for _ in 0..<200 {
+            if command.stopping() { return ContainerCommandOutput(status: 143, text: page, stopped: true) }
+            if let reply = command.reply?() {
+                commands.withLock { $0.append((command, reply)) }
+                let signedIn = reply == "the-code"
+                return ContainerCommandOutput(status: signedIn ? 0 : 1, text: page + (signedIn ? "\nLogin successful." : "\nInvalid code"),
+                                              stopped: false)
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        return ContainerCommandOutput(status: 143, text: page, stopped: true)
+    }
+
     var all: [Started] { started.withLock { $0 } }
 
     struct Refusal: LocalizedError {
@@ -1155,15 +1176,37 @@ extension ServerTests {
         #expect(container.all.isEmpty && !record.driven)
     }
 
-    /// `/login` in a session placed in the container signs in nothing here:
-    /// its Claude is agent-proxy's, set in Settings › Sessions Container.
-    @Test func loginInTheContainerPointsAtSettings() async throws {
+    /// `/login` in a session placed in the Sessions container signs in the
+    /// container: `claude auth login` run there, into its Claude folder on
+    /// Sessions, without the credential's placeholder; its page shown, the
+    /// code sent back to it, and nothing on this computer or for its agent.
+    @Test func loginInTheContainerSignsInTheContainer() async throws {
         let (_, wrapper, record) = try await placed("login")
         server.deliver("/login", to: record)
-        #expect(record.notice == VisorServer.containerSignIn)
-        #expect(record.signIn == nil, "no `claude auth login` on this computer")
+        #expect(record.signIn != nil)
+        #expect(await eventually { record.signIn?.url } == "https://claude.com/cai/oauth/authorize?code=true&state=s")
+        record.signIn?.submit("  the-code\n")
+        #expect(await eventually { record.signIn == nil ? true : nil } == true)
+        #expect(record.notice?.hasPrefix("Signed in to Claude again") == true, "\(record.notice ?? "")")
+        let ran = try #require(container.commands.withLock { $0 }.first)
+        #expect(ran.reply == "the-code")
+        #expect(ran.command.arguments == ["claude", "auth", "login"])
+        #expect(ran.command.environment["CLAUDE_CONFIG_DIR"] == sessions.path + "/.claude")
+        #expect(ran.command.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil, "the placeholder would stand in for the sign-in")
+        #expect(ran.command.environment["NODE_EXTRA_CA_CERTS"] == VisorServer.containerAuthoritiesInGuest)
         try? await Task.sleep(for: .milliseconds(200))
         #expect(!wrapper.sent.contains("/login"), "nothing for its agent")
+        wrapper.finish()
+    }
+
+    /// A wrong code: said so, and nothing signed in.
+    @Test func aWrongCodeInTheContainerIsSaid() async throws {
+        let (_, wrapper, record) = try await placed("login-wrong")
+        server.deliver("/login", to: record)
+        #expect(await eventually { record.signIn?.url } != nil)
+        record.signIn?.submit("not-it")
+        #expect(await eventually { record.signIn == nil ? true : nil } == true)
+        #expect(record.notice == "The sign-in did not finish: Invalid code", "\(record.notice ?? "")")
         wrapper.finish()
     }
 

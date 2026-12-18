@@ -7,8 +7,21 @@
 import Foundation
 import VisorSystem
 
+/// A sign-in under way for a session (`/login`): the page to sign in at once
+/// it's known, the code the page shows when the user sends it, and how it
+/// ended. This computer's own (ClaudeSignIn), or one in a container
+/// (VisorServer's ContainerClaudeSignIn).
 @MainActor
-package final class ClaudeSignIn {
+package protocol AgentSignIn: AnyObject {
+    var url: String? { get }
+    var onURL: (String) -> Void { get set }
+    var onEnd: (_ signedIn: Bool, _ said: String) -> Void { get set }
+    func submit(_ code: String)
+    func cancel()
+}
+
+@MainActor
+package final class ClaudeSignIn: AgentSignIn {
     /// The page to sign in at, once the command has said it.
     package private(set) var url: String?
     /// Told the page, once; and how it ended: signed in, or why not.
@@ -22,7 +35,7 @@ package final class ClaudeSignIn {
     private var deadline: Task<Void, Never>?
 
     /// A sign-in left this long is given up.
-    static let limit: Duration = .seconds(15 * 60)
+    package static let limit: Duration = .seconds(15 * 60)
 
     /// Starts `claude auth login`, with `arguments` after it (`--console`),
     /// in the agents' environment. Its attempt to open a browser on this
@@ -80,16 +93,20 @@ package final class ClaudeSignIn {
         guard !ended else { return }
         ended = true
         deadline?.cancel()
-        // The prompt ends without a newline: what comes after it is a line
-        // of its own.
-        let plain = Self.plain(said).replacing("Paste code here if prompted > ", with: "\n")
-        let last = plain.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty } ?? ""
-        onEnd(status == 0, last)
+        onEnd(status == 0, Self.lastLine(said))
+    }
+
+    /// The last line `claude auth login` printed: why it ended, when it
+    /// didn't sign in. The prompt ends without a newline, so what comes after
+    /// it is a line of its own.
+    package static func lastLine(_ said: String) -> String {
+        let plain = plain(said).replacing("Paste code here if prompted > ", with: "\n")
+        return plain.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty } ?? ""
     }
 
     /// The sign-in page in what the command printed: the first web
     /// address, its terminal hyperlink markup taken off.
-    static func url(in printed: String) -> String? {
+    package static func url(in printed: String) -> String? {
         let plain = plain(printed)
         guard let start = plain.range(of: "https://") else { return nil }
         let rest = plain[start.lowerBound...]
@@ -100,7 +117,7 @@ package final class ClaudeSignIn {
     }
 
     /// Text without terminal escapes (colours, OSC 8 hyperlinks).
-    static func plain(_ text: String) -> String {
+    package static func plain(_ text: String) -> String {
         var out = ""
         var index = text.startIndex
         while index < text.endIndex {
