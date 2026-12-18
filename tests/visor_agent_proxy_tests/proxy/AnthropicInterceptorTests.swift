@@ -183,7 +183,8 @@ final class AnthropicInterceptorTests: XCTestCase {
     /// A container's request through the relay, as Claude Code sends it: its
     /// CONNECT, TLS trusting agent-proxy's Anthropic authority, then the
     /// request with the placeholder and `headers`. The answer.
-    private func agent(_ path: String = "/v1/messages", headers extra: [(String, String)] = []) throws
+    private func agent(_ path: String = "/v1/messages", headers extra: [(String, String)] = [],
+                       bearer: String = "visor-agent-proxy") throws
         -> (status: Int, headers: [String], body: String) {
         let socket = agent_proxy_connect_tcp("127.0.0.1", UInt16(port))
         guard socket >= 0 else { throw XCTSkip("the relay listener can't be reached") }
@@ -221,7 +222,7 @@ final class AnthropicInterceptorTests: XCTestCase {
         let body = Array(#"{"model":"claude-opus","max_tokens":1,"messages":[]}"#.utf8)
         var headers = HTTPHeaders()
         headers.add(name: "host", value: AnthropicInterceptor.host)
-        headers.add(name: "authorization", value: "Bearer visor-agent-proxy")
+        headers.add(name: "authorization", value: "Bearer " + bearer)
         headers.add(name: "content-type", value: "application/json")
         headers.add(name: "content-length", value: "\(body.count)")
         for (name, value) in extra { headers.add(name: name, value: value) }
@@ -278,6 +279,35 @@ final class AnthropicInterceptorTests: XCTestCase {
         kept.withLock { $0 = Self.credential }
         XCTAssertEqual(try agent().status, 200)
         XCTAssertEqual(anthropic.requests.count, 1)
+    }
+
+    /// A request with a sign-in of its own (the container's, from `/login`
+    /// there) goes on as it came: its own bearer, none of agent-proxy's, no
+    /// beta merged; and so even with no credential kept.
+    func testItsOwnSignInGoesOnAsItCame() throws {
+        let own = "sk-ant-oat01-containers-own-" + String(repeating: "k", count: 8)
+        let answer = try agent(headers: [("anthropic-beta", "claude-code-20250219")], bearer: own)
+        XCTAssertEqual(answer.status, 200, answer.body)
+        let heard = try XCTUnwrap(anthropic.requests.first)
+        XCTAssertEqual(heard["authorization"], "Bearer " + own, "its own credential")
+        XCTAssertEqual(heard["anthropic-beta"], "claude-code-20250219", "as it came")
+        XCTAssertFalse(lines.all.contains { $0.contains(own) || $0.contains(Self.credential) }, "never logged")
+        kept.withLock { $0 = nil }
+        XCTAssertEqual(try agent(bearer: own).status, 200, "no credential kept: still its own")
+        XCTAssertEqual(anthropic.requests.count, 2)
+    }
+
+    /// What counts as a credential of its own: a bearer that isn't the
+    /// placeholder.
+    func testOwnCredential() {
+        func given(_ pairs: [(String, String)]) -> HTTPHeaders { HTTPHeaders(pairs) }
+        XCTAssertTrue(AnthropicInterceptor.ownCredential(given([("Authorization", "Bearer sk-ant-oat01-x")])))
+        XCTAssertFalse(AnthropicInterceptor.ownCredential(given([("Authorization", "Bearer visor-agent-proxy")])))
+        XCTAssertFalse(AnthropicInterceptor.ownCredential(given([("Authorization", "Bearer visor-agent-proxy"), ("x-api-key", "sk-ant-api03-x")])))
+        XCTAssertFalse(AnthropicInterceptor.ownCredential(given([("x-api-key", "sk-ant-api03-x")])))
+        XCTAssertFalse(AnthropicInterceptor.ownCredential(given([("Authorization", "Bearer ")])))
+        XCTAssertFalse(AnthropicInterceptor.ownCredential(given([])))
+        XCTAssertEqual(AnthropicInterceptor.placeholder, "visor-agent-proxy")
     }
 
     /// The headers as they go on, alone: every credential of the agent's

@@ -4,7 +4,10 @@
 // its standard input a file on Sessions (`.visor-commands/<id>.in`, this
 // user's alone, gone once it ends), its output the process's log on the
 // Visor volume, read while it runs (for `answered`) and once it ends; ended
-// by a KILL when it's stopped, out of time, or answered.
+// by a KILL when it's stopped, out of time, or answered. A command with a
+// `reply` (a sign-in's code, known only once its page is open) reads that
+// instead: the guest waits for its file (`.visor-commands/<id>.reply`),
+// written whole once the reply is known, and pipes it in.
 
 import Foundation
 import Synchronization
@@ -38,7 +41,19 @@ extension ContainerEngine {
         environment["HOME"] = environment["HOME"] ?? "/root"
         environment["TMPDIR"] = "/tmp"
         environment["VISOR_COMMAND_INPUT"] = inputInGuest
-        let request = ContainerExec(id: id, arguments: ["/bin/sh", "-c", #"exec "$@" < "$VISOR_COMMAND_INPUT""#, "sh"] + command.arguments,
+        // A reply's file: written once, whole (to a name of its own, then
+        // moved), and read by the guest once it's there.
+        let reply = folder.appendingPathComponent(id + ".reply")
+        let replying = folder.appendingPathComponent(id + ".replying")
+        defer {
+            try? files.removeItem(at: reply)
+            try? files.removeItem(at: replying)
+        }
+        environment["VISOR_COMMAND_REPLY"] = context.sessions + "/.visor-commands/" + id + ".reply"
+        let script = command.reply == nil
+            ? #"exec "$@" < "$VISOR_COMMAND_INPUT""#
+            : #"{ while [ ! -e "$VISOR_COMMAND_REPLY" ]; do sleep 0.3; done; cat "$VISOR_COMMAND_REPLY"; } | "$@""#
+        let request = ContainerExec(id: id, arguments: ["/bin/sh", "-c", script, "sh"] + command.arguments,
                                     environment: environment, workingDirectory: command.workingDirectory ?? context.sessions)
         let execution = try await exec(request)
         defer { try? files.removeItem(at: execution.log) }
@@ -49,8 +64,17 @@ extension ContainerEngine {
         }
         let deadline = ContinuousClock.now + command.limit
         var stopped = false
+        var replied = false
         while ended.withLock({ $0 }) == nil {
             let said = String(decoding: (try? Data(contentsOf: execution.log)) ?? Data(), as: UTF8.self)
+            command.heard?(said)
+            if !replied, let line = command.reply?() {
+                replied = true
+                let data = Data((line.hasSuffix("\n") ? line : line + "\n").utf8)
+                if files.createFile(atPath: replying.path, contents: data, attributes: [.posixPermissions: 0o600]) {
+                    try? files.moveItem(at: replying, to: reply)
+                }
+            }
             let late = command.stopping() || ContinuousClock.now >= deadline
             if late || command.answered(said) {
                 stopped = late

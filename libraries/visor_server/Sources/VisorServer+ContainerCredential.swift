@@ -173,9 +173,8 @@ extension VisorServer {
     /// (ContainerEngine.authoritiesInGuest, which carries them in).
     nonisolated static let containerAuthoritiesInGuest = "/opt/visor/trust/agent-proxy-ca.pem"
 
-    /// What `/login` in a session placed in the container is told: its Claude
-    /// is signed in through agent-proxy, not in the container.
-    nonisolated static let containerSignIn = "This session runs in the Sessions container, whose agents reach Claude through Visor's agent-proxy: "
-        + "Sign In to Claude in Settings › Sessions Container (on this computer's page in Visor's Settings) with a "
-        + "`claude setup-token` token. No sign-in happens in the container."
+    /// What `/login` in a session placed in the admin container is told:
+    /// it has no sign-in of its own yet.
+    nonisolated static let adminSignIn = "This session runs in the admin container, which has no sign-in of its own yet: "
+        + "/login works in sessions on this computer and in the Sessions container."
 }
