@@ -120,14 +120,7 @@ register_toolchains(
 # the pins here. Its toolchains are registered by that config alone, and its
 # files are fetched only when a build under it needs them. Not Visor's build:
 # rules_applecross stays every other build's.
-bazel_dep(name = "rules_applejuice", version = "0.0.0", dev_dependency = True)
-# Until rules_applejuice 0.1.0 is in the project's registry: its main at
-# the merge of rules_applejuice#7 (with #6).
-git_override(
-    module_name = "rules_applejuice",
-    commit = "38dc46d39751b5077a7bf321a6ab9f93e97327a5",
-    remote = "https://github.com/AttilaTheFun/rules_applejuice.git",
-)
+bazel_dep(name = "rules_applejuice", version = "0.1.0", dev_dependency = True)
 applejuice = use_extension("@rules_applejuice//applejuice:extensions.bzl", "applejuice", dev_dependency = True)
 # Xcode 27.2's .xip (the App Store's), from a builder's own copy: a
 # placeholder each builder's .bazelrc.user rewrites (`--downloader_config`,
@@ -145,9 +138,10 @@ applejuice.macos(
     urls = ["https://updates.cdn-apple.com/2026FallFCS/59241290-5d51-4ca8-9df4-31624b9a4eac/UniversalMac_27.0.1_26A434_Restore.ipsw"],
     sha256 = "2f016638293c3e641b8b25391a76fbc16563b3711915a5551cf8aa0f5598a5c1",
 )
-# juicebox's runtime (its own code: no Apple file), installed on the builder
-# until its first release, then by URL and SHA-256.
-applejuice.runtime(path = "/opt/applejuice-runtime")
+# juicebox's runtime 0.1.0 (its own code and open-source libraries: no Apple
+# file), relocated wherever Bazel unpacks it. One line: rules_applejuice's
+# release check rewrites it to the runtime its example pins.
+applejuice.runtime(urls = ["https://github.com/AttilaTheFun/juicebox/releases/download/v0.1.0/applejuice-runtime-0.1.0-linux-aarch64.tar.zst"], sha256 = "155ebedcfabc2bb53544e8fa3ff74863afb86e913d8777fd1f1d49d74dc6e6e8")
 use_repo(applejuice, "applejuice")
 bazel_dep(name = "rules_xcodeproj", version = "4.1.0")
 # Protocol buffers, for the client's gRPC link (protos/visor/client/v1):
