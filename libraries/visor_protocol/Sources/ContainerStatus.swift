@@ -46,6 +46,9 @@ public struct ContainerStatus: Equatable, Sendable {
     /// Whether agent-proxy goes on with the next account when one is at its
     /// limit (the setting: it counts with two or more). Nil before 0.73.
     public var claudeFailover: Bool?
+    /// The agents a session started in it can run ("claude", "codex"). Nil
+    /// from a server that doesn't say: Claude Code alone.
+    public var agents: [String]?
 
     public init(state: ContainerState, enabled: Bool = false, canRun: Bool = false, cpus: Int? = nil, memoryGiB: Int? = nil,
                 idleMinutes: Int? = nil, image: String? = nil, since: Double? = nil, processes: Int = 0, relayPort: Int? = nil,
@@ -72,4 +75,7 @@ public struct ContainerStatus: Equatable, Sendable {
     /// Whether a session may be started in it now, or would start it: on
     /// and runnable, and not refused for its egress.
     public var takesSessions: Bool { enabled && canRun && state != .off && state != .noEgress }
+
+    /// Whether a session started in it can run `agent` (a raw AgentKind).
+    public func runs(_ agent: String) -> Bool { (agents ?? ["claude"]).contains(agent) }
 }

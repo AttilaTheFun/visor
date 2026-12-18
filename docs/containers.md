@@ -874,6 +874,28 @@ release with #17, pinned in Package.swift and
 third_party/swift_packages): 0.5's ignores `AGENT_TOKEN_FD`, so its agents
 would start with no token, and the driver would refuse them.
 
+### Codex sessions
+
+New Session in the Sessions container offers Codex beside Claude Code,
+where the server's container status lists both (`agents`; a server from
+before says nothing, and the sheet offers Claude Code alone).
+`POST /api/container/sessions` takes `agent: "codex"`.
+
+- Its agent is agent_protocol's wrapper with the `codex` harness (`codex
+  app-server`), in `<Sessions>/Codex/<id>`.
+- Its Codex folder is on Sessions, `CODEX_HOME=<Sessions>/.codex`. The
+  server makes it (0700) on the volume before the first start, since Codex
+  refuses a `CODEX_HOME` that isn't there. It is the container's own,
+  shared by its Codex sessions, never this computer's `~/.codex`.
+- `AGENT_IN_CONTAINER=1`, so the wrapper gives Codex full access there:
+  the container is its sandbox. It has gh's placeholder and agent-proxy's
+  authorities, as Claude does.
+- Its MCP server is Visor's own, from the wrapper. Nimbus's is Claude's
+  alone for now.
+- Move Back refuses a Codex session in the container: its threads are in
+  the container's Codex folder, which nothing carries back yet. Moving a
+  Codex session from this computer into the container is refused as before.
+
 ## The admin container (0.79)
 
 A second VM beside the Sessions container, for the sessions its owner approves

@@ -34,12 +34,15 @@ extension VisorAgentServer {
         try? await containerStatus()
     }
 
-    /// A new Claude Code session in it, once its agent has started there
-    /// (`{title, model, effort, text}`): the session, as the server lists
-    /// it; or what the server said in refusing it (off, not ready, its
-    /// agent unable to start), as the message thrown.
-    public func startSessionInContainer(title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
+    /// A new Claude Code or Codex session in it, once its agent has
+    /// started there (`{agent, title, model, effort, text}`): the session,
+    /// as the server lists it; or what the server said in refusing it (off,
+    /// not ready, its agent unable to start), as the message thrown.
+    public func startSessionInContainer(agent: AgentKind, title: String, model: String?, effort: String?,
+                                        text: String?) async throws -> SessionInfo {
         var body = Envelope(type: "start")
+        // Claude's as before, so a server from before Codex there takes it.
+        if agent != .claude { body.agent = agent }
         body.title = title
         body.model = model
         body.effort = effort

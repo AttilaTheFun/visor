@@ -163,7 +163,7 @@ final class ScriptedServer: AgentServer {
     var containerRefusal: String?
     var startedInContainer: [(title: String, model: String?, effort: String?, text: String?)] = []
     func sessionsContainer() async -> ContainerStatus? { containerStatus }
-    func startSessionInContainer(title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
+    func startSessionInContainer(agent: AgentKind, title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
         if let containerRefusal { throw AgentServerError.message(containerRefusal) }
         startedInContainer.append((title, model, effort, text))
         var info = SessionInfo(id: "in-container-\(startedInContainer.count)", agent: .claude, cwd: "/Volumes/Sessions/Claude/in-container",

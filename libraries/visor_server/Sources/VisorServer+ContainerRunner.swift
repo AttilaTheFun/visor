@@ -134,22 +134,26 @@ extension VisorServer {
         return await startInContainer(record, first: true)
     }
 
-    /// New Session in the Sessions container: a Claude Code session whose
-    /// agent starts there, in a folder of its own on Sessions
-    /// (`<Sessions>/Claude/<id>`, as this computer's sessions have), with
+    /// New Session in the Sessions container: a Claude Code or Codex
+    /// session whose agent starts there, in a folder of its own on Sessions
+    /// (`<Sessions>/Claude/<id>` or `<Sessions>/Codex/<id>`, as this
+    /// computer's sessions have), with
     /// `prompt` its first message if one is given. Its id, once its agent
     /// has started there; refused while the container can't take
     /// sessions, and, if its agent can't start, the session is removed.
-    package func startSessionInContainer(title: String = "", model: String? = nil, effort: String? = nil,
+    package func startSessionInContainer(agent: AgentKind = .claude, title: String = "", model: String? = nil, effort: String? = nil,
                                          prompt: String? = nil) async -> Result<String, AgentJobRefusal> {
+        guard Self.containerAgents.contains(agent) else {
+            return .failure(AgentJobRefusal("The Sessions container runs Claude Code and Codex sessions, not \(agent.title)."))
+        }
         guard let container = sessionsContainer, let drivenProcess else { return .failure(AgentJobRefusal(Self.noContainerEngine)) }
         let status = await container.status()
         guard status.takesSessions else { return .failure(AgentJobRefusal(Self.containerRefusal(status))) }
         guard let volume = container.sharedFolders.first else { return .failure(AgentJobRefusal(Self.noSessionsShared)) }
         let id = UUID().uuidString.lowercased()
-        let folder = "\(volume)/Claude/\(id)"
+        let folder = SessionFolders(sessions: volume).folder(agent: agent, id: id)
         let named = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        var info = SessionInfo(id: id, agent: .claude, cwd: folder, title: named.isEmpty ? "Claude Code (container)" : String(named.prefix(60)),
+        var info = SessionInfo(id: id, agent: agent, cwd: folder, title: named.isEmpty ? "\(agent.title) (container)" : String(named.prefix(60)),
                                skipPermissions: true, model: model, effort: effort, created: Date().timeIntervalSince1970)
         info.agentState = .starting
         let record = SessionRecord(info: info, process: drivenProcess(info))
@@ -171,11 +175,12 @@ extension VisorServer {
         return .success(id)
     }
 
-    /// `POST /api/container/sessions {title, model, effort, text}`: a new
+    /// `POST /api/container/sessions {agent, title, model, effort, text}`: a new
     /// session in the container, once its agent has started there.
     func restStartSessionInContainer(_ call: RESTCall) async -> HTTPResponse {
         let body = call.body
-        switch await startSessionInContainer(title: body.title ?? "", model: body.model, effort: body.effort, prompt: body.text) {
+        switch await startSessionInContainer(agent: body.agent ?? .claude, title: body.title ?? "", model: body.model, effort: body.effort,
+                                             prompt: body.text) {
         case .success(let id):
             return .json(Envelope.sessions(session(id).map { [$0.info] } ?? []).encoded())
         case .failure(let refusal):
@@ -246,8 +251,9 @@ extension VisorServer {
             return .failure(AgentJobRefusal(placed == .sessions ? Self.noContainerEngine : Self.noAdminContainerEngine))
         }
         guard let sessions = box.sharedFolders.first else { return .failure(AgentJobRefusal(Self.noSessionsShared)) }
+        if record.info.agent == .codex { makeContainerCodexFolder(in: box, sessions: sessions) }
         containerRunner.place(agent, session: id, resume: move.resume, cwd: move.cwd, in: placed)
-        let harness = containerRunner.harness
+        let harness = Self.containerHarness(for: record.info.agent, runner: containerRunner.harness)
         let request = ContainerAgent(
             agent: agent, session: id, title: move.title, harness: harness == "claude" ? nil : harness,
             model: move.model.isEmpty ? nil : move.model, effort: move.effort.isEmpty ? nil : move.effort,
@@ -257,7 +263,7 @@ extension VisorServer {
             // agents say survives the container, and the host can read it;
             // its credential is agent-proxy's, a placeholder here; it
             // commits as the GitHub App's bot, where agent-proxy has one.
-            environment: Self.containerClaudeEnvironment(sessions: sessions, git: git)
+            environment: Self.containerAgentEnvironment(record.info.agent, sessions: sessions, git: git)
                 .merging(placed == .admin ? Self.adminGitEnvironment : [:]) { _, admin in admin })
         do {
             let run = try await box.startAgent(request)
