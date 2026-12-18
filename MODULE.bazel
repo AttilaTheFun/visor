@@ -9,8 +9,9 @@ module(
 
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
-# The BCR's apple_support 2.11.0, as rules_applecross (below) asks for: it
-# has the fix the older one was patched for.
+# The BCR's apple_support: 2.11.0 asked for here, as rules_applecross (below)
+# asks for (it has the fix the older one was patched for); isomer 0.71's
+# graph raises it to 2.13.0, which every build resolves.
 bazel_dep(name = "apple_support", version = "2.11.0")
 # rules_swift from the project's registry (AttilaTheFun/bazel_registry,
 # before the BCR in .bazelrc): 4.4.0.isomer.3 is upstream's 4.4.0 (which
