@@ -23,12 +23,12 @@ extension VisorServer {
     var claudeRunsInContainer: Bool { sessionsContainer != nil && settings.container?.enabled == true }
 
     /// The environment of `claude` in the container: its Claude folder on
-    /// Sessions (where its own sign-in is), gh's placeholder and agent-proxy's
+    /// Sessions, and the credential's placeholder and agent-proxy's
     /// authorities (VisorServer+ContainerCredential); nil when it shares no
     /// Sessions volume.
     func containerClaudeEnvironment() -> [String: String]? {
         guard let sessions = sessionsContainer?.sharedFolders.first else { return nil }
-        return Self.containerClaudeEnvironment(sessions: sessions)
+        return Self.containerClaudeEnvironment(sessions: sessions, signedIn: containerSignedInByItself)
     }
 
     /// The models asked of Claude Code: in the container while it's on (and

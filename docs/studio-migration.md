@@ -18,7 +18,7 @@ runs on the Studio, the steps are Logan's, with the commands written here.
 - **A warm cache hides a gap.** The Mini's caches and settings worked for reasons the Studio won't share. Check the
   container images, the egress and every host name named in the settings on the Studio itself. Don't assume them.
 - **Holders depend on key names.** The settings name keychain items by name: entries' tokens, `mcp/nimbus/api_key`,
-  and `github-app/*`. Set each again under exactly the same name; a new name breaks its
+  `github-app/*` and `claude/oauth-token/<name>`. Set each again under exactly the same name; a new name breaks its
   holder silently.
 
 ## 1. The day before
@@ -30,6 +30,7 @@ runs on the Studio, the steps are Logan's, with the commands written here.
      table of the secrets ("The secrets"). There's no command that lists the keychain, so check each name by hand:
      `security find-generic-password -s com.LoganShire.Visor.server -a agent-proxy/<name>`, which prints its
      attributes, never its value without `-w`;
+   - the Claude account names;
    - `agentProxy.entries` and `dialIns`;
    - the paired clients.
 3. **Every keychain item Visor uses** (pre-flight). Check each on the Mini, and know which ones come back on the
@@ -48,11 +49,12 @@ runs on the Studio, the steps are Logan's, with the commands written here.
    | `push.proxyToken` | login keychain | made new by its push proxy, if used |
    | `mcpHeader <endpoint> <header>` | login keychain | each `mcpEndpoints` header for native sessions, if any |
    | `agent-proxy/github-app/key`, `…/id`, `…/installation` (or `agent-proxy/github-token`) | login keychain | step 13 |
+   | `agent-proxy/claude/accounts`, `agent-proxy/claude/oauth-token` (the default account), `…/oauth-token/<name>` | login keychain | step 13, new tokens under the same names |
    | `agent-proxy/mcp/token`, `agent-proxy/mcp/<server>/<header>` (`mcp/nimbus/api_key`) | login keychain | step 13 |
    | `agent-proxy/entries/<name>` | login keychain | step 13, each entry's `token` |
    | `agent-proxy/admin/nimbus/authorization` | data-protection | step 13, always set again |
    | `agent-proxy/relay-token`, `agent-proxy/relay-token/visor-admin` | login / data-protection | made new |
-   | `agent-proxy/ca.pem`, `ca-key.pem`, `entries-ca*.pem` | login keychain | made new; never moved |
+   | `agent-proxy/ca.pem`, `ca-key.pem`, `anthropic-ca*.pem`, `entries-ca*.pem` | login keychain | made new; never moved |
 
    - Check one: `security find-generic-password -s com.LoganShire.Visor.server -a <account>` prints its attributes,
      never the value without `-w`. The data-protection items don't show there, and they never move.
@@ -108,7 +110,7 @@ runs on the Studio, the steps are Logan's, with the commands written here.
 
    - Don't copy `Caches`, `tmp` or `Containers`: the Studio makes them again. The containers' root filesystems are
      sparse, so a copy without `--sparse` would fill the volume.
-   - Before the first start, delete the authorities from the copy: `Data/agent-proxy/ca*.pem` and
+   - Before the first start, delete the authorities from the copy: `Data/agent-proxy/ca*.pem`, `anthropic-ca*.pem` and
      `entries-ca*.pem`. A private key never moves; the Studio makes its own.
    - *Check:* each folder's `du -sh` on the Studio is within a few percent of the Mini's. Running the copy again
      transfers nothing.
@@ -138,8 +140,8 @@ runs on the Studio, the steps are Logan's, with the commands written here.
     - `admin/nimbus/authorization`: the admin container's Nimbus key, if the Mini had one. It's in the data-protection
       keychain, which `security` can't list and no copy can move, so always set it again.
     - every `entries/<name>` and `mcp/<server>/<header>` from the step 2 list.
-    - Claude needs nothing here: from 0.91 the Sessions container's sign-in is its own, in `Sessions/.claude`, and
-      moves with the copy (docs/containers.md, "Claude's sign-in").
+    - `claude/oauth-token/<name>` for each Claude account: a new `claude setup-token` each, under the same name. Revoke
+      the Mini's once the Studio's work.
 14. **Remade, not moved:**
     - the app key, the admin token and the relay tokens: on the first start;
     - the agent-proxy authorities: on the first start;

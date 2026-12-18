@@ -35,14 +35,27 @@ public struct ContainerStatus: Equatable, Sendable {
     /// than starting it again. Nil while it runs, and after a stop it
     /// takes up again by itself (a crash, an idle stop, a restart).
     public var held: String?
-    /// Whether the container's Claude is signed in (its own sign-in, from
-    /// `/login` in a session there): `claude auth status` in it. Nil while
-    /// it isn't running, or from a server that doesn't say (before 0.91).
+    /// Whether agent-proxy keeps a Claude credential for the container's
+    /// agents (`agent-proxy/claude/oauth-token`, set from Settings ›
+    /// Sessions Container): its presence alone, never the credential. Nil
+    /// from a server that doesn't say (before 0.69).
+    public var claudeCredential: Bool?
+    /// Its Claude accounts, by name (from 0.73): which is active, and how
+    /// each stands; never a token. Nil from a server that doesn't say.
+    public var claudeAccounts: [ClaudeAccountStatus]?
+    /// Whether agent-proxy goes on with the next account when one is at its
+    /// limit (the setting: it counts with two or more). Nil before 0.73.
+    public var claudeFailover: Bool?
+    /// Whether the container is signed in to Claude by itself (its own
+    /// sign-in, from `/login` in a session there): its credentials file on
+    /// Sessions, and `claude auth status` in it. Nil while it isn't running,
+    /// or from a server that doesn't say (before 0.91).
     public var claudeSignedIn: Bool?
 
     public init(state: ContainerState, enabled: Bool = false, canRun: Bool = false, cpus: Int? = nil, memoryGiB: Int? = nil,
                 idleMinutes: Int? = nil, image: String? = nil, since: Double? = nil, processes: Int = 0, relayPort: Int? = nil,
-                egress: String? = nil, errors: [String] = [], held: String? = nil, claudeSignedIn: Bool? = nil) {
+                egress: String? = nil, errors: [String] = [], held: String? = nil, claudeCredential: Bool? = nil,
+                claudeAccounts: [ClaudeAccountStatus]? = nil, claudeFailover: Bool? = nil, claudeSignedIn: Bool? = nil) {
         self.state = state
         self.enabled = enabled
         self.canRun = canRun
@@ -56,6 +69,9 @@ public struct ContainerStatus: Equatable, Sendable {
         self.egress = egress
         self.errors = errors
         self.held = held
+        self.claudeCredential = claudeCredential
+        self.claudeAccounts = claudeAccounts
+        self.claudeFailover = claudeFailover
         self.claudeSignedIn = claudeSignedIn
     }
 

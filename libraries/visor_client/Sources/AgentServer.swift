@@ -233,6 +233,18 @@ public protocol AgentServer: AnyObject {
     /// if one is given: the session, once its agent has started; else the
     /// server's refusal, in its words (the container off, not ready).
     func startSessionInContainer(title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo
+    /// The Claude credential of the container's agents (a `claude
+    /// setup-token` token) kept as agent-proxy's, or removed with nil: how
+    /// the container stands after; the server's refusal, in its words, when
+    /// it isn't a setup-token's.
+    func setContainerClaudeCredential(_ token: String?) async throws -> ContainerStatus
+    /// The Claude account `name` kept with `token` (a `claude setup-token`
+    /// token), or removed with nil: how the container stands after; the
+    /// server's refusal, in its words (0.73 and later).
+    func setContainerClaudeAccount(_ name: String, token: String?) async throws -> ContainerStatus
+    /// The account preferred (`active`: one kept) and whether agent-proxy
+    /// goes on with the next at a limit, each left as it is when nil.
+    func chooseContainerClaudeAccount(active: String?, failover: Bool?) async throws -> ContainerStatus
 
     // MARK: Super Compact (`/api/sessions/<id>/super-compact`)
 
@@ -275,6 +287,17 @@ public protocol AgentServer: AnyObject {
 }
 
 public extension AgentServer {
+    /// Every Claude account agent-proxy keeps for the container removed (the
+    /// old shared token, from before the container signed in by itself), as
+    /// `status` names them (a server before 0.73: its single credential):
+    /// how the container stands after.
+    func removeContainerClaudeAccounts(_ status: ContainerStatus) async throws -> ContainerStatus {
+        guard let accounts = status.claudeAccounts else { return try await setContainerClaudeCredential(nil) }
+        var after = status
+        for account in accounts { after = try await setContainerClaudeAccount(account.name, token: nil) }
+        return after
+    }
+
     func sendMessage(_ session: String, text: String, images: [String], id: String) async throws -> [SessionInfo] {
         try await sendMessage(session, text: text, images: images)
     }
@@ -333,6 +356,9 @@ public extension AgentServer {
     func startSessionInContainer(title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
         throw AgentServerError.unsupported
     }
+    func setContainerClaudeCredential(_ token: String?) async throws -> ContainerStatus { throw AgentServerError.unsupported }
+    func setContainerClaudeAccount(_ name: String, token: String?) async throws -> ContainerStatus { throw AgentServerError.unsupported }
+    func chooseContainerClaudeAccount(active: String?, failover: Bool?) async throws -> ContainerStatus { throw AgentServerError.unsupported }
     var superCompacts: Bool { false }
     func superCompact(of session: String) async throws -> SuperCompactStatus? { throw AgentServerError.unsupported }
     func startSuperCompact(_ session: String) async throws -> SuperCompactStatus { throw AgentServerError.unsupported }

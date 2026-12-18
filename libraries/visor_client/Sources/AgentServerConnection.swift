@@ -1583,6 +1583,25 @@ public final class AgentServerConnection: Identifiable {
     /// on, that takes sessions now.
     public var takesAdminSessions: Bool { adminContainer?.takesSessions == true }
 
+    /// The Claude credential of the container's agents kept by the
+    /// computer's agent-proxy (nil: Sign Out); the server's refusal thrown
+    /// in its words, for the sheet to show. Never read back: the container's
+    /// status says only whether there is one.
+    public func setContainerClaudeCredential(_ token: String?) async throws {
+        container = try await server.setContainerClaudeCredential(token)
+    }
+
+    /// The Claude account `name` kept with `token`, or removed with nil.
+    public func setContainerClaudeAccount(_ name: String, token: String?) async throws {
+        container = try await server.setContainerClaudeAccount(name, token: token)
+    }
+
+    /// The old shared Claude token removed: every account agent-proxy keeps.
+    public func removeContainerClaudeAccounts() async throws {
+        guard let status = container else { return }
+        container = try await server.removeContainerClaudeAccounts(status)
+    }
+
     /// The admin requests and their trail (0.79 and later).
     public func adminSessions() async throws -> AdminSessions { try await server.adminSessions() }
 
@@ -1605,6 +1624,11 @@ public final class AgentServerConnection: Identifiable {
             self?.take(list, replacing: false)
             await self?.refreshContainer()
         }
+    }
+
+    /// The account preferred, and whether agent-proxy fails over at a limit.
+    public func chooseContainerClaudeAccount(active: String? = nil, failover: Bool? = nil) async throws {
+        container = try await server.chooseContainerClaudeAccount(active: active, failover: failover)
     }
 
     /// The conversation went on elsewhere: keep to the branch shown (the

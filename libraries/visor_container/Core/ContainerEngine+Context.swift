@@ -44,7 +44,7 @@ extension ContainerEngine {
         /// loopback: 7434, unless a test runs its own.
         public var driverPort: Int
         /// agent-proxy's authorities' certificates (public, never a key),
-        /// as they are at each boot: GitHub's and the entries', which the
+        /// as they are at each boot: GitHub's and Anthropic's, which the
         /// guest trusts (ContainerEngine+Trust). None: nothing trusted.
         public var authorities: @Sendable () -> [URL]
         public var assets: any ContainerAssetBackend

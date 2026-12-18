@@ -130,6 +130,10 @@ private final class FakeContainer: SessionsContainer {
     /// `claude auth login`, as Claude Code runs it: its page printed, then
     /// the code it's sent read, and signed in once that's "the-code".
     func run(_ command: ContainerCommand) async throws -> ContainerCommandOutput {
+        // `claude auth status`: not signed in (no credentials file here).
+        if command.arguments == ["claude", "auth", "status"] {
+            return ContainerCommandOutput(status: 1, text: #"{"loggedIn": false}"#, stopped: false)
+        }
         let page = "Opening browser to sign in…\nhttps://claude.com/cai/oauth/authorize?code=true&state=s\nPaste code here if prompted > "
         command.heard?(page)
         for _ in 0..<200 {
@@ -395,6 +399,21 @@ extension ServerTests {
 
     /// Check 6: the move, its agent started in the container with its own
     /// token, nothing claimed, and the token taken alone from its agent.
+    /// Once the container is signed in by itself (its credentials file on
+    /// Sessions, and `claude auth status` there saying so), an agent starts
+    /// in it without the credential's placeholder: it sends its own bearer,
+    /// which agent-proxy passes on.
+    @Test func aSignedInContainersAgentStartsWithoutThePlaceholder() async throws {
+        try FileManager.default.createDirectory(at: sessions.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: sessions.appendingPathComponent(".claude/.credentials.json"))
+        server.containerClaudeSignIn = (true, Date())
+        let (started, wrapper, _) = try await placed("signed-in")
+        #expect(started.agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil, "its own sign-in")
+        #expect(started.agent.environment["CLAUDE_CONFIG_DIR"] == sessions.path + "/.claude")
+        #expect(started.agent.environment["GH_TOKEN"] == "visor-agent-proxy", "gh's placeholder stays")
+        wrapper.finish()
+    }
+
     @Test func moveToContainerStartsItsAgentThereWithItsOwnToken() async throws {
         let (started, wrapper, record) = try await placed("m1")
         let agent = started.agent
@@ -406,10 +425,10 @@ extension ServerTests {
         #expect(record.notice == nil, "its own folder: nothing to tell")
         #expect(agent.skipPermissions && record.info.skipPermissions, "the container is its sandbox")
         #expect(agent.environment["CLAUDE_CONFIG_DIR"] == sessions.path + "/.claude", "its Claude folder on Sessions")
-        // Its sign-in the container's own, in that folder: no credential
-        // or placeholder in its environment, and the proxy's authorities
+        // Not signed in by itself: its credential agent-proxy's, a
+        // placeholder here, never a token, and the proxy's authorities
         // trusted by Claude Code's TLS.
-        #expect(agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
+        #expect(agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
         #expect(agent.environment["NODE_EXTRA_CA_CERTS"] == "/opt/visor/trust/agent-proxy-ca.pem")
         #expect(!agent.environment.values.contains { $0.hasPrefix("sk-ant-") }, "no credential in its environment")
         // gh's token a placeholder too, which the GitHub gate takes off: never a GitHub credential.
@@ -495,8 +514,8 @@ extension ServerTests {
         #expect(environment["GIT_AUTHOR_EMAIL"] == "987+logan-shire-agent[bot]@users.noreply.github.com")
         #expect(environment["GIT_COMMITTER_NAME"] == "logan-shire-agent[bot]")
         #expect(environment["GIT_COMMITTER_EMAIL"] == "987+logan-shire-agent[bot]@users.noreply.github.com")
-        // Beside gh's placeholder, which it changes nothing of.
-        #expect(environment["GH_TOKEN"] == "visor-agent-proxy" && environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
+        // Beside the placeholders, which it changes nothing of.
+        #expect(environment["GH_TOKEN"] == "visor-agent-proxy" && environment["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
         #expect(environment["NODE_EXTRA_CA_CERTS"] == "/opt/visor/trust/agent-proxy-ca.pem")
         #expect(environment["CLAUDE_CONFIG_DIR"] == sessions.path + "/.claude")
         #expect(asked.times == 2)

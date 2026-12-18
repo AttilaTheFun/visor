@@ -87,12 +87,13 @@ import VisorServer
         #expect(AgentProxySettings.importableName("mcp/token") == "mcp/token")
         #expect(AgentProxySettings.importableName("agent-proxy/mcp/token") == "mcp/token", "as Shireworks named it")
         #expect(AgentProxySettings.importableName("github-token") == "github-token")
+        #expect(AgentProxySettings.importableName("claude/oauth-token") == "claude/oauth-token")
         for app in ["github-app/key", "github-app/id", "github-app/installation"] {
             #expect(AgentProxySettings.importableName(app) == app)
             #expect(AgentProxySettings.importableName("agent-proxy/" + app) == app)
         }
         #expect(AgentProxySettings.importableName("mcp/gh/API_KEY") == "mcp/gh/api_key")
-        for refused in ["password", "relay-token", "ca-key.pem", "mcp/gh", "mcp//x", "mcp/gh/a b", "mcp/a/b/c", "agent-proxy/ca.pem", "claude/other", "claude/oauth-token", "",
+        for refused in ["password", "relay-token", "ca-key.pem", "mcp/gh", "mcp//x", "mcp/gh/a b", "mcp/a/b/c", "agent-proxy/ca.pem", "claude/other", "",
                         "github-app/secret", "github-app"] {
             #expect(AgentProxySettings.importableName(refused) == nil, "\(refused)")
         }

@@ -35,7 +35,7 @@ extension VisorServer {
         case .admin:
             return tell(record, Self.adminSignIn)
         case .sessions:
-            guard let engine = sessionsContainer, let environment = containerClaudeEnvironment() else {
+            guard let engine = sessionsContainer, let environment = containerSignInEnvironment() else {
                 return tell(record, "The sign-in could not start: this server has no Sessions container.")
             }
             signIn = ContainerClaudeSignIn(container: engine, environment: environment, arguments: arguments)
@@ -52,6 +52,16 @@ extension VisorServer {
         follow(signIn, of: record)
     }
 
+    /// The environment of `claude auth login` in the Sessions container: the
+    /// agents' own (their Claude folder and agent-proxy's authorities),
+    /// without the credential's placeholder, which would stand in for the
+    /// sign-in; nil when it shares no Sessions volume.
+    func containerSignInEnvironment() -> [String: String]? {
+        guard var environment = containerClaudeEnvironment() else { return nil }
+        environment["CLAUDE_CODE_OAUTH_TOKEN"] = nil
+        return environment
+    }
+
     /// `signIn` as `record`'s, its page and its end told to the session.
     private func follow(_ signIn: any AgentSignIn, of record: SessionRecord) {
         signIn.onURL = { [weak self, weak record] _ in
@@ -64,7 +74,20 @@ extension VisorServer {
             if signedIn {
                 self.tell(record, "Signed in to Claude again. The agent starts afresh on the new sign-in.")
                 // A stopped agent is left stopped: the next start is on the new sign-in.
-                if !record.info.archived, record.info.agentState == .running { self.restartAgent(record) }
+                let restart = { [weak self, weak record] in
+                    guard let self, let record, !record.info.archived, record.info.agentState == .running else { return }
+                    self.restartAgent(record)
+                }
+                // In the Sessions container: its sign-in asked again first, so
+                // the agent starts without the placeholder, on its own.
+                if self.container(of: record) == .sessions {
+                    Task { @MainActor [weak self] in
+                        _ = await self?.checkContainerClaudeSignIn(force: true)
+                        restart()
+                    }
+                } else {
+                    restart()
+                }
             } else {
                 self.tell(record, "The sign-in did not finish" + (said.isEmpty ? "." : ": " + said))
             }

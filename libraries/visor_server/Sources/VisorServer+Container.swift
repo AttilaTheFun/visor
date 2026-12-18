@@ -1,8 +1,9 @@
 // The Sessions container, as the server serves it (docs/containers.md):
 // `GET /api/container`, its state, resources, image and errors, and
 // `POST /api/container/start`, `/stop` and `/restart`, each an admin's (as every REST
-// route is), each saying too whether its Claude is signed in
-// (`claudeSignedIn`: VisorServer+ContainerCredential); and turning it on giving agent-proxy a
+// route is), each saying too whether agent-proxy keeps a Claude credential
+// for it, and its accounts (`POST` and `DELETE /api/container/claude`, and
+// `POST /api/container/claude/settings`: VisorServer+ContainerCredential); and turning it on giving agent-proxy a
 // relay port, its way out, where none is set. Without an engine (Linux, the
 // app's own server, a test), it's off, and says why. The admin container's
 // the same at `/api/container/admin`, `…/admin/start`, `/stop` and
@@ -23,6 +24,9 @@ extension VisorServer {
     /// `/api/container…`, answered once the engine has; `/api/container/admin…`
     /// the admin container's, as the Sessions container's.
     func routeContainer(_ request: HTTPRequest, parts: [String], respond: @escaping (HTTPResponse) -> Void) {
+        if parts.count >= 2, parts[1] == "claude" {
+            return routeClaudeCredential(request, rest: Array(parts.dropFirst(2)), respond: respond)
+        }
         let admin = parts.count >= 2 && parts[1] == "admin"
         let rest = admin ? [parts[0]] + parts.dropFirst(2) : parts
         let action = rest.count == 2 ? rest[1] : nil
@@ -37,7 +41,7 @@ extension VisorServer {
             case "restart": { await $0.restart() }
             default: { await $0.status() }
             }
-            let status = admin ? await adminContainerStatus(act) : await containerStatus(act, refresh: action == nil)
+            let status = admin ? await adminContainerStatus(act) : await containerStatus(act)
             // Started (or restarted): the sessions whose agents ended with it
             // carry on.
             if action == "start" || action == "restart", status.takesSessions {
@@ -47,7 +51,8 @@ extension VisorServer {
         }
     }
 
-    /// The admin container as `act` leaves it; off, saying why, without an
+    /// The admin container as `act` leaves it, with the Claude accounts
+    /// (agent-proxy's, the same for both); off, saying why, without an
     /// engine.
     func adminContainerStatus(_ act: (any SessionsContainer) async -> ContainerStatus) async -> ContainerStatus {
         var status: ContainerStatus
@@ -57,13 +62,18 @@ extension VisorServer {
             status = ContainerStatus(state: .off, enabled: settings.adminContainer?.enabled ?? false,
                                      relayPort: settings.agentProxy?.relayPort, errors: [Self.noAdminContainerEngine])
         }
+        let claude = claudeAccountStatuses
+        status.claudeCredential = !claude.accounts.isEmpty
+        status.claudeAccounts = claude.accounts
+        status.claudeFailover = claude.failover
         return status
     }
 
-    /// How the container stands, as `act` leaves it, and whether its Claude
-    /// is signed in (asked again past a few seconds with `refresh`); off,
-    /// saying why, without an engine.
-    func containerStatus(_ act: (any SessionsContainer) async -> ContainerStatus, refresh: Bool = false) async -> ContainerStatus {
+    /// How the container stands, as `act` leaves it, whether agent-proxy
+    /// keeps a Claude credential for it, and, while it runs, whether it's
+    /// signed in by itself (VisorServer+ContainerSignedIn); off, saying why,
+    /// without an engine.
+    func containerStatus(_ act: (any SessionsContainer) async -> ContainerStatus) async -> ContainerStatus {
         var status: ContainerStatus
         if let engine = sessionsContainer {
             status = await act(engine)
@@ -71,7 +81,13 @@ extension VisorServer {
             status = ContainerStatus(state: .off, enabled: settings.container?.enabled ?? false, relayPort: settings.agentProxy?.relayPort,
                                      errors: [Self.noContainerEngine])
         }
-        status.claudeSignedIn = await containerClaudeSignedIn(running: status.state == .running, refresh: refresh)
+        let claude = claudeAccountStatuses
+        status.claudeCredential = !claude.accounts.isEmpty
+        status.claudeAccounts = claude.accounts
+        status.claudeFailover = claude.failover
+        if status.state == .running, sessionsContainer != nil {
+            status.claudeSignedIn = await checkContainerClaudeSignIn() == true && containerSignedInByItself
+        }
         return status
     }
 

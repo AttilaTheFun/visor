@@ -28,7 +28,15 @@
 //   gate attaches, minted here, when its key and id are both kept;
 // - `github-token`, the GitHub credential the gate attaches otherwise; none
 //   (and no App): what needs one is refused;
-// - `ca.pem` and `ca-key.pem`, the GitHub authority, and `entries-ca.pem` and
+// - `claude/oauth-token`, the Claude credential the Anthropic interceptor
+//   attaches (Settings › Sessions Container); none: each request to
+//   api.anthropic.com is refused, saying where to sign in. From 0.73, more
+//   than one, each named (`claude/oauth-token/<name>`, the legacy one
+//   `default`), with `claude/accounts` naming them, the active one and
+//   whether to fail over (ClaudeAccountsSource); how they stand is written
+//   to `agent-proxy/claude-accounts.json` for the server (names alone);
+// - `ca.pem` and `ca-key.pem`, the GitHub authority, `anthropic-ca.pem`
+//   and `anthropic-ca-key.pem`, Anthropic's, and `entries-ca.pem` and
 //   `entries-ca-key.pem`, the https entries': each made here the first time,
 //   its certificate written for the containers to trust;
 // - `mcp/token`, the sessions' token (`X-Visor-Proxy`); none: every call
@@ -78,6 +86,8 @@ public enum AgentProxyHost {
         /// What it last started with, for a settings.json that can't be read.
         public var keptFile: URL { folder.appendingPathComponent("last-good.json") }
         public var caCertificate: String { folder.appendingPathComponent("ca.pem").path }
+        /// The Anthropic authority's certificate, beside GitHub's.
+        public var anthropicCertificate: String { folder.appendingPathComponent("anthropic-ca.pem").path }
         /// The entries' authority's certificate, beside them.
         public var entriesCertificate: String { folder.appendingPathComponent("entries-ca.pem").path }
         public var gateRules: String { folder.appendingPathComponent("gate.json").path }
@@ -88,16 +98,19 @@ public enum AgentProxyHost {
     public final class Running: Sendable {
         public let relay: RelayListener?
         public let nativeMCP: NativeMCPProxy?
-        /// GitHub's interceptor, in place now or made again until it can be
-        /// (LateInterceptor); none without a relay.
+        /// GitHub's and Anthropic's interceptors, each in place now or made
+        /// again until it can be (LateInterceptor); none without a relay.
         let interceptor: LateInterceptor<GitHubInterceptor>?
+        let anthropic: LateInterceptor<AnthropicInterceptor>?
         /// Whether each listener configured is listening.
         public let complete: Bool
 
-        init(relay: RelayListener?, nativeMCP: NativeMCPProxy?, interceptor: LateInterceptor<GitHubInterceptor>?, complete: Bool) {
+        init(relay: RelayListener?, nativeMCP: NativeMCPProxy?, interceptor: LateInterceptor<GitHubInterceptor>?,
+             anthropic: LateInterceptor<AnthropicInterceptor>?, complete: Bool) {
             self.relay = relay
             self.nativeMCP = nativeMCP
             self.interceptor = interceptor
+            self.anthropic = anthropic
             self.complete = complete
         }
 
@@ -105,6 +118,7 @@ public enum AgentProxyHost {
             relay?.stop()
             nativeMCP?.stop()
             interceptor?.stop { $0.stop() }
+            anthropic?.stop { $0.stop() }
         }
 
         /// Who the Sessions container's agents commit as: the GitHub App's
@@ -142,10 +156,11 @@ public enum AgentProxyHost {
         let store = ProxySecretStore(secrets: secrets)
         var relay: RelayListener?
         var interceptor: LateInterceptor<GitHubInterceptor>?
+        var anthropic: LateInterceptor<AnthropicInterceptor>?
         var failed = false
         if let port = settings.relayPort {
-            log("the relay listener: its token, GitHub's interception and its keychain items, then port \(port)")
-            (relay, interceptor) = startRelay(settings, port: port, places: places, secrets: secrets, store: store, admin: admin, log: log)
+            log("the relay listener: its token, GitHub's and Anthropic's interception and its keychain items, then port \(port)")
+            (relay, interceptor, anthropic) = startRelay(settings, port: port, places: places, secrets: secrets, store: store, admin: admin, log: log)
             failed = relay == nil
         }
         var nativeMCP: NativeMCPProxy?
@@ -159,18 +174,19 @@ public enum AgentProxyHost {
         let serving = [relay == nil ? nil : "the relay listener", nativeMCP == nil ? nil : "the MCP pass-through"].compactMap { $0 }
         log((version.isEmpty ? "" : "\(version), ") + "pid \(getpid()): agent-proxy serves " + (serving.isEmpty ? "nothing" : serving.joined(separator: " and "))
             + (failed ? ", not all it was asked for" : ""))
-        return Running(relay: relay, nativeMCP: nativeMCP, interceptor: interceptor, complete: !failed)
+        return Running(relay: relay, nativeMCP: nativeMCP, interceptor: interceptor, anthropic: anthropic, complete: !failed)
     }
 
-    /// The relay listener, its egress proxy, GitHub's interception and DNS.
+    /// The relay listener, its egress proxy, GitHub's and Anthropic's
+    /// interception and DNS.
     private static func startRelay(_ settings: AgentProxySettings, port: Int, places: Places, secrets: any SecretStore,
                                    store: ProxySecretStore, admin: AdminGitHub?, log: @escaping @Sendable (String) -> Void)
-        -> (RelayListener?, LateInterceptor<GitHubInterceptor>?) {
+        -> (RelayListener?, LateInterceptor<GitHubInterceptor>?, LateInterceptor<AnthropicInterceptor>?) {
         let maxConnections = settings.maxConnections ?? RelayListener.defaultMaxConnections
         let maxConnectionsPerLease = settings.maxConnectionsPerLease ?? RelayListener.defaultMaxConnectionsPerLease
         if let problem = RelayListener.capsProblem(maxConnections: maxConnections, maxConnectionsPerLease: maxConnectionsPerLease) {
             log("agentProxy: \(problem): no relay listener")
-            return (nil, nil)
+            return (nil, nil, nil)
         }
         // Made first, then read: a KeptSecret keeps what it read for a
         // minute, so one asked before the token was made would refuse every
@@ -209,10 +225,17 @@ public enum AgentProxyHost {
             GitHubInterceptor.make(secrets: store, caCertificate: gitHubCertificate, gateRules: gateRules, token: { githubToken.value },
                                    app: app, egress: egress, admin: admin, log: said)
         }
-        // In place now, or made again every 30 s until it can be (its
+        log("reading the Claude accounts")
+        let claude = ClaudeAccountsSource(secrets: secrets).pool(report: ClaudeAccountsReport.file(in: places.dataDirectory), log: log)
+        let anthropicCertificate = places.anthropicCertificate
+        let makeAnthropic: @Sendable (@escaping @Sendable (String) -> Void) -> AnthropicInterceptor? = { said in
+            AnthropicInterceptor.make(secrets: store, caCertificate: anthropicCertificate, pool: claude, egress: egress, log: said)
+        }
+        // Each in place now, or made again every 30 s until it can be (its
         // authority unreadable: a locked keychain), with no restart; GitHub's
         // hosts refused meanwhile, never plain egress (LateInterceptor).
         let interceptor = LateInterceptor<GitHubInterceptor>(name: "github", guarded: Set(GitHubHosts.all), log: log)
+        let anthropic = LateInterceptor<AnthropicInterceptor>(name: "anthropic", log: log)
         if let made = makeGitHub(log) {
             interceptor.install(made)
         } else {
@@ -220,6 +243,11 @@ public enum AgentProxyHost {
             // Quietly: each try that fails would say the same; one that
             // works is said (LateInterceptor).
             interceptor.retry(every: Self.interceptorRetry) { makeGitHub({ _ in }) }
+        }
+        if let made = makeAnthropic(log) {
+            anthropic.install(made)
+        } else {
+            anthropic.retry(every: Self.interceptorRetry) { makeAnthropic({ _ in }) }
         }
         // The entries' hosts: read from settings.json at each request, live;
         // an https one's opened with the entries' authority, made now, or at
@@ -230,7 +258,7 @@ public enum AgentProxyHost {
         let entries = EntryTunnel(lookup: { host, port, caller in reader.headers(host: host, port: port, caller: caller) },
                                   listed: { host, port, caller in reader.lists(host: host, port: port, caller: caller) },
                                   dial: { policy.connect($0, listed: true) }, tls: entriesTLS, log: log)
-        let proxy = EgressProxy(policy: policy, interceptor: Interceptors([interceptor]), entries: entries, egress: egress, log: log)
+        let proxy = EgressProxy(policy: policy, interceptor: Interceptors([interceptor, anthropic]), entries: entries, egress: egress, log: log)
         var dns = DNSSettings(hosts: [])
         if let split = settings.dns {
             if let suffixes = split.tailnetSuffixes { dns.tailnetSuffixes = suffixes }
@@ -248,7 +276,8 @@ public enum AgentProxyHost {
                                         maxConnections: maxConnections, maxConnectionsPerLease: maxConnectionsPerLease, log: log) else {
             log("loopback port \(port) can't be had for the relay listener (another listener on it?)")
             interceptor.stop { $0.stop() }
-            return (nil, nil)
+            anthropic.stop { $0.stop() }
+            return (nil, nil, nil)
         }
         relay.start()
         let listed = policy.ranges + policy.destinations.sorted().map { destination in
@@ -259,7 +288,7 @@ public enum AgentProxyHost {
             + (initial + own).map { ", \($0.host):\($0.port) to loopback port \($0.hostPort)" }.joined()
             + (githubToken.isSet || app() != nil ? ""
                 : "; no auth token for GitHub (agent-proxy secret-set github-token, or github-app/key and github-app/id): what needs one is refused"))
-        return (relay, interceptor)
+        return (relay, interceptor, anthropic)
     }
 
     /// How often an interceptor that couldn't be made is made again.

@@ -109,7 +109,7 @@ extension AgentProxySettings {
                 return "\(name): GitHub's hosts are the GitHub gate's, not an entry's."
             }
             if destination.host == "api.anthropic.com" || destination.host.hasSuffix(".api.anthropic.com") {
-                return "\(name): Anthropic's API is reached with the container's own Claude sign-in, not an entry's."
+                return "\(name): Anthropic's API is agent-proxy's, with the Claude credential, not an entry's."
             }
             if !destination.tls, destination.port == 443 {
                 return "\(name): an http:// url on port 443 isn't taken: give https://, or another port."
@@ -165,7 +165,7 @@ extension AgentProxySettings {
 
         /// Whether `token` is one an entry may name: `entries/<name>`,
         /// `mcp/<server>/<header>` or `admin/<server>/authorization`; never
-        /// the GitHub gate's or the App's key.
+        /// the GitHub gate's, the Claude credentials or the App's key.
         static func isEntryToken(_ token: String) -> Bool {
             guard AgentProxySettings.importableName(token) == token else { return false }
             let parts = token.split(separator: "/", omittingEmptySubsequences: false)

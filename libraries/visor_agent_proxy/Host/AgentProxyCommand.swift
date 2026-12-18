@@ -13,6 +13,7 @@
 // kept in a shell's history. The names:
 //
 //   github-token               the GitHub credential the gate attaches
+//   claude/oauth-token         the Claude credential the Anthropic interceptor attaches
 //   github-app/key             the GitHub App's private key, a PEM: with
 //   github-app/id              its id, the App's installation tokens are
 //   github-app/installation    attached instead (the installation optional)
@@ -37,7 +38,7 @@ public enum AgentProxyCommand {
         Usage: agent-proxy secret-set <name>      (the value on standard input, not a terminal)
                agent-proxy secret-remove <name>
 
-          <name>   github-token, github-app/key, github-app/id,
+          <name>   github-token, claude/oauth-token, github-app/key, github-app/id,
                    github-app/installation, mcp/token, mcp/<upstream>/<header>, or admin/nimbus/authorization
         """
 
@@ -73,7 +74,7 @@ public enum AgentProxyCommand {
             throw Failure(message: "takes secret-set or secret-remove, and a name\n\n\(usage)", status: 2)
         }
         guard let name = AgentProxySettings.importableName(arguments[1]) else {
-            throw Failure(message: "\(arguments[1]) isn't one of agent-proxy's secrets: github-token, github-app/key, "
+            throw Failure(message: "\(arguments[1]) isn't one of agent-proxy's secrets: github-token, claude/oauth-token, github-app/key, "
                           + "github-app/id, github-app/installation, mcp/token, mcp/<upstream>/<header>, or admin/nimbus/authorization", status: 2)
         }
         let key = AgentProxySettings.secretKey(name)
