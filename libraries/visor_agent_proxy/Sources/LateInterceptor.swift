@@ -1,12 +1,12 @@
-// An interceptor that may come later: GitHub's or Anthropic's, when it
+// An interceptor that may come later: GitHub's, when it
 // couldn't be made at agent-proxy's start (its authority's key unreadable,
 // as with a locked login keychain: VisorServer+PasswordUnreadable). It's
 // made again every `retryEvery` until it can be, then put in place in the
 // running relay, with no restart. Meanwhile the hosts it guards are taken
 // and refused (the client's stream closed, each said in the log), never
 // passed on as plain egress: GitHub's, so nothing reaches GitHub from a
-// container without the gate. A host it doesn't guard (Anthropic's, whose
-// credential a container never holds) stays plain egress until then.
+// container without the gate. A host it doesn't guard stays plain egress
+// until then.
 
 import Foundation
 import Synchronization
@@ -17,7 +17,7 @@ import Darwin
 #endif
 
 public final class LateInterceptor<Interceptor: GitHubIntercepting>: GitHubIntercepting {
-    /// Its name in the log ("github", "anthropic").
+    /// Its name in the log ("github").
     public let name: String
     /// The hosts refused while there's no interceptor (port 443).
     public let guarded: Set<String>

@@ -22,9 +22,7 @@
 // no GitHub through the proxy), `github-app/key`, `github-app/id` and
 // `github-app/installation` (the GitHub App whose installation tokens the
 // gate attaches instead, when its key and id are set: from 0.71.1),
-// `claude/oauth-token` (the Claude credential the Anthropic interceptor
-// attaches, a `claude setup-token` token; none: no Claude for containers'
-// agents), `mcp/token` (the sessions' token) and
+// `mcp/token` (the sessions' token) and
 // `mcp/<upstream>/<header>` (an upstream's secret header), imported with
 // `agent-proxy secret-set <name>` from standard input; and the relay's token
 // and the GitHub authority, which agent-proxy makes itself.
@@ -210,10 +208,6 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
     public static let secretPrefix = "agent-proxy/"
     /// The GitHub credential the gate attaches for containers' sessions.
     public static let githubTokenName = "github-token"
-    /// The Claude credential the Anthropic interceptor attaches for
-    /// containers' agents: a `claude setup-token` token, set from Settings ›
-    /// Sessions Container (docs/containers.md, "Claude's credential").
-    public static let claudeTokenName = "claude/oauth-token"
     /// The GitHub App's private key, a PEM (PKCS #1 or #8): with its id, the
     /// gate attaches the App's installation tokens in place of `github-token`.
     public static let githubAppKeyName = "github-app/key"
@@ -262,13 +256,13 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
 
     /// `name` as the import takes it: given with or without
     /// `agent-proxy/`, and an upstream's header lower-cased. Nil when it is
-    /// none of the secrets one sets: `github-token`, `claude/oauth-token`,
+    /// none of the secrets one sets: `github-token`,
     /// `github-app/key`, `github-app/id`, `github-app/installation`, `mcp/token`, or
     /// `mcp/<upstream>/<header>` (letters, digits, `-`, `_` and `.`, at most
     /// 64 each).
     public static func importableName(_ given: String) -> String? {
         let name = given.hasPrefix(secretPrefix) ? String(given.dropFirst(secretPrefix.count)) : given
-        if [githubTokenName, claudeTokenName, githubAppKeyName, githubAppIDName, githubAppInstallationName, mcpTokenName,
+        if [githubTokenName, githubAppKeyName, githubAppIDName, githubAppInstallationName, mcpTokenName,
             adminNimbusKeyName].contains(name) { return name }
         let parts = name.split(separator: "/", omittingEmptySubsequences: false)
         // An entry's token (AgentProxySettings+Entries): `entries/<name>`.

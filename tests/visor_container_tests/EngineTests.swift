@@ -153,19 +153,19 @@ import VisorProtocol
         _ = await sessions.stop()
     }
 
-    /// agent-proxy's authorities (GitHub's, Anthropic's): staged, shared
+    /// agent-proxy's authorities (GitHub's, the entries'): staged, shared
     /// read-only at /opt/visor/trust, each a `.crt` and all one file (Node's
     /// NODE_EXTRA_CA_CERTS, as the server names it), made the guest's system
     /// trust before the egress check; never a key.
     @Test func agentProxysAuthoritiesAreTrustedInIt() async throws {
         let rig = try await rig()
         defer { rig.remove() }
-        let github = rig.root.appendingPathComponent("ca.pem"), anthropic = rig.root.appendingPathComponent("anthropic-ca.pem")
+        let github = rig.root.appendingPathComponent("ca.pem"), entries = rig.root.appendingPathComponent("entries-ca.pem")
         let key = rig.root.appendingPathComponent("ca-key.pem")
         try Data("-----BEGIN CERTIFICATE-----\ngithub\n-----END CERTIFICATE-----\n".utf8).write(to: github)
-        try Data("-----BEGIN CERTIFICATE-----\nanthropic\n-----END CERTIFICATE-----".utf8).write(to: anthropic)
+        try Data("-----BEGIN CERTIFICATE-----\nentries\n-----END CERTIFICATE-----".utf8).write(to: entries)
         try Data("-----BEGIN EC PRIVATE KEY-----\nsecret\n-----END EC PRIVATE KEY-----\n".utf8).write(to: key)
-        let engine = rig.engine(authorities: [github, anthropic, key, rig.root.appendingPathComponent("missing.pem")])
+        let engine = rig.engine(authorities: [github, entries, key, rig.root.appendingPathComponent("missing.pem")])
         let status = await engine.start()
         #expect(status.state == .running, "\(status.errors)")
         let machine = try #require(await rig.machines.last)
@@ -175,7 +175,7 @@ import VisorProtocol
         let staged = try FileManager.default.contentsOfDirectory(atPath: trust.path).sorted()
         #expect(staged == ["agent-proxy-ca.pem", "authority-1.crt", "authority-2.crt"], "no key, nothing missing")
         let bundle = try String(contentsOf: trust.appendingPathComponent("agent-proxy-ca.pem"), encoding: .utf8)
-        #expect(bundle.contains("github") && bundle.contains("anthropic") && !bundle.contains("PRIVATE KEY"))
+        #expect(bundle.contains("github") && bundle.contains("entries") && !bundle.contains("PRIVATE KEY"))
         // Trusted first, then its egress check.
         let execs = await machine.execs.map(\.arguments)
         #expect(execs.count == 2 && execs.last == ["/opt/visor/bin/relay-client", "check"])

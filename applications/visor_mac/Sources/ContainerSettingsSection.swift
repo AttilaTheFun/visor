@@ -5,11 +5,10 @@
 // virtualization), the Visor volume, and the assets on it — and the
 // container as the server's engine has it (`GET /api/container`: its state,
 // CPUs and memory, image, egress check and errors), with Start and Stop;
-// and whether its agents' Claude credential is set (agent-proxy's: its
-// presence alone), with Sign In to Claude… and Sign Out (docs/containers.md,
-// "Claude's credential").
+// and whether its Claude is signed in (its own sign-in, from `/login` in a
+// session there: docs/containers.md, "Claude's sign-in").
 // The admin container has a section of its own, the same but for the Claude
-// row (agent-proxy's accounts serve both): its own switch, CPUs, memory and
+// row: its own switch, CPUs, memory and
 // status (`/api/container/admin`). Either may be on, or both.
 // The switch is off, and can't be turned on, unless this Mac can run it.
 // The readiness is read here, as files and this Mac's own facts: nothing is
@@ -39,7 +38,6 @@ struct ContainerSettingsSection: View {
     @State private var status: ContainerStatus?
     @State private var problem: String?
     @State private var busy = false
-    @State private var signingIn = false
 
     var body: some View {
         Section {
@@ -141,31 +139,18 @@ struct ContainerSettingsSection: View {
         return changed ? note + " It runs with \(cpus) CPUs and \(memory) GiB until then." : note
     }
 
-    /// Whether the container's agents have a Claude credential (agent-proxy's),
-    /// with Sign In to Claude… and Sign Out.
+    /// Whether the container's Claude is signed in (its own sign-in, from
+    /// `/login` in a session there).
     @ViewBuilder private var claudeRow: some View {
-        if let set = status?.claudeCredential {
+        if let status {
             HStack(alignment: .firstTextBaseline) {
-                Image(systemName: set ? "checkmark.circle.fill" : "xmark.circle")
-                    .foregroundColor(set ? .green : .secondary)
+                Image(systemName: status.claudeSignedIn == true ? "checkmark.circle.fill" : "xmark.circle")
+                    .foregroundColor(status.claudeSignedIn == true ? .green : .secondary)
                 VStack(alignment: .leading) {
-                    Text("Claude sign-in")
-                    Text(set ? "Set: agent-proxy adds it to the container's requests to Claude; the container never sees it."
-                             : "Not set: the container's agents can't reach Claude.")
+                    Text("Claude sign-in: " + ContainerClaudeWords.state(status.claudeSignedIn))
+                        .accessibilityIdentifier("container-claude-state")
+                    Text(ContainerClaudeWords.footer(status.claudeSignedIn))
                         .font(.caption).foregroundColor(.secondary)
-                }
-                Spacer()
-                Button("Sign In to Claude…") { signingIn = true }
-                    .accessibilityIdentifier("container-sign-in")
-                if set {
-                    Button("Sign Out") { act { try await client.setContainerClaudeCredential(nil) } }
-                        .disabled(busy)
-                        .accessibilityIdentifier("container-claude-sign-out")
-                }
-            }
-            .sheet(isPresented: $signingIn) {
-                ClaudeCredentialSheet(computer: "this Mac") { token in
-                    status = try await client.setContainerClaudeCredential(token)
                 }
             }
         }

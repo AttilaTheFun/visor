@@ -9,20 +9,13 @@
 // a Mac), its key never written anywhere else. Visor's is made new, never
 // Shireworks' moved: a private key doesn't move.
 //
-// A second authority, of the same make, is Anthropic's (`Scope.anthropic`):
-// constrained to api.anthropic.com alone, its leaves for that host alone,
-// kept as `agent-proxy/anthropic-ca.pem` and `-key.pem`. The Anthropic
-// interceptor shows its leaves (docs/containers.md, "Claude's credential").
-// Two, not one widened: a container that trusts GitHub's takes no leaf of it
-// for any other name, and the same holds for Anthropic's.
-//
-// A third, the entries' (`Scope.entries`, docs/agent-proxy-host-rules.md):
+// A second, the entries' (`Scope.entries`, docs/agent-proxy-host-rules.md):
 // agent-proxy's https entries are opened with its leaves, so an entry's
 // header goes on inside their TLS. Entries change live, and a certificate's
 // name constraint can't: so its constraint excludes every IP address alone,
 // and what it signs for is the relay's to say. It's asked for a leaf only for
 // a host that has an entry for that container at that moment (EntryTunnel),
-// never for an address, GitHub's or Anthropic's; its key stays in the host's
+// never for an address or GitHub's; its key stays in the host's
 // keychain, as the others' do, and never enters a guest.
 
 import Crypto
@@ -30,8 +23,8 @@ import Foundation
 import SwiftASN1
 import X509
 
-/// agent-proxy's authority for GitHub's three hosts (or, by its scope,
-/// Anthropic's one): an immutable value, never changed once made
+/// agent-proxy's authority for GitHub's three hosts (or, by its scope, the
+/// entries'): an immutable value, never changed once made
 /// (swift-crypto 4's P256 key is Sendable).
 public struct AgentProxyCA: Sendable {
     /// What an authority is for: its name, the one subtree its constraint
@@ -49,10 +42,6 @@ public struct AgentProxyCA: Sendable {
         public static let github = Scope(name: "Visor agent-proxy GitHub", domain: "github.com",
                                          hosts: ["github.com", "api.github.com", "uploads.github.com"],
                                          certificateAccount: "agent-proxy/ca.pem", keyAccount: "agent-proxy/ca-key.pem")
-        /// Anthropic's API alone.
-        public static let anthropic = Scope(name: "Visor agent-proxy Anthropic", domain: "api.anthropic.com", hosts: ["api.anthropic.com"],
-                                            certificateAccount: "agent-proxy/anthropic-ca.pem",
-                                            keyAccount: "agent-proxy/anthropic-ca-key.pem")
         /// The entries' https hosts: no one subtree, its leaves for the
         /// hosts the relay asks for (`leaf(forEntry:)`).
         public static let entries = Scope(name: "Visor agent-proxy entries", domain: nil, hosts: [],
@@ -145,7 +134,7 @@ public struct AgentProxyCA: Sendable {
 
     /// The entries' authority's leaf for `host`, an https entry's host (the
     /// relay has checked it has one): never an address, nor a host GitHub's
-    /// or Anthropic's authority is for, nor from another authority.
+    /// authority is for, nor from another authority.
     public func leaf(forEntry host: String, now: Date = Date()) throws -> (certificate: Certificate, key: P256.Signing.PrivateKey) {
         let host = host.lowercased()
         guard scope == .entries, Self.isEntryHost(host) else { throw AgentProxyCAError.notItsHost(host) }
@@ -154,12 +143,12 @@ public struct AgentProxyCA: Sendable {
 
     /// Whether the entries' authority may sign for `host`: a name (letters,
     /// digits, - and .), never one read as an IPv4 address (`isIPv4Literal`:
-    /// `2130706433`, `0x7f.0.0.1`), nor GitHub's or Anthropic's.
+    /// `2130706433`, `0x7f.0.0.1`), nor GitHub's.
     static func isEntryHost(_ host: String) -> Bool {
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
         guard !host.isEmpty, host.count <= 253, labels.allSatisfy({ !$0.isEmpty && $0.count <= 63 }), !isIPv4Literal(host),
               host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") }) else { return false }
-        for scope in [Scope.github, Scope.anthropic] {
+        for scope in [Scope.github] {
             if let domain = scope.domain, host == domain || host.hasSuffix("." + domain) { return false }
         }
         return !GitHubHosts.all.contains(host) && !host.hasSuffix(".githubusercontent.com")

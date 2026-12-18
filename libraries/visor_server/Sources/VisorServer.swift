@@ -259,6 +259,9 @@ public final class VisorServer {
     /// The Super Compact job running, if one is: one at a time per server
     /// (VisorServer+SuperCompact).
     var superCompaction: SuperCompaction?
+    /// The Sessions container's Claude, signed in or not, and when it was
+    /// asked (VisorServer+ContainerCredential).
+    var containerClaudeSignIn: (signedIn: Bool, asked: Date)?
 
     public init(port: UInt16 = Envelope.defaultPort) {
         self.port = port
@@ -270,6 +273,7 @@ public final class VisorServer {
         // Its issuer is this server's id, made below the first time.
         agentTokens = AgentTokens(secrets: Self.secrets, issuer: "")
         Self.forgetRetiredSecrets()
+        Self.forgetRetiredClaudeAccounts(dataFolder: Self.settingsURL.deletingLastPathComponent())
         RetiredFiles.moveAside(in: HostFolders.dataFolder)
         // gh_mcp retired: its settings out before agent-proxy reads them.
         let retired = settings.retireGitHubMCP()

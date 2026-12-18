@@ -1,6 +1,6 @@
 // The interceptors the egress proxy has (its GitHubIntercepting seam):
-// GitHub's (GitHubInterceptor) and Anthropic's (AnthropicInterceptor), each
-// opening its own hosts; a CONNECT neither takes is a tunnel.
+// GitHub's (GitHubInterceptor), opening its own hosts; a CONNECT none takes
+// is a tunnel.
 
 import Foundation
 

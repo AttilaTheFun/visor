@@ -1,157 +1,95 @@
-// The Claude credentials of the Sessions container's agents (docs/containers.md,
-// "Claude's credential"): `claude setup-token` tokens, pasted into Settings ›
-// Sessions Container and kept as agent-proxy's secrets, each under a name
-// (ClaudeAccounts: `agent-proxy/claude/oauth-token/<name>`; `default`'s is the
-// legacy `agent-proxy/claude/oauth-token`), which the Anthropic interceptor
-// attaches to each request to api.anthropic.com (within a minute of its
-// being set, without a restart): the active one, or the next when it's at
-// its limit. The containers never see one: their agents have a placeholder
-// (`CLAUDE_CODE_OAUTH_TOKEN=visor-agent-proxy`) the proxy replaces.
+// Claude's sign-in in the Sessions container (docs/containers.md, "Claude's
+// sign-in"): the container's own, made by `/login` in a session placed there
+// (ContainerClaudeSignIn) and kept by Claude Code in the agents' Claude
+// folder on Sessions, which it refreshes itself. Nothing of it passes
+// through the server or agent-proxy, which sends Anthropic's traffic on as
+// plain egress.
 //
-// - `POST /api/container/claude {name, token}` (or `{text}`, the token, for
-//   `default`, as before 0.73): kept, once the name is one (ClaudeAccounts.isName)
-//   and the token's shape a setup-token's (`sk-ant-oat…`), else refused,
-//   saying so;
-// - `DELETE /api/container/claude/<name>` (or `{name}`; none: `default`):
-//   removed;
-// - `POST /api/container/claude/settings {active, failover}`: the account
-//   preferred (one kept), and whether agent-proxy goes on with the next at a
-//   limit (on by default).
+// What Settings shows of it is `claudeSignedIn` in the container's status:
+// `claude auth status` asked in the container while it runs (its exit status
+// alone; nothing it prints is kept or logged), at most once a minute.
 //
-// Each an admin's, as every REST route is, and each answered with how the
-// container stands: `claudeCredential` (whether any is kept),
-// `claudeAccounts` (each one's name, whether it's active and in use, and how
-// it stands, as agent-proxy reports: ClaudeAccountsReport) and
-// `claudeFailover`. A token is never answered, logged, or kept anywhere but
-// the server's secrets.
+// Until 0.91, agent-proxy kept `claude setup-token` tokens for the
+// container and put them on each request; those secrets are deleted at
+// start (forgetRetiredClaudeAccounts).
 
 import Foundation
 import VisorProtocol
 
 extension VisorServer {
-    /// Where the legacy (`default`) credential is kept with the server's secrets.
-    nonisolated static var claudeCredentialKey: String { AgentProxySettings.secretKey(AgentProxySettings.claudeTokenName) }
+    /// The secrets agent-proxy's Claude accounts were kept as, before the
+    /// container signed in by itself: the legacy token, the index of names
+    /// (`claude/accounts`), and each name's token (`claude/oauth-token/<name>`).
+    nonisolated static let retiredClaudeTokenKey = AgentProxySettings.secretKey("claude/oauth-token")
+    nonisolated static let retiredClaudeAccountsKey = AgentProxySettings.secretKey("claude/accounts")
+    /// Anthropic's authority, which agent-proxy opened api.anthropic.com
+    /// with: its certificate and key.
+    nonisolated static let retiredAnthropicAuthorityKeys = ["agent-proxy/anthropic-ca.pem", "agent-proxy/anthropic-ca-key.pem"]
 
-    /// Where `name`'s token is kept with the server's secrets.
-    nonisolated static func claudeCredentialKey(_ name: String) -> String {
-        AgentProxySettings.secretKey(ClaudeAccounts.tokenName(name))
-    }
-
-    /// Where agent-proxy says how the accounts stand.
-    static var claudeReportURL: URL { ClaudeAccountsReport.file(in: settingsURL.deletingLastPathComponent()) }
-
-    /// Whether `name`'s token is kept.
-    func hasClaudeToken(_ name: String) -> Bool {
-        if case .found(let value) = Self.secrets.lookup(Self.claudeCredentialKey(name)) {
-            return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-        return false
-    }
-
-    /// The accounts kept, in their order (each with its token kept).
-    var claudeAccountNames: [String] {
-        ClaudeAccounts.kept(in: Self.secrets).listed(hasDefault: hasClaudeToken(ClaudeAccounts.defaultName)).filter(hasClaudeToken)
-    }
-
-    /// Whether agent-proxy keeps a Claude credential now.
-    var hasClaudeCredential: Bool { !claudeAccountNames.isEmpty }
-
-    /// Each account as `GET /api/container` says, and the failover setting.
-    var claudeAccountStatuses: (accounts: [ClaudeAccountStatus], failover: Bool) {
-        let accounts = ClaudeAccounts.kept(in: Self.secrets)
-        let names = claudeAccountNames
-        let active = accounts.active.flatMap { names.contains($0) ? $0 : nil } ?? names.first
-        let report = ClaudeAccountsReport.read(at: Self.claudeReportURL)
-        let statuses = names.map { name in
-            let mark = report.mark(name)
-            let state: ClaudeAccountStatus.State = switch mark?.state {
-            case .limited: .limited
-            case .failing: .failing
-            case nil: .ok
+    /// Deletes agent-proxy's Claude accounts, kept before the container
+    /// signed in by itself, their report beside agent-proxy's data, and
+    /// Anthropic's authority (its key, and its certificate there); said once
+    /// there were some. Never a token in the log.
+    static func forgetRetiredClaudeAccounts(dataFolder: URL) {
+        var names: [String] = []
+        if case .found(let text) = secrets.lookup(retiredClaudeAccountsKey),
+           let index = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] {
+            names = (index["names"] as? [String] ?? []).filter { name in
+                (1...40).contains(name.count) && !name.hasPrefix(".") && !name.contains("/")
             }
-            return ClaudeAccountStatus(name: name, active: name == active, inUse: report.using == name, state: state, until: mark?.until)
         }
-        return (statuses, accounts.failover != false)
-    }
-
-    /// `/api/container/claude…`: `rest`, what follows it.
-    func routeClaudeCredential(_ request: HTTPRequest, rest: [String], respond: @escaping (HTTPResponse) -> Void) {
-        let body = parseJSON(request.body) ?? .null
-        let problem: (status: Int, message: String)? = switch (request.method, rest.count) {
-        case ("POST", 0): keepClaudeToken(body)
-        case ("DELETE", 0): removeClaudeAccount(body["name"].string ?? ClaudeAccounts.defaultName)
-        case ("DELETE", 1): removeClaudeAccount(rest[0])
-        case ("POST", 1) where rest[0] == "settings": chooseClaudeAccount(body)
-        default: (404, "not found")
+        var removed = 0
+        for key in [retiredClaudeTokenKey, retiredClaudeAccountsKey] + names.map({ retiredClaudeTokenKey + "/" + $0 }) {
+            if case .found = secrets.lookup(key) { removed += 1 }
+            secrets.set(key, nil)
         }
-        if let problem { return respond(HTTPResponse(problem.status, Envelope.error(problem.message).encoded())) }
-        Task {
-            let status = await containerStatus { await $0.status() }
-            respond(.json(status.json.encoded()))
+        for key in retiredAnthropicAuthorityKeys { secrets.set(key, nil) }
+        for file in ["agent-proxy/claude-accounts.json", "agent-proxy/anthropic-ca.pem"] {
+            try? FileManager.default.removeItem(at: dataFolder.appendingPathComponent(file))
+        }
+        if removed > 0 {
+            log("agent-proxy's Claude accounts are retired: \(removed) of their secret(s) deleted. The Sessions container signs in "
+                + "by itself: /login in a session there")
         }
     }
 
-    /// `{name, token}` (or `{text}`) kept; why not, else.
-    private func keepClaudeToken(_ body: JSONValue) -> (status: Int, message: String)? {
-        let name = (body["name"].string ?? ClaudeAccounts.defaultName).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ClaudeAccounts.isName(name) else {
-            return (400, ClaudeCredential.nameProblem)
+    /// How long a `claude auth status` answer stands.
+    static let claudeSignedInFresh: TimeInterval = 60
+
+    /// Whether the Sessions container's Claude is signed in: asked of the
+    /// container while it runs (at most once a minute; `refresh` asks again
+    /// sooner, as `GET /api/container` does past a few seconds), nil while
+    /// it isn't or can't say.
+    func containerClaudeSignedIn(running: Bool, refresh: Bool = false) async -> Bool? {
+        guard running, let container = sessionsContainer, let environment = containerClaudeEnvironment() else {
+            containerClaudeSignIn = nil
+            return nil
         }
-        let token = (body["token"].string ?? body["text"].string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if let problem = ClaudeCredential.problem(token) { return (400, problem) }
-        Self.secrets.set(Self.claudeCredentialKey(name), token)
-        guard hasClaudeToken(name) else { return (500, "The Claude credential couldn't be kept with this computer's secrets.") }
-        var accounts = ClaudeAccounts.kept(in: Self.secrets)
-        if name != ClaudeAccounts.defaultName, !accounts.names.contains(name) {
-            accounts.names.append(name)
-            accounts.keep(in: Self.secrets)
-        }
-        forgetClaudeMark(name)
-        Self.log("the Sessions container's Claude account \(name) set: agent-proxy takes it within a minute")
-        return nil
+        let now = Date()
+        if let held = containerClaudeSignIn,
+           now.timeIntervalSince(held.asked) < (refresh ? 5 : Self.claudeSignedInFresh) { return held.signedIn }
+        let command = ContainerCommand(arguments: ["claude", "auth", "status"], environment: environment, limit: .seconds(20))
+        guard let ran = try? await container.run(command), !ran.stopped else { return containerClaudeSignIn?.signedIn }
+        let signedIn = Self.claudeSignedIn(status: ran.status, printed: ran.text)
+        containerClaudeSignIn = (signedIn, now)
+        return signedIn
     }
 
-    /// `name` removed; why not, else.
-    private func removeClaudeAccount(_ name: String) -> (status: Int, message: String)? {
-        guard ClaudeAccounts.isName(name) else { return (400, "No Claude account is named that.") }
-        Self.secrets.set(Self.claudeCredentialKey(name), nil)
-        var accounts = ClaudeAccounts.kept(in: Self.secrets)
-        let before = accounts
-        accounts.names.removeAll { $0 == name }
-        if accounts.active == name { accounts.active = nil }
-        if accounts != before { accounts.keep(in: Self.secrets) }
-        forgetClaudeMark(name)
-        Self.log("the Sessions container's Claude account \(name) removed")
-        return nil
-    }
-
-    /// `{active, failover}` kept; why not, else.
-    private func chooseClaudeAccount(_ body: JSONValue) -> (status: Int, message: String)? {
-        var accounts = ClaudeAccounts.kept(in: Self.secrets)
-        if let active = body["active"].string {
-            guard claudeAccountNames.contains(active) else { return (400, "No Claude account is named \(active).") }
-            accounts.active = active
+    /// What `claude auth status` said: its JSON's `loggedIn` where it printed
+    /// that, else its exit status (0: signed in).
+    nonisolated static func claudeSignedIn(status: Int32, printed: String) -> Bool {
+        if let start = printed.firstIndex(of: "{"), let end = printed.lastIndex(of: "}"), start < end,
+           let object = try? JSONSerialization.jsonObject(with: Data(printed[start...end].utf8)) as? [String: Any],
+           let loggedIn = object["loggedIn"] as? Bool {
+            return loggedIn
         }
-        if let failover = body["failover"].bool { accounts.failover = failover }
-        accounts.keep(in: Self.secrets)
-        Self.log("the Sessions container's Claude accounts: \(accounts.active.map { "\($0) active" } ?? "the first active"), "
-            + "failover \(accounts.failover == false ? "off" : "on"): agent-proxy takes it within a minute")
-        return nil
-    }
-
-    /// `name`'s mark dropped from agent-proxy's report: a new token starts
-    /// clear (agent-proxy drops its own when the token it's for changes).
-    private func forgetClaudeMark(_ name: String) {
-        var report = ClaudeAccountsReport.read(at: Self.claudeReportURL)
-        guard report.marks[name] != nil else { return }
-        report.marks[name] = nil
-        report.write(to: Self.claudeReportURL)
+        return status == 0
     }
 
     /// The environment of Claude Code in the container, its agents' and the
     /// server's own `claude -p` there: its Claude folder on Sessions
-    /// (`<sessions>/.claude`), the credential's placeholder, which
-    /// agent-proxy replaces, gh's placeholder token, which agent-proxy's
+    /// (`<sessions>/.claude`), where its own sign-in is kept (`/login` in a
+    /// session there), gh's placeholder token, which agent-proxy's
     /// GitHub gate takes off (and sends its own token in its place, or none
     /// for a read when none is configured), and agent-proxy's authorities
     /// for Node's TLS (the engine's ContainerEngine.authoritiesInGuest; the
@@ -159,7 +97,6 @@ extension VisorServer {
     /// (VisorServer+ContainerGitIdentity): the agents' alone.
     nonisolated static func containerClaudeEnvironment(sessions: String, git: ContainerGitIdentity? = nil) -> [String: String] {
         ["CLAUDE_CONFIG_DIR": sessions + "/.claude",
-         "CLAUDE_CODE_OAUTH_TOKEN": ClaudeCredential.placeholder,
          "GH_TOKEN": containerGitHubPlaceholder,
          "NODE_EXTRA_CA_CERTS": containerAuthoritiesInGuest].merging(git?.environment ?? [:]) { kept, _ in kept }
     }

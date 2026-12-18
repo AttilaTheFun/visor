@@ -110,83 +110,18 @@ extension ServerTests {
         #expect(await call("POST", "/api/container/reboot").status == 404)
     }
 
-    /// The Claude credential (Settings › Sessions Container): an admin's to
-    /// set and remove, kept as agent-proxy's secret once its shape is a
-    /// setup-token's, its presence alone in every answer, never itself.
-    @Test func theClaudeCredentialIsKeptAndNeverAnswered() async throws {
+    /// agent-proxy keeps no Claude credential any more: its routes are
+    /// gone, and a status from a server before still reads.
+    @Test func theClaudeCredentialRoutesAreGone() async throws {
         server.sessionsContainer = FakeEngine()
-        let key = "agent-proxy/claude/oauth-token"
-        #expect(status(await call("GET", "/api/container"))?.claudeCredential == false)
-        let refused = await call("POST", "/api/container/claude", body: #"{"text":"sk-live-not-one"}"#)
-        #expect(refused.status == 400 && refused.body.contains("sk-ant-oat"), "\(refused.body)")
-        #expect(VisorServer.secrets.get(key) == nil, "nothing kept")
-        let token = "sk-ant-oat01-" + String(repeating: "Ab3_", count: 24)
-        #expect(await call("POST", "/api/container/claude", bearer: "wrong", body: "{\"text\":\"\(token)\"}").status == 401)
-        #expect(VisorServer.secrets.get(key) == nil)
-        let kept = await call("POST", "/api/container/claude", body: "{\"text\":\" \(token)\\n\"}")
-        #expect(kept.status == 200 && status(kept)?.claudeCredential == true, "\(kept.body)")
-        #expect(!kept.body.contains(token) && !kept.body.contains("sk-ant"), "never answered")
-        #expect(VisorServer.secrets.get(key) == token, "kept trimmed, as agent-proxy's")
-        let read = await call("GET", "/api/container")
-        #expect(status(read)?.claudeCredential == true && !read.body.contains("sk-ant"))
-        let out = await call("DELETE", "/api/container/claude")
-        #expect(out.status == 200 && status(out)?.claudeCredential == false)
-        #expect(VisorServer.secrets.get(key) == nil, "Sign Out removes it")
-    }
-
-    /// Several accounts (0.73): each kept under its name (`default` the
-    /// legacy one), the active one chosen, failover set, each removed; every
-    /// answer names them and says how each stands (from agent-proxy's
-    /// report), never a token, and no token is logged. Made-up tokens.
-    @Test func claudeAccountsAreNamedChosenAndNeverAnswered() async throws {
-        server.sessionsContainer = FakeEngine()
-        let logged = Mutex<[String]>([])
-        var platform = ServerPlatform.current
-        platform.log = { line in logged.withLock { $0.append(line) } }
-        ServerPlatform.current = platform
-        let legacy = "sk-ant-oat01-" + String(repeating: "fakeLegacy", count: 6)
-        let work = "sk-ant-oat01-" + String(repeating: "fakeWork__", count: 6)
-        let first = await call("POST", "/api/container/claude", body: "{\"text\":\"\(legacy)\"}")
-        #expect(first.status == 200, "\(first.body)")
-        #expect(VisorServer.secrets.get("agent-proxy/claude/oauth-token") == legacy, "{text}: the legacy one, as before")
-        #expect(status(first)?.claudeAccounts == [ClaudeAccountStatus(name: "default", active: true)])
-        #expect(await call("POST", "/api/container/claude", body: "{\"name\":\"no/slash\",\"token\":\"\(work)\"}").status == 400)
-        #expect(await call("POST", "/api/container/claude", body: #"{"name":"work","token":"sk-live-not-one"}"#).status == 400)
-        let second = await call("POST", "/api/container/claude", body: "{\"name\":\"work\",\"token\":\" \(work)\\n\"}")
-        #expect(second.status == 200, "\(second.body)")
-        #expect(VisorServer.secrets.get("agent-proxy/claude/oauth-token/work") == work)
-        let two = try #require(status(second))
-        #expect(two.claudeAccounts?.map(\.name) == ["default", "work"] && two.claudeAccounts?.first?.active == true)
-        #expect(two.claudeFailover == true, "on by default")
-        // agent-proxy's report: default at its limit, work in use.
-        let until = Date().timeIntervalSince1970.rounded() + 3600
-        ClaudeAccountsReport(using: "work", marks: ["default": .init(state: .limited, until: until)]).write(to: VisorServer.claudeReportURL)
-        let read = try #require(status(await call("GET", "/api/container")))
-        #expect(read.claudeAccounts == [ClaudeAccountStatus(name: "default", active: true, state: .limited, until: until),
-                                        ClaudeAccountStatus(name: "work", inUse: true)])
-        // Choosing: work active, failover off; one not kept refused.
-        #expect(await call("POST", "/api/container/claude/settings", body: #"{"active":"nobody"}"#).status == 400)
-        let chosen = try #require(status(await call("POST", "/api/container/claude/settings", body: #"{"active":"work","failover":false}"#)))
-        #expect(chosen.claudeAccounts?.map(\.active) == [false, true] && chosen.claudeFailover == false)
-        #expect(ClaudeAccounts.kept(in: VisorServer.secrets) == ClaudeAccounts(names: ["work"], active: "work", failover: false))
-        // Every answer without a token.
-        let answer = await call("GET", "/api/container")
-        #expect(!answer.body.contains(legacy) && !answer.body.contains(work) && !answer.body.contains("sk-ant"), "\(answer.body)")
-        // Removed: work by its path, default by its name; the choice goes with it.
-        let removed = try #require(status(await call("DELETE", "/api/container/claude/work")))
-        #expect(removed.claudeAccounts?.map(\.name) == ["default"] && removed.claudeAccounts?.first?.active == true)
-        #expect(VisorServer.secrets.get("agent-proxy/claude/oauth-token/work") == nil)
-        #expect(ClaudeAccounts.kept(in: VisorServer.secrets).active == nil)
-        let none = try #require(status(await call("DELETE", "/api/container/claude", body: #"{"name":"default"}"#)))
-        #expect(none.claudeCredential == false && none.claudeAccounts == [])
-        #expect(!logged.withLock { $0 }.contains { $0.contains(legacy) || $0.contains(work) || $0.contains("sk-ant") }, "never logged")
-        TestPlatform.install()
-    }
-
-    @Test func withoutAnEngineTheCredentialIsSaidToo() async throws {
-        #expect(status(await call("GET", "/api/container"))?.claudeCredential == false)
-        VisorServer.secrets.set("agent-proxy/claude/oauth-token", "sk-ant-oat01-kept")
-        #expect(status(await call("GET", "/api/container"))?.claudeCredential == true)
+        #expect(await call("POST", "/api/container/claude", body: #"{"text":"sk-ant-oat01-made-up"}"#).status == 404)
+        #expect(await call("DELETE", "/api/container/claude").status == 404)
+        #expect(await call("POST", "/api/container/claude/settings", body: #"{"failover":false}"#).status == 404)
+        #expect(VisorServer.secrets.get("agent-proxy/claude/oauth-token") == nil, "nothing kept")
+        let before = #"{"state":"running","enabled":true,"canRun":true,"claudeCredential":true,"claudeFailover":true,"#
+            + #""claudeAccounts":[{"name":"default","active":true}]}"#
+        let read = try #require(parseJSON(before).flatMap(ContainerStatus.init(json:)))
+        #expect(read.state == .running && read.claudeSignedIn == nil)
     }
 
     @Test func turningItOnGivesAgentProxyARelayPort() async throws {

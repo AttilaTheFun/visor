@@ -35,7 +35,7 @@ extension VisorServer {
         case .admin:
             return tell(record, Self.adminSignIn)
         case .sessions:
-            guard let engine = sessionsContainer, let environment = containerSignInEnvironment() else {
+            guard let engine = sessionsContainer, let environment = containerClaudeEnvironment() else {
                 return tell(record, "The sign-in could not start: this server has no Sessions container.")
             }
             signIn = ContainerClaudeSignIn(container: engine, environment: environment, arguments: arguments)
@@ -50,16 +50,6 @@ extension VisorServer {
             }
         }
         follow(signIn, of: record)
-    }
-
-    /// The environment of `claude auth login` in the Sessions container: the
-    /// agents' own (their Claude folder and agent-proxy's authorities),
-    /// without the credential's placeholder, which would stand in for the
-    /// sign-in; nil when it shares no Sessions volume.
-    func containerSignInEnvironment() -> [String: String]? {
-        guard var environment = containerClaudeEnvironment() else { return nil }
-        environment["CLAUDE_CODE_OAUTH_TOKEN"] = nil
-        return environment
     }
 
     /// `signIn` as `record`'s, its page and its end told to the session.
