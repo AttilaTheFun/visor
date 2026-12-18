@@ -87,9 +87,11 @@ and can be checked goes there too.
   builds on Isomer (the web, Android) as it does on Apple's platforms.
 - Visor depends on Isomer (from 0.37): isomer, and the rules_swift fork it
   needs, come from the project's Bazel registry by version. `//:swift_ui`
-  and `//:foundation` default to isomer's labels, which are Apple's own on
-  Apple's platforms and Isomer's elsewhere. A file that uses Foundation
-  imports it, even where another module has loaded it.
+  defaults to isomer's label, which is Apple's own on Apple's platforms and
+  Isomer's elsewhere (on Android the Swift SDK gives it to every target).
+  Foundation needs no dependency: the platform's, or Isomer's Swift SDK's.
+  A file that uses Foundation imports it, even where another module has
+  loaded it.
 - The server library (libraries/visor_server) has no conditional
   compilation and no platform checks: what differs between systems is a
   protocol in its `ServerPlatform`, implemented per system

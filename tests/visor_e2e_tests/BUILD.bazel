@@ -70,7 +70,6 @@ swift_test(
     package_name = "visor",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
-        "//:foundation",
         "//libraries/claude_transcript",
         "//libraries/visor_agent",
         "//libraries/visor_driver",

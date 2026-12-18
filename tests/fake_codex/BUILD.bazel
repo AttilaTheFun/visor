@@ -13,5 +13,4 @@ swift_binary(
     srcs = glob(["Sources/*.swift"]),
     copts = STRICT_SWIFT,
     module_name = "FakeCodex",
-    deps = ["//:foundation"],
 )

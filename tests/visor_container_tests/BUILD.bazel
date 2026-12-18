@@ -38,7 +38,6 @@ swift_test(
     ],
     module_name = "VisorContainerTests",
     deps = [
-        "//:foundation",
         "//libraries/visor_agent_proxy",
         "//libraries/visor_agent_proxy:agent_proxy_c",
         "//libraries/visor_agent_proxy:visor_agent_proxy_host",
@@ -61,7 +60,6 @@ swift_test(
     module_name = "VisorContainerMacTests",
     target_compatible_with = ["@platforms//os:macos"],
     deps = [
-        "//:foundation",
         "//libraries/visor_container",
         "//libraries/visor_container:visor_container_core",
     ],

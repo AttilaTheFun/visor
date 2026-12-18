@@ -139,8 +139,10 @@ private struct SettingsAdapter: VisorSettingsService {
     func set(key: String, value: String) { bridge.set(key: key, value: value) }
 }
 
+/// The host's bridge for `key`: an instance, or a factory closure (`() -> T`,
+/// swift_ffi's since isomer 0.69, which removed `Lazy`), run on each lookup.
 private func injected<T>(_ key: BridgeKey, as type: T.Type) -> T? {
-    (dependencies[key] as? Lazy<T>)?.value ?? dependencies[key] as? T
+    (dependencies[key] as? () -> T)?() ?? dependencies[key] as? T
 }
 
 /// Installs the host's bridges as the client's services. Call once, before

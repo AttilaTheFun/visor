@@ -21,5 +21,4 @@ swift_test(
         "//applications/visor_mac:shared_sign_in_plist",
     ],
     module_name = "VisorPlistsTests",
-    deps = ["//:foundation"],
 )

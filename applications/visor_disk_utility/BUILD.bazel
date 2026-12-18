@@ -49,7 +49,6 @@ swift_library(
     module_name = "VisorDiskUtility",
     deps = [
         "@swiftpkg_shireworks_kit//:ShireworksKit",
-        "//:foundation",
         "//libraries/visor_disk_volumes",
     ],
 )

@@ -22,7 +22,6 @@ swift_library(
     srcs = glob(["Core/*.swift"]),
     module_name = "VisorContainerCore",
     deps = [
-        "//:foundation",
         "//libraries/visor_agent_proxy",
         "//libraries/visor_agent_proxy:agent_proxy_c",
         "//libraries/visor_disk_volumes",
@@ -65,7 +64,6 @@ swift_library(
     target_compatible_with = ["@platforms//os:macos"],
     deps = [
         ":visor_container_core",
-        "//:foundation",
         "@swiftpkg_containerization//:Containerization",
         "@swiftpkg_containerization//:ContainerizationArchive",
         "@swiftpkg_containerization//:ContainerizationOCI",

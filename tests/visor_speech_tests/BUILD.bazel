@@ -17,7 +17,6 @@ swift_test(
         "@platforms//cpu:aarch64",
     ],
     deps = [
-        "//:foundation",
         "//libraries/visor_speech",
     ],
 )

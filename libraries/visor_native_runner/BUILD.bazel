@@ -11,7 +11,6 @@ swift_library(
     copts = STRICT_SWIFT,
     module_name = "VisorNativeRunner",
     deps = [
-        "//:foundation",
         # What a runner's agent is never given (AgentEnvironment).
         "//libraries/visor_system",
         "@swiftpkg_agent_protocol//:AgentProtocol",

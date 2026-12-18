@@ -19,7 +19,6 @@ swift_library(
     srcs = glob(["Sources/*.swift"]),
     module_name = "VisorLaunchAgent",
     deps = [
-        "//:foundation",
         "//libraries/visor_protocol",
         "//libraries/visor_server",
         "//libraries/visor_server_posix",

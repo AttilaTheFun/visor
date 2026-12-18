@@ -18,7 +18,6 @@ swift_test(
     # there has no Swift Testing macros under apple_cross_mac.
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
-        "//:foundation",
         "//libraries/visor_agent_proxy",
         "//libraries/visor_agent_proxy:agent_proxy_c",
         "//libraries/visor_agent_proxy:visor_agent_proxy_host",
@@ -43,7 +42,6 @@ swift_test(
     module_name = "RelayClientTests",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
-        "//:foundation",
         "//libraries/visor_agent_proxy",
         "//libraries/visor_agent_proxy:relay_client_c",
         "//libraries/visor_agent_proxy:visor_relay_client",

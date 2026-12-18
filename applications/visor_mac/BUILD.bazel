@@ -84,7 +84,6 @@ swift_library(
     ],
     module_name = "VisorMac",
     deps = [
-        "//:foundation",
         "@swiftpkg_shireworks_kit//:ShireworksKit",
         # The owner's shared GitHub sign-in, for the admin container (OwnerGitHub).
         "@swiftpkg_shireworks_kit//:GitHubAuth",

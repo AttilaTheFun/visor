@@ -11,5 +11,4 @@ swift_library(
     copts = STRICT_SWIFT,
     module_name = "VisorSpeechModels",
     visibility = ["//visibility:public"],
-    deps = ["//:foundation"],
 )

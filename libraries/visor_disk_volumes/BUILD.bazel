@@ -22,6 +22,5 @@ swift_library(
     srcs = glob(["Sources/*.swift"]),
     module_name = "DiskVolumes",
     deps = [
-        "//:foundation",
     ],
 )

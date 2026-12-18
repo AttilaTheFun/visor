@@ -13,7 +13,6 @@ swift_library(
     module_name = "VisorServerLinux",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
-        "//:foundation",
         "//libraries/claude_transcript",
         "//libraries/visor_server",
         "//libraries/visor_server_cli",

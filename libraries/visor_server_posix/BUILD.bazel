@@ -15,7 +15,6 @@ swift_library(
     srcs = glob(["Sources/*.swift"]),
     module_name = "VisorServerPOSIX",
     deps = [
-        "//:foundation",
         ":visor_posix_c",
         "//libraries/visor_server",
         "//libraries/visor_system",

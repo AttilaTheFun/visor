@@ -17,5 +17,4 @@ swift_library(
     copts = STRICT_SWIFT,
     srcs = glob(["Sources/*.swift"]),
     module_name = "VisorUpdateInstall",
-    deps = ["//:foundation"],
 )

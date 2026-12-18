@@ -21,7 +21,6 @@ swift_library(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
-        "@isomer//:foundation",
         "@isomer//:isomer",
         "@isomer//:swift_ui",
     ],

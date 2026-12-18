@@ -21,7 +21,6 @@ swift_library(
     # VisorSystem's and VisorAgent's `package` members are its to use.
     package_name = "visor",
     deps = [
-        "//:foundation",
         "//libraries/claude_transcript",
         "//libraries/message_cache",
         "//libraries/visor_agent",

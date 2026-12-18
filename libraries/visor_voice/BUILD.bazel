@@ -13,7 +13,6 @@ swift_library(
     target_compatible_with = ["@platforms//cpu:aarch64"],
     visibility = ["//visibility:public"],
     deps = [
-        "//:foundation",
         "//libraries/visor_services",
         "//libraries/visor_speech",
         "//libraries/visor_speech_models",

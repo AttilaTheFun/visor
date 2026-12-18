@@ -117,11 +117,11 @@ the deploy loop.
 
 Pull requests into `main`. Read AGENTS.md for the rules the code keeps.
 
-`//:swift_ui` and `//:foundation` are label flags for where `import
-SwiftUI` and `import Foundation` come from: by default
-[Isomer](https://github.com/AttilaTheFun/isomer)'s labels, which are the
-system frameworks on Apple's platforms and Isomer's own on the web and
-Android.
+`//:swift_ui` is a label flag for where `import SwiftUI` comes from: by
+default [Isomer](https://github.com/AttilaTheFun/isomer)'s label, the
+system framework on Apple's platforms and Isomer's own on the web and
+Android. `import Foundation` needs no dependency: the platform's, or
+Isomer's Swift SDK's.
 
 Blue Visor, the same client on Isomer, is built here too: the web client
 (applications/visor_web, at https://attilathefun.github.io/visor/app/),
