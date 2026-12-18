@@ -567,6 +567,8 @@
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_applecross/0.0.3.1f03f48/MODULE.bazel": "94dc4100eba1e63d80bde8096a8cb7e0dd2c21fd139d4e82a9e51be95cd7a248",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_applecross/0.0.3.d44bc87/MODULE.bazel": "80de5bdf589998aa9df2fd93407bfc5e65553fcb450ab5e658a93df568b95668",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_applecross/0.0.3.d44bc87/source.json": "86ab8c3db03ea2c2f026030a6760ba367d2fd0fb0c0cf7947ffc5c8c4402cf2a",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_applejuice/0.1.0/MODULE.bazel": "e29db8191397cbcec9d0e47741f99d7c15010ec430537d0b169eaaf9ca589125",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_applejuice/0.1.0/source.json": "3a00ed652d8a554c5b265ca4a2087b03e5249c34cea1b39394fd9bd32d819f51",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.0.1/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.0.10/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.0.13/MODULE.bazel": "not found",
