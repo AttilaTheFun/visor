@@ -127,11 +127,13 @@ applejuice = use_extension("@rules_applejuice//applejuice:extensions.bzl", "appl
 # Xcode 27.2's .xip (the App Store's), from a builder's own copy: a
 # placeholder each builder's .bazelrc.user rewrites (`--downloader_config`,
 # as for apple-sdks.invalid), never a public URL. Accepting its license is
-# Logan's, as on his Macs.
+# the owner's, as on the owner's own Macs, and not yet given: until it is
+# (True here), --config=applejuice stops at this, saying so, and the
+# release check can't run. Nothing else evaluates this extension.
 applejuice.xcode(
     urls = ["https://apple-xcode.invalid/Xcode_27.2.xip"],
     sha256 = "c28b05526225394fa4017d7f9919c1c898822713edca68872cb4701599f01978",
-    accept_xcode_license = True,
+    accept_xcode_license = False,
 )
 # macOS 27.0.1's restore image, Apple's own: the userland Xcode's tools run in.
 applejuice.macos(
