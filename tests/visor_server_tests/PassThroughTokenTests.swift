@@ -39,19 +39,19 @@ extension ServerTests {
 
     @Test func aMissingOrDifferentTokenIsSaidAndAMatchingOneIsnt() throws {
         setPassThroughToken(nil)
-        let noToken = try #require(server.passThroughTokenProblem(endpoint(token: "secret-a")))
+        let noToken = try #require(server.passThroughTokenProblem(endpoint(token: "tok-ALPHA-7f3")))
         #expect(noToken.contains("agent-proxy has no sessions' token"))
 
-        setPassThroughToken("secret-a")
-        #expect(server.passThroughTokenProblem(endpoint(token: "secret-a")) == nil, "the same: served")
+        setPassThroughToken("tok-ALPHA-7f3")
+        #expect(server.passThroughTokenProblem(endpoint(token: "tok-ALPHA-7f3")) == nil, "the same: served")
 
         VisorServer.secrets.set(MCPEndpoint.secretKey(endpoint: "nimbus", header: "X-Visor-Proxy"), nil)
         let unkept = try #require(server.passThroughTokenProblem(endpoint(token: nil)))
         #expect(unkept.contains("has no value kept"))
 
-        let different = try #require(server.passThroughTokenProblem(endpoint(token: "secret-b")))
+        let different = try #require(server.passThroughTokenProblem(endpoint(token: "tok-BRAVO-9c1")))
         #expect(different.contains("isn't agent-proxy's mcp/token"))
-        #expect(!different.contains("secret-a") && !different.contains("secret-b"), "never a value")
+        #expect(!different.contains("tok-ALPHA") && !different.contains("tok-BRAVO"), "never a value")
 
         let shown = MCPEndpoint(name: "nimbus", url: "http://127.0.0.1:7439/mcp/nimbus")
         #expect(server.passThroughTokenProblem(shown)?.contains("shows no X-Visor-Proxy") == true)
@@ -61,14 +61,14 @@ extension ServerTests {
     }
 
     @Test func getMCPSaysTheProblemOnItsEndpoint() throws {
-        setPassThroughToken("secret-a")
-        server.settings.mcpEndpoints = [endpoint(token: "secret-b")]
+        setPassThroughToken("tok-ALPHA-7f3")
+        server.settings.mcpEndpoints = [endpoint(token: "tok-BRAVO-9c1")]
         let call = VisorServer.RESTCall(request: HTTPRequest(method: "GET", path: "/api/mcp", headers: [:], body: ""),
                                         parts: ["mcp"], query: [:], body: Envelope(type: "mcp"))
         let body = try #require(parseJSON(server.restMCP(call).body))
         let said = try #require(body["endpoints"].array?.first?["problem"].string)
         #expect(said.contains("isn't agent-proxy's mcp/token"))
-        #expect(!body.encoded().contains("secret-"), "no value in the answer")
+        #expect(!body.encoded().contains("tok-ALPHA") && !body.encoded().contains("tok-BRAVO"), "no value in the answer")
     }
 }
 }
