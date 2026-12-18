@@ -97,7 +97,7 @@ extension ServerTests {
     private static let openrouter = #"""
         {"info":{"id":"openrouter","agent":"openrouter","cwd":"/tmp/fixture/openrouter","title":"OpenRouter","busy":false,"ended":false,
           "skipPermissions":true,"archived":false,"model":"example/model","created":1764000010.5,"queued":[],"delivered":[],
-          "background":[],"side":[],"subagents":[],"mcp":[],"unreadMail":0,"notifications":true,"agentState":"stopped","system":"macos"},
+          "background":[],"side":[],"subagents":[],"mcp":[],"unreadMail":0,"notifications":true,"agentState":"stopped","system":"macos","actsAsOwner":true},
          "entries":[{"id":"o1","role":"user","text":"Hi","activities":[],"images":[],"imageSizes":[]}],"resumeID":"conv-o","shape":2}
         """#
 
@@ -254,6 +254,8 @@ extension ServerTests {
         #expect(sessions[1].queuedImages == [[], ["/tmp/fixture/queued.png"]])
         #expect(sessions[1].mailbox?.outbox.first?.problem == "Not reached")
         #expect(sessions[2].info.agent == .unavailable)
+        #expect(sessions[2].info.actsAsOwner == true)
+        #expect(sessions[1].info.actsAsOwner == nil)
         #expect(!sessions[2].info.agent.startable)
         #expect(sessions[3].info.inContainer == true)
         #expect(sessions[3].info.placement == .container)

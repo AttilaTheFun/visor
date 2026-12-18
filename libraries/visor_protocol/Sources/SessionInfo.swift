@@ -159,6 +159,13 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// (AdminPlacement: moved in by whom, since and until when); nil
     /// otherwise.
     public var adminPlacement: AdminPlacement?
+    /// True when its native agent commits and pushes as this computer's own
+    /// user (its git config, and gh for its credentials) rather than as the
+    /// bot the computer's agents file names (`agents/<kind>.env`): none of
+    /// that file's git settings reach it. Nil otherwise, and from a server
+    /// before 0.90. A container's agents commit as the gate's bot whatever
+    /// it says.
+    public var actsAsOwner: Bool?
     /// Pinned to the top of its computer's list: pinned sessions list
     /// first. The session's, kept by its server (in its row of the
     /// sessions' store), so every device lists the same. False from a
@@ -248,5 +255,6 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
         placement = (try? c.decodeIfPresent(SessionPlacement.self, forKey: .placement)) ?? nil
         adminContainer = try c.decodeIfPresent(Bool.self, forKey: .adminContainer)
         adminPlacement = (try? c.decodeIfPresent(AdminPlacement.self, forKey: .adminPlacement)) ?? nil
+        actsAsOwner = try c.decodeIfPresent(Bool.self, forKey: .actsAsOwner) == true ? true : nil
     }
 }
