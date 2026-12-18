@@ -717,7 +717,7 @@
     "//tools/shared_sign_in:extension.bzl%shared_sign_in": {
       "general": {
         "bzlTransitiveDigest": "aitzCIiMBEZj+mGDwULk91fqo3ADCL5Ko1OihUibW+o=",
-        "usagesDigest": "/3MfRCge3+3m+iyQshZ02uI8ivyF37NHH9BvI9oaCiw=",
+        "usagesDigest": "JBeyip4RvJbv3evhyt+tdzX9SLFu1ugZ8Zk8wStbQK8=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_shared_sign_in": {
@@ -730,7 +730,7 @@
     "//tools/signing:extension.bzl%signing": {
       "general": {
         "bzlTransitiveDigest": "dSr3GkO2vhyxmc87InZ9I0svVrbdp7988KIWluLAdAk=",
-        "usagesDigest": "dKKDlJNzQTGCLQU3VktPaNcCH0ceMyZVt3pEiKlEYC4=",
+        "usagesDigest": "/y2HWXq50btYU7pT/cHhAZuMEAMguiDezMnOwW8lQY8=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_signing": {
@@ -743,7 +743,7 @@
     "//tools/team_id:extension.bzl%team_id": {
       "general": {
         "bzlTransitiveDigest": "8gO49ZyRE2NqYoHs0v+qdskHp0qnYcjjhVhJM2iPeOo=",
-        "usagesDigest": "na+A3HEUzqE8NgpfvdGrzdmPq/YeE3kVhQ48yHaF2/Y=",
+        "usagesDigest": "EESUKJVyMVj4Bo2faxbxU8Fs7S2dz6d26jEBk1On7xk=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_team_id": {
@@ -769,7 +769,7 @@
     "@@isomer+//tools/android:extensions.bzl%android_tools": {
       "os:linux,arch:aarch64": {
         "bzlTransitiveDigest": "fQQ4tcvpXIll2SShkelhgy80kaCU2XOZbujRrEXigtI=",
-        "usagesDigest": "dloWTAdJ9pNhMUBTln9rWN5nr3BFWdvoR75naR+lkoQ=",
+        "usagesDigest": "dg+M2CaeLJ7KhKg92Qdww3zw+zCo8qhXHmLbs3YNpPM=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,bazel_tools bazel_tools"
         ],
@@ -1018,7 +1018,7 @@
     "@@rules_android+//rules/android_sdk_repository:rule.bzl%android_sdk_repository_extension": {
       "general": {
         "bzlTransitiveDigest": "qHbR00gVzVzkxX+PRtv4UGcUFMtBz7TK9CNYUWH8nIE=",
-        "usagesDigest": "pQRee1M566BiYIhi9cvrfXOp4uKey3lXiTKqFBkFm5M=",
+        "usagesDigest": "V55mNW9vKIJTBG6ETkXe0Ht8RsfiSFt0iz2ElODbE1c=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "androidsdk": {
@@ -1031,7 +1031,7 @@
     "@@rules_applecross+//toolchain:extensions.bzl%apple_cross_toolchain": {
       "general": {
         "bzlTransitiveDigest": "/aQIaIwGSFxycivfABOiWaQS16wqlmslW3pN7kuonoA=",
-        "usagesDigest": "gfSWUfFX4YYamj7LeCGwYe8JvnItpzUx/TV+EPJpT1g=",
+        "usagesDigest": "WL0iuT4YCGWCq6opHCqYW6PH9MLQDu7NzK4Mxbn+ApY=",
         "recordedInputs": [
           "REPO_MAPPING:rules_applecross+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_applecross+,rules_swift rules_swift+",
@@ -1136,13 +1136,13 @@
     "@@rules_swift_package_manager+//:extensions.bzl%swift_deps": {
       "general": {
         "bzlTransitiveDigest": "huPflLSRYPVgR28MX4fGHlmRjBA+4D7SYjdX1fFSzrk=",
-        "usagesDigest": "DyKjtIW4uAJ5ugT8RWgIpKiWGV47oREfhMMY0S1MRPo=",
+        "usagesDigest": "Ovyn5rbzJV0y978xj4eRmTLTP4HWWtfCxBivGXD9rDQ=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,isomer_swift_package_patches isomer++isomer_swift_package_patches+isomer_swift_package_patches",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved 7d91884fbdbca8868ba229e22595b797280229d35ce027ba304a97342cc280bd"
+          "FILE:@@//third_party/swift_packages/Package.resolved 77b198f0c990303c3e308f17e200bf29b31de5e654472cb81e90065bc97f00e4"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
