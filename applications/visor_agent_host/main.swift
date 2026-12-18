@@ -2,6 +2,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import Synchronization
 import VisorMCPBridge
 
 // visor-agent-host, in the Sessions container (the program's name is from
@@ -46,9 +47,8 @@ FileHandle.standardError.write(Data("usage: visor-agent-host mcp-headers | codex
 exit(64)
 
 /// The answer, handed from URLSession's queue.
-final class Answered: @unchecked Sendable {
-    private let lock = NSLock()
-    private var held: (status: Int, body: Data)?
-    var value: (status: Int, body: Data)? { lock.withLock { held } }
-    func set(_ answer: (status: Int, body: Data)) { lock.withLock { held = answer } }
+final class Answered: Sendable {
+    private let held = Mutex<(status: Int, body: Data)?>(nil)
+    var value: (status: Int, body: Data)? { held.withLock { $0 } }
+    func set(_ answer: (status: Int, body: Data)) { held.withLock { $0 = answer } }
 }
