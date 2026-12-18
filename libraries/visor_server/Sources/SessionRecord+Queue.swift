@@ -148,6 +148,41 @@ extension SessionRecord {
         return nil
     }
 
+    /// What separates the messages of one turn handed over together.
+    static let joinedSeparator = "\n\n---\n\n"
+
+    /// Whether these words are a slash command (`/compact`, `/goal clear`):
+    /// handed over on their own, never joined to words around them.
+    static func isCommand(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/")
+    }
+
+    /// The messages waiting at a turn's end, as the next turn: the ones in
+    /// front, oldest first, joined into one (each as it was written, so
+    /// mail keeps its `@@from` header; `joinedSeparator` between them), so
+    /// the agent answers them together rather than being stopped between
+    /// them. A slash command goes on its own, and ends what's joined before
+    /// it. Their files together; the person's turn if any of it is the
+    /// person's, else mail's if any is, else the first one's.
+    func takeQueuedTurn() -> (text: String, images: [String], origin: TurnOrigin)? {
+        guard let first = takeNextQueued() else { return nil }
+        guard !Self.isCommand(first.text) else { return first }
+        var texts = [first.text], images = first.images, origins = [first.origin]
+        while let next = info.queued.first, !Self.isCommand(next), let taken = takeNextQueued() {
+            // A notice skipped (nothing unread) took a command with it:
+            // put back, for its own turn.
+            if Self.isCommand(taken.text) {
+                enqueue(taken.text, images: taken.images, first: true, origin: taken.origin)
+                break
+            }
+            texts.append(taken.text)
+            images += taken.images
+            origins.append(taken.origin)
+        }
+        let origin: TurnOrigin = origins.contains(.user) ? .user : origins.contains(.mail) ? .mail : origins[0]
+        return (texts.joined(separator: Self.joinedSeparator), images, origin)
+    }
+
     /// Drops one queued message and its files, or all of them.
     func unqueue(_ text: String?) {
         guard let text else { info.queued = []; queuedImages = []; queuedOrigins = []; return }
