@@ -50,6 +50,7 @@ extension VisorServer {
         // Said once listening is settled (a listen clears `lastError`).
         if passwordUnreadable != nil { watchUnreadablePassword() }
         keepModelsFresh()
+        keepCodexSignedIn()
         resumePending()
         // A super compact the last server went away under carries on.
         resumeSuperCompaction()

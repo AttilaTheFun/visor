@@ -5,7 +5,8 @@
 // made again on the new sign-in. In a session placed in the Sessions
 // container, the sign-in is the container's own: `claude auth login` runs
 // there (ContainerClaudeSignIn), into its Claude folder on Sessions, never
-// this computer's. The admin container has none yet.
+// this computer's. A Codex session there signs in Codex there instead
+// (VisorServer+ContainerCodexLogin). The admin container has none yet.
 
 import Foundation
 import VisorAgent
@@ -35,9 +36,12 @@ extension VisorServer {
         case .admin:
             return tell(record, Self.adminSignIn)
         case .sessions:
-            guard let engine = sessionsContainer, let environment = containerSignInEnvironment() else {
+            guard let engine = sessionsContainer, let environment = containerSignInEnvironment(),
+                  let sessions = engine.sharedFolders.first else {
                 return tell(record, "The sign-in could not start: this server has no Sessions container.")
             }
+            // Codex's: its device sign-in, its code told in the session.
+            if record.info.agent == .codex { return startContainerCodexSignIn(record, container: engine, sessions: sessions) }
             signIn = ContainerClaudeSignIn(container: engine, environment: environment, arguments: arguments)
         case nil:
             guard let claude = ToolPath.resolve("claude") else {
@@ -88,6 +92,9 @@ extension VisorServer {
         guard let record = session(envelope.session), let code = envelope.text, !code.isEmpty else { return }
         record.signIn?.submit(code)
     }
+
+    /// Tells the session's user something, as a notice.
+    func tellSignIn(_ record: SessionRecord, _ words: String) { tell(record, words) }
 
     /// Tells the session's user something, as a notice.
     private func tell(_ record: SessionRecord, _ words: String) {

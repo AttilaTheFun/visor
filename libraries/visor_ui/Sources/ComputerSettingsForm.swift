@@ -117,6 +117,9 @@ struct ComputerSettingsForm: View {
             }
             if host.backsUp, host.state == .connected { BackupSection(host: host) }
             if host.state == .connected { ContainerCredentialSection(host: host) }
+            if host.state == .connected, host.container?.codexSignedIn != nil {
+                Section { ContainerCodexSignInRow(status: host.container) }
+            }
             // Its admin sessions (0.79): the requests, Deny and Revoke, the trail.
             if host.state == .connected, host.container != nil {
                 Section {
