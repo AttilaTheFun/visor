@@ -133,6 +133,10 @@ private final class FakeContainer: SessionsContainer {
     /// `claude auth login`, as Claude Code runs it: its page printed, then
     /// the code it's sent read, and signed in once that's "the-code".
     func run(_ command: ContainerCommand) async throws -> ContainerCommandOutput {
+        // `claude auth status`: not signed in (no credentials file here).
+        if command.arguments == ["claude", "auth", "status"] {
+            return ContainerCommandOutput(status: 1, text: #"{"loggedIn": false}"#, stopped: false)
+        }
         if command.arguments.first == VisorServer.agentHostInGuest {
             commands.withLock { $0.append((command, nil)) }
             return ContainerCommandOutput(status: 0, text: refreshLine.withLock { $0 } + "\n", stopped: false)
@@ -311,6 +315,10 @@ extension ServerTests {
         try FileManager.default.createDirectory(at: ClaudeSessionFiles.home, withIntermediateDirectories: true)
         VisorServer.storeRoot = root
         VisorServer.secrets = MemorySecrets()
+        // An old shared Claude token kept, as on a server upgraded from
+        // before the container signed in by itself: agent-proxy puts it in
+        // the placeholder's place until then.
+        VisorServer.secrets.set(VisorServer.claudeCredentialKey, "sk-ant-oat01-stand-in")
         server = VisorServer(port: UInt16(ServerTestCase.freePort()))
         listening = VisorDriver.Listening(host: "127.0.0.1", port: port, url: "http://127.0.0.1:\(port)", harness: "echo")
         listening.serve(server)
@@ -414,6 +422,21 @@ extension ServerTests {
 
     /// Check 6: the move, its agent started in the container with its own
     /// token, nothing claimed, and the token taken alone from its agent.
+    /// Once the container is signed in by itself (its credentials file on
+    /// Sessions, and `claude auth status` there saying so), an agent starts
+    /// in it without the credential's placeholder: it sends its own bearer,
+    /// which agent-proxy passes on.
+    @Test func aSignedInContainersAgentStartsWithoutThePlaceholder() async throws {
+        try FileManager.default.createDirectory(at: sessions.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: sessions.appendingPathComponent(".claude/.credentials.json"))
+        server.containerClaudeSignIn = (true, Date())
+        let (started, wrapper, _) = try await placed("signed-in")
+        #expect(started.agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil, "its own sign-in")
+        #expect(started.agent.environment["CLAUDE_CONFIG_DIR"] == sessions.path + "/.claude")
+        #expect(started.agent.environment["GH_TOKEN"] == "visor-agent-proxy", "gh's placeholder stays")
+        wrapper.finish()
+    }
+
     @Test func moveToContainerStartsItsAgentThereWithItsOwnToken() async throws {
         let (started, wrapper, record) = try await placed("m1")
         let agent = started.agent
@@ -425,8 +448,9 @@ extension ServerTests {
         #expect(record.notice == nil, "its own folder: nothing to tell")
         #expect(agent.skipPermissions && record.info.skipPermissions, "the container is its sandbox")
         #expect(agent.environment["CLAUDE_CONFIG_DIR"] == sessions.path + "/.claude", "its Claude folder on Sessions")
-        // Its credential agent-proxy's: a placeholder here, never a token,
-        // and the proxy's authorities trusted by Claude Code's TLS.
+        // Not signed in by itself: its credential agent-proxy's, a
+        // placeholder here, never a token, and the proxy's authorities
+        // trusted by Claude Code's TLS.
         #expect(agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
         #expect(agent.environment["NODE_EXTRA_CA_CERTS"] == "/opt/visor/trust/agent-proxy-ca.pem")
         #expect(!agent.environment.values.contains { $0.hasPrefix("sk-ant-") }, "no credential in its environment")

@@ -51,7 +51,10 @@ settings.json has `agentProxy`.
     authority (constrained to that name) shows a leaf, and each request
     goes on with the **Claude credential** in place of the agent's
     placeholder, `oauth-2025-04-20` merged into `anthropic-beta`; without
-    one it's answered 401 (docs/containers.md, "Claude's credential");
+    one it's answered 401 (docs/containers.md, "Claude's credential"). A
+    request with a bearer of its own (a container signed in by itself, from
+    0.91) goes on as it came, so the credential is put on only until the
+    container has its own sign-in;
   - `POST /dns-query`: DNS over HTTPS, split by `dns`;
   - a CONNECT to `<name>.agent.internal:<port>`: a dial-in to a port on
     this computer (`dialIns`), or agent-proxy's own, `mcp.agent.internal:80`,
@@ -225,7 +228,7 @@ new one needs no restart.
 | `github-app/installation` | the App's installation's id. Optional: without it, the installation of the gate's owner | you |
 | `mcp/token` | the sessions' token, shown in `X-Visor-Proxy` by Visor's server for its native sessions; never in a container (its agents show their own) | you (on the Mini, Shireworks' `agent-proxy/mcp/token`, imported) |
 | `mcp/<upstream>/<header>` | an upstream's secret header (the header lower-cased) | you |
-| `claude/oauth-token` | the Claude credential (a `claude setup-token` token) the Anthropic interceptor attaches for container sessions. Optional: without it, every request to api.anthropic.com is refused | you, in Settings › Sessions Container (Sign In to Claude…), or the import |
+| `claude/oauth-token` | the old shared Claude credential (a `claude setup-token` token) the Anthropic interceptor attaches for container agents not yet signed in by themselves. Optional: without it, their requests to api.anthropic.com are refused. Kept until removed (Settings › Sessions Container › Remove the Old Shared Claude Token) | the import (Settings no longer adds one) |
 | `relay-token` | the relay's token | agent-proxy, the first time |
 | `ca.pem`, `ca-key.pem` | the GitHub authority, made new (a private key never moves) | agent-proxy, the first time |
 | `anthropic-ca.pem`, `anthropic-ca-key.pem` | the Anthropic authority (api.anthropic.com alone) | agent-proxy, the first time |

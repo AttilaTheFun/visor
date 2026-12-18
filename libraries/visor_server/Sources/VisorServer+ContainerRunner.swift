@@ -235,6 +235,12 @@ extension VisorServer {
         // Who it commits as, asked of agent-proxy first (found once, then
         // kept): the guards below see the session as it is once answered.
         let git = await containerGitIdentityForStart(in: placed)
+        // The Sessions container's own Claude sign-in, asked first where it
+        // isn't known yet (the admin container has none). With no old shared
+        // token kept, agent-proxy has nothing to put in the placeholder's
+        // place, so none is given either way.
+        var signedIn = false
+        if placed == .sessions { signedIn = !hasClaudeCredential ? true : await containerSignedInForStart() }
         guard record.move?.agent == move.agent, container(of: record) == placed else {
             return .failure(AgentJobRefusal("“\(record.info.title)” isn't placed in \(placed.named)."))
         }
@@ -261,9 +267,10 @@ extension VisorServer {
             token: containerRunner.token(for: agent),
             // The container's Claude folder is on Sessions, so what its
             // agents say survives the container, and the host can read it;
-            // its credential is agent-proxy's, a placeholder here; it
-            // commits as the GitHub App's bot, where agent-proxy has one.
-            environment: Self.containerAgentEnvironment(record.info.agent, sessions: sessions, git: git)
+            // its credential is its own sign-in once it has one, else
+            // agent-proxy's, a placeholder here; it commits as the GitHub
+            // App's bot, where agent-proxy has one.
+            environment: Self.containerAgentEnvironment(record.info.agent, sessions: sessions, git: git, signedIn: signedIn)
                 .merging(placed == .admin ? Self.adminGitEnvironment : [:]) { _, admin in admin })
         do {
             let run = try await box.startAgent(request)

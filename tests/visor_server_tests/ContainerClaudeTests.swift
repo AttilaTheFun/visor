@@ -16,10 +16,16 @@ extension ServerTests {
         let ran = Mutex<[ContainerCommand]>([])
         let state: ContainerState
         let answer: String
+        /// Sessions' folder on the host (a test's), where it isn't the guest's.
+        let host: String?
+        /// What `claude auth status` answers, if it's asked.
+        let authStatus: String
 
-        init(state: ContainerState, answer: String) {
+        init(state: ContainerState, answer: String, host: String? = nil, authStatus: String = #"{"loggedIn": false}"#) {
             self.state = state
             self.answer = answer
+            self.host = host
+            self.authStatus = authStatus
         }
 
         func status() async -> ContainerStatus { ContainerStatus(state: state, enabled: true, canRun: true) }
@@ -27,12 +33,16 @@ extension ServerTests {
         func stop() async -> ContainerStatus { await status() }
         func restart() async -> ContainerStatus { await status() }
         var sharedFolders: [String] { ["/Volumes/Sessions"] }
+        var shares: [SharedFolder] { [SharedFolder(host: host ?? "/Volumes/Sessions", guest: "/Volumes/Sessions")] }
         func startAgent(_ agent: ContainerAgent) async throws -> any ContainerAgentRun { throw CancellationError() }
         func settingsChanged(_ settings: ServerSettings) {}
         func loopbackPortIsFree(_ port: Int) -> Bool { true }
 
         func run(_ command: ContainerCommand) async throws -> ContainerCommandOutput {
             ran.withLock { $0.append(command) }
+            if command.arguments == ["claude", "auth", "status"] {
+                return ContainerCommandOutput(status: authStatus.contains("true") ? 0 : 1, text: authStatus, stopped: false)
+            }
             return ContainerCommandOutput(status: 0, text: answer, stopped: false)
         }
     }
@@ -46,6 +56,10 @@ extension ServerTests {
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         VisorServer.storeRoot = root
         VisorServer.secrets = MemorySecrets()
+        // An old shared Claude token kept, as on a server upgraded from
+        // before the container signed in by itself: agent-proxy puts it in
+        // the placeholder's place until then.
+        VisorServer.secrets.set(VisorServer.claudeCredentialKey, "sk-ant-oat01-stand-in")
         server = VisorServer(port: ServerTestCase.freePort())
     }
 
@@ -78,6 +92,79 @@ extension ServerTests {
         #expect(ran.first.map { String(decoding: $0.input ?? Data(), as: UTF8.self) }?.contains(#""subtype":"initialize""#) == true)
         #expect(ran.first?.answered(Self.models) == true, "it's ended once it has answered")
         #expect(ran.first?.answered("noise") == false)
+    }
+
+    /// Until the container is signed in by itself, its Claude has the
+    /// credential's placeholder (agent-proxy puts its own on the requests);
+    /// signed in (its credentials file on Sessions, and `claude auth
+    /// status` there saying so), none: it sends its own. Asked without the
+    /// placeholder, held a minute; nil in Settings while it's stopped.
+    @Test func thePlaceholderGoesOnceTheContainerIsSignedIn() async throws {
+        let sessions = root.appendingPathComponent("Sessions")
+        try FileManager.default.createDirectory(at: sessions.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        let container = CommandContainer(state: .running, answer: "", host: sessions.path, authStatus: #"{"loggedIn": true}"#)
+        server.sessionsContainer = container
+        turnOn(true)
+        // No credentials file yet: the placeholder, whatever it says.
+        #expect(server.containerClaudeEnvironment()?["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
+        #expect(await server.containerSignedInForStart() == false)
+        #expect(server.containerClaudeEnvironment()?["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
+        // Signed in: its credentials there, and asked again (as /login does).
+        try Data("{}".utf8).write(to: sessions.appendingPathComponent(".claude/.credentials.json"))
+        #expect(await server.checkContainerClaudeSignIn(force: true) == true)
+        let asked = try #require(container.ran.withLock { $0 }.last)
+        #expect(asked.arguments == ["claude", "auth", "status"])
+        #expect(asked.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil, "asked without the placeholder")
+        #expect(server.containerClaudeEnvironment()?["CLAUDE_CODE_OAUTH_TOKEN"] == nil, "its own sign-in now")
+        #expect(VisorServer.containerClaudeEnvironment(sessions: "/Volumes/Sessions", signedIn: true)["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
+        let status = await server.containerStatus({ await $0.status() })
+        #expect(status.claudeSignedIn == true && status.json["claudeSignedIn"].bool == true)
+        let count = container.ran.withLock { $0 }.count
+        _ = await server.containerStatus({ await $0.status() })
+        #expect(container.ran.withLock { $0 }.count == count, "held a minute")
+        // Its credentials gone: the placeholder again.
+        try FileManager.default.removeItem(at: sessions.appendingPathComponent(".claude/.credentials.json"))
+        #expect(server.containerClaudeEnvironment()?["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
+
+        let stopped = CommandContainer(state: .stopped, answer: "", host: sessions.path)
+        server.sessionsContainer = stopped
+        #expect(await server.containerStatus({ await $0.status() }).claudeSignedIn == nil, "unknown while it's stopped")
+        #expect(stopped.ran.withLock { $0 }.isEmpty, "never started for it")
+    }
+
+    /// Signed out in the container (`claude auth status` says not): the
+    /// placeholder stays, its credentials file there or not.
+    @Test func notSignedInKeepsThePlaceholder() async throws {
+        let sessions = root.appendingPathComponent("Sessions")
+        try FileManager.default.createDirectory(at: sessions.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: sessions.appendingPathComponent(".claude/.credentials.json"))
+        server.sessionsContainer = CommandContainer(state: .running, answer: "", host: sessions.path)
+        turnOn(true)
+        #expect(await server.containerSignedInForStart() == false)
+        #expect(server.containerClaudeEnvironment()?["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
+        #expect(await server.containerStatus({ await $0.status() }).claudeSignedIn == false)
+    }
+
+    /// No old shared token kept (removed in Settings, or never set): no
+    /// placeholder, signed in or not, as agent-proxy has nothing to put in
+    /// its place; the sign-in isn't asked for it.
+    @Test func noOldTokenNoPlaceholder() async throws {
+        VisorServer.secrets.set(VisorServer.claudeCredentialKey, nil)
+        let sessions = root.appendingPathComponent("Sessions")
+        try FileManager.default.createDirectory(at: sessions.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        server.sessionsContainer = CommandContainer(state: .running, answer: "", host: sessions.path)
+        turnOn(true)
+        #expect(!server.hasClaudeCredential)
+        #expect(server.containerClaudeEnvironment()?["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
+    }
+
+    /// What `claude auth status` says: its JSON's `loggedIn`, else its exit status.
+    @Test func whatAuthStatusSays() {
+        #expect(VisorServer.claudeSignedIn(status: 0, printed: #"{"loggedIn": true}"#))
+        #expect(!VisorServer.claudeSignedIn(status: 1, printed: #"{"loggedIn": false, "authMethod": "none"}"#))
+        #expect(!VisorServer.claudeSignedIn(status: 0, printed: #"noise {"loggedIn": false} noise"#))
+        #expect(!VisorServer.claudeSignedIn(status: 1, printed: "Not logged in"))
+        #expect(VisorServer.claudeSignedIn(status: 0, printed: ""))
     }
 
     @Test func aStoppedContainerIsntStartedForTheModels() async {

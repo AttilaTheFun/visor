@@ -78,7 +78,20 @@ extension VisorServer {
             if signedIn {
                 self.tell(record, "Signed in to Claude again. The agent starts afresh on the new sign-in.")
                 // A stopped agent is left stopped: the next start is on the new sign-in.
-                if !record.info.archived, record.info.agentState == .running { self.restartAgent(record) }
+                let restart = { [weak self, weak record] in
+                    guard let self, let record, !record.info.archived, record.info.agentState == .running else { return }
+                    self.restartAgent(record)
+                }
+                // In the Sessions container: its sign-in asked again first, so
+                // the agent starts without the placeholder, on its own.
+                if self.container(of: record) == .sessions {
+                    Task { @MainActor [weak self] in
+                        _ = await self?.checkContainerClaudeSignIn(force: true)
+                        restart()
+                    }
+                } else {
+                    restart()
+                }
             } else {
                 self.tell(record, "The sign-in did not finish" + (said.isEmpty ? "." : ": " + said))
             }

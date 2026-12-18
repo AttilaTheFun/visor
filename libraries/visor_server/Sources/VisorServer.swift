@@ -264,6 +264,9 @@ public final class VisorServer {
     /// The Super Compact job running, if one is: one at a time per server
     /// (VisorServer+SuperCompact).
     var superCompaction: SuperCompaction?
+    /// What `claude auth status` in the Sessions container said last, and
+    /// when (VisorServer+ContainerSignedIn).
+    var containerClaudeSignIn: (signedIn: Bool, asked: Date)?
 
     public init(port: UInt16 = Envelope.defaultPort) {
         self.port = port

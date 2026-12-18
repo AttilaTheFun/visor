@@ -1596,6 +1596,12 @@ public final class AgentServerConnection: Identifiable {
         container = try await server.setContainerClaudeAccount(name, token: token)
     }
 
+    /// The old shared Claude token removed: every account agent-proxy keeps.
+    public func removeContainerClaudeAccounts() async throws {
+        guard let status = container else { return }
+        container = try await server.removeContainerClaudeAccounts(status)
+    }
+
     /// The admin requests and their trail (0.79 and later).
     public func adminSessions() async throws -> AdminSessions { try await server.adminSessions() }
 

@@ -69,8 +69,10 @@ extension VisorServer {
         return status
     }
 
-    /// How the container stands, as `act` leaves it, and whether agent-proxy
-    /// keeps a Claude credential for it; off, saying why, without an engine.
+    /// How the container stands, as `act` leaves it, whether agent-proxy
+    /// keeps a Claude credential for it, and, while it runs, whether it's
+    /// signed in by itself (VisorServer+ContainerSignedIn); off, saying why,
+    /// without an engine.
     func containerStatus(_ act: (any SessionsContainer) async -> ContainerStatus) async -> ContainerStatus {
         var status: ContainerStatus
         if let engine = sessionsContainer {
@@ -83,6 +85,9 @@ extension VisorServer {
         status.claudeCredential = !claude.accounts.isEmpty
         status.claudeAccounts = claude.accounts
         status.claudeFailover = claude.failover
+        if status.state == .running, sessionsContainer != nil {
+            status.claudeSignedIn = await checkContainerClaudeSignIn(running: true).map { $0 && containerSignedInByItself }
+        }
         status.agents = Self.containerAgents.map(\.rawValue)
         if let codexSignIn {
             status.codexSignedIn = codexSignIn.signedIn

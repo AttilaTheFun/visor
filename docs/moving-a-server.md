@@ -132,14 +132,14 @@ Mac that made them. The rest could, but are set again instead:
 
 ## 3. Claude's credentials
 
-- [ ] Make a new token for each Claude account (`claude setup-token`) and add
-  it under the same name in Settings › Sessions Container › Sign In to
-  Claude…, or with `agent-proxy secret-set claude/oauth-token[/<name>]`.
-  The containers' agents reach Claude only through agent-proxy, which
-  attaches it; no token is on Sessions.
-- [ ] Choose the active account and the failover as they were.
-- [ ] Revoke the old Mac's tokens in each Claude account once the new ones
-  work.
+- [ ] From 0.91 the Sessions container's own sign-in is Claude Code's, in
+  `Sessions/.claude` on the Visor volume, and moves with it. Check Settings ›
+  Sessions Container says "Signed in" once the container runs; if not, send
+  `/login` in a session there.
+- [ ] An old shared token (agent-proxy's, for agents not yet signed in) is
+  in the keychain and doesn't move. Set it again with `agent-proxy
+  secret-set claude/oauth-token[/<name>]` only if the container isn't
+  signed in by itself; revoke the old Mac's once it's no longer needed.
 - [ ] Native sessions' own Claude sign-in (the `claude` CLI's, in the home
   folder's keychain) is the user's: sign in again on the new Mac.
 

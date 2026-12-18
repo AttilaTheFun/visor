@@ -472,11 +472,40 @@ Start, Stop and Check Again.
 
 ## Claude's credential
 
-The container's agents reach Claude, but never hold a credential for it:
-Visor's agent-proxy holds it, and adds it to their requests on the way out,
-as it does GitHub's token. A credential in the container would be readable
-by every agent there (they run as root, and `/proc/<pid>/environ` shows an
-environment), so none goes in.
+From 0.91 the container signs in to Claude by itself, as Claude Code is
+designed to: `/login` in a session there (below) leaves Claude Code's own
+credentials in the agents' Claude folder on Sessions, which Claude Code
+refreshes itself. Until it has, its agents reach Claude through agent-proxy,
+which holds a shared token and adds it to their requests on the way out, as
+it does GitHub's token. That token stays kept until it's removed in
+Settings: nothing deletes it on its own.
+
+- **Which one an agent uses:** the container is signed in by itself when
+  `<Sessions>/.claude/.credentials.json` is there (at its host's path) and
+  `claude auth status` in the container, asked last, said `loggedIn`. The
+  server asks (without the placeholder, only while the container runs, at
+  most once a minute, nothing it prints kept or logged) for Settings, before
+  an agent starts there while it doesn't know yet, and right after `/login`
+  signs in. Not signed in, an agent starts with the placeholder
+  (`CLAUDE_CODE_OAUTH_TOKEN=visor-agent-proxy`) and agent-proxy puts the
+  shared token on its requests; signed in, it starts without it, sends its
+  own bearer, and agent-proxy passes that on as it came. With no old shared
+  token kept (removed, or never set), no agent gets the placeholder, since
+  agent-proxy would have nothing to put in its place. An agent running keeps
+  what it started with until it starts again (`/login` restarts its own
+  session's agent).
+- **Settings:** "Claude sign-in: Signed in", "Not signed in" (send `/login`
+  in a session in the container) or, while the container is stopped,
+  "Unknown" (`claudeSignedIn` in `GET /api/container`). While agent-proxy
+  still keeps the old shared token (`claudeCredential`), **Remove the Old
+  Shared Claude Token** deletes every account it keeps (`DELETE
+  /api/container/claude/<name>`, or `DELETE /api/container/claude` on a
+  server before 0.73). Adding a token (Sign In to Claude…), choosing the
+  active account and failover are no longer in Settings; the routes below
+  remain for a while.
+
+What follows is the shared token, as agent-proxy keeps and uses it until
+it's removed.
 
 - **What it is:** a `claude setup-token` token (`sk-ant-oat…`, long-lived,
   inference only, with nothing to refresh), kept as agent-proxy's secret
@@ -560,9 +589,10 @@ environment), so none goes in.
   is sent back to it (the command reads it from a file under
   `.visor-commands/`, made 0600 and removed after). The credentials are
   Claude Code's own, in that folder; they never pass through the server.
-  agent-proxy's Anthropic interceptor lets a request with a bearer of its
-  own (not the placeholder) go on as it came. In the admin container,
-  `/login` says it has none yet.
+  Signed in, the server asks `claude auth status` again and restarts the
+  session's agent without the placeholder; agent-proxy's Anthropic
+  interceptor lets a request with a bearer of its own (not the placeholder)
+  go on as it came. In the admin container, `/login` says it has none yet.
 - **gh in the container** (from 0.71.1): its agents (and the server's own
   `claude -p`) have `GH_TOKEN=visor-agent-proxy`, a placeholder like
   Claude's, so gh sends its requests without a `gh auth login`; it is

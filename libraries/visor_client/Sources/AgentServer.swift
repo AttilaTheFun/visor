@@ -287,6 +287,17 @@ public protocol AgentServer: AnyObject {
 }
 
 public extension AgentServer {
+    /// Every Claude account agent-proxy keeps for the container removed (the
+    /// old shared token, from before the container signed in by itself), as
+    /// `status` names them (a server before 0.73: its single credential):
+    /// how the container stands after.
+    func removeContainerClaudeAccounts(_ status: ContainerStatus) async throws -> ContainerStatus {
+        guard let accounts = status.claudeAccounts else { return try await setContainerClaudeCredential(nil) }
+        var after = status
+        for account in accounts { after = try await setContainerClaudeAccount(account.name, token: nil) }
+        return after
+    }
+
     func sendMessage(_ session: String, text: String, images: [String], id: String) async throws -> [SessionInfo] {
         try await sendMessage(session, text: text, images: images)
     }

@@ -163,19 +163,21 @@ final class FixtureAgentServer: AgentServer {
 
     /// The fixture's computer has a Sessions container, on, that takes
     /// sessions (so Migrate… and New Session offer it); on
-    /// `new-session-no-container`, one turned off, which takes none. Its
-    /// agents' Claude credential set here or not.
+    /// `new-session-no-container`, one turned off, which takes none. It's
+    /// signed in to Claude by itself, with the old shared token still kept
+    /// until it's removed.
     func sessionsContainer() async -> ContainerStatus? {
         VisorFixture.screen == "new-session-no-container"
             ? ContainerStatus(state: .off, enabled: false, canRun: true, cpus: 8, memoryGiB: 16, idleMinutes: 30,
                               claudeCredential: !claudeAccounts.isEmpty, claudeAccounts: claudeAccountStatuses, claudeFailover: claudeFailover)
             : ContainerStatus(state: .stopped, enabled: true, canRun: true, cpus: 8, memoryGiB: 16, idleMinutes: 30,
-                              claudeCredential: !claudeAccounts.isEmpty, claudeAccounts: claudeAccountStatuses, claudeFailover: claudeFailover)
+                              claudeCredential: !claudeAccounts.isEmpty, claudeAccounts: claudeAccountStatuses, claudeFailover: claudeFailover,
+                              claudeSignedIn: true)
     }
 
     /// The container's Claude accounts kept, by name (their tokens never
-    /// kept here): none at first; the one preferred; failover.
-    private var claudeAccounts: [String] = []
+    /// kept here): the old shared one at first; the one preferred; failover.
+    private var claudeAccounts: [String] = [ClaudeCredential.defaultName]
     private var claudeActive: String?
     private var claudeFailover = true
 

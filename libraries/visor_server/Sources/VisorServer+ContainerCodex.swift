@@ -23,9 +23,10 @@ extension VisorServer {
 
     /// The environment of `agent`'s harness in the container, its Claude or
     /// Codex folder on the Sessions volume at `sessions`.
-    nonisolated static func containerAgentEnvironment(_ agent: AgentKind, sessions: String,
-                                                      git: ContainerGitIdentity? = nil) -> [String: String] {
-        agent == .codex ? containerCodexEnvironment(sessions: sessions, git: git) : containerClaudeEnvironment(sessions: sessions, git: git)
+    nonisolated static func containerAgentEnvironment(_ agent: AgentKind, sessions: String, git: ContainerGitIdentity? = nil,
+                                                      signedIn: Bool = false) -> [String: String] {
+        agent == .codex ? containerCodexEnvironment(sessions: sessions, git: git)
+            : containerClaudeEnvironment(sessions: sessions, git: git, signedIn: signedIn)
     }
 
     /// Codex's environment in the container: its folder on Sessions, gh's

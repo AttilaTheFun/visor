@@ -150,18 +150,22 @@ extension VisorServer {
 
     /// The environment of Claude Code in the container, its agents' and the
     /// server's own `claude -p` there: its Claude folder on Sessions
-    /// (`<sessions>/.claude`), the credential's placeholder, which
-    /// agent-proxy replaces, gh's placeholder token, which agent-proxy's
+    /// (`<sessions>/.claude`); until the container is `signedIn` by itself
+    /// (VisorServer+ContainerSignedIn), the credential's placeholder, which
+    /// agent-proxy replaces (signed in, Claude Code sends its own bearer,
+    /// which agent-proxy passes on as it came); gh's placeholder token, which agent-proxy's
     /// GitHub gate takes off (and sends its own token in its place, or none
     /// for a read when none is configured), and agent-proxy's authorities
     /// for Node's TLS (the engine's ContainerEngine.authoritiesInGuest; the
     /// system's trust has them too). With `git`, git's author and committer
     /// (VisorServer+ContainerGitIdentity): the agents' alone.
-    nonisolated static func containerClaudeEnvironment(sessions: String, git: ContainerGitIdentity? = nil) -> [String: String] {
-        ["CLAUDE_CONFIG_DIR": sessions + "/.claude",
-         "CLAUDE_CODE_OAUTH_TOKEN": ClaudeCredential.placeholder,
-         "GH_TOKEN": containerGitHubPlaceholder,
-         "NODE_EXTRA_CA_CERTS": containerAuthoritiesInGuest].merging(git?.environment ?? [:]) { kept, _ in kept }
+    nonisolated static func containerClaudeEnvironment(sessions: String, git: ContainerGitIdentity? = nil,
+                                                       signedIn: Bool = false) -> [String: String] {
+        var environment = ["CLAUDE_CONFIG_DIR": sessions + "/.claude",
+                           "GH_TOKEN": containerGitHubPlaceholder,
+                           "NODE_EXTRA_CA_CERTS": containerAuthoritiesInGuest]
+        if !signedIn { environment["CLAUDE_CODE_OAUTH_TOKEN"] = ClaudeCredential.placeholder }
+        return environment.merging(git?.environment ?? [:]) { kept, _ in kept }
     }
 
     /// gh's token in the container: a placeholder, never a credential, so

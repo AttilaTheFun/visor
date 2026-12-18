@@ -14,6 +14,7 @@ extension ContainerStatus {
         if let claudeCredential { o["claudeCredential"] = .bool(claudeCredential) }
         if let claudeAccounts { o["claudeAccounts"] = .array(claudeAccounts.map(\.json)) }
         if let claudeFailover { o["claudeFailover"] = .bool(claudeFailover) }
+        if let claudeSignedIn { o["claudeSignedIn"] = .bool(claudeSignedIn) }
         if let agents { o["agents"] = .array(agents.map { .string($0) }) }
         if let codexSignedIn { o["codexSignedIn"] = .bool(codexSignedIn) }
         if let codexSignInProblem { o["codexSignInProblem"] = .string(codexSignInProblem) }
@@ -29,7 +30,7 @@ extension ContainerStatus {
                   egress: json["egress"].string, errors: json["errors"].array?.compactMap(\.string) ?? [],
                   held: json["held"].string, claudeCredential: json["claudeCredential"].bool,
                   claudeAccounts: json["claudeAccounts"].array?.compactMap(ClaudeAccountStatus.init(json:)),
-                  claudeFailover: json["claudeFailover"].bool)
+                  claudeFailover: json["claudeFailover"].bool, claudeSignedIn: json["claudeSignedIn"].bool)
         agents = json["agents"].array?.compactMap(\.string)
         codexSignedIn = json["codexSignedIn"].bool
         codexSignInProblem = json["codexSignInProblem"].string

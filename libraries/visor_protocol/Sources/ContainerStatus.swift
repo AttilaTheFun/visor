@@ -46,6 +46,11 @@ public struct ContainerStatus: Equatable, Sendable {
     /// Whether agent-proxy goes on with the next account when one is at its
     /// limit (the setting: it counts with two or more). Nil before 0.73.
     public var claudeFailover: Bool?
+    /// Whether the container is signed in to Claude by itself (its own
+    /// sign-in, from `/login` in a session there): its credentials file on
+    /// Sessions, and `claude auth status` in it. Nil while it isn't running,
+    /// or from a server that doesn't say (before 0.91).
+    public var claudeSignedIn: Bool?
     /// The agents a session started in it can run ("claude", "codex"). Nil
     /// from a server that doesn't say: Claude Code alone.
     public var agents: [String]?
@@ -59,7 +64,7 @@ public struct ContainerStatus: Equatable, Sendable {
     public init(state: ContainerState, enabled: Bool = false, canRun: Bool = false, cpus: Int? = nil, memoryGiB: Int? = nil,
                 idleMinutes: Int? = nil, image: String? = nil, since: Double? = nil, processes: Int = 0, relayPort: Int? = nil,
                 egress: String? = nil, errors: [String] = [], held: String? = nil, claudeCredential: Bool? = nil,
-                claudeAccounts: [ClaudeAccountStatus]? = nil, claudeFailover: Bool? = nil) {
+                claudeAccounts: [ClaudeAccountStatus]? = nil, claudeFailover: Bool? = nil, claudeSignedIn: Bool? = nil) {
         self.state = state
         self.enabled = enabled
         self.canRun = canRun
@@ -76,6 +81,7 @@ public struct ContainerStatus: Equatable, Sendable {
         self.claudeCredential = claudeCredential
         self.claudeAccounts = claudeAccounts
         self.claudeFailover = claudeFailover
+        self.claudeSignedIn = claudeSignedIn
     }
 
     /// Whether a session may be started in it now, or would start it: on
