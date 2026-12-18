@@ -23,6 +23,9 @@ struct AgentProxySettingsSection: View {
     @State private var newToken = ""
     @State private var newMCP = true
     @State private var problem: String?
+    /// Why the pass-through would refuse this computer's own sessions' MCP
+    /// endpoints (their token and agent-proxy's), one line each.
+    @State private var nativeProblems: [String] = []
     @State private var busy = false
 
     var body: some View {
@@ -63,6 +66,10 @@ struct AgentProxySettingsSection: View {
             if let problem {
                 Text(problem).font(.caption).foregroundColor(.red).textSelection(.enabled)
             }
+            ForEach(nativeProblems, id: \.self) { said in
+                Text(said).font(.caption).foregroundColor(.red).textSelection(.enabled)
+                    .accessibilityIdentifier("native-mcp-problem")
+            }
             Text("A change applies to the next request, with no restart. A token's value: Visor agent-proxy secret-set <token>, from standard input.")
                 .font(.caption).foregroundColor(.secondary)
         } header: {
@@ -84,6 +91,7 @@ struct AgentProxySettingsSection: View {
     private func load() async {
         do {
             entries = try await client.agentProxyEntries()
+            nativeProblems = (try? await client.nativeMCPProblems()) ?? []
             problem = nil
         } catch {
             problem = "\(error)"

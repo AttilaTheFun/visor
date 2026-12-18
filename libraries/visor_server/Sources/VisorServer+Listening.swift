@@ -28,6 +28,8 @@ extension VisorServer {
         // An agent that has gone leaves a pipe that cannot be written to:
         // that is an error to the write, not a signal that ends the app.
         ServerPlatform.current.processes.ignoreBrokenPipes()
+        // A native endpoint its pass-through would refuse, said once.
+        logPassThroughTokenProblems()
         // Where the agents' tools are, for those not in the usual places.
         let tools = harnesses.all.map(\.tool) + ["node"]
         Task {
