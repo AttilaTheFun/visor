@@ -269,7 +269,9 @@ extension VisorServer {
     private func returnHomeFromAdmin(_ record: SessionRecord, why: String) {
         guard let move = record.move else { return }
         let conversation = move.conversation.isEmpty ? move.resumeOnRunner : move.conversation
-        let cwd = ((move.cwd.isEmpty ? record.info.cwd : move.cwd) as NSString).expandingTildeInPath
+        // This computer's path of it: the guest's, for one that began in a
+        // container (VisorServer+Driven's moveBack).
+        let cwd = containerPathOnHost(((move.cwd.isEmpty ? record.info.cwd : move.cwd) as NSString).expandingTildeInPath)
         var returned: String?
         var notReturned: String?
         do {

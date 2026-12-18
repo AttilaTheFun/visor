@@ -223,6 +223,12 @@ extension VisorServer {
         // back, as its turns there are in the container's Claude folder.
         let placed = container(of: record)
         let inContainer = placed != nil
+        // Its folder as this computer has it: a session that began in the
+        // container (or was given the guest's path) works at
+        // /Volumes/Sessions/… there, which on one Visor volume is
+        // /Volumes/Visor/Sessions/… here; its native agent couldn't start
+        // in the guest's path.
+        let cwd = inContainer ? containerPathOnHost(cwd.isEmpty ? record.info.cwd : cwd) : cwd
         if handBack, let placed, !containerRunner.runningSessions.contains(record.info.id), engine(for: placed) != nil {
             resumeInContainer(record, why: "starting, to hand it back, the agent in \(placed.named) of")
         }
