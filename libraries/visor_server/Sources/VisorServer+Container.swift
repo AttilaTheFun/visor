@@ -86,7 +86,7 @@ extension VisorServer {
         status.claudeAccounts = claude.accounts
         status.claudeFailover = claude.failover
         if status.state == .running, sessionsContainer != nil {
-            status.claudeSignedIn = await checkContainerClaudeSignIn() == true && containerSignedInByItself
+            status.claudeSignedIn = await checkContainerClaudeSignIn(running: true).map { $0 && containerSignedInByItself }
         }
         return status
     }

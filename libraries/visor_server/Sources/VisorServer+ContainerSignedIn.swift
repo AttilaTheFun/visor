@@ -38,12 +38,16 @@ extension VisorServer {
     /// `claude auth status` asked in the Sessions container while it runs
     /// (held `claudeSignedInFresh`, unless `force`): what it said, or nil
     /// when it couldn't be asked (the answer held before stands).
+    /// `running`: its state, where the caller has it already (so its
+    /// status isn't asked again).
     @discardableResult
-    func checkContainerClaudeSignIn(force: Bool = false) async -> Bool? {
+    func checkContainerClaudeSignIn(force: Bool = false, running: Bool? = nil) async -> Bool? {
         let now = Date()
         if !force, let held = containerClaudeSignIn, now.timeIntervalSince(held.asked) < Self.claudeSignedInFresh { return held.signedIn }
-        guard let container = sessionsContainer, await container.status().state == .running,
-              let environment = containerSignInEnvironment() else { return nil }
+        guard let container = sessionsContainer, let environment = containerSignInEnvironment() else { return nil }
+        let isRunning: Bool
+        if let running { isRunning = running } else { isRunning = await container.status().state == .running }
+        guard isRunning else { return nil }
         let command = ContainerCommand(arguments: ["claude", "auth", "status"], environment: environment, limit: .seconds(20))
         guard let ran = try? await container.run(command), !ran.stopped else { return nil }
         let signedIn = Self.claudeSignedIn(status: ran.status, printed: ran.text)
