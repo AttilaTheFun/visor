@@ -1152,7 +1152,7 @@
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved 77b198f0c990303c3e308f17e200bf29b31de5e654472cb81e90065bc97f00e4"
+          "FILE:@@//third_party/swift_packages/Package.resolved dd8a9c614a6440410345791db70baef118fe2ca807a34b02aadcc0b8a833c980"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
@@ -1212,7 +1212,7 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_isomer",
-              "commit": "d1f8e270ae589e790e2f8402cdc2a8a41c9d8094",
+              "commit": "a6c65dbedd721e01ab8593db837c735fcf0c0d9b",
               "remote": "https://github.com/AttilaTheFun/isomer.git",
               "env": {},
               "env_inherit": [],
