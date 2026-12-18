@@ -46,6 +46,8 @@ struct Replay {
                     write(["type": "control_response", "response": ["subtype": "success", "request_id": id,
                                                                     "response": ["response": "On the side: \(question) (after \(before))"]]])
                 } else {
+                    // An interrupt, said in the log: a test checks none came.
+                    if subtype == "interrupt" { log("interrupt asked") }
                     write(["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": [:] as [String: Any]]])
                 }
             default:
