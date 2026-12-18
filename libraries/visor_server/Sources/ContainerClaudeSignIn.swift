@@ -18,17 +18,21 @@ final class ContainerClaudeSignIn: AgentSignIn {
     var onURL: (String) -> Void = { _ in }
     var onEnd: (_ signedIn: Bool, _ said: String) -> Void = { _, _ in }
 
-    /// The code once sent, read by the command's `reply`.
-    private let code = Mutex<String?>(nil)
-    /// Set by `cancel`: the command is ended.
-    private let stopped = Mutex(false)
+    /// What the command reads while it runs: the code once sent (its
+    /// `reply`), and whether `cancel` ended it.
+    private final class Shared: Sendable {
+        let code = Mutex<String?>(nil)
+        let stopped = Mutex(false)
+    }
+
+    private let shared = Shared()
     private var running: Task<Void, Never>?
 
     /// Starts `claude auth login`, with `arguments` after it, in `container`,
     /// with `environment` (its Claude folder, the guest's path, and
     /// agent-proxy's authorities).
     init(container: any SessionsContainer, environment: [String: String], arguments: [String]) {
-        let code = self.code, stopped = self.stopped
+        let shared = self.shared
         // What it has printed, told here once it has a page in it.
         let heard: @Sendable (String) -> Void = { [weak self] said in
             guard let found = ClaudeSignIn.url(in: said) else { return }
@@ -36,8 +40,8 @@ final class ContainerClaudeSignIn: AgentSignIn {
         }
         let command = ContainerCommand(arguments: ["claude", "auth", "login"] + arguments,
                                        environment: environment.merging(["BROWSER": "true"]) { _, new in new },
-                                       limit: ClaudeSignIn.limit, stopping: { stopped.withLock { $0 } },
-                                       heard: heard, reply: { code.withLock { $0 } })
+                                       limit: ClaudeSignIn.limit, stopping: { shared.stopped.withLock { $0 } },
+                                       heard: heard, reply: { shared.code.withLock { $0 } })
         running = Task { [weak self] in
             let signedIn: Bool, said: String
             do {
@@ -61,10 +65,10 @@ final class ContainerClaudeSignIn: AgentSignIn {
     func submit(_ code: String) {
         let line = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return }
-        self.code.withLock { $0 = $0 ?? line }
+        shared.code.withLock { $0 = $0 ?? line }
     }
 
     func cancel() {
-        stopped.withLock { $0 = true }
+        shared.stopped.withLock { $0 = true }
     }
 }
