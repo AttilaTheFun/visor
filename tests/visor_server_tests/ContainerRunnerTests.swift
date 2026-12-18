@@ -1056,6 +1056,42 @@ extension ServerTests {
         #expect(!server.sessions.contains { $0.info.title == "Never" }, "removed")
     }
 
+    /// A Codex session started in the container: Codex's harness there, in
+    /// a folder of its own under Codex/, its Codex folder on Sessions (made
+    /// here, only its owner's) and never this computer's; it stays there.
+    @Test func aCodexSessionStartsInTheContainer() async throws {
+        let result = await server.startSessionInContainer(agent: .codex, title: "Codex there")
+        guard case .success(let id) = result else {
+            Issue.record("refused: \(refusal(result.map { _ in () }) ?? "")")
+            return
+        }
+        let record = try #require(server.session(id))
+        #expect(record.info.agent == .codex && record.info.placement == .container)
+        let started = try #require(container.all.first)
+        #expect(started.agent.workingDirectory == sessions.path + "/Codex/" + id)
+        #expect(started.agent.environment["CODEX_HOME"] == sessions.path + "/.codex")
+        #expect(started.agent.environment["AGENT_IN_CONTAINER"] == "1")
+        #expect(started.agent.environment["CLAUDE_CONFIG_DIR"] == nil && started.agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
+        let made = try FileManager.default.attributesOfItem(atPath: sessions.path + "/.codex")
+        #expect((made[.posixPermissions] as? Int) == 0o700)
+        let moved = server.moveBack(id, resume: "thread-1", cwd: "", why: "a test")
+        #expect(refusal(moved) == VisorServer.codexStaysInContainer)
+        let wrapper = dial(started)
+        wrapper.finish()
+    }
+
+    /// The container's harness for each agent: Codex's for Codex, the
+    /// runner's otherwise (and a test's runner stays a test's); and an agent
+    /// it doesn't run is refused.
+    @Test func theContainersHarnessFollowsItsAgent() async {
+        #expect(VisorServer.containerHarness(for: .codex, runner: "claude") == "codex")
+        #expect(VisorServer.containerHarness(for: .claude, runner: "claude") == "claude")
+        #expect(VisorServer.containerHarness(for: .codex, runner: "echo") == "echo")
+        let refused = await server.startSessionInContainer(agent: .unavailable, title: "Nothing")
+        #expect(refusal(refused.map { _ in () })?.contains("Claude Code and Codex") == true)
+        #expect(container.all.isEmpty)
+    }
+
     /// One Visor volume: the container's folders are the volume's, at their
     /// usual guest paths. A session in this computer's Sources/ keeps its
     /// folder, named as the container sees it, and a picture is copied into

@@ -6,8 +6,8 @@
 // A server with Shireworks offers a container in place of a folder: the agent
 // runs there, a repository cloned into it.
 // A computer whose Sessions container takes sessions offers it as where
-// the session runs (docs/containers.md, "Placing sessions"): Claude Code,
-// in a folder of its own there, its model and effort chosen here.
+// the session runs (docs/containers.md, "Placing sessions"): Claude Code
+// or Codex, in a folder of its own there, its model and effort chosen here.
 // Or a session is restored: one imported from a session archive (Import…,
 // here or the Mac's File › Import…) or backed up on the computer, started
 // again there on its own conversation.
@@ -104,14 +104,23 @@ struct ComposeSessionSheet: View {
     /// The computer's Sessions container is offered for a new conversation
     /// while it takes sessions (as Migrate… offers it).
     private var offersContainer: Bool { host?.takesContainerSessions == true && starting == .inFolders && conversation == .new }
-    /// In the container: Claude Code, in a folder the server gives it
-    /// there (`<Sessions>/Claude/<id>`), so no folder to pick.
+    /// In the container: Claude Code or Codex, in a folder the server gives
+    /// it there (`<Sessions>/Claude/<id>`, `<Sessions>/Codex/<id>`), so no
+    /// folder to pick.
     private var containerChosen: Bool { inContainer && offersContainer }
-    private var claudeModels: [AgentModel] { host?.catalog(for: .claude)?.models.filter(\.listed) ?? [] }
-    /// The efforts of the model chosen for the container, or of Claude
-    /// Code's own.
+    /// The agents a session in the container can run: Claude Code, and
+    /// Codex where the computer's container says it runs it.
+    private var containerAgents: [AgentKind] {
+        AgentKind.allCases.filter { host?.container?.runs($0.rawValue) == true }
+    }
+    /// The agents the picker offers: the container's there, else every one.
+    private var agentChoices: [AgentKind] { containerChosen ? containerAgents : AgentKind.allCases }
+    /// The models of the agent chosen for the container.
+    private var containerModels: [AgentModel] { host?.catalog(for: agent)?.models.filter(\.listed) ?? [] }
+    /// The efforts of the model chosen for the container, or of the
+    /// agent's own.
     private var containerEfforts: [String] {
-        let catalog = host?.catalog(for: .claude)
+        let catalog = host?.catalog(for: agent)
         return (catalog?.models.first(where: { $0.id == containerModel }) ?? catalog?.model(matching: nil))?.efforts ?? []
     }
     private var available: Set<AgentKind> {
@@ -192,13 +201,13 @@ struct ComposeSessionSheet: View {
                 Section {
                     if !restoring {
                         Picker("Agent", selection: $agent) {
-                            ForEach(AgentKind.allCases, id: \.self) { kind in
-                                Text(pickerTitle(for: kind)).tag(kind)
+                            ForEach(agentChoices, id: \.self) { kind in
+                                Text(containerChosen ? kind.title : pickerTitle(for: kind)).tag(kind)
                             }
                         }
                         .pickerStyle(.menu)
-                        // The container runs Claude Code alone.
-                        .disabled(containerChosen)
+                        // The container runs only what it says it runs.
+                        .disabled(agentChoices.count < 2)
                     }
                     if canResume || canRestore {
                         Picker("Conversation", selection: $conversation) {
@@ -333,8 +342,11 @@ struct ComposeSessionSheet: View {
             if resuming { loadResumable() }
             if restoring { loadRestorable() }
         }
-        .onChange(of: agent) { if resuming { loadResumable() } }
-        .onChange(of: inContainer) { if inContainer { agent = .claude } }
+        .onChange(of: agent) {
+            if resuming { loadResumable() }
+            if !containerModels.contains(where: { $0.id == containerModel }) { containerModel = "" }
+        }
+        .onChange(of: inContainer) { if containerChosen, !containerAgents.contains(agent) { agent = .claude } }
         .onChange(of: containerModel) { if !containerEfforts.contains(containerEffort) { containerEffort = "" } }
         .onChange(of: cwd) { if resuming { loadResumable() } }
     }
@@ -402,7 +414,7 @@ struct ComposeSessionSheet: View {
             if containerChosen {
                 Picker("Model", selection: $containerModel) {
                     Text("Default").tag("")
-                    ForEach(claudeModels) { model in
+                    ForEach(containerModels) { model in
                         Text(model.title).tag(model.id)
                     }
                 }
@@ -423,7 +435,7 @@ struct ComposeSessionSheet: View {
             Text("Where")
         } footer: {
             if containerChosen {
-                Text("Claude Code only. It works in a folder of its own in the Sessions container, Claude/‹session› on the Sessions volume.")
+                Text("It works in a folder of its own in the Sessions container, \(agent == .codex ? "Codex" : "Claude")/‹session› on the Sessions volume.")
                     .accessibilityIdentifier("compose-place-note")
             }
         }
@@ -585,7 +597,7 @@ struct ComposeSessionSheet: View {
         }
     }
 
-    /// A Claude Code session started in the computer's Sessions container,
+    /// A Claude Code or Codex session started in the computer's Sessions container,
     /// and opened once its agent has started there; the server's refusal
     /// shown here, the sheet kept open.
     private func startInContainer(on host: AgentServerConnection) {
@@ -593,7 +605,7 @@ struct ComposeSessionSheet: View {
         failure = nil
         Task {
             do {
-                let id = try await host.startInContainer(title: title.trimmed, model: containerModel.isEmpty ? nil : containerModel,
+                let id = try await host.startInContainer(agent: agent, title: title.trimmed, model: containerModel.isEmpty ? nil : containerModel,
                                                          effort: containerEffort.isEmpty ? nil : containerEffort)
                 dismiss()
                 started(host.id, id)

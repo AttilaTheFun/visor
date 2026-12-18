@@ -83,6 +83,7 @@ extension VisorServer {
         status.claudeCredential = !claude.accounts.isEmpty
         status.claudeAccounts = claude.accounts
         status.claudeFailover = claude.failover
+        status.agents = Self.containerAgents.map(\.rawValue)
         return status
     }
 

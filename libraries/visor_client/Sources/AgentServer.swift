@@ -232,7 +232,7 @@ public protocol AgentServer: AnyObject {
     /// started there in a folder of its own, with `text` its first message
     /// if one is given: the session, once its agent has started; else the
     /// server's refusal, in its words (the container off, not ready).
-    func startSessionInContainer(title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo
+    func startSessionInContainer(agent: AgentKind, title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo
     /// The Claude credential of the container's agents (a `claude
     /// setup-token` token) kept as agent-proxy's, or removed with nil: how
     /// the container stands after; the server's refusal, in its words, when
@@ -342,7 +342,7 @@ public extension AgentServer {
     func sessionsContainer() async -> ContainerStatus? { nil }
     func adminSessions() async throws -> AdminSessions { throw AgentServerError.unsupported }
     func adminContainer() async -> ContainerStatus? { nil }
-    func startSessionInContainer(title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
+    func startSessionInContainer(agent: AgentKind, title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
         throw AgentServerError.unsupported
     }
     func setContainerClaudeCredential(_ token: String?) async throws -> ContainerStatus { throw AgentServerError.unsupported }
