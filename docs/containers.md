@@ -470,102 +470,49 @@ same after. A server without the engine (Linux, the app's own server)
 answers `off`, saying why. Settings › Sessions Container shows it, with
 Start, Stop and Check Again.
 
-## Claude's credential
+## Claude's sign-in
 
-The container's agents reach Claude, but never hold a credential for it:
-Visor's agent-proxy holds it, and adds it to their requests on the way out,
-as it does GitHub's token. A credential in the container would be readable
-by every agent there (they run as root, and `/proc/<pid>/environ` shows an
-environment), so none goes in.
+The container signs in to Claude by itself, as Claude Code is designed to:
+its credentials are Claude Code's own, kept in the agents' Claude folder on
+Sessions (`CLAUDE_CONFIG_DIR=/Volumes/Sessions/.claude`), and Claude Code
+refreshes them itself. They are separate from any sign-in on the Mac, and
+nothing of them passes through the server or agent-proxy.
 
-- **What it is:** a `claude setup-token` token (`sk-ant-oat…`, long-lived,
-  inference only, with nothing to refresh), kept as agent-proxy's secret
-  `claude/oauth-token` (`agent-proxy/claude/oauth-token` with the server's
-  secrets: the keychain on a Mac), beside `github-token`. agent-proxy reads
-  it again at most once a minute (KeptSecret), so one set or removed counts
-  within a minute, without a restart.
-- **Signing in:** Settings › Sessions Container (the Mac's server settings),
-  or the computer's page in Visor's Settings on any client: **Sign In to
-  Claude…** (`container-sign-in`) asks for the token `claude setup-token`
-  printed on the Mac (in Terminal: it's a terminal program, and its token
-  is shown on its screen) and sends it to the server (`POST
-  /api/container/claude {text}`, an admin's), which keeps it once it looks
-  like one (it begins `sk-ant-oat`) and refuses anything else, saying so.
-  **Sign Out** removes it (`DELETE /api/container/claude`). `GET
-  /api/container` says only whether there is one (`claudeCredential`: "Claude
-  sign-in: Set" or "Not set"); nothing gives it back, and it's never logged.
-- **Several accounts (0.73):** each token is kept under a name, as
-  `claude/oauth-token/<name>`; the single `claude/oauth-token` of before is
-  the account named `default`, read and written there still.
-  `claude/accounts` (agent-proxy's secret too, but names alone) lists the
-  names, which is **active** (preferred; none: the first) and whether
-  agent-proxy **fails over** (on unless turned off; it counts with two or
-  more). Settings lists them (`container-claude-account-<name>`), each with
-  **Use This One** and **Remove**; **Add a Claude Account…** asks for a name
-  as well as the token, and **Switch Accounts at a Limit** is the failover
-  setting. Over REST: `POST /api/container/claude {name, token}` (`{text}`
-  still keeps `default`'s), `DELETE /api/container/claude/<name>` (or
-  `{name}`; none: `default`), and `POST /api/container/claude/settings
-  {active, failover}`. `GET /api/container` answers `claudeAccounts`: each
-  one's name, `active`, `inUse` (the one agent-proxy sent its latest request
-  with) and `state` (`ok`, `limited` until `until`, or `failing`: refused
-  as a credential lately), and `claudeFailover`. Never a token.
-- **Failover:** a request answered 429 is held until it has ended and read
-  (ClaudeLimit). It's a subscription's limit when its
-  `anthropic-ratelimit-unified-status` is `rejected` or its error says the
-  usage limit was reached (Claude Code shows "Claude AI usage limit
-  reached|<reset>"); any other 429, a burst or overload, goes back as it
-  came, for Claude Code's own retries. At a limit the account is marked
-  until its reset (`anthropic-ratelimit-unified-reset`, or a rejected
-  window's own reset, the time after the bar, `retry-after`; an hour when
-  none says) and, with failover on and another account not marked, the
-  request is sent once more with it, on a connection of its own, and the
-  refusal dropped: a refusal means Anthropic didn't take the request, so
-  this is the one answer that's ever sent again. Its body is kept as it
-  goes for that (up to 32 MiB; past that, no second try). Later requests
-  go with the next not marked, and with the active one again once its
-  limit has passed; a 401 marks one failing for ten minutes. Each switch is
-  a line of agent-proxy's log, by name; how they stand is written, names
-  alone, to `agent-proxy/claude-accounts.json` in the data folder, where
-  the server reads it for `GET /api/container`. A mark is for the token it
-  was made for: a name given a new token starts clear.
-- **What the container sees:** its agents (and the server's own `claude -p`
-  there) have `CLAUDE_CODE_OAUTH_TOKEN=visor-agent-proxy`, a placeholder that
-  has Claude Code start signed in, and `NODE_EXTRA_CA_CERTS=/opt/visor/trust/agent-proxy-ca.pem`.
-  Their requests to api.anthropic.com go out through the relay, where
-  agent-proxy's **Anthropic interceptor** opens them with a leaf of its
-  Anthropic authority (made once, beside GitHub's, as
-  `agent-proxy/anthropic-ca.pem` and its key; constrained to
-  api.anthropic.com alone, as GitHub's is to github.com), takes off whatever
-  came as `Authorization` or `x-api-key`, sets `Authorization: Bearer
-  <token>`, and merges `oauth-2025-04-20` into `anthropic-beta`. The token is
-  masked should an answer echo it. With none kept, each request is answered
-  401 in Anthropic's own form: "Sign In to Claude in Visor's Settings ›
-  Sessions Container". Each request is a line of the egress log (route
-  `anthropic`), without its headers or body.
-- **The authorities in the guest:** agent-proxy's two certificates (GitHub's
-  at `agentProxy.caCertificate` or `agent-proxy/ca.pem`, Anthropic's at
-  `agent-proxy/anthropic-ca.pem` in the data folder; public, never a key)
-  are staged at each boot in `sessions/trust/` on the Visor volume and shared
-  read-only at `/opt/visor/trust`, and, before the egress check, made the
-  guest's system trust (copied into `/usr/local/share/ca-certificates` and
-  `update-ca-certificates`), so git and curl take the GitHub gate's leaves
-  as Claude Code takes the Anthropic ones. Each is constrained to its own
-  names: trusting them trusts nothing else.
-- **`/login`** in a session placed in the Sessions container signs in the
-  container itself: `claude auth login` runs there (as the server's own
-  `claude -p` does), with the agents' Claude folder on Sessions
-  (`CLAUDE_CONFIG_DIR`) and without the credential's placeholder. Its page
-  is shown in the session as on this computer, and the code the page gives
-  is sent back to it (the command reads it from a file under
-  `.visor-commands/`, made 0600 and removed after). The credentials are
-  Claude Code's own, in that folder; they never pass through the server.
-  agent-proxy's Anthropic interceptor lets a request with a bearer of its
-  own (not the placeholder) go on as it came. In the admin container,
-  `/login` says it has none yet.
+- **Signing in:** `/login` in a session placed in the Sessions container
+  runs `claude auth login` there (SessionsContainer.run, as the server's own
+  `claude -p` runs), with the agents' Claude folder. Its page is shown in the
+  session as for a session on the Mac, and the code the page gives is sent
+  back to it (the command reads it from a file under `.visor-commands/`,
+  made 0600 and removed after). Signed in, the session's agent starts again
+  on the new sign-in; the container's other agents take it at their next
+  start. To change accounts, `/login` again. In the admin container,
+  `/login` says it has no sign-in yet.
+- **Settings:** the container's status says whether it is signed in
+  (`claudeSignedIn` in `GET /api/container`): `claude auth status` asked in
+  the container while it runs (its answer alone, nothing it prints kept or
+  logged), at most once a minute. Settings shows "Signed in", "Not signed
+  in" (send `/login` in a session there) or, while the container is
+  stopped, "Unknown".
+- **The network:** api.anthropic.com is plain egress through the relay, a
+  line of the egress log like any host.
+- **Before 0.91**, agent-proxy kept `claude setup-token` tokens for the
+  container (`agent-proxy/claude/oauth-token[/<name>]`, several accounts with
+  failover) and put them on each request with an Anthropic authority of its
+  own, the agents holding a placeholder. All of that is gone; at its first
+  start, the server deletes those secrets, their index and report, and
+  Anthropic's authority, saying so in its log.
+- **The authorities in the guest:** agent-proxy's certificates (GitHub's at
+  `agentProxy.caCertificate` or `agent-proxy/ca.pem`, and the https
+  entries'; public, never a key) are staged at each boot in
+  `sessions/trust/` on the Visor volume and shared read-only at
+  `/opt/visor/trust`, and, before the egress check, made the guest's system
+  trust (copied into `/usr/local/share/ca-certificates` and
+  `update-ca-certificates`), so git, curl and Node
+  (`NODE_EXTRA_CA_CERTS=/opt/visor/trust/agent-proxy-ca.pem`) take the
+  GitHub gate's leaves. Each is constrained to its own names: trusting them
+  trusts nothing else.
 - **gh in the container** (from 0.71.1): its agents (and the server's own
-  `claude -p`) have `GH_TOKEN=visor-agent-proxy`, a placeholder like
-  Claude's, so gh sends its requests without a `gh auth login`; it is
+  `claude -p`) have `GH_TOKEN=visor-agent-proxy`, a placeholder, so gh sends its requests without a `gh auth login`; it is
   never a GitHub credential. agent-proxy's GitHub gate (docs/agent-proxy.md)
   takes off whatever authorization gh or git sends and puts the auth token
   (`github-token`) in its place. With no token configured, reads of the
@@ -1078,13 +1025,12 @@ session uses.
   refused or coming straight back, a folder of its own outside the shared
   ones (by its id, nothing cloned into it, whatever repositories its
   conversation named, and one whose own repository has work not pushed
-  refused), and a new session there; the container's Claude environment (the
-  placeholder and the authorities, never a credential), `/login` in a
-  container session pointing at Settings, and the credential's endpoint
-  (ContainerAPITests: kept, refused for its shape, never answered, Sign
-  Out). `//tests/visor_agent_proxy_tests` (AnthropicInterceptorTests): the
-  credential replacing the placeholder and `x-api-key`, the beta merged,
-  the 401 with none, the token never echoed or logged.
+  refused), and a new session there; the container's Claude environment
+  (its folder and the authorities, no credential), `/login` in a container
+  session signing in the container (ContainerRunnerTests), and its
+  sign-in's status, the retired accounts' secrets deleted at start
+  (ContainerClaudeTests) and the old credential routes gone
+  (ContainerAPITests).
   `//tests/visor_container_tests`: the authorities staged, shared and
   trusted; and Nimbus's MCP put in its Claude's `.claude.json` at its boot,
   alone and only where it's served (at its URL with Visor's headersHelper,

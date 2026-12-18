@@ -50,7 +50,7 @@ public struct ContainerSession: Equatable, Sendable {
     /// A stand-in for `claude` (AGENT_WRAPPER_CLAUDE: a test's); nil, the
     /// image's `claude` on its PATH (/usr/local/bin/claude).
     public var claudeProgram: String?
-    /// More for the harness's environment (CLAUDE_CODE_OAUTH_TOKEN,
+    /// More for the harness's environment (GH_TOKEN,
     /// CLAUDE_CONFIG_DIR), set over the rest but never over the wrapper's
     /// own AGENT_* contract.
     public var environment: [String: String]

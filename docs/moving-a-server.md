@@ -101,8 +101,8 @@ and every transcript's paths stay right: only the host's paths change.
   Made again is cleaner, since the root filesystems hold nothing that must
   survive; copying saves the download.
 - [ ] Remove the agent-proxy authorities from the copy before the first
-  start (`Data/agent-proxy/ca.pem`, `ca-key.pem`, `anthropic-ca.pem`,
-  `anthropic-ca-key.pem`), so the new Mac makes its own: a private key never
+  start (`Data/agent-proxy/ca.pem`, `ca-key.pem`, `entries-ca.pem`,
+  `entries-ca-key.pem`), so the new Mac makes its own: a private key never
   moves.
 
 ## 2. The app's secrets (keychain)
@@ -130,16 +130,12 @@ Mac that made them. The rest could, but are set again instead:
 - [ ] **The MCP pass-through's secrets:** `mcp/token` and each
   `mcp/<upstream>/<header>`, set again the same way.
 
-## 3. Claude's credentials
+## 3. Claude's sign-in
 
-- [ ] Make a new token for each Claude account (`claude setup-token`) and add
-  it under the same name in Settings › Sessions Container › Sign In to
-  Claude…, or with `agent-proxy secret-set claude/oauth-token[/<name>]`.
-  The containers' agents reach Claude only through agent-proxy, which
-  attaches it; no token is on Sessions.
-- [ ] Choose the active account and the failover as they were.
-- [ ] Revoke the old Mac's tokens in each Claude account once the new ones
-  work.
+- [ ] The Sessions container's sign-in is Claude Code's own, in
+  `Sessions/.claude` on the Visor volume: it moves with the volume. Check
+  Settings › Sessions Container says "Signed in" once the container runs;
+  if not, send `/login` in a session in the container.
 - [ ] Native sessions' own Claude sign-in (the `claude` CLI's, in the home
   folder's keychain) is the user's: sign in again on the new Mac.
 
