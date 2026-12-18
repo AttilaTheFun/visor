@@ -13,12 +13,14 @@ bazel_dep(name = "bazel_skylib", version = "1.9.2")
 # has the fix the older one was patched for.
 bazel_dep(name = "apple_support", version = "2.11.0")
 # rules_swift from the project's registry (AttilaTheFun/bazel_registry,
-# before the BCR in .bazelrc), as isomer asks for: 4.3.0.isomer.2 is
-# upstream's 4.3.0 (which takes `swift.android_sdk(url = …)`, for Isomer's
-# Swift SDKs) with isomer's pull requests (Swift/C++ interop on Android,
-# Android targets down to the Swift SDK's own minimum). It sorts above the
-# 4.2.2 rules_applecross asks for, so no override holds it.
-bazel_dep(name = "rules_swift", version = "4.3.0.isomer.2")
+# before the BCR in .bazelrc): 4.3.0.isomer.3 is upstream's 4.3.0 (which
+# takes `swift.android_sdk(url = …)`, for Isomer's Swift SDKs) with isomer's
+# pull requests (Swift/C++ interop on Android, Android targets down to the
+# Swift SDK's own minimum) and, since .3, its worker finding a tool named
+# without a path on PATH (rules_applejuice's --config=applejuice). It sorts
+# above the 4.3.0.isomer.2 isomer asks for and the 4.2.2 rules_applecross
+# asks for, so no override holds it.
+bazel_dep(name = "rules_swift", version = "4.3.0.isomer.3")
 
 # The server's one C file (libraries/visor_server_posix/c); already in the
 # graph at this version through rules_applecross.
@@ -106,6 +108,45 @@ register_toolchains(
     "@rules_applecross//toolchain:apple_bundling_on_linux",
     "@rules_applecross//toolchain:apple_bundling_on_macos",
 )
+
+# The iPhone app built on Linux with Xcode's own tools (--config=applejuice in
+# .bazelrc): rules_applejuice runs Xcode 27.2's clang, swiftc, ld, actool and
+# the rest in macOS's own userland on juicebox's runtime, so that its release
+# check can show an IPA built on Linux equals a Mac's plain Xcode build
+# (docs/DEVELOPMENT.md, "Build on Linux with Xcode's own tools"). A dev
+# dependency, and nothing else resolves differently: it asks for nothing above
+# the pins here. Its toolchains are registered by that config alone, and its
+# files are fetched only when a build under it needs them. Not Visor's build:
+# rules_applecross stays every other build's.
+bazel_dep(name = "rules_applejuice", version = "0.0.0", dev_dependency = True)
+# Until rules_applejuice 0.1.0 is in the project's registry: its main at
+# the merge of rules_applejuice#7 (with #6).
+git_override(
+    module_name = "rules_applejuice",
+    commit = "38dc46d39751b5077a7bf321a6ab9f93e97327a5",
+    remote = "https://github.com/AttilaTheFun/rules_applejuice.git",
+)
+applejuice = use_extension("@rules_applejuice//applejuice:extensions.bzl", "applejuice", dev_dependency = True)
+# Xcode 27.2's .xip (the App Store's), from a builder's own copy: a
+# placeholder each builder's .bazelrc.user rewrites (`--downloader_config`,
+# as for apple-sdks.invalid), never a public URL. Accepting its license is
+# the owner's, as on the owner's own Macs, and not yet given: until it is
+# (True here), --config=applejuice stops at this, saying so, and the
+# release check can't run. Nothing else evaluates this extension.
+applejuice.xcode(
+    urls = ["https://apple-xcode.invalid/Xcode_27.2.xip"],
+    sha256 = "c28b05526225394fa4017d7f9919c1c898822713edca68872cb4701599f01978",
+    accept_xcode_license = False,
+)
+# macOS 27.0.1's restore image, Apple's own: the userland Xcode's tools run in.
+applejuice.macos(
+    urls = ["https://updates.cdn-apple.com/2026FallFCS/59241290-5d51-4ca8-9df4-31624b9a4eac/UniversalMac_27.0.1_26A434_Restore.ipsw"],
+    sha256 = "2f016638293c3e641b8b25391a76fbc16563b3711915a5551cf8aa0f5598a5c1",
+)
+# juicebox's runtime (its own code: no Apple file), installed on the builder
+# until its first release, then by URL and SHA-256.
+applejuice.runtime(path = "/opt/applejuice-runtime")
+use_repo(applejuice, "applejuice")
 bazel_dep(name = "rules_xcodeproj", version = "4.1.0")
 # Protocol buffers, for the client's gRPC link (protos/visor/client/v1):
 # proto_library, and protoc, prebuilt (the proto toolchain's, which

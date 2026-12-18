@@ -1269,6 +1269,20 @@ container agents.
   says so, `--ios_multi_cpus=sim_arm64` (Linux's own default, x86_64, an
   Apple-silicon simulator refuses), and a device build says arm64: the
   flag accumulates, so `apple_on_linux` names neither.
+- Build on Linux with Xcode's own tools (`--config=applejuice`): the
+  iPhone app built by Xcode 27.2's own clang, swiftc, ld, actool and the
+  rest, run in macOS's userland on juicebox's runtime (rules_applejuice, a
+  dev dependency in MODULE.bazel). It exists for rules_applejuice's release
+  check: the IPA from `bazel run @applejuice//:up` and then
+  `bazel build --config=applejuice --config=alpha --config=ci_device -c opt
+  //applications/visor_ios` equals a plain Mac build's (Xcode's own
+  toolchain, no --config) apart from the signatures and the Icon Composer
+  icon's rasters, which Xcode draws on the GPU (rules_applejuice's
+  docs/known-differences.md). It is not how Visor builds: every other build,
+  CI's and a release's included, is as above. It needs root mode for now
+  (rules_applejuice's README: the container's flags), Xcode 27.2's .xip
+  where `apple-xcode.invalid` is rewritten to (as for the SDK archive), and
+  never `apple_on_linux` in the same build.
 - The app icon (`artwork/app-icon/Visor.icon`, the Icon Composer document
   every Apple app compiles, and blue's `artwork/visor_isomer_icon/
   VisorIsomer.icon`): on Linux, rules_applecross's actool takes its

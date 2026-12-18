@@ -677,7 +677,8 @@
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.2.1/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.2.2/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.3.0.isomer.2/MODULE.bazel": "6e70459f85ea71e8cd87e0930f3858241d414d01fd8d903c14ade74068158621",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.3.0.isomer.2/source.json": "a73931af59d7769f2aaedc1008659b6b290ef1ffeaf5dd81da6ffa1890405dba",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.3.0.isomer.3/MODULE.bazel": "9b75e675bbcd16dccbb881679b48a0f7d36661676996e7a5b8c9055bd5411f2a",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.3.0.isomer.3/source.json": "29a952a05d6048c2514ce6583cecbc756f74168309370ccca2188a0e9d4fd45a",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift_package_manager/1.26.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_xcodeproj/4.1.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/stardoc/0.5.1/MODULE.bazel": "not found",
@@ -717,7 +718,7 @@
     "//tools/shared_sign_in:extension.bzl%shared_sign_in": {
       "general": {
         "bzlTransitiveDigest": "aitzCIiMBEZj+mGDwULk91fqo3ADCL5Ko1OihUibW+o=",
-        "usagesDigest": "/3MfRCge3+3m+iyQshZ02uI8ivyF37NHH9BvI9oaCiw=",
+        "usagesDigest": "DMEmoa/4JNfoXDbyZMZlwaMfVxRsz5gh6zz2AXYBt5E=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_shared_sign_in": {
@@ -730,7 +731,7 @@
     "//tools/signing:extension.bzl%signing": {
       "general": {
         "bzlTransitiveDigest": "dSr3GkO2vhyxmc87InZ9I0svVrbdp7988KIWluLAdAk=",
-        "usagesDigest": "dKKDlJNzQTGCLQU3VktPaNcCH0ceMyZVt3pEiKlEYC4=",
+        "usagesDigest": "0e4zKCr2U866ELqOnMWcsOkQe6C6MVhRmLgCIMekXVo=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_signing": {
@@ -743,7 +744,7 @@
     "//tools/team_id:extension.bzl%team_id": {
       "general": {
         "bzlTransitiveDigest": "8gO49ZyRE2NqYoHs0v+qdskHp0qnYcjjhVhJM2iPeOo=",
-        "usagesDigest": "na+A3HEUzqE8NgpfvdGrzdmPq/YeE3kVhQ48yHaF2/Y=",
+        "usagesDigest": "HELygC2UWjzAFf7Ipgzhze0Kio4gv2oYoAJLQzxBL4Q=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_team_id": {
@@ -769,7 +770,7 @@
     "@@isomer+//tools/android:extensions.bzl%android_tools": {
       "os:linux,arch:aarch64": {
         "bzlTransitiveDigest": "fQQ4tcvpXIll2SShkelhgy80kaCU2XOZbujRrEXigtI=",
-        "usagesDigest": "dloWTAdJ9pNhMUBTln9rWN5nr3BFWdvoR75naR+lkoQ=",
+        "usagesDigest": "jscjeqMIfKzKgvKohBrkh6cFDfGi6V1kIEMUL8aCrm8=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,bazel_tools bazel_tools"
         ],
@@ -1018,7 +1019,7 @@
     "@@rules_android+//rules/android_sdk_repository:rule.bzl%android_sdk_repository_extension": {
       "general": {
         "bzlTransitiveDigest": "qHbR00gVzVzkxX+PRtv4UGcUFMtBz7TK9CNYUWH8nIE=",
-        "usagesDigest": "pQRee1M566BiYIhi9cvrfXOp4uKey3lXiTKqFBkFm5M=",
+        "usagesDigest": "Rwl7a2uKml++bLaIQZSGA8bRv0f8gXSZq8VJO4Zwdt4=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "androidsdk": {
@@ -1031,7 +1032,7 @@
     "@@rules_applecross+//toolchain:extensions.bzl%apple_cross_toolchain": {
       "general": {
         "bzlTransitiveDigest": "/aQIaIwGSFxycivfABOiWaQS16wqlmslW3pN7kuonoA=",
-        "usagesDigest": "gfSWUfFX4YYamj7LeCGwYe8JvnItpzUx/TV+EPJpT1g=",
+        "usagesDigest": "8jYymic1KzblgOLKIe403r8vgALaQ6Kt2WCptc5vnQ0=",
         "recordedInputs": [
           "REPO_MAPPING:rules_applecross+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_applecross+,rules_swift rules_swift+",
@@ -1136,13 +1137,13 @@
     "@@rules_swift_package_manager+//:extensions.bzl%swift_deps": {
       "general": {
         "bzlTransitiveDigest": "huPflLSRYPVgR28MX4fGHlmRjBA+4D7SYjdX1fFSzrk=",
-        "usagesDigest": "DyKjtIW4uAJ5ugT8RWgIpKiWGV47oREfhMMY0S1MRPo=",
+        "usagesDigest": "NxfZSqmqKscGNT1578RGJ0omzTufnMtDlyOuGswblWM=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,isomer_swift_package_patches isomer++isomer_swift_package_patches+isomer_swift_package_patches",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved 7d91884fbdbca8868ba229e22595b797280229d35ce027ba304a97342cc280bd"
+          "FILE:@@//third_party/swift_packages/Package.resolved 77b198f0c990303c3e308f17e200bf29b31de5e654472cb81e90065bc97f00e4"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
