@@ -106,6 +106,42 @@ register_toolchains(
     "@rules_applecross//toolchain:apple_bundling_on_linux",
     "@rules_applecross//toolchain:apple_bundling_on_macos",
 )
+
+# The iPhone app built on Linux with Xcode's own tools (--config=applejuice in
+# .bazelrc): rules_applejuice runs Xcode 27.2's clang, swiftc, ld, actool and
+# the rest in macOS's own userland on juicebox's runtime, so that its release
+# check can show an IPA built on Linux equals a Mac's plain Xcode build
+# (docs/DEVELOPMENT.md, "Build on Linux with Xcode's own tools"). A dev
+# dependency, and nothing else resolves differently: it asks for nothing above
+# the pins here. Its toolchains are registered by that config alone, and its
+# files are fetched only when a build under it needs them. Not Visor's build:
+# rules_applecross stays every other build's.
+bazel_dep(name = "rules_applejuice", version = "0.0.0", dev_dependency = True)
+# Until rules_applejuice 0.1.0 is in the project's registry.
+git_override(
+    module_name = "rules_applejuice",
+    commit = "420be87c7ed90a838e50bcb874a33c8439c0e699",
+    remote = "https://github.com/AttilaTheFun/rules_applejuice.git",
+)
+applejuice = use_extension("@rules_applejuice//applejuice:extensions.bzl", "applejuice", dev_dependency = True)
+# Xcode 27.2's .xip (the App Store's), from a builder's own copy: a
+# placeholder each builder's .bazelrc.user rewrites (`--downloader_config`,
+# as for apple-sdks.invalid), never a public URL. Accepting its license is
+# Logan's, as on his Macs.
+applejuice.xcode(
+    urls = ["https://apple-xcode.invalid/Xcode_27.2.xip"],
+    sha256 = "c28b05526225394fa4017d7f9919c1c898822713edca68872cb4701599f01978",
+    accept_xcode_license = True,
+)
+# macOS 27.0.1's restore image, Apple's own: the userland Xcode's tools run in.
+applejuice.macos(
+    urls = ["https://updates.cdn-apple.com/2026FallFCS/59241290-5d51-4ca8-9df4-31624b9a4eac/UniversalMac_27.0.1_26A434_Restore.ipsw"],
+    sha256 = "2f016638293c3e641b8b25391a76fbc16563b3711915a5551cf8aa0f5598a5c1",
+)
+# juicebox's runtime (its own code: no Apple file), installed on the builder
+# until its first release, then by URL and SHA-256.
+applejuice.runtime(path = "/opt/applejuice-runtime")
+use_repo(applejuice, "applejuice")
 bazel_dep(name = "rules_xcodeproj", version = "4.1.0")
 # Protocol buffers, for the client's gRPC link (protos/visor/client/v1):
 # proto_library, and protoc, prebuilt (the proto toolchain's, which

@@ -2,6 +2,8 @@ bazel-*
 # Your own signing values (tools/signing), and where Linux builds find
 # Xcode's SDKs (docs/DEVELOPMENT.md).
 .bazelrc.user
+# rules_applejuice's, written by `bazel run @applejuice//:up` (.bazelrc).
+.applejuice.bazelrc
 .bazel_downloader.user
 .build/
 # Generated: bazel run //:xcodeproj
