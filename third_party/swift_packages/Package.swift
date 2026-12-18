@@ -19,6 +19,8 @@ let package = Package(
         .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.71.1"),
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
+            // 0.57.1: the composer's busy menu (send now, queue, stop) takes
+            // taps around its circle, as stop and send do (agent_ui#112);
             // 0.57.0: push-to-talk dictation, for voice input (agent_ui#111,
             // docs/voice-input.md); 0.56.1: the composer's whole box focuses its field, a tap in
             // the room around the message as on its words (agent_ui#110,
@@ -31,7 +33,7 @@ let package = Package(
             // visor#560), the composer's suggestions in a 320 pt window
             // (agent_ui#106) and the composer centred in its pane on a Mac
             // (agent_ui#107).
-            exact: "0.57.0"
+            exact: "0.57.1"
         ),
         // agent_protocol: its services' Swift (VisorDriver, the native
         // runner) and agent-wrapper (the Mac app's Helpers), by release.
