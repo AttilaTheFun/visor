@@ -1069,6 +1069,28 @@ extension ServerTests {
         #expect(server.containerPathOnHost("/Users/someone/a.png") == "/Users/someone/a.png")
     }
 
+    /// A session that began in the Sessions container works at the guest's
+    /// /Volumes/Sessions/Claude/<id>; moved back, on one Visor volume, it
+    /// works at this computer's path of it, where its native agent can
+    /// start, not at the guest's, which isn't here.
+    @Test func movedBackItWorksAtThisComputersPathOfItsFolder() async throws {
+        let volume = root.appendingPathComponent("Visor", isDirectory: true)
+        let hostFolder = volume.appendingPathComponent("Sessions/Claude/began-there", isDirectory: true)
+        try FileManager.default.createDirectory(at: hostFolder, withIntermediateDirectories: true)
+        server.sessionsContainer = FakeContainer(shares: [SharedFolder(host: volume.path + "/Sessions", guest: "/Volumes/Sessions")])
+        let guest = "/Volumes/Sessions/Claude/began-there"
+        let record = server.takeDriven(SessionInfo(id: "began-there", agent: .claude, cwd: guest, title: "Began there", created: 0),
+                                       process: DrivenProcess())
+        record.move = AgentJobMove(session: "began-there", title: "Began there", resume: conversation, cwd: guest,
+                                   runsOn: PlacedContainer.sessions.rawValue)
+        #expect(server.isInContainer(record))
+
+        let result = server.moveBack("began-there", resume: conversation, cwd: "", why: "a test", handBack: false)
+        #expect(refusal(result) == nil)
+        #expect(record.info.cwd == hostFolder.path, "this computer's path of its folder: \(record.info.cwd)")
+        #expect(!record.driven)
+    }
+
     @Test func aSessionOutsideTheSharedFoldersWorksInAFolderOfItsOwnThere() async throws {
         let outside = root.appendingPathComponent("elsewhere", isDirectory: true)
         try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)

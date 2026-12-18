@@ -270,11 +270,15 @@ extension VisorServer {
         deliverQueued(record)
     }
 
-    /// The next queued message goes over, on its own. With more behind it,
-    /// its turn is stopped at once — the agent has the message, and answers
-    /// the last one — and the next goes when the agent falls idle; the last
-    /// is answered. A message that starts no turn (Codex's /goal) is
-    /// followed at once by the next.
+    /// What waits goes over as the next turn: the messages in front joined
+    /// into one, oldest first (SessionRecord.takeQueuedTurn), so the agent
+    /// answers them together; a slash command on its own, and what follows
+    /// it when the agent is idle again. A turn is never stopped to reach the
+    /// next: a stop is Claude Code's Esc, which ends every tool still
+    /// running, background subagents' too (a session lost five subagents
+    /// to a second message waiting); stopping is the person's (Stop, Send
+    /// Now), never the cost of a queue. A message that starts no turn
+    /// (Codex's /goal) is followed at once by the next.
     ///
     /// Only to a session that can take a message now: one that is working,
     /// or held while the agent before it goes, keeps its queue (deliver
@@ -282,17 +286,13 @@ extension VisorServer {
     /// that froze the Mac). A loop, not recursion, and it stops the moment
     /// a message was not taken.
     func deliverQueued(_ record: SessionRecord) {
-        while !record.waits, !record.info.busy, !record.info.archived, let next = record.takeNextQueued() {
+        while !record.waits, !record.info.busy, !record.info.archived, let next = record.takeQueuedTurn() {
             let waiting = record.info.queued.count
             broadcastSessions()
             deliver(next.text, to: record, images: next.images, origin: next.origin)
             // Put back rather than taken: nothing more now.
             if record.info.queued.count > waiting { return }
             guard !record.info.queued.isEmpty else { return }
-            if record.info.busy {
-                record.process.interrupt()
-                return
-            }
         }
     }
 
