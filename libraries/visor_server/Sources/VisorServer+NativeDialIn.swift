@@ -170,7 +170,9 @@ extension VisorServer {
         // agents/<kind>.env), with none of a runner's contract inherited,
         // then the wrapper's own: its token on its standard input alone.
         var environment = ToolPath.environment().filter { !$0.key.hasPrefix("AGENT_") }
-        environment.merge(AgentEnvironmentFile.read(info.agent)) { _, file in file }
+        // The agents file's settings, but git's identity's for a session
+        // acting as the owner (VisorServer+GitIdentity).
+        environment.merge(Self.agentFileEnvironment(AgentEnvironmentFile.read(info.agent), for: info)) { _, file in file }
         environment["VISOR_SESSION"] = info.id
         environment["AGENT_ID"] = "\(agent)@\(driver)"
         environment["AGENT_JOB"] = json
