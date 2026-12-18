@@ -210,6 +210,12 @@ extension VisorServer {
             return moveOutOfAdmin(id, by: "Move Back", why: why).map { _ in () }
         }
         guard record.driven, !isDialIn(record) else { return .failure(AgentJobRefusal("“\(record.info.title)” runs on this computer already.")) }
+        // A Codex session in the container stays there for now: its
+        // threads are in the container's Codex folder, which nothing here
+        // carries back yet.
+        if record.info.agent == .codex, container(of: record) != nil {
+            return .failure(AgentJobRefusal(Self.codexStaysInContainer))
+        }
         guard !resume.isEmpty else {
             return .failure(AgentJobRefusal("Which conversation “\(record.info.title)” carries on isn't known here: give it as `resume`."))
         }

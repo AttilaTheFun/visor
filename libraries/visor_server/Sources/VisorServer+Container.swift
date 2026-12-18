@@ -88,6 +88,7 @@ extension VisorServer {
         if status.state == .running, sessionsContainer != nil {
             status.claudeSignedIn = await checkContainerClaudeSignIn(running: true).map { $0 && containerSignedInByItself }
         }
+        status.agents = Self.containerAgents.map(\.rawValue)
         return status
     }
 

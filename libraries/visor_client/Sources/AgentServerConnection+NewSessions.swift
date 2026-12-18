@@ -34,14 +34,15 @@ public extension AgentServerConnection {
         return id
     }
 
-    /// Starts a Claude Code session in the computer's Sessions container
+    /// Starts a Claude Code or Codex session in the computer's Sessions container
     /// (docs/containers.md, "Placing sessions"), in a folder of its own
     /// there, and returns its id once its agent has started, subscribed.
     /// The server's refusal is thrown in its words, for the compose sheet
     /// to show. Offered while `takesContainerSessions`.
     @discardableResult
-    func startInContainer(title: String, model: String?, effort: String?, firstMessage: String? = nil) async throws -> String {
-        let started = try await server.startSessionInContainer(title: title, model: model, effort: effort, text: firstMessage)
+    func startInContainer(agent: AgentKind = .claude, title: String, model: String?, effort: String?,
+                          firstMessage: String? = nil) async throws -> String {
+        let started = try await server.startSessionInContainer(agent: agent, title: title, model: model, effort: effort, text: firstMessage)
         take([started], replacing: false)
         subscribe(started.id)
         await refreshContainer()
