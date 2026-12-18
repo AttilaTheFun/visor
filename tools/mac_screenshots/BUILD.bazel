@@ -14,7 +14,6 @@ swift_binary(
     srcs = glob(["Sources/*.swift"]),
     target_compatible_with = ["@platforms//os:macos"],
     deps = [
-        "//:foundation",
         "//:swift_ui",
         "//libraries/visor_client",
         "//libraries/visor_services",

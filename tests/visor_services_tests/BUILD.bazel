@@ -11,7 +11,6 @@ swift_test(
     module_name = "VisorServicesTests",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
-        "//:foundation",
         "//applications/visor_client_linux:native_services",
         "//libraries/visor_services",
     ],

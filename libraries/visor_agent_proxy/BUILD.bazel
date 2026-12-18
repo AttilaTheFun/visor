@@ -34,7 +34,6 @@ swift_library(
     srcs = glob(["Sources/*.swift"]),
     module_name = "VisorAgentProxy",
     deps = [
-        "//:foundation",
         ":agent_proxy_c",
         "@swiftpkg_swift_asn1//:SwiftASN1",
         "@swiftpkg_swift_certificates//:X509",
@@ -55,7 +54,6 @@ swift_library(
     # The server's `package` members are its to use, as SwiftPM's package.
     package_name = "visor",
     deps = [
-        "//:foundation",
         ":visor_agent_proxy",
         "//libraries/visor_launch_agent",
         "//libraries/visor_server",
@@ -93,7 +91,6 @@ swift_library(
     module_name = "VisorRelayClient",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
-        "//:foundation",
         ":relay_client_c",
         ":visor_agent_proxy",
     ],

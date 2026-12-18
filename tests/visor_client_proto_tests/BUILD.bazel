@@ -8,7 +8,6 @@ load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 # an .xctest bundle on a Mac.
 
 _DEPS = [
-    "//:foundation",
     "//libraries/visor_client_proto",
     "//libraries/visor_client_proto:visor_client_grpc_client",
     "//libraries/visor_client_proto:visor_client_grpc_server",

@@ -17,7 +17,6 @@ swift_binary(
     copts = STRICT_SWIFT,
     module_name = "ContainerManifestTool",
     deps = [
-        "//:foundation",
         "//libraries/visor_container:visor_container_core",
     ],
 )

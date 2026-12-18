@@ -8,12 +8,11 @@ package(default_visibility = ["//visibility:public"])
 # build, by the compilers in tools/proto; Sources/ is SwiftPM's copy of the
 # same (tools/proto/generate), which Bazel doesn't build.
 #
-# For Linux, the Mac, iOS and Android, against //:foundation: the system's
-# Foundation on Apple's platforms and Linux, Isomer's on Android.
+# For Linux, the Mac, iOS and Android, against the platform's Foundation: the
+# system's on Apple's platforms and Linux, Isomer's Swift SDK's on Android.
 
 swift_proto_library(
     name = "visor_client_proto",
-    additional_compiler_deps = ["//:foundation"],
     compilers = ["//tools/proto:swift_proto"],
     module_name = "VisorClientProto",
     protos = ["//protos/visor/client/v1:messages_proto"],
@@ -21,7 +20,6 @@ swift_proto_library(
 
 swift_proto_library(
     name = "visor_client_grpc_server",
-    additional_compiler_deps = ["//:foundation"],
     compilers = [
         "//tools/proto:swift_proto",
         "//tools/proto:grpc_swift_server_proto",
@@ -33,7 +31,6 @@ swift_proto_library(
 
 swift_proto_library(
     name = "visor_client_grpc_client",
-    additional_compiler_deps = ["//:foundation"],
     compilers = [
         "//tools/proto:swift_proto",
         "//tools/proto:grpc_swift_client_proto",

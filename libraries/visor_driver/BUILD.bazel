@@ -14,7 +14,6 @@ swift_library(
     # The server's `package` members are this library's to use.
     package_name = "visor",
     deps = [
-        "//:foundation",
         "@swiftpkg_agent_protocol//:AgentProtocol",
         "//libraries/visor_agent_proxy:agent_proxy_c",
         "//libraries/claude_transcript",

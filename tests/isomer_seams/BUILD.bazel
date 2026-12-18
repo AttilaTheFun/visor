@@ -12,7 +12,6 @@ swift_library(
     deps = [
         "//libraries/visor_camera_isomer",
         "//libraries/visor_pasteboard_isomer",
-        "@isomer//:foundation",
         "@isomer//:swift_ui",
     ],
 )

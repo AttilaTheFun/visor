@@ -13,7 +13,6 @@ swift_binary(
     copts = STRICT_SWIFT,
     module_name = "SpeechModelsTool",
     deps = [
-        "//:foundation",
         "//libraries/visor_speech_models",
     ],
 )

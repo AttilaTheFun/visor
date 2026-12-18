@@ -19,6 +19,5 @@ swift_library(
         "@platforms//os:linux": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    deps = [
-        "//:foundation","@swiftpkg_swift_nio_ssh//:NIOSSH"],
+    deps = ["@swiftpkg_swift_nio_ssh//:NIOSSH"],
 )

@@ -16,14 +16,8 @@ label_flag(
     build_setting_default = "@isomer//:swift_ui",
 )
 
-# Where `import Foundation` comes from, the same way: isomer's label, the
-# system's on Apple's platforms and Linux, and Isomer's on the web
-# and Android:
-#   --@visor//:foundation=@<host>//:foundation
-label_flag(
-    name = "foundation",
-    build_setting_default = "@isomer//:foundation",
-)
+# `import Foundation` needs no dependency (isomer 0.71): it's the system's on
+# Apple's platforms and Linux, and Isomer's Swift SDK's on the web and Android.
 
 # The system pasteboard (module VisorPasteboard: `Pasteboard.string`), per
 # configuration (libraries/visor_pasteboard_isomer): AppKit's or UIKit's

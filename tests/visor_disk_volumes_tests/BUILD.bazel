@@ -16,7 +16,6 @@ swift_test(
     srcs = glob(["*.swift"]),
     module_name = "DiskVolumesTests",
     deps = [
-        "//:foundation",
         "//libraries/visor_disk_volumes",
     ],
 )

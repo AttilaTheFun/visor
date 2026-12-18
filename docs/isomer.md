@@ -14,8 +14,9 @@ frameworks) until 4 Nov 2026. One release ships red and blue.
 
 ## The parts
 
-- **Where `import SwiftUI` comes from.** `//:swift_ui`, `//:foundation`,
-  `//:pasteboard` and `//:camera` choose per configuration: Apple's (and
+- **Where `import SwiftUI` comes from.** `//:swift_ui`, `//:pasteboard`
+  and `//:camera` choose per configuration (Foundation needs no dependency
+  since isomer 0.71: the platform's, or Isomer's Swift SDK's): Apple's (and
   visor's own pasteboard and camera) where SwiftUI is Apple's; Isomer's on
   the web, Android and Linux, and in a feature compiled against
   Isomer's frameworks (`@isomer//apple/compiled:feature_on`). Blue's

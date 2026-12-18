@@ -9,7 +9,6 @@ swift_test(
     module_name = "VisorSpeechModelsTests",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
-        "//:foundation",
         "//libraries/visor_speech_models",
     ],
 )

@@ -13,7 +13,6 @@ swift_library(
     srcs = glob(["Sources/*.swift"]),
     module_name = "MessageCache",
     deps = [
-        "//:foundation",
         "//libraries/visor_protocol",
         "@swiftpkg_swift_sql//:SwiftSQL",
     ],

@@ -57,7 +57,6 @@ swift_test(
         "FAKE_CLAUDE_TURN": "$(rlocationpath //tests/visor_e2e_tests:fixtures/thinking_text_tool.jsonl)",
     },
     deps = [
-        "//:foundation",
         "//libraries/claude_transcript",
         "//libraries/message_cache",
         "//libraries/visor_agent",
