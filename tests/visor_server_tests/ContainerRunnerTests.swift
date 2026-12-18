@@ -296,6 +296,10 @@ extension ServerTests {
         try FileManager.default.createDirectory(at: ClaudeSessionFiles.home, withIntermediateDirectories: true)
         VisorServer.storeRoot = root
         VisorServer.secrets = MemorySecrets()
+        // An old shared Claude token kept, as on a server upgraded from
+        // before the container signed in by itself: agent-proxy puts it in
+        // the placeholder's place until then.
+        VisorServer.secrets.set(VisorServer.claudeCredentialKey, "sk-ant-oat01-stand-in")
         server = VisorServer(port: UInt16(ServerTestCase.freePort()))
         listening = VisorDriver.Listening(host: "127.0.0.1", port: port, url: "http://127.0.0.1:\(port)", harness: "echo")
         listening.serve(server)

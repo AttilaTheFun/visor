@@ -28,7 +28,8 @@ extension VisorServer {
     /// Sessions volume.
     func containerClaudeEnvironment() -> [String: String]? {
         guard let sessions = sessionsContainer?.sharedFolders.first else { return nil }
-        return Self.containerClaudeEnvironment(sessions: sessions, signedIn: containerSignedInByItself)
+        // No old shared token kept: no placeholder, as for its agents.
+        return Self.containerClaudeEnvironment(sessions: sessions, signedIn: containerSignedInByItself || !hasClaudeCredential)
     }
 
     /// The models asked of Claude Code: in the container while it's on (and

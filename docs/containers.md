@@ -489,9 +489,11 @@ Settings: nothing deletes it on its own.
   signs in. Not signed in, an agent starts with the placeholder
   (`CLAUDE_CODE_OAUTH_TOKEN=visor-agent-proxy`) and agent-proxy puts the
   shared token on its requests; signed in, it starts without it, sends its
-  own bearer, and agent-proxy passes that on as it came. An agent running
-  keeps what it started with until it starts again (`/login` restarts its
-  own session's agent).
+  own bearer, and agent-proxy passes that on as it came. With no old shared
+  token kept (removed, or never set), no agent gets the placeholder, since
+  agent-proxy would have nothing to put in its place. An agent running keeps
+  what it started with until it starts again (`/login` restarts its own
+  session's agent).
 - **Settings:** "Claude sign-in: Signed in", "Not signed in" (send `/login`
   in a session in the container) or, while the container is stopped,
   "Unknown" (`claudeSignedIn` in `GET /api/container`). While agent-proxy

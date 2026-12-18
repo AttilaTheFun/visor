@@ -231,8 +231,11 @@ extension VisorServer {
         // kept): the guards below see the session as it is once answered.
         let git = await containerGitIdentityForStart(in: placed)
         // The Sessions container's own Claude sign-in, asked first where it
-        // isn't known yet (the admin container has none).
-        let signedIn = placed == .sessions ? await containerSignedInForStart() : false
+        // isn't known yet (the admin container has none). With no old shared
+        // token kept, agent-proxy has nothing to put in the placeholder's
+        // place, so none is given either way.
+        var signedIn = false
+        if placed == .sessions { signedIn = !hasClaudeCredential ? true : await containerSignedInForStart() }
         guard record.move?.agent == move.agent, container(of: record) == placed else {
             return .failure(AgentJobRefusal("“\(record.info.title)” isn't placed in \(placed.named)."))
         }
