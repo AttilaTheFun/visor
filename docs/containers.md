@@ -552,8 +552,17 @@ environment), so none goes in.
   `update-ca-certificates`), so git and curl take the GitHub gate's leaves
   as Claude Code takes the Anthropic ones. Each is constrained to its own
   names: trusting them trusts nothing else.
-- **`/login`** in a session placed in the container signs in nothing: it's
-  told to Sign In to Claude in Settings › Sessions Container.
+- **`/login`** in a session placed in the Sessions container signs in the
+  container itself: `claude auth login` runs there (as the server's own
+  `claude -p` does), with the agents' Claude folder on Sessions
+  (`CLAUDE_CONFIG_DIR`) and without the credential's placeholder. Its page
+  is shown in the session as on this computer, and the code the page gives
+  is sent back to it (the command reads it from a file under
+  `.visor-commands/`, made 0600 and removed after). The credentials are
+  Claude Code's own, in that folder; they never pass through the server.
+  agent-proxy's Anthropic interceptor lets a request with a bearer of its
+  own (not the placeholder) go on as it came. In the admin container,
+  `/login` says it has none yet.
 - **gh in the container** (from 0.71.1): its agents (and the server's own
   `claude -p`) have `GH_TOKEN=visor-agent-proxy`, a placeholder like
   Claude's, so gh sends its requests without a `gh auth login`; it is

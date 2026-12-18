@@ -19,6 +19,11 @@
 // its limit, and one refused for a subscription's limit (ClaudeLimit) is
 // sent once more with the next (RequestHandler), the refused one passed over
 // until its limit resets.
+//
+// A request that brings a credential of its own (an `Authorization` bearer
+// that isn't the placeholder: a container's own sign-in, from `/login` in a
+// session there, and `claude auth login` itself) goes on as it came, with no credential of agent-proxy's: it is the container's to make,
+// refresh and spend (ownCredential).
 
 import Foundation
 import NIOCore
@@ -156,6 +161,30 @@ public final class AnthropicInterceptor: GitHubIntercepting, Sendable {
         let made = try NIOSSLContext(configuration: configuration)
         leafContext.withLock { $0 = (made, Date()) }
         return made
+    }
+
+    /// The credentials' placeholder agents in the container are given
+    /// (ClaudeCredential.placeholder): no credential of their own.
+    static let placeholder = "visor-agent-proxy"
+
+    /// Whether a request brings a credential of its own: an `Authorization`
+    /// bearer that isn't the placeholder (as a container's own sign-in
+    /// sends). An agent with the placeholder, or an `x-api-key` beside it,
+    /// has none.
+    static func ownCredential(_ given: HTTPHeaders) -> Bool {
+        given["authorization"].contains { value in
+            let words = value.split(separator: " ", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            return words.count == 2 && words[0].lowercased() == "bearer" && !words[1].isEmpty && words[1] != placeholder
+        }
+    }
+
+    /// A request's headers as they go on with its own credential: only the
+    /// proxy's headers taken off, and the host set.
+    static func passedOn(_ given: HTTPHeaders) -> HTTPHeaders {
+        var headers = given
+        for name in ["proxy-authorization", "proxy-connection"] { headers.remove(name: name) }
+        headers.replaceOrAdd(name: "host", value: host)
+        return headers
     }
 
     /// A request's headers as they go on: the agent's own credentials and

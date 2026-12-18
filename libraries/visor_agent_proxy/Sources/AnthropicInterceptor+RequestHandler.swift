@@ -76,6 +76,8 @@ extension AnthropicInterceptor {
                 keepsBody = true
                 sentAgain = false
                 given = head
+                // Its own credential (the container's sign-in): as it came.
+                if AnthropicInterceptor.ownCredential(head.headers) { return forward(context, head, credential: nil) }
                 guard let credential = interceptor.pool.choose() else { return refuse(context, head) }
                 forward(context, head, credential: credential)
             case .body(let buffer):
@@ -142,17 +144,18 @@ extension AnthropicInterceptor {
 
         /// The request sent on: its head with the credential, then its body as
         /// it comes.
-        private func forward(_ context: ChannelHandlerContext, _ given: HTTPRequestHead, credential: ClaudeCredentialPool.Credential) {
-            interceptor.log("\(caller.session) \(given.method.rawValue) \(AnthropicInterceptor.host)\(Self.template(given.uri)) forwarded")
+        private func forward(_ context: ChannelHandlerContext, _ given: HTTPRequestHead, credential: ClaudeCredentialPool.Credential?) {
+            interceptor.log("\(caller.session) \(given.method.rawValue) \(AnthropicInterceptor.host)\(Self.template(given.uri)) forwarded"
+                + (credential == nil ? " with its own credential" : ""))
             send(context, given, credential: credential)
         }
 
-        /// `given` sent with `credential` once Anthropic's connection is made,
-        /// and what's waiting after it.
-        private func send(_ context: ChannelHandlerContext, _ given: HTTPRequestHead, credential: ClaudeCredentialPool.Credential) {
+        /// `given` sent with `credential` (nil: its own) once Anthropic's
+        /// connection is made, and what's waiting after it.
+        private func send(_ context: ChannelHandlerContext, _ given: HTTPRequestHead, credential: ClaudeCredentialPool.Credential?) {
             self.credential = credential
             var head = given
-            head.headers = AnthropicInterceptor.outgoing(given.headers, token: credential.token)
+            head.headers = credential.map { AnthropicInterceptor.outgoing(given.headers, token: $0.token) } ?? AnthropicInterceptor.passedOn(given.headers)
             phase = .connecting
             _ = context.channel.setOption(ChannelOptions.autoRead, value: false)
             let handler = NIOLoopBound(self, eventLoop: context.eventLoop)

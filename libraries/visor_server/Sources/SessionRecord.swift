@@ -258,7 +258,7 @@ public final class SessionRecord {
     var moreBefore = false
     var firstFollows: String?
     /// A sign-in of Claude Code's under way (`/login`), until it ends.
-    var signIn: ClaudeSignIn?
+    var signIn: (any AgentSignIn)?
 
     /// How many times the file has been read in: what a test waits on.
     var fileLoads = 0

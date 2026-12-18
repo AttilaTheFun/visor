@@ -24,10 +24,18 @@ public struct ContainerCommand: Sendable {
     /// Asked of what it has written so far: once true, it's ended as done
     /// (an answer read, with nothing more wanted of it).
     public var answered: @Sendable (String) -> Bool
+    /// Told what it has written so far, each time it's looked at (a sign-in's
+    /// page, as soon as it's printed).
+    public var heard: (@Sendable (String) -> Void)?
+    /// Asked while it runs, for a command that reads its standard input only
+    /// once something is known (`claude auth login`'s code): once a line,
+    /// that line is its standard input, then closed. Nil: `input` is.
+    public var reply: (@Sendable () -> String?)?
 
     public init(arguments: [String], environment: [String: String] = [:], input: Data? = nil, workingDirectory: String? = nil,
                 limit: Duration, stopping: @escaping @Sendable () -> Bool = { false },
-                answered: @escaping @Sendable (String) -> Bool = { _ in false }) {
+                answered: @escaping @Sendable (String) -> Bool = { _ in false },
+                heard: (@Sendable (String) -> Void)? = nil, reply: (@Sendable () -> String?)? = nil) {
         self.arguments = arguments
         self.environment = environment
         self.input = input
@@ -35,5 +43,7 @@ public struct ContainerCommand: Sendable {
         self.limit = limit
         self.stopping = stopping
         self.answered = answered
+        self.heard = heard
+        self.reply = reply
     }
 }
