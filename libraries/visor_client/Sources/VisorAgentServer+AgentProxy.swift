@@ -34,6 +34,17 @@ extension VisorAgentServer {
         try Self.entries(from: try await entryCall("DELETE", "/agent-proxy/entries/" + Self.escape(name), body: ""))
     }
 
+    /// Why this computer's pass-through would refuse its native sessions'
+    /// MCP endpoints, one line each (`problem` in `GET /api/mcp`); none when
+    /// it wouldn't.
+    public func nativeMCPProblems() async throws -> [String] {
+        Self.problems(from: try await entryCall("GET", "/mcp", body: ""))
+    }
+
+    static func problems(from text: String) -> [String] {
+        (parseJSON(text)?["endpoints"].array ?? []).compactMap { $0["problem"].string }
+    }
+
     private func entryCall(_ method: String, _ path: String, body: String) async throws -> String {
         do {
             return try await callText(method, path, body: body)
