@@ -120,10 +120,10 @@ register_toolchains(
 # rules_applecross stays every other build's.
 bazel_dep(name = "rules_applejuice", version = "0.0.0", dev_dependency = True)
 # Until rules_applejuice 0.1.0 is in the project's registry: its main at
-# the merge of rules_applejuice#6.
+# the merge of rules_applejuice#7 (with #6).
 git_override(
     module_name = "rules_applejuice",
-    commit = "6bd7a7cf042b13f44eb3707e75feca5c1f671dd7",
+    commit = "38dc46d39751b5077a7bf321a6ab9f93e97327a5",
     remote = "https://github.com/AttilaTheFun/rules_applejuice.git",
 )
 applejuice = use_extension("@rules_applejuice//applejuice:extensions.bzl", "applejuice", dev_dependency = True)
