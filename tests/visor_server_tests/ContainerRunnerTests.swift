@@ -406,9 +406,10 @@ extension ServerTests {
         #expect(record.notice == nil, "its own folder: nothing to tell")
         #expect(agent.skipPermissions && record.info.skipPermissions, "the container is its sandbox")
         #expect(agent.environment["CLAUDE_CONFIG_DIR"] == sessions.path + "/.claude", "its Claude folder on Sessions")
-        // Its credential agent-proxy's: a placeholder here, never a token,
-        // and the proxy's authorities trusted by Claude Code's TLS.
-        #expect(agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
+        // Its sign-in the container's own, in that folder: no credential
+        // or placeholder in its environment, and the proxy's authorities
+        // trusted by Claude Code's TLS.
+        #expect(agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
         #expect(agent.environment["NODE_EXTRA_CA_CERTS"] == "/opt/visor/trust/agent-proxy-ca.pem")
         #expect(!agent.environment.values.contains { $0.hasPrefix("sk-ant-") }, "no credential in its environment")
         // gh's token a placeholder too, which the GitHub gate takes off: never a GitHub credential.
@@ -494,8 +495,8 @@ extension ServerTests {
         #expect(environment["GIT_AUTHOR_EMAIL"] == "987+logan-shire-agent[bot]@users.noreply.github.com")
         #expect(environment["GIT_COMMITTER_NAME"] == "logan-shire-agent[bot]")
         #expect(environment["GIT_COMMITTER_EMAIL"] == "987+logan-shire-agent[bot]@users.noreply.github.com")
-        // Beside the placeholders, which it changes nothing of.
-        #expect(environment["GH_TOKEN"] == "visor-agent-proxy" && environment["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
+        // Beside gh's placeholder, which it changes nothing of.
+        #expect(environment["GH_TOKEN"] == "visor-agent-proxy" && environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
         #expect(environment["NODE_EXTRA_CA_CERTS"] == "/opt/visor/trust/agent-proxy-ca.pem")
         #expect(environment["CLAUDE_CONFIG_DIR"] == sessions.path + "/.claude")
         #expect(asked.times == 2)
