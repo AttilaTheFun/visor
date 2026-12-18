@@ -35,7 +35,7 @@ package final class ClaudeSignIn: AgentSignIn {
     private var deadline: Task<Void, Never>?
 
     /// A sign-in left this long is given up.
-    package static let limit: Duration = .seconds(15 * 60)
+    package nonisolated static let limit: Duration = .seconds(15 * 60)
 
     /// Starts `claude auth login`, with `arguments` after it (`--console`),
     /// in the agents' environment. Its attempt to open a browser on this
@@ -99,14 +99,14 @@ package final class ClaudeSignIn: AgentSignIn {
     /// The last line `claude auth login` printed: why it ended, when it
     /// didn't sign in. The prompt ends without a newline, so what comes after
     /// it is a line of its own.
-    package static func lastLine(_ said: String) -> String {
+    package nonisolated static func lastLine(_ said: String) -> String {
         let plain = plain(said).replacing("Paste code here if prompted > ", with: "\n")
         return plain.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty } ?? ""
     }
 
     /// The sign-in page in what the command printed: the first web
     /// address, its terminal hyperlink markup taken off.
-    package static func url(in printed: String) -> String? {
+    package nonisolated static func url(in printed: String) -> String? {
         let plain = plain(printed)
         guard let start = plain.range(of: "https://") else { return nil }
         let rest = plain[start.lowerBound...]
@@ -117,7 +117,7 @@ package final class ClaudeSignIn: AgentSignIn {
     }
 
     /// Text without terminal escapes (colours, OSC 8 hyperlinks).
-    package static func plain(_ text: String) -> String {
+    package nonisolated static func plain(_ text: String) -> String {
         var out = ""
         var index = text.startIndex
         while index < text.endIndex {
