@@ -1117,8 +1117,6 @@ extension ServerTests {
         #expect(started.agent.environment["CLAUDE_CONFIG_DIR"] == nil && started.agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
         let made = try FileManager.default.attributesOfItem(atPath: sessions.path + "/.codex")
         #expect((made[.posixPermissions] as? Int) == 0o700)
-        let moved = server.moveBack(id, resume: "thread-1", cwd: "", why: "a test")
-        #expect(refusal(moved) == VisorServer.codexStaysInContainer)
         let wrapper = dial(started)
         wrapper.finish()
     }
@@ -1181,6 +1179,85 @@ extension ServerTests {
         #expect(found?.page == "https://auth.openai.com/codex/device" && found?.code == "WXYZ-9876")
         #expect(ContainerCodexSignIn.device(in: "https://auth.openai.com/codex/device\n") == nil, "no code yet")
         #expect(!ContainerCodexSignIn.isCode("one-time") && !ContainerCodexSignIn.isCode("--device-auth"))
+    }
+
+    /// Where Codex keeps the thread `thread` under the Codex folder `codex`.
+    private func rollout(_ thread: String, in codex: URL) -> URL {
+        codex.appendingPathComponent("sessions/2026/12/19/rollout-2026-12-19T10-00-00-\(thread).jsonl")
+    }
+
+    /// A Codex session of this computer's moves into the container with its
+    /// thread (copied into the container's Codex folder, its agent there on
+    /// Codex's harness, resuming it), and back with what it said there
+    /// (copied back over this computer's, once its agent there has ended).
+    @Test func aCodexSessionMovesInAndBackWithItsThread() async throws {
+        let outside = root.appendingPathComponent("work", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let hostCodex = ClaudeSessionFiles.home.appendingPathComponent(".codex", isDirectory: true)
+        let here = rollout(conversation, in: hostCodex)
+        try FileManager.default.createDirectory(at: here.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{\"type\":\"session_meta\"}\n".utf8).write(to: here)
+        let record = SessionRecord(info: SessionInfo(id: "codex-moves", agent: .codex, cwd: outside.path, title: "Codex moves", created: 0),
+                                   process: HostAgent(conversation: conversation))
+        server.sessions.append(record)
+
+        #expect(refusal(await server.moveToContainer("codex-moves")) == nil)
+        let there = rollout(conversation, in: sessions.appendingPathComponent(".codex"))
+        #expect(FileManager.default.contents(atPath: there.path) == FileManager.default.contents(atPath: here.path), "its thread went in")
+        let started = try #require(container.all.first)
+        #expect(started.agent.harness == "codex" && started.agent.resumeSessionID == conversation)
+        #expect(started.agent.workingDirectory == sessions.path + "/Codex/codex-moves")
+        #expect(started.agent.environment["CODEX_HOME"] == sessions.path + "/.codex")
+        let wrapper = dial(started)
+        // What it said there, in its thread there.
+        let handle = try FileHandle(forWritingTo: there)
+        handle.seekToEndOfFile()
+        handle.write(Data("{\"type\":\"turn\",\"there\":true}\n".utf8))
+        try handle.close()
+        wrapper.finish()
+
+        #expect(refusal(server.moveBack("codex-moves", resume: conversation, cwd: outside.path, why: "a test", loud: false)) == nil)
+        #expect(await eventually { record.driven ? nil : true } == true)
+        #expect(FileManager.default.contents(atPath: here.path) == FileManager.default.contents(atPath: there.path), "its turns there came back")
+        #expect(record.notice?.contains("with its turns on the runner") == true, "\(record.notice ?? "")")
+        #expect(record.info.cwd == outside.path)
+    }
+
+    /// A Codex session whose thread isn't here can't move in, and nothing
+    /// of it is ended or placed.
+    @Test func aCodexSessionWithoutItsThreadStaysHere() async throws {
+        let outside = root.appendingPathComponent("work2", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let agent = HostAgent(conversation: conversation)
+        let record = SessionRecord(info: SessionInfo(id: "codex-none", agent: .codex, cwd: outside.path, title: "No thread", created: 0),
+                                   process: agent)
+        server.sessions.append(record)
+        let refused = refusal(await server.moveToContainer("codex-none"))
+        #expect(refused?.contains("Its Codex thread couldn't go with it") == true, "\(refused ?? "")")
+        #expect(!record.driven && !agent.ended && container.all.isEmpty)
+        #expect(refusal(await server.moveToContainer("codex-none", into: .admin)) != nil)
+    }
+
+    /// Codex's thread carried: only a rollout Codex named, a plain file in
+    /// its sessions folder, to the same place, replacing what was there.
+    @Test func codexsThreadIsCarriedToTheSamePlace() throws {
+        let from = root.appendingPathComponent("from-codex"), to = root.appendingPathComponent("to-codex")
+        let source = rollout(conversation, in: from)
+        try FileManager.default.createDirectory(at: source.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("new\n".utf8).write(to: source)
+        let old = rollout(conversation, in: to)
+        try FileManager.default.createDirectory(at: old.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("old\n".utf8).write(to: old)
+        let carried = try VisorServer.carryCodexThread(conversation, from: from, to: to)
+        #expect(carried.standardizedFileURL.path == old.standardizedFileURL.path)
+        #expect(FileManager.default.contents(atPath: old.path) == Data("new\n".utf8))
+        #expect((try FileManager.default.attributesOfItem(atPath: old.path)[.posixPermissions] as? Int) == 0o600)
+        #expect(throws: VisorServer.CodexCarryProblem.self) { try VisorServer.carryCodexThread(inContainer, from: from, to: to) }
+        #expect(throws: VisorServer.CodexCarryProblem.self) { try VisorServer.carryCodexThread("../etc", from: from, to: to) }
+        // A link where the rollout should be is never followed.
+        try FileManager.default.removeItem(at: source)
+        try FileManager.default.createSymbolicLink(at: source, withDestinationURL: old)
+        #expect(throws: VisorServer.CodexCarryProblem.self) { try VisorServer.carryCodexThread(conversation, from: from, to: to) }
     }
 
     /// The container's harness for each agent: Codex's for Codex, the

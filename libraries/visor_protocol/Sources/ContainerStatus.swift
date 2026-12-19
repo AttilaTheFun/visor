@@ -54,6 +54,9 @@ public struct ContainerStatus: Equatable, Sendable {
     /// The agents a session started in it can run ("claude", "codex"). Nil
     /// from a server that doesn't say: Claude Code alone.
     public var agents: [String]?
+    /// The agents whose sessions can move in and back ("claude", and "codex"
+    /// from 0.92). Nil from a server that doesn't say: Claude Code's alone.
+    public var moves: [String]?
     /// Whether Codex is signed in there, as the last refresh found it
     /// (`/login` in a Codex session there). Nil before it's looked at, or
     /// from a server that doesn't say.
@@ -90,4 +93,7 @@ public struct ContainerStatus: Equatable, Sendable {
 
     /// Whether a session started in it can run `agent` (a raw AgentKind).
     public func runs(_ agent: String) -> Bool { (agents ?? ["claude"]).contains(agent) }
+
+    /// Whether a session of `agent` (a raw AgentKind) can move in and back.
+    public func canMove(_ agent: String) -> Bool { (moves ?? ["claude"]).contains(agent) }
 }
