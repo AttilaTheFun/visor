@@ -184,6 +184,8 @@ public final class VisorServer {
     var modelsRefresh: Task<Void, Never>?
     /// The container's Codex sign-in kept fresh (VisorServer+ContainerCodexLogin).
     var codexRefresh: Task<Void, Never>?
+    /// Wake-ups looked for (VisorServer+WakeUps).
+    var wakeUpTimer: Task<Void, Never>?
     /// How the container's Codex sign-in stood at its last look; nil
     /// before one, or with no sign-in there.
     var codexSignIn: CodexSignInState?

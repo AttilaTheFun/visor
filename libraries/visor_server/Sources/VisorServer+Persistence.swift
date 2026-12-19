@@ -87,6 +87,7 @@ extension VisorServer {
             record.refreshResume()
             record.interrupted = item.interrupted ?? false
             record.heldByContainer = item.heldByContainer ?? false
+            record.wakeUps = info.archived ? [] : item.wakeUps ?? []
             record.lostBackground = lost
             record.reportedUsage = item.reportedUsage
             record.head = item.head

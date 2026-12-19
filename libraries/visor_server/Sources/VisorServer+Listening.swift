@@ -51,6 +51,7 @@ extension VisorServer {
         if passwordUnreadable != nil { watchUnreadablePassword() }
         keepModelsFresh()
         keepCodexSignedIn()
+        keepWaking()
         resumePending()
         // A super compact the last server went away under carries on.
         resumeSuperCompaction()

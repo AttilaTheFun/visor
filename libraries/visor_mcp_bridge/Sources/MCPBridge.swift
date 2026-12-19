@@ -212,6 +212,8 @@ package actor MCPBridge {
         fields["server"] = given("server", "server_id")
         fields["messageID"] = given("message_id", "messageID")
         fields["text"] = given("text", "message")
+        // wake_me's arguments, as given, as JSON: the server reads them.
+        if mode == "wakeMe" { fields["text"] = .string(JSONValue.object(arguments).encoded()) }
         // move_into_admin's hours, as given: the server checks them.
         if mode == "moveIntoAdmin" { fields["hours"] = given("hours") }
         // read_inbox's read messages too: said to the server as `text`.
