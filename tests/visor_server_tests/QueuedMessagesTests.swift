@@ -89,6 +89,25 @@ extension ServerTests {
         #expect(agent.said.last == "Then summarize", "nothing more")
     }
 
+    /// A Codex command to a driven Codex (its wrapper runs it): no turn of
+    /// its own, so the session isn't busy and what follows isn't held; its
+    /// row written here, as no log of Codex's writes it, with a goal's card
+    /// under a `/goal`; and the session's goal taken from it.
+    @Test func testACodexCommandToADrivenCodexIsNoTurnAndHasItsRow() {
+        let agent = ScriptedAgent()
+        let record = server.takeDriven(SessionInfo(id: "codex-goal", agent: .codex, cwd: "/tmp", title: "Codex", created: 0), process: agent)
+        record.info.busy = false
+        server.deliver("/goal Ship M1", to: record)
+        #expect(agent.said == ["/goal Ship M1"], "to its wrapper, which runs it")
+        #expect(!record.info.busy && !record.sending, "no turn of its own")
+        let rows = record.entries.suffix(2)
+        #expect(rows.first?.role == .user && rows.first?.text == "/goal Ship M1")
+        #expect(rows.last?.toolName == "goal" && rows.last?.text == "Ship M1")
+        #expect(record.info.goal == "Ship M1", "\(record.info.goal ?? "none")")
+        server.deliver("And the docs", to: record)
+        #expect(agent.said == ["/goal Ship M1", "And the docs"], "not held behind it")
+    }
+
     @Test func testClearingTheGoalStopsTheTurnAndGoesFirst() {
         let agent = ScriptedAgent()
         let record = working(agent)

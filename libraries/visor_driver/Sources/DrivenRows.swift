@@ -111,6 +111,9 @@ struct DrivenRows {
     private static func user(_ entry: AgentProtocol_V1_TranscriptEntry) -> [TranscriptEntry] {
         let trimmed = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let (words, attached) = TranscriptAssembler.attachments(in: trimmed)
+        // `/goal <condition>`: its card under it, as the agent's log once
+        // gave it (the wrapper passes on the message alone).
+        if attached.isEmpty, let card = TranscriptEntry.goalCard(for: trimmed, after: entry.id) { return [DrivenProcess.row(entry), card] }
         guard !attached.isEmpty else { return [DrivenProcess.row(entry)] }
         return [TranscriptEntry(id: entry.id, role: .user, text: words, images: attached, imageSizes: AgentImages.pixelSizes(paths: attached))]
     }
