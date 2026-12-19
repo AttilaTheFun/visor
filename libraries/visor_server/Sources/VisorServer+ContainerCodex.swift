@@ -102,10 +102,11 @@ extension VisorServer {
         try? files.removeItem(at: staged)
         try files.copyItem(at: rollout, to: staged)
         try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: staged.path)
-        if files.fileExists(atPath: target.path) {
-            _ = try files.replaceItemAt(target, withItemAt: staged)
-        } else {
-            try files.moveItem(at: staged, to: target)
+        // Renamed over what was there, as Codex writes it (replaceItemAt
+        // keeps the old file's attributes on Linux).
+        guard rename(staged.path, target.path) == 0 else {
+            try? files.removeItem(at: staged)
+            throw CodexCarryProblem(why: "\(target.path) couldn't be written (errno \(errno))")
         }
         return target
     }
