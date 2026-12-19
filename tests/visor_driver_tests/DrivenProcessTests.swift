@@ -341,6 +341,19 @@ import Testing
         #expect(again.rows(for: entries, harness: "claude") == host)
     }
 
+    /// `/goal <condition>` as the wrapper passes it on (the message alone):
+    /// its card under it, as the agent's log once gave it; `/goal clear`,
+    /// `pause` and the like, and any other message, the message alone.
+    @Test func testAGoalsCommandHasItsCard() {
+        var rows = DrivenRows()
+        let set = rows.rows(for: [.with { $0.id = "u1"; $0.role = .user; $0.text = "/goal  All tests pass " }], harness: "claude")
+        #expect(set == [TranscriptEntry(id: "u1", role: .user, text: "/goal  All tests pass "),
+                        TranscriptEntry(id: "goal-u1", role: .tool, text: "All tests pass", toolName: "goal")])
+        for text in ["/goal clear", "/goal pause", "/goal resume", "/goal", "/goalkeeper", "Set a goal"] {
+            #expect(rows.rows(for: [.with { $0.id = "u2"; $0.role = .user; $0.text = text }], harness: "claude").count == 1, "\(text)")
+        }
+    }
+
     /// Codex's calls by their lines, as Visor reads them from its rollout;
     /// a wrapper's rows without detail as they were.
     @Test func testCodexsCallsByTheirLinesAndAnOlderWrappersRowsAsTheyWere() {

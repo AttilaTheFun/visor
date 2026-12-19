@@ -366,8 +366,18 @@ extension VisorServer {
         _ = startsNativeAgent(record)
         record.appendUser(text, images: images, origin: origin)
         // A command the agent's process takes itself is no turn of its own:
-        // the session works only once the agent says a turn began.
-        let turn = record.process.startsTurn(text)
+        // the session works only once the agent says a turn began. A Codex
+        // command to a driven Codex (its wrapper runs it: `/goal`, say) is
+        // one too, and no log of Codex's writes it, so its row (and a
+        // goal's card) is written here.
+        let codexCommand = record.driven && record.info.agent == .codex && images.isEmpty && CodexCommand(text) != nil
+        let turn = !codexCommand && record.process.startsTurn(text)
+        if codexCommand {
+            let id = "command-" + UUID().uuidString.lowercased()
+            var rows = [TranscriptEntry(id: id, role: .user, text: text.trimmingCharacters(in: .whitespacesAndNewlines))]
+            if let card = TranscriptEntry.goalCard(for: text, after: id) { rows.append(card) }
+            handle(.rows(rows), from: record)
+        }
         if turn { record.info.turnOrigin = origin }
         // Written down before the turn runs: if the app is killed while the
         // agent is working, the message the user sent is still here when it
