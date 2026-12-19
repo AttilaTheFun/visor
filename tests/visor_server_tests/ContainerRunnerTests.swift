@@ -437,6 +437,21 @@ extension ServerTests {
         wrapper.finish()
     }
 
+    /// A session that asks before acting skips prompts in the container,
+    /// its sandbox, and asks again once it's back: its own setting kept
+    /// with its move, not set back to a default.
+    @Test func aSessionKeepsItsOwnPermissionsAcrossAMove() async throws {
+        let (record, _) = try hostSession("asks", skip: false)
+        #expect(refusal(await server.moveToContainer("asks")) == nil)
+        #expect(record.info.skipPermissions && record.move?.skippedHere == false)
+        #expect(refusal(server.moveBack("asks", resume: conversation, cwd: "", why: "a test", handBack: false)) == nil)
+        #expect(!record.info.skipPermissions, "asks again, as it did")
+        let (skipping, _) = try hostSession("skips", skip: true)
+        #expect(refusal(await server.moveToContainer("skips")) == nil)
+        #expect(refusal(server.moveBack("skips", resume: conversation, cwd: "", why: "a test", handBack: false)) == nil)
+        #expect(skipping.info.skipPermissions, "skips as it did")
+    }
+
     @Test func moveToContainerStartsItsAgentThereWithItsOwnToken() async throws {
         let (started, wrapper, record) = try await placed("m1")
         let agent = started.agent
