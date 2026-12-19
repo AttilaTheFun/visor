@@ -11,6 +11,8 @@ import Foundation
 import Testing
 import VisorAgentProxy
 import VisorContainerCore
+import VisorProtocol
+import VisorServer
 
 extension EngineTests {
     @Test func thePassThroughsServersArePutInItsClaudesFileAtItsBoot() async throws {
@@ -62,6 +64,13 @@ extension EngineTests {
     @Test func itsClaudeIsGivenNimbusAloneAndOnlyWhereItsServed() throws {
         #expect(ContainerClaudeMCP.served == ["nimbus", "nimbus-devices"])
         #expect(ContainerClaudeMCP.served == NativeMCPProxy.containerServers, "the pass-through refuses them any other")
+        #expect(VisorServer.containerCodexServed == NativeMCPProxy.containerServers, "Codex's the same as Claude's")
+        // Codex's in its job (AGENT_JOB's mcpServers), never its token.
+        var session = ContainerSession(id: "a", dispatcherURL: "http://d", harness: "codex")
+        session.mcpServers = ["nimbus": ["type": "http", "url": "http://mcp.agent.internal/mcp/nimbus", "bearerTokenEnvVar": "VISOR_MCP_TOKEN"]]
+        let job = try #require(parseJSON(session.jobJSON(driverURL: "http://v")))
+        #expect(job["mcpServers"]["nimbus"]["url"].string == "http://mcp.agent.internal/mcp/nimbus")
+        #expect(job["mcpServers"]["nimbus"]["bearerTokenEnvVar"].string == "VISOR_MCP_TOKEN")
         let others = ["gh": "http://mcp.agent.internal/mcp/gh", "oss": "http://mcp.agent.internal/mcp/oss",
                       "shireworks": "http://mcp.agent.internal/mcp/shireworks"]
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("claude-mcp-\(UUID().uuidString)", isDirectory: true)

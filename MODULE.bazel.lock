@@ -1148,13 +1148,13 @@
     "@@rules_swift_package_manager+//:extensions.bzl%swift_deps": {
       "general": {
         "bzlTransitiveDigest": "huPflLSRYPVgR28MX4fGHlmRjBA+4D7SYjdX1fFSzrk=",
-        "usagesDigest": "ZOI0b9Tqub7GKfQs51J58HrE+h8AULXlGpgaUOiF/2g=",
+        "usagesDigest": "s6vk4g7vsupLQ/30CVioZA7y4AKnv9uWoxOoxW6a71A=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,isomer_swift_package_patches isomer++isomer_swift_package_patches+isomer_swift_package_patches",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved dd8a9c614a6440410345791db70baef118fe2ca807a34b02aadcc0b8a833c980"
+          "FILE:@@//third_party/swift_packages/Package.resolved 807064b60962cc5ad1d5e379b8594121b292e1602f28d6d5b922c3df5f996c64"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
@@ -1313,9 +1313,9 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_agent_protocol",
-              "commit": "a5bfa5977eb86168afe59f20f29f4793f45e5671",
+              "commit": "931826b4743fea582b1fece9ff71c9b25216de31",
               "remote": "https://github.com/AttilaTheFun/agent_protocol.git",
-              "version": "0.16.0",
+              "version": "0.18.0",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
