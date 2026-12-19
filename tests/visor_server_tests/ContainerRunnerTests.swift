@@ -1210,6 +1210,8 @@ extension ServerTests {
         #expect(started.agent.workingDirectory == sessions.path + "/Codex/codex-moves")
         #expect(started.agent.environment["CODEX_HOME"] == sessions.path + "/.codex")
         let wrapper = dial(started)
+        // Its wrapper there in (its hello taken) before it moves back.
+        #expect(await eventually { record.info.agentState == .running ? true : nil } == true)
         // What it said there, in its thread there.
         let handle = try FileHandle(forWritingTo: there)
         handle.seekToEndOfFile()
@@ -1219,7 +1221,6 @@ extension ServerTests {
 
         #expect(refusal(server.moveBack("codex-moves", resume: conversation, cwd: outside.path, why: "a test", loud: false)) == nil)
         #expect(await eventually { server.isInContainer(record) ? nil : true } == true, "\(record.notice ?? "")")
-        print("codex-moves after:", record.move?.runsOn ?? "no move", record.driven, record.info.cwd, String(describing: type(of: record.process)))
         #expect(FileManager.default.contents(atPath: here.path) == FileManager.default.contents(atPath: there.path), "its turns there came back")
         #expect(record.notice?.contains("with its turns on the runner") == true, "\(record.notice ?? "")")
         #expect(record.info.cwd == outside.path)
