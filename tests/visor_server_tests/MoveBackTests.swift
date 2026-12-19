@@ -102,7 +102,23 @@ extension ServerTests {
         #expect(record.info.cwd == "/Users/a/Developer")
         #expect(record.process !== runner)
         #expect(record.notice?.hasPrefix("Back on this computer: the clone failed (") == true, "dated")
-        #expect(!record.info.skipPermissions, "prompts skipped only in a container: asked again here")
+        #expect(record.info.skipPermissions, "no setting known from before it moved: Visor's default, skipped")
+    }
+
+    /// Back here, a session has its own setting again, whatever the
+    /// container had: one that asked asks, one that didn't doesn't.
+    @Test func aMovedSessionKeepsItsOwnPermissionsSetting() throws {
+        for skipped in [false, true] {
+            let id = "keeps-\(skipped)"
+            let record = server.takeDriven(SessionInfo(id: id, agent: .claude, cwd: "/Volumes/Sessions/Claude/\(id)", title: "Keeps", created: 0),
+                                           process: RunnerAgent())
+            var move = AgentJobMove(session: id, title: "Keeps", resume: "c-1", cwd: "/tmp", runsOn: "container", skipPermissions: true)
+            move.skippedHere = skipped
+            record.move = move
+            record.setPermissions(skip: true)
+            #expect(took(server.moveBack(id, resume: "c-1", cwd: "/tmp", why: "a test")))
+            #expect(record.info.skipPermissions == skipped, "its own, \(skipped)")
+        }
     }
 
     @Test func oneThatRunsHereOrWhoseConversationIsUnknownIsRefused() {

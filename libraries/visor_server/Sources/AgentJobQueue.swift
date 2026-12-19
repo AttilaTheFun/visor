@@ -61,6 +61,10 @@ package struct AgentJobMove: Codable, Equatable, Sendable {
     /// as it was when the job was queued): the job's skip_permissions.
     /// False, it asks, and its prompts come here (DrivenProcess).
     package var skipPermissions: Bool = false
+    /// The session's own setting on this computer before it moved, which
+    /// Move Back gives it again (a container skips prompts whatever it
+    /// was). Nil from a move made before 0.93: Visor's default, skipped.
+    package var skippedHere: Bool?
     /// A native session's wrapper (NativeWrappers.runsOn): its process id
     /// on this computer, kept so the next launch knows whether it still
     /// runs. 0 for none, and for every runner's agent.
@@ -104,6 +108,7 @@ package struct AgentJobMove: Codable, Equatable, Sendable {
         conversation = try c.decodeIfPresent(String.self, forKey: .conversation) ?? ""
         skipPermissions = try c.decodeIfPresent(Bool.self, forKey: .skipPermissions) ?? false
         wrapperPID = try c.decodeIfPresent(Int32.self, forKey: .wrapperPID) ?? 0
+        skippedHere = try c.decodeIfPresent(Bool.self, forKey: .skippedHere)
     }
 }
 

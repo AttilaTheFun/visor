@@ -38,6 +38,33 @@ private final class QuietAgent: AgentProcess {
     func end(within deadline: Duration) async {}
 }
 
+/// An agent whose prompts are answered through it (as a driven one's are).
+@MainActor
+private final class DecidingAgent: AgentProcess {
+    let events: AsyncStream<AgentEvent>
+    var skipPermissions = false
+    var model: String?
+    var effort: String?
+    var approvalEnvironment: [String: String] = [:]
+    var resumeID: String? { nil }
+    var resumeCommand: String? { nil }
+    var processID: Int32? { nil }
+    var decided: [String] = []
+
+    init() { (events, _) = AsyncStream.makeStream() }
+
+    func send(_ text: String) throws {}
+    func start() throws {}
+    func startsTurn(_ text: String) -> Bool { true }
+    func interrupt() {}
+    func stop() {}
+    func end(within deadline: Duration) async {}
+    func decide(_ request: String, allow: Bool, answers: [String: String]?) -> Bool {
+        decided.append(request)
+        return true
+    }
+}
+
 extension ServerTests {
 @Suite @MainActor final class SessionNotificationsTests {
     private var server: VisorServer!
@@ -115,6 +142,49 @@ extension ServerTests {
         session.setPendingApproval(approval("a2"))
         server.notifyPushes()
         #expect(said == ["turn", "permission"])
+    }
+
+    /// Each approval asked is told, not only the first of a run of them
+    /// (one that timed out unanswered is followed by the next at once); and
+    /// one left unanswered is told once more after ten minutes, so a
+    /// session that asks before acting isn't blocked unseen.
+    @Test func testEveryApprovalIsToldAndOneLeftWaitingIsToldAgain() {
+        var bodies: [String] = []
+        server.onPush = { [unowned self] _, body, _, kind in self.said.append(kind); bodies.append(body) }
+        let session = record("w", "Apple")
+        server.sessions = [session]
+        let start = Date(timeIntervalSince1970: 2_000_000_000)
+        server.notifyPushes(now: start)
+        session.setPendingApproval(approval("a1"))
+        server.notifyPushes(now: start)
+        session.setPendingApproval(approval("a2"))
+        server.notifyPushes(now: start.addingTimeInterval(1))
+        #expect(said == ["permission", "permission"], "the next one too, with none between")
+        server.notifyPushes(now: start.addingTimeInterval(9 * 60))
+        #expect(said.count == 2, "not yet")
+        server.notifyPushes(now: start.addingTimeInterval(10 * 60 + 1))
+        #expect(said == ["permission", "permission", "permission"])
+        #expect(bodies.last == "Still waiting for approval (10 min): rm -rf build")
+        server.notifyPushes(now: start.addingTimeInterval(30 * 60))
+        #expect(said.count == 3, "once")
+    }
+
+    /// Visor's own tools are never held for approval: a session that asks
+    /// before acting can still message and notify. Anything else, a server
+    /// Visor passes on among it, waits as ever.
+    @Test func testVisorsOwnToolsAreAllowedWithoutAsking() {
+        let agent = DecidingAgent()
+        let session = record("own", "Asks", agent: nil)
+        session.replaceProcess(agent)
+        server.sessions = [session]
+        server.handle(.question(ApprovalRequest(id: "q1", tool: "mcp__visor__send_message", summary: "To Manager")), from: session)
+        #expect(agent.decided == ["q1"] && session.info.pendingApproval == nil)
+        server.handle(.question(ApprovalRequest(id: "q2", tool: "mcp__visor__gh__pr_merge", summary: "Merge")), from: session)
+        #expect(session.info.pendingApproval?.id == "q2", "a passed-on server's tool waits")
+        server.handle(.question(ApprovalRequest(id: "q3", tool: "mcp__visor__move_into_admin", summary: "")), from: session)
+        #expect(session.info.pendingApproval?.id == "q3", "the admin moves wait")
+        #expect(agent.decided == ["q1"])
+        #expect(VisorServer.isVisorOwnTool("notify") && VisorServer.isVisorOwnTool("mcp__visor__wake_me") && !VisorServer.isVisorOwnTool("Bash"))
     }
 
     /// The switch is the session's: on unless switched off, in its info on

@@ -129,7 +129,7 @@ extension VisorServer {
                 return .failure(AgentJobRefusal("Its Codex thread couldn't go with it: \((error as? LocalizedError)?.errorDescription ?? "\(error)")"))
             }
         }
-        let move = AgentJobMove(agent: agent, session: record.info.id, title: record.info.title, model: record.info.model ?? "",
+        var move = AgentJobMove(agent: agent, session: record.info.id, title: record.info.title, model: record.info.model ?? "",
                                 effort: record.info.effort ?? "", resume: resume, cwd: cwd,
                                 runsOn: target.rawValue, workingDirectory: folder, skipPermissions: true)
         // The agent here goes first.
@@ -137,7 +137,9 @@ extension VisorServer {
         if let drivenProcess { record.replaceProcess(drivenProcess(record.info)) }
         record.driven = true
         // The container is its sandbox: its prompts are skipped there, as a
-        // container runner's always were (#391), and asked again back here.
+        // container runner's always were (#391), and back here it has its
+        // own setting again (skippedHere).
+        move.skippedHere = record.info.skipPermissions
         record.setPermissions(skip: true)
         record.move = move
         record.notice = keeps ? nil : Self.dated(Self.newFolderNotice(folder, leaving: cwd, checkouts: shared.dropFirst().first, in: target))

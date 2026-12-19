@@ -453,6 +453,14 @@ extension VisorServer {
             tellTurn(record)
             return
         }
+        // Visor's own tools (its messages, notify, wake_me) are never held
+        // for approval: a session that asks before acting can still reach
+        // the person and the other sessions, even with nobody to answer.
+        if case .question(let request) = event, request.questions == nil, Self.isVisorOwnTool(request.tool),
+           record.process.decide(request.id, allow: true, answers: nil) {
+            Self.log("\(record.info.title): \(request.tool) allowed without asking (Visor's own tool)")
+            return
+        }
         // Nothing to say is nothing sent.
         broadcast(record.apply(event), session: record)
         tellTurn(record)
@@ -513,5 +521,19 @@ extension VisorServer {
         // one REST made (Foundation's upper-case UUID) so; found as is, it
         // was another session (pilot 3, 18 Nov: moved, it was two).
         return sessions.first { $0.info.id == id } ?? sessions.first { $0.info.id.caseInsensitiveCompare(id) == .orderedSame }
+    }
+
+    /// Visor's own MCP tools, which a session's agent may use without
+    /// asking: talking to the other sessions and the person, and being
+    /// woken. Not the admin container's moves, nor any server Visor passes
+    /// on (`mcp__visor__<server>__<tool>`).
+    nonisolated static let visorOwnTools: Set<String> = ["list_sessions", "send_message", "read_messages", "message_status",
+                                                         "read_inbox", "read_outbox", "notify", "wake_me", "wake_ups", "release_admin"]
+
+    /// Whether `tool`, as the agent names it, is one of Visor's own:
+    /// `mcp__visor__<name>` (Claude's), or the name alone.
+    nonisolated static func isVisorOwnTool(_ tool: String) -> Bool {
+        let name = tool.hasPrefix("mcp__visor__") ? String(tool.dropFirst("mcp__visor__".count)) : tool
+        return visorOwnTools.contains(name)
     }
 }
