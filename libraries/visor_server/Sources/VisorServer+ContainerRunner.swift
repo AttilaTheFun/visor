@@ -86,6 +86,9 @@ extension VisorServer {
         // host path, as a host's agent does.
         if isDialIn(record) { await leaveDialInWhenEnded(record) }
         if let refusal = containerMoveRefusal(record) { return .failure(refusal) }
+        if target == .admin, record.info.agent != .claude {
+            return .failure(AgentJobRefusal("The admin container carries on Claude Code sessions alone."))
+        }
         let status = await container.status()
         guard status.takesSessions else { return .failure(AgentJobRefusal(Self.containerRefusal(status, target))) }
         guard let resume = record.process.resumeID, !resume.isEmpty else {
@@ -112,7 +115,20 @@ extension VisorServer {
         // Looked at again: git took a while.
         if let refusal = containerMoveRefusal(record) { return .failure(refusal) }
         let agent = UUID().uuidString.lowercased()
-        let folder = inGuest ?? SessionFolders(sessions: sessions).folder(agent: .claude, id: record.info.id)
+        let folder = inGuest ?? SessionFolders(sessions: sessions).folder(agent: record.info.agent, id: record.info.id)
+        // Codex's thread goes in with it: copied into the container's Codex
+        // folder, while its agent here is idle, before anything is ended.
+        if record.info.agent == .codex {
+            guard let from = Self.hostCodexFolder, let to = containerCodexFolderOnHost(container) else {
+                return .failure(AgentJobRefusal(Self.noSessionsShared))
+            }
+            makeContainerCodexFolder(in: container, sessions: sessions)
+            do {
+                try Self.carryCodexThread(resume, from: from, to: to)
+            } catch {
+                return .failure(AgentJobRefusal("Its Codex thread couldn't go with it: \((error as? LocalizedError)?.errorDescription ?? "\(error)")"))
+            }
+        }
         let move = AgentJobMove(agent: agent, session: record.info.id, title: record.info.title, model: record.info.model ?? "",
                                 effort: record.info.effort ?? "", resume: resume, cwd: cwd,
                                 runsOn: target.rawValue, workingDirectory: folder, skipPermissions: true)
@@ -193,7 +209,9 @@ extension VisorServer {
         let title = record.info.title
         if let placed = container(of: record) { return AgentJobRefusal("“\(title)” is in \(placed.named) already.") }
         if record.driven { return AgentJobRefusal("“\(title)” runs on a runner: move it back to this computer first.") }
-        if record.info.agent != .claude { return AgentJobRefusal("The Sessions container carries on Claude Code sessions for now.") }
+        if !Self.containerAgents.contains(record.info.agent) {
+            return AgentJobRefusal("The Sessions container carries on Claude Code and Codex sessions, not \(record.info.agent.title).")
+        }
         if record.info.archived { return AgentJobRefusal("“\(title)” is archived: unarchive it first.") }
         if record.info.busy { return AgentJobRefusal("“\(title)” is working: move it once its turn has ended.") }
         if isHandingBack(record.info.id) { return AgentJobRefusal("“\(title)” is moving back already.") }

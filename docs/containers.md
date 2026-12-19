@@ -930,9 +930,19 @@ before says nothing, and the sheet offers Claude Code alone).
   once its agent ends.
 - Signing it in is `/login` in a Codex session there (below, "Codex's
   sign-in").
-- Move Back refuses a Codex session in the container: its threads are in
-  the container's Codex folder, which nothing carries back yet. Moving a
-  Codex session from this computer into the container is refused as before.
+- **Moving** (from 0.92; the status lists `moves`, and older servers move
+  Claude Code sessions alone): Move to Container takes a Codex session's
+  thread with it. Its rollout, `sessions/<year>/<month>/<day>/rollout-<stamp>-<id>.jsonl`,
+  is copied from this computer's Codex folder to the same place in the
+  container's, before its agent here ends; without it, the move is refused
+  and nothing changes. Its agent there resumes that thread. Move Back ends
+  its agent there, waits for it, copies the rollout back over this
+  computer's (with what it said there), and it carries on here. The
+  wrapper's own hand-over and hand-back carry Claude's files alone, so the
+  server copies Codex's: both folders are on this computer's disks. Only a
+  rollout Codex named, as a plain file in its sessions folder, is copied
+  (0600, renamed into place). The admin container takes Claude Code
+  sessions alone.
 
 ### Codex's sign-in
 

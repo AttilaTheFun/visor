@@ -89,6 +89,7 @@ extension VisorServer {
             status.claudeSignedIn = await checkContainerClaudeSignIn(running: true).map { $0 && containerSignedInByItself }
         }
         status.agents = Self.containerAgents.map(\.rawValue)
+        status.moves = Self.containerAgents.map(\.rawValue)
         if let codexSignIn {
             status.codexSignedIn = codexSignIn.signedIn
             status.codexSignInProblem = codexSignIn.problem

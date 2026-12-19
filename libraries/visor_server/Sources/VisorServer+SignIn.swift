@@ -77,9 +77,13 @@ extension VisorServer {
             record.signIn = nil
             if signedIn {
                 self.tell(record, "Signed in to Claude again. The agent starts afresh on the new sign-in.")
-                // A stopped agent is left stopped: the next start is on the new sign-in.
+                // Here, a stopped agent is left stopped: the next start is on
+                // the new sign-in. In the container, it's started on it
+                // whatever its state, as one stopped there was most likely
+                // stopped for want of it.
                 let restart = { [weak self, weak record] in
-                    guard let self, let record, !record.info.archived, record.info.agentState == .running else { return }
+                    guard let self, let record, !record.info.archived,
+                          record.info.agentState == .running || self.isInContainer(record) else { return }
                     self.restartAgent(record)
                 }
                 // In the Sessions container: its sign-in asked again first, so

@@ -121,7 +121,9 @@ extension VisorServer {
             record.signIn = nil
             if signedIn {
                 self.tellSignIn(record, "Signed in to Codex in the Sessions container. The agent starts afresh on the new sign-in.")
-                if !record.info.archived, record.info.agentState == .running { self.restartAgent(record) }
+                // Started on it whatever its state: one that failed for want
+                // of a sign-in (stopped after its quick ends) too.
+                if !record.info.archived { self.restartAgent(record) }
                 Task { await self.refreshContainerCodexSignIn() }
             } else {
                 self.tellSignIn(record, "The sign-in did not finish" + (said.isEmpty ? "." : ": " + said))
