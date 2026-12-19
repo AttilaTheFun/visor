@@ -14,15 +14,14 @@ bazel_dep(name = "bazel_skylib", version = "1.9.2")
 # graph raises it to 2.13.0, which every build resolves.
 bazel_dep(name = "apple_support", version = "2.11.0")
 # rules_swift from the project's registry (AttilaTheFun/bazel_registry,
-# before the BCR in .bazelrc): 4.4.0.isomer.3 is upstream's 4.4.0 (which
+# before the BCR in .bazelrc): 4.4.0.isomer.4 is upstream's 4.4.0 (which
 # takes `swift.android_sdk(url = …)`, for Isomer's Swift SDKs) with isomer's
 # pull requests (Swift/C++ interop on Android, Android targets down to the
-# Swift SDK's own minimum, an SDK's implicit dependencies) and its worker
-# finding a tool named without a path on PATH (rules_applejuice's
-# --config=applejuice; 4.3.0.isomer.3 had it on the line before). It sorts
-# above the 4.4.0.isomer.2 isomer asks for (since 0.68) and the 4.2.2
-# rules_applecross asks for, so no override holds it.
-bazel_dep(name = "rules_swift", version = "4.4.0.isomer.3")
+# Swift SDK's own minimum, an SDK's implicit dependencies, on the web's SDK
+# too since isomer 0.72) and its worker finding a tool named without a path
+# on PATH (rules_applejuice's --config=applejuice). It's what isomer 0.72
+# asks for, and sorts above the 4.2.2 rules_applecross asks for.
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.4")
 
 # The server's one C file (libraries/visor_server_posix/c); already in the
 # graph at this version through rules_applecross.
@@ -190,8 +189,9 @@ swift_deps.from_package(
 inject_repo(swift_deps, "isomer")
 # AgentUI's targets are told where SwiftUI comes from: isomer's label, which
 # is Apple's own on Apple platforms (nothing to link), and Isomer's on the web
-# and Android and in a compiled feature (kept for the web until isomer 0.72;
-# Foundation needs none since 0.71).
+# and Android and in a compiled feature, and the Linux client's (kept for
+# Linux, whose toolchain gives nothing implicitly; Foundation needs none
+# since 0.71).
 swift_deps.configure_package(
     name = "agent_ui",
     target_deps = {
@@ -334,19 +334,19 @@ use_repo(shared_sign_in, "visor_shared_sign_in")
 # --- platforms, Isomer's elsewhere; on Android the Swift SDK gives it to every
 # --- target, N42, and the web's comes in 0.72). Foundation needs no
 # --- dependency: the platform's, or Isomer's Swift SDK's.
-bazel_dep(name = "isomer", version = "0.71.1")
+bazel_dep(name = "isomer", version = "0.72.1")
 
 # Isomer's AndroidX (the Android runtime's Compose and AndroidX), a module of
 # its own since isomer 0.54, at isomer's version (isomer's
 # docs/android_maven.md): Visor has no AndroidX of its own, so isomer's
 # `@isomer//android/maven:androidx` flags stay at their defaults, which find it.
-bazel_dep(name = "isomer_android_maven", version = "0.71.1")
+bazel_dep(name = "isomer_android_maven", version = "0.72.1")
 
 # Isomer's Android rules, a module of their own since isomer 0.59 (its
 # docs/platform_modules.md), at isomer's version: the app loads them from it
 # (`@isomer_android//:defs.bzl`), and it asks for rules_android,
 # rules_kotlin and rules_java, which isomer no longer does.
-bazel_dep(name = "isomer_android", version = "0.71.1")
+bazel_dep(name = "isomer_android", version = "0.72.1")
 
 
 # isomer's Android cross-compile toolchains. The extension insists on a
@@ -386,6 +386,10 @@ swift.toolchain(
 swift.wasm_sdk(
     url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
     sha256 = "ada4e7fd6a7fcb50443a6e274203e97862ea5fc186c7469174be810bcfe9a8dd",
+    # Isomer's frameworks given to every Swift target by the SDK itself, as
+    # on Android (isomer 0.72). Visor's SwiftUI targets keep their
+    # dependency all the same: the Linux client builds them too.
+    implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 # No wasi-threads SDK beside it since isomer 0.41: it returns with Swift 6.5
 # (isomer's TODO.md), and nothing of Visor's builds for it.
@@ -394,7 +398,7 @@ swift.android_sdk(
     sha256 = "1b9021a97c5d656c022db985c9b8caa0f5f9f035ef1f00113146c3eb3b834415",
     # N42 (isomer 0.71): on Android, every Swift target is given Isomer's
     # frameworks (Foundation, SwiftUI and the rest) by the SDK itself, so an
-    # Android-only target names none of them. The web gets it in 0.72.
+    # Android-only target names none of them; the web's SDK, above, too.
     implicit_deps = ["@isomer//:implicit_frameworks"],
 )
 use_repo(swift, "swift_toolchain")
