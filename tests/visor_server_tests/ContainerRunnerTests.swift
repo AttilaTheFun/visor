@@ -1334,6 +1334,28 @@ extension ServerTests {
         #expect(bare.agent.mcpServers.isEmpty && bare.agent.environment[VisorServer.containerMCPTokenVariable] == nil)
     }
 
+    /// Nimbus as an agent-proxy MCP entry (as the pass-through's upstreams
+    /// become, and as the Studio has it): a Codex agent there is given it
+    /// too, as the container's Claude is; an entry for the admin container
+    /// alone isn't.
+    @Test func aCodexAgentThereIsGivenAgentProxysMCPEntries() async throws {
+        var proxy = AgentProxySettings(mcp: .init())
+        proxy = proxy.setting(.init(name: "nimbus", url: "http://127.0.0.1:7445/mcp", mcp: true))
+        proxy = proxy.setting(.init(name: "adminonly", url: "http://127.0.0.1:7446/mcp", mcp: true, containers: ["admin"]))
+        proxy = proxy.setting(.init(name: "notmcp", url: "http://127.0.0.1:7447/api"))
+        server.settings.agentProxy = proxy
+        #expect(Set(VisorServer.containerCodexMCPServers(proxy).keys) == ["nimbus"])
+        guard case .success = await server.startSessionInContainer(agent: .codex, title: "Codex with entries") else {
+            Issue.record("not started")
+            return
+        }
+        let started = try #require(container.all.first)
+        #expect(started.agent.mcpServers["nimbus"]?["url"] == AgentProxySettings.containerURL(of: "nimbus"))
+        #expect(started.agent.mcpServers["nimbus"]?["bearerTokenEnvVar"] == VisorServer.containerMCPTokenVariable)
+        #expect(started.agent.environment[VisorServer.containerMCPTokenVariable] != nil)
+        dial(started).finish()
+    }
+
     /// The container's harness for each agent: Codex's for Codex, the
     /// runner's otherwise (and a test's runner stays a test's); and an agent
     /// it doesn't run is refused.

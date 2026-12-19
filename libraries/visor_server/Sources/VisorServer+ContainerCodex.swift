@@ -158,13 +158,16 @@ extension VisorServer {
     nonisolated static let containerMCPTokenVariable = "VISOR_MCP_TOKEN"
 
     /// Codex's further MCP servers in the container (AgentSpec.mcp_servers,
-    /// agent_protocol 0.18.0): each pass-through server it's given, at its
-    /// URL there, its bearer from `containerMCPTokenVariable`.
+    /// agent_protocol 0.18.0): what the container's Claude is told of
+    /// (MacSessionsContainer's ContainerClaudeMCP): each pass-through server
+    /// it's given, and agent-proxy's MCP entries for the Sessions container
+    /// (where Nimbus is, once the pass-through's upstreams have become
+    /// entries); each at its URL there, its bearer from
+    /// `containerMCPTokenVariable`.
     nonisolated static func containerCodexMCPServers(_ settings: AgentProxySettings?) -> [String: [String: String]] {
-        var servers: [String: [String: String]] = [:]
-        for (name, url) in containerMCPServers(settings) where containerCodexServed.contains(name) {
-            servers[name] = ["type": "http", "url": url, "bearerTokenEnvVar": containerMCPTokenVariable]
-        }
-        return servers
+        var urls: [String: String] = [:]
+        for (name, url) in containerMCPServers(settings) where containerCodexServed.contains(name) { urls[name] = url }
+        for (name, url) in containerMCPEntries(settings, lease: AgentProxySettings.sessionsLease) { urls[name] = url }
+        return urls.mapValues { ["type": "http", "url": $0, "bearerTokenEnvVar": containerMCPTokenVariable] }
     }
 }
