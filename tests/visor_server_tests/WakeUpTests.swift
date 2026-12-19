@@ -144,6 +144,8 @@ extension ServerTests {
         let again = try #require(record.wakeUps.first)
         #expect(again.remaining == 1 && again.due == now.addingTimeInterval(4300))
         #expect(agent.said.count == 1)
+        // Its turn over: the next goes over at once.
+        record.info.busy = false
         server.wakeDueSessions(now: now.addingTimeInterval(4300))
         #expect(agent.said.count == 2 && record.wakeUps.isEmpty)
     }
