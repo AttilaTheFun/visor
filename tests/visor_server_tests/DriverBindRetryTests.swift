@@ -76,7 +76,7 @@ import Darwin
 /// again as it stops; one that traps ends the test's process.
 @MainActor
 @Suite struct DriverStopTests {
-    private static func dial(_ port: UInt16) -> Int32 {
+    private nonisolated static func dial(_ port: UInt16) -> Int32 {
         let socket = TCP.socket()
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
