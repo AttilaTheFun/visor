@@ -1144,6 +1144,24 @@ extension ServerTests {
         wrapper.finish()
     }
 
+    /// A Codex session there whose agent stopped (for want of a sign-in,
+    /// say) is started on the sign-in `/login` makes, not left stopped.
+    @Test func codexLoginStartsAStoppedAgentThere() async throws {
+        guard case .success(let id) = await server.startSessionInContainer(agent: .codex, title: "Stopped Codex") else {
+            Issue.record("not started")
+            return
+        }
+        let record = try #require(server.session(id))
+        let first = dial(try #require(container.all.first))
+        #expect(await eventually { record.info.agentState == .running ? true : nil } == true)
+        server.stopAgent(record)
+        first.finish()
+        #expect(await eventually { record.info.agentState == .stopped ? true : nil } == true)
+        server.deliver("/login", to: record)
+        #expect(await eventually { record.notice?.hasPrefix("Signed in to Codex") == true ? true : nil } == true)
+        #expect(await eventually { container.all.count == 2 ? true : nil } == true, "its agent started again on the sign-in")
+    }
+
     /// The container's Codex sign-in, refreshed ahead: looked at only once
     /// it has one, its outcome in the container's status, and a failed
     /// refresh said there (never silently).
