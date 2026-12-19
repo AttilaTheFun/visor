@@ -679,8 +679,23 @@ seven tools: `list_sessions`, `send_message(session, server, text)`,
 `read_inbox(unread_only, count)`, `read_outbox(count)` and `notify(text)`,
 which sends the person a notification from the session, one a minute at most (its `notification`,
 pushed as the kind `custom`, unless the session has notifications or that
-kind off, which the answer says):
-a session is always named with its computer's server id (the server also
+kind off, which the answer says).
+From 0.93 it also has `wake_me` and `wake_ups`: a session asks to be woken
+later, rather than waiting inside a long turn.
+- `wake_me(text, in_seconds | at, every_seconds?, count?)` sets one, due 30 s
+  to 7 days from now, at most 10 pending. A repeating one is at least 300 s
+  apart, `count` times (default 12, at most 100). The answer gives its id.
+- `wake_me(cancel)` removes one by its id.
+- `wake_ups` lists the pending ones.
+- The server looks every 5 s. What's due goes to the session as one turn
+  (`system`), each wake-up's text headed with its id, joined with whatever
+  else waits, and after any turn under way: it never interrupts.
+- A repeating one is set again from when it went over, so a server that was
+  down gives one turn, not each it missed.
+- They're kept with the session (`wakeUps` in the store), and dropped when
+  it's archived.
+
+A session is always named with its computer's server id (the server also
 takes the session id alone, for scripts from before 0.31).
 A session is never offered itself, nor ended or archived ones.
 

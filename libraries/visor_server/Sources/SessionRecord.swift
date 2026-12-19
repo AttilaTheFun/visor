@@ -219,6 +219,8 @@ public final class SessionRecord {
     /// sessions, and at the server's next start. Kept; cleared when its agent
     /// starts again, or is stopped.
     var heldByContainer = false
+    /// Its pending wake-ups (wake_me; VisorServer+WakeUps).
+    var wakeUps: [WakeUp] = []
     /// What the session is owed when its agent starts again after a
     /// restart: the turn it was cut off in, or the background it lost; nil
     /// when neither.
@@ -339,7 +341,8 @@ public final class SessionRecord {
                              closedSubagents: closedSubagents.isEmpty ? nil : closedSubagents.sorted(),
                              mcpSwitched: mcpSwitched.isEmpty ? nil : mcpSwitched,
                              mailbox: mailbox.isEmpty ? nil : mailbox, driven: driven ? true : nil,
-                             move: driven ? move : nil, heldByContainer: heldByContainer ? true : nil)
+                             move: driven ? move : nil, heldByContainer: heldByContainer ? true : nil,
+                             wakeUps: wakeUps.isEmpty ? nil : wakeUps)
     }
 
     /// The session's resume command, refreshed from the process (the id is
@@ -366,6 +369,8 @@ public final class SessionRecord {
 
     func setArchived(_ archived: Bool) {
         info.archived = archived
+        // Put away, its wake-ups go with it.
+        if archived { wakeUps = [] }
         // Put away, its agent is ended; taken out, it runs with the next
         // message.
         info.agentState = archived ? .stopped : .running

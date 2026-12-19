@@ -50,6 +50,8 @@ extension VisorServer {
         case "outbox": reply(readOutbox(envelope, caller: caller))
         case "releaseAdmin": reply(releaseAdmin(envelope, caller: caller))
         case "notify": reply(notify(envelope, caller: caller))
+        case "wakeMe": reply(wakeMe(envelope, caller: caller))
+        case "wakeUps": reply(listWakeUps(envelope, caller: caller))
         // Only by an agent its driver knows by its token (answerDrivenAgent):
         // never on this path, where nothing says which agent asks.
         case "moveIntoAdmin", "moveOutOfAdmin":

@@ -59,6 +59,8 @@ struct StoredSession: Codable {
     /// or couldn't take it (SessionRecord.heldByContainer): started again
     /// with the container. Nil for any other.
     var heldByContainer: Bool?
+    /// Its pending wake-ups (wake_me): kept across a restart.
+    var wakeUps: [WakeUp]?
     static let currentShape = 2
 
     init(info: SessionInfo, entries: [TranscriptEntry], resumeID: String?, shape: Int?,
@@ -66,7 +68,8 @@ struct StoredSession: Codable {
          queuedImages: [[String]]? = nil, queuedOrigins: [TurnOrigin]? = nil, reportedUsage: SessionUsage? = nil, host: HostPathAgent? = nil,
          head: String? = nil, leaf: String? = nil, otherBranch: String? = nil, branchKept: Bool? = nil,
          fork: PendingFork? = nil, watchedSubagents: [String]? = nil, closedSubagents: [String]? = nil, mcpSwitched: [String: Bool]? = nil,
-         mailbox: Mailbox? = nil, driven: Bool? = nil, move: AgentJobMove? = nil, heldByContainer: Bool? = nil) {
+         mailbox: Mailbox? = nil, driven: Bool? = nil, move: AgentJobMove? = nil, heldByContainer: Bool? = nil,
+         wakeUps: [WakeUp]? = nil) {
         self.info = info
         self.entries = entries
         self.resumeID = resumeID
@@ -91,6 +94,7 @@ struct StoredSession: Codable {
         self.driven = driven
         self.move = move
         self.heldByContainer = heldByContainer
+        self.wakeUps = wakeUps
     }
 
     /// Every field but the session itself is optional, so a file written
@@ -124,6 +128,7 @@ struct StoredSession: Codable {
         driven = try c.decodeIfPresent(Bool.self, forKey: .driven)
         move = try c.decodeIfPresent(AgentJobMove.self, forKey: .move)
         heldByContainer = try c.decodeIfPresent(Bool.self, forKey: .heldByContainer)
+        wakeUps = try? c.decodeIfPresent([WakeUp].self, forKey: .wakeUps)
     }
 }
 
