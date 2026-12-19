@@ -61,9 +61,13 @@ let package = Package(
         // and the wrapper's version (WrapperHello.version, #32).
         // 0.16.0: forks and branches made by the wrapper
         // (AgentSpec.fork_session, fork_at; agent_protocol#33).
+        // 0.17.0: a job's further MCP servers for Claude (AgentSpec.mcp_servers,
+        // agent_protocol#37); 0.18.0: for Codex too, and in AGENT_JOB
+        // (`mcpServers`; agent_protocol#38): Nimbus's for the Sessions
+        // container's Codex.
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.16.0"
+            exact: "0.18.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
