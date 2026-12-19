@@ -19,7 +19,7 @@ package enum CodexCommand: Equatable {
     /// of what the instructions say.
     case review(String?)
 
-    init?(_ text: String) {
+    package init?(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("/") else { return nil }
         let name = trimmed.dropFirst().prefix { !$0.isWhitespace }
@@ -46,4 +46,15 @@ package enum CodexCommand: Equatable {
         SlashCommand(name: "compact", description: "Summarize the conversation to free up context"),
         SlashCommand(name: "review", description: "Review the uncommitted changes, or what the instructions say", argumentHint: "[instructions]"),
     ]
+}
+
+extension TranscriptEntry {
+    /// The card a `/goal <condition>` sets, as Claude Code's log once gave
+    /// it (TranscriptAssembler's `goal-file-…`): under the command's own row
+    /// `id`, for a command that sets one (not `/goal`, `clear`, `pause` or
+    /// `resume`); nil for anything else.
+    package static func goalCard(for text: String, after id: String) -> TranscriptEntry? {
+        guard case .setGoal(let condition) = CodexCommand(text), !condition.isEmpty else { return nil }
+        return TranscriptEntry(id: "goal-" + id, role: .tool, text: condition, toolName: "goal")
+    }
 }
