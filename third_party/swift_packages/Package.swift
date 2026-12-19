@@ -16,7 +16,7 @@ let package = Package(
         // its release's tag: its own dependencies are by revision and branch,
         // so SwiftPM won't take it by version (tools/released_pins.sh allows
         // this one).
-        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.71.1"),
+        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.72.1"),
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
             // 0.57.1: the composer's busy menu (send now, queue, stop) takes

@@ -39,6 +39,9 @@ isomer_android_app(
     # a LAN address; the network carries the privacy): Android blocks
     # cleartext by default from API 28.
     uses_cleartext_traffic = True,
+    # Its libraries use AVFoundation (voice input, attachments' video), which
+    # isomer 0.72 gives them implicitly and asks the app to declare.
+    microphone = True,
     services_kt = "VisorServices.kt",
     swift_library = ":app_swift",
 )
