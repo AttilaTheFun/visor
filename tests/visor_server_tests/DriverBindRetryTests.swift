@@ -68,6 +68,63 @@ import Darwin
     }
 }
 
+/// Stopped while connections arrive: the driver's servers end gracefully
+/// (their listening sockets closed first), never by a cancelled task, which
+/// traps on a connection accepted but not yet taken (swift-nio#3784,
+/// "Deinited NIOAsyncWriter without calling finish()": a crash of the
+/// server's tests on main, 19 Dec 2026). Each round dials it again and
+/// again as it stops; one that traps ends the test's process.
+@MainActor
+@Suite struct DriverStopTests {
+    private nonisolated static func dial(_ port: UInt16) -> Int32 {
+        let socket = TCP.socket()
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        _ = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        return socket
+    }
+
+    @Test func stoppedWhileConnectionsArriveItEndsGracefully() async throws {
+        TestPlatform.install()
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("visor-driver-stop-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        VisorServer.storeRoot = root
+        VisorServer.secrets = MemorySecrets()
+        for _ in 0..<8 {
+            let port = ServerTestCase.freePort()
+            let listening = VisorDriver.Listening(host: "127.0.0.1", port: Int(port), url: "http://127.0.0.1:\(port)", harness: "echo")
+            listening.listen()
+            var served = false
+            for _ in 0..<100 where !served {
+                try await Task.sleep(for: .milliseconds(20))
+                let probe = Self.dial(port)
+                var address = sockaddr_in()
+                var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+                served = withUnsafeMutablePointer(to: &address) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getpeername(probe, $0, &length) }
+                } == 0
+                close(probe)
+            }
+            #expect(served)
+            // Connections arriving as it stops, some still arriving after.
+            let dialing = Task.detached {
+                var open: [Int32] = []
+                for _ in 0..<64 { open.append(Self.dial(port)) }
+                return open
+            }
+            listening.stop()
+            let open = await dialing.value
+            #expect(await listening.stopped(within: .seconds(10)), "it ended")
+            for socket in open { close(socket) }
+        }
+    }
+}
+
 /// A TCP socket, on either system.
 private enum TCP {
     static func socket() -> Int32 {
