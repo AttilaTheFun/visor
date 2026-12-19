@@ -168,6 +168,7 @@ extension VisorServer {
         // (Job.skip_permissions): a session that asks, or is set to ask
         // later (its next agent's job), has its runner's agent ask through
         // the driver (DrivenProcess).
+        move.skippedHere = record.info.skipPermissions
         if runsOn == "container" { record.setPermissions(skip: true) }
         move.skipPermissions = record.info.skipPermissions
         if case .failure(let refusal) = jobs.queueResume(move) {
@@ -259,6 +260,8 @@ extension VisorServer {
     func bringBack(_ record: SessionRecord, resume: String, cwd: String, why: String, loud: Bool, handedBack: Bool = false,
                    notReturned: String? = nil) {
         let id = record.info.id
+        // Its own setting here, as it was before it moved.
+        let skippedHere = record.move?.skippedHere ?? true
         jobs?.forget(session: id)
         if !handedBack { record.process.stop() }
         // In the Sessions container: its agent ended there if it doesn't by
@@ -267,9 +270,9 @@ extension VisorServer {
         record.driven = false
         record.move = nil
         if !cwd.isEmpty { record.info.cwd = cwd }
-        // Prompts skipped only in a container: here they are asked again,
-        // before its agent starts (Claude takes the mode at launch).
-        record.setPermissions(skip: false)
+        // Its own setting here again (a container skips prompts whatever it
+        // was), before its agent starts (Claude takes the mode at launch).
+        record.setPermissions(skip: skippedHere)
         record.replaceProcess(makeProcess(record.info, resume: resume))
         // Its file read again, where its agent here writes now. The one it
         // followed before it moved is in the folder it began in; a

@@ -182,6 +182,8 @@ public final class VisorServer {
     /// Told of each silent push of a session's state (tests listen).
     var onStatusPush: ((_ session: String, _ status: String) -> Void)?
     var modelsRefresh: Task<Void, Never>?
+    /// Approvals left waiting, said again (VisorServer+Push).
+    var approvalReminders: Task<Void, Never>?
     /// The container's Codex sign-in kept fresh (VisorServer+ContainerCodexLogin).
     var codexRefresh: Task<Void, Never>?
     /// Wake-ups looked for (VisorServer+WakeUps).
