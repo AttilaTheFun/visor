@@ -3,7 +3,7 @@ import Foundation
 /// The app's agent-wrapper (Contents/Helpers/agent-wrapper), which every
 /// native session's agent runs under: a release without it would start no
 /// agent, so the check fails it. It must answer `agent-wrapper --version`
-/// (agent_protocol 0.15.0 and later; Visor pins 0.18.0): anything else, a
+/// (agent_protocol 0.15.0 and later; Visor pins 0.19.0): anything else, a
 /// dyld abort above all (0.85.1 and 0.86.1's, 134: no LC_RPATH for its
 /// Span library), fails the check with what it said.
 extension LaunchCheck {
