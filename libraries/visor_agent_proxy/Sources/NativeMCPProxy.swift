@@ -299,7 +299,11 @@ public final class NativeMCPProxy: Sendable {
 
     private func answer(_ client: Int32) {
         guard var request = Self.read(client) else { return }
-        guard let token = request.header(Self.tokenHeader) else {
+        // The token as X-Visor-Proxy; else a container agent's own as a bearer (`Authorization: Bearer`), as Codex
+        // sends it (its MCP's bearer_token_env_var): never the sessions' token, as a native call's Authorization goes on
+        // to its upstream, and a container agent's is taken off (asSession).
+        let shown = request.header(Self.tokenHeader)
+        guard let token = shown ?? Self.bearer(in: request) else {
             logRefusal(.noHeader, token: nil, path: request.path)
             return Self.reply(client, "401 Unauthorized", "No sessions' token for this proxy.")
         }
@@ -307,7 +311,7 @@ public final class NativeMCPProxy: Sendable {
         var session: String?
         var adminKey: String?
         var caller = Caller.native
-        if !admits(token) {
+        if shown == nil || !admits(token) {
             let agents: String
             switch agentsSession(of: token) {
             case .session(let named):
@@ -399,7 +403,7 @@ public final class NativeMCPProxy: Sendable {
 
     /// Why a call was refused (401), as the log says it.
     enum Refusal: String, Equatable, Sendable {
-        case noHeader = "it shows no token (no X-Visor-Proxy header)"
+        case noHeader = "it shows no token (no X-Visor-Proxy header, nor a bearer)"
         case notAgents = "its token is neither the sessions' nor shaped as a container agent's"
         case expired = "its token has expired"
         case notThisServers = "its token isn't one of this server's (its key, signature, issuer or audience)"
@@ -472,6 +476,15 @@ public final class NativeMCPProxy: Sendable {
     }
 
     /// The forwarding headers a caller may never set (agent-proxy's alone, from containerHost).
+    /// The token a request shows as `Authorization: Bearer <token>`, if any.
+    static func bearer(in request: Request) -> String? {
+        guard let value = request.header("Authorization")?.trimmingCharacters(in: .whitespaces) else { return nil }
+        let parts = value.split(separator: " ", maxSplits: 1)
+        guard parts.count == 2, parts[0].lowercased() == "bearer" else { return nil }
+        let token = parts[1].trimmingCharacters(in: .whitespaces)
+        return token.isEmpty ? nil : token
+    }
+
     static let forwardedHeaders = ["x-forwarded-host", "x-forwarded-proto", "x-forwarded-for", "x-forwarded-port", "forwarded"]
 
     /// A container agent's call, as its token's `session`'s: whatever CLIENT_ID it sent (in any case, or as CLIENT-ID)

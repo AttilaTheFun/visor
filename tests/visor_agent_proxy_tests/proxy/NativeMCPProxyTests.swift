@@ -175,6 +175,28 @@ final class NativeMCPProxyTests: XCTestCase {
         XCTAssertEqual(added(seen), added(native), "the same headers on, the container's call or the native one")
     }
 
+    /// A container agent's own token as a bearer alone, as Codex sends it (its MCP's bearer_token_env_var): taken as
+    /// with X-Visor-Proxy, its bearer taken off before its call goes on. The sessions' token as a bearer never is:
+    /// a native call's Authorization goes on to its upstream.
+    func testAContainerAgentsTokenAsABearerIsTaken() throws {
+        let endpoint = try XCTUnwrap(FakeEndpoint())
+        defer { endpoint.stop() }
+        let proxy = try proxy([NativeMCPProxy.Endpoint(name: "nimbus", url: "http://127.0.0.1:\(endpoint.port)/mcp")],
+                              agentSession: { $0 == "agent.own.token" ? "s-codex" : nil })
+        defer { proxy.stop() }
+        let answered = try ask(proxy.port, "/mcp/nimbus", token: nil, body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+                               extra: ["Authorization: Bearer agent.own.token"])
+        XCTAssertEqual(answered.status, "200")
+        let seen = try XCTUnwrap(endpoint.requests.withLock { $0.first })
+        XCTAssertTrue(seen.contains("CLIENT_ID: s-codex\r\n"), seen)
+        XCTAssertFalse(seen.contains("agent.own.token") || seen.lowercased().contains("authorization"), "its bearer stops here: \(seen)")
+        XCTAssertEqual(try ask(proxy.port, "/mcp/nimbus", token: nil, extra: ["Authorization: Bearer one-token"]).status, "401",
+                       "the sessions' token as a bearer isn't taken")
+        XCTAssertEqual(try ask(proxy.port, "/mcp/nimbus", token: nil, extra: ["Authorization: Basic agent.own.token"]).status, "401")
+        XCTAssertEqual(try ask(proxy.port, "/mcp/nimbus", token: nil, extra: ["Authorization: Bearer someone.elses.token"]).status, "401")
+        XCTAssertEqual(endpoint.requests.withLock { $0.count }, 1)
+    }
+
     /// A container agent's token reaches the servers containers are given alone (Logan, 25 Nov 2026: Nimbus's; gh is
     /// the gh CLI through the GitHub gate, oss is retired, Shireworks' is Nimbus's): any other path is 403, its server
     /// never called. A native session's call reaches each, as before.
