@@ -33,9 +33,12 @@ struct MigratePlaces {
     }
     /// A computer's Sessions container, as a place it's offered.
     static func containerName(of host: AgentServerConnection) -> String { "\(name(of: host))'s Container" }
-    /// Into the container: a Claude Code session on the computer itself,
+    /// Into the container: a session on the computer itself whose agent it
+    /// moves (Claude Code; Codex too from 0.92),
     /// while its container takes sessions.
-    var intoContainer: Bool { placement == .host && session.agent == .claude && !session.archived && host.takesContainerSessions }
+    var intoContainer: Bool {
+        placement == .host && host.container?.canMove(session.agent.rawValue) == true && !session.archived && host.takesContainerSessions
+    }
     /// Back onto the computer, from the container or a runner (from the
     /// admin container, Move Out says it).
     var back: Bool { placement != .host && !inAdmin }

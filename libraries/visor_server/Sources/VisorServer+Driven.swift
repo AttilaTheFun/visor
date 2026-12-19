@@ -210,12 +210,6 @@ extension VisorServer {
             return moveOutOfAdmin(id, by: "Move Back", why: why).map { _ in () }
         }
         guard record.driven, !isDialIn(record) else { return .failure(AgentJobRefusal("“\(record.info.title)” runs on this computer already.")) }
-        // A Codex session in the container stays there for now: its
-        // threads are in the container's Codex folder, which nothing here
-        // carries back yet.
-        if record.info.agent == .codex, container(of: record) != nil {
-            return .failure(AgentJobRefusal(Self.codexStaysInContainer))
-        }
         guard !resume.isEmpty else {
             return .failure(AgentJobRefusal("Which conversation “\(record.info.title)” carries on isn't known here: give it as `resume`."))
         }
@@ -235,6 +229,12 @@ extension VisorServer {
         // /Volumes/Visor/Sessions/… here; its native agent couldn't start
         // in the guest's path.
         let cwd = inContainer ? containerPathOnHost(cwd.isEmpty ? record.info.cwd : cwd) : cwd
+        // Codex's: its agent there ended, its thread copied back by the
+        // server (VisorServer+ContainerCodex), then on here.
+        if record.info.agent == .codex, placed == .sessions {
+            Task { await bringCodexBack(record, resume: resume, cwd: cwd, why: why, loud: loud) }
+            return .success(())
+        }
         if handBack, let placed, !containerRunner.runningSessions.contains(record.info.id), engine(for: placed) != nil {
             resumeInContainer(record, why: "starting, to hand it back, the agent in \(placed.named) of")
         }
