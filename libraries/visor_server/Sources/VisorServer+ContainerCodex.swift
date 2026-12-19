@@ -61,7 +61,7 @@ extension VisorServer {
     /// The pass-through's servers a container's Codex is given: those a
     /// container's agents are (agent-proxy's NativeMCPProxy.containerServers,
     /// which a test holds this to).
-    nonisolated static let containerCodexServed: Set<String> = ["nimbus", "nimbus-devices"]
+    public nonisolated static let containerCodexServed: Set<String> = ["nimbus", "nimbus-devices"]
 
     /// The variable Codex reads its pass-through token from (its
     /// `bearer_token_env_var`): the agent's own token for agent-proxy's MCP
