@@ -30,8 +30,14 @@ extension VisorDriver {
         /// The same services at the socket file, while they are served there.
         private var servingSocket: Task<Void, Never>?
         private var lapsing: Task<Void, Never>?
-        /// What `stop` cancelled, until it has ended (`stopped`).
+        /// What `stop` ended, until it has ended (`stopped`).
         private var ending: [Task<Void, Never>] = []
+        /// Said by `stop`: each gRPC server's body returns, so the server
+        /// shuts down gracefully (its listening socket closed first).
+        private let stopping = StopSignal()
+        /// How long after that its tasks are cancelled, ending the streams
+        /// still open (wrappers' long-lived calls).
+        static let stopGrace: Duration = .seconds(2)
         private(set) var server: VisorServer?
         private var waiters: [CheckedContinuation<VisorServer, Never>] = []
 
@@ -92,7 +98,8 @@ extension VisorDriver {
                 // half a minute: a driver that never listens leaves every
                 // wrapper redialling into nothing until the next launch.
                 var tries = 0
-                while !Task.isCancelled {
+                let stopping = self.stopping
+                while !Task.isCancelled, !stopping.said {
                     let serving = ServingFlag()
                     do {
                         let transport = HTTP2ServerTransport.Posix(address: .ipv4(host: host, port: port), transportSecurity: .plaintext,
@@ -105,12 +112,17 @@ extension VisorDriver {
                             serving.on = true
                             VisorServer.log("agent_protocol: driver and dispatcher on \(host):\(port), as \(url)"
                                 + (containerURL.map { ", and to containers as \($0)" } ?? ""))
-                            while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+                            // Until stopped: returning ends the server
+                            // gracefully. Never by cancelling its task, which
+                            // traps on a connection accepted but not yet taken
+                            // (swift-nio#3784: "Deinited NIOAsyncWriter without
+                            // calling finish()").
+                            await stopping.wait()
                         }
                         return
                     } catch {
                         tries += 1
-                        guard !serving.on, tries < Self.bindTries, !Task.isCancelled else {
+                        guard !serving.on, tries < Self.bindTries, !Task.isCancelled, !stopping.said else {
                             VisorServer.log("agent_protocol: the driver and dispatcher couldn't serve on \(host):\(port): \(error)")
                             return
                         }
@@ -169,6 +181,34 @@ extension VisorDriver {
 
         /// Whether the gRPC server got as far as serving: a failure after
         /// that isn't a port taken, and isn't asked again.
+        /// Said once, and waited for: `stop`'s word to the servers.
+        final class StopSignal: Sendable {
+            private let state = Mutex<(said: Bool, waiting: [CheckedContinuation<Void, Never>])>((false, []))
+
+            var said: Bool { state.withLock { $0.said } }
+
+            func say() {
+                let waiting = state.withLock { state in
+                    state.said = true
+                    defer { state.waiting = [] }
+                    return state.waiting
+                }
+                for continuation in waiting { continuation.resume() }
+            }
+
+            /// Returns once said (at once, if it has been).
+            func wait() async {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    let now = state.withLock { state in
+                        if state.said { return true }
+                        state.waiting.append(continuation)
+                        return false
+                    }
+                    if now { continuation.resume() }
+                }
+            }
+        }
+
         final class ServingFlag: Sendable {
             private let value = Mutex(false)
             var on: Bool {
@@ -188,9 +228,15 @@ extension VisorDriver {
         /// No longer listening, and its claims no longer lapsing: for a test
         /// that serves a server of its own.
         func stop() {
-            serving?.cancel()
-            servingSocket?.cancel()
-            ending += [serving, servingSocket].compactMap { $0 }
+            // Each server's body returns, so it shuts down gracefully; its
+            // task is cancelled a moment later, for the streams still open.
+            stopping.say()
+            let tasks = [serving, servingSocket].compactMap { $0 }
+            Task.detached {
+                try? await Task.sleep(for: Self.stopGrace)
+                for task in tasks { task.cancel() }
+            }
+            ending += tasks
             serving = nil
             servingSocket = nil
             lapsing?.cancel()
@@ -222,13 +268,14 @@ extension VisorDriver {
         /// one that can't be leaves them on `url`.
         private func serveSocket(_ path: String, jobs: JobQueue) {
             let flag = socketServing
+            let stopping = self.stopping
             servingSocket = Task.detached { [self] in
                 let services: [any RegistrableRPCService] = [DriverService(listening: self, jobs: jobs), DispatcherService(listening: self, jobs: jobs)]
                 let folder = (path as NSString).deletingLastPathComponent
                 // Tried again a few times: a wrapper already running was
                 // given this file, and dials nothing else, so one failed bind
                 // (the socket file taken away under it) would strand it.
-                for attempt in 1...Self.socketTries where !Task.isCancelled {
+                for attempt in 1...Self.socketTries where !Task.isCancelled && !stopping.said {
                     do {
                         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true,
                                                                 attributes: [.posixPermissions: 0o700])
@@ -252,7 +299,7 @@ extension VisorDriver {
                             flag.on = true
                             VisorServer.log("agent_protocol: the driver at \(path) too, for native sessions' wrappers")
                             await MainActor.run { self.server?.nativeWrappers.driverURL = self.nativeURL }
-                            while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+                            await stopping.wait()
                         }
                         break
                     } catch {
