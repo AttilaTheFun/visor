@@ -39,6 +39,9 @@ public struct ContainerSession: Equatable, Sendable {
     /// `sourcesDirectory` before it resumes (AGENT_JOB's `sources`): each
     /// its clone URL, its branch, and its folder's name.
     public var sources: [Source]
+    /// The job's further MCP servers (AGENT_JOB's `mcpServers`, from
+    /// agent_protocol 0.18.0), each its entry by name.
+    public var mcpServers: [String: [String: String]] = [:]
     /// The agent's token (Job.token, a JWT): its bearer to the driver and
     /// dispatcher, on the wrapper's standard input alone (AGENT_TOKEN_FD=0;
     /// never in an environment, AGENT_JOB or argv).
@@ -95,6 +98,7 @@ public struct ContainerSession: Equatable, Sendable {
         if !sources.isEmpty {
             object["sources"] = sources.map { ["repository": $0.repository, "ref": $0.ref, "name": $0.name] }
         }
+        if !mcpServers.isEmpty { object["mcpServers"] = mcpServers }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)
     }

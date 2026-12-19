@@ -920,8 +920,14 @@ before says nothing, and the sheet offers Claude Code alone).
 - `AGENT_IN_CONTAINER=1`, so the wrapper gives Codex full access there:
   the container is its sandbox. It has gh's placeholder and agent-proxy's
   authorities, as Claude does.
-- Its MCP server is Visor's own, from the wrapper. Nimbus's is Claude's
-  alone for now.
+- Its MCP servers: Visor's own, from the wrapper; and Nimbus's through
+  agent-proxy's pass-through (from 0.92, with agent_protocol 0.18.0), as
+  Claude's agents there have it. Codex reads no `.claude.json`, so its
+  job names them (AGENT_JOB's `mcpServers`): each at its URL there,
+  `http://mcp.agent.internal/mcp/<name>`, its bearer read from
+  `VISOR_MCP_TOKEN`. That holds the agent's own token for the pass-through,
+  minted as it starts: for MCP alone, its session's, and no longer taken
+  once its agent ends.
 - Signing it in is `/login` in a Codex session there (below, "Codex's
   sign-in").
 - Move Back refuses a Codex session in the container: its threads are in

@@ -57,4 +57,25 @@ extension VisorServer {
 
     /// What Move Back says of a Codex session in the container.
     nonisolated static let codexStaysInContainer = "Codex sessions stay in the Sessions container for now: Move Back carries Claude Code sessions."
+
+    /// The pass-through's servers a container's Codex is given: those a
+    /// container's agents are (agent-proxy's NativeMCPProxy.containerServers,
+    /// which a test holds this to).
+    nonisolated static let containerCodexServed: Set<String> = ["nimbus", "nimbus-devices"]
+
+    /// The variable Codex reads its pass-through token from (its
+    /// `bearer_token_env_var`): the agent's own token for agent-proxy's MCP
+    /// pass-through, for MCP alone, ending with its agent.
+    nonisolated static let containerMCPTokenVariable = "VISOR_MCP_TOKEN"
+
+    /// Codex's further MCP servers in the container (AgentSpec.mcp_servers,
+    /// agent_protocol 0.18.0): each pass-through server it's given, at its
+    /// URL there, its bearer from `containerMCPTokenVariable`.
+    nonisolated static func containerCodexMCPServers(_ settings: AgentProxySettings?) -> [String: [String: String]] {
+        var servers: [String: [String: String]] = [:]
+        for (name, url) in containerMCPServers(settings) where containerCodexServed.contains(name) {
+            servers[name] = ["type": "http", "url": url, "bearerTokenEnvVar": containerMCPTokenVariable]
+        }
+        return servers
+    }
 }

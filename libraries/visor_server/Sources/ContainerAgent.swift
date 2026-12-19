@@ -29,6 +29,10 @@ public struct ContainerAgent: Equatable, Sendable {
     public var token: String
     /// More for its harness's environment (CLAUDE_CONFIG_DIR).
     public var environment: [String: String]
+    /// Further MCP servers for its harness, by name, each its entry
+    /// (AgentSpec.mcp_servers: `url`, `bearerTokenEnvVar`): Codex's, which
+    /// reads no `.claude.json`.
+    public var mcpServers: [String: [String: String]] = [:]
 
     public init(agent: String, session: String, title: String, harness: String? = nil, model: String? = nil, effort: String? = nil,
                 workingDirectory: String, resumeSessionID: String, skipPermissions: Bool, token: String,

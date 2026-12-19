@@ -15,5 +15,6 @@ extension ContainerSession {
                   effort: agent.effort, workingDirectory: agent.workingDirectory, resumeSessionID: agent.resumeSessionID,
                   skipPermissions: agent.skipPermissions, token: agent.token, runner: runner,
                   environment: agent.environment)
+        mcpServers = agent.mcpServers
     }
 }

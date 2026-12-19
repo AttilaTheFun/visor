@@ -260,7 +260,7 @@ extension VisorServer {
         if record.info.agent == .codex { makeContainerCodexFolder(in: box, sessions: sessions) }
         containerRunner.place(agent, session: id, resume: move.resume, cwd: move.cwd, in: placed)
         let harness = Self.containerHarness(for: record.info.agent, runner: containerRunner.harness)
-        let request = ContainerAgent(
+        var request = ContainerAgent(
             agent: agent, session: id, title: move.title, harness: harness == "claude" ? nil : harness,
             model: move.model.isEmpty ? nil : move.model, effort: move.effort.isEmpty ? nil : move.effort,
             workingDirectory: move.workingDirectory, resumeSessionID: move.resumeOnRunner, skipPermissions: move.skipPermissions,
@@ -272,6 +272,17 @@ extension VisorServer {
             // App's bot, where agent-proxy has one.
             environment: Self.containerAgentEnvironment(record.info.agent, sessions: sessions, git: git, signedIn: signedIn)
                 .merging(placed == .admin ? Self.adminGitEnvironment : [:]) { _, admin in admin })
+        // Codex's MCP from agent-proxy's pass-through (Nimbus's), which it
+        // can't read from Claude's `.claude.json`: each server by its URL
+        // there, its token the agent's own for the pass-through, in its
+        // environment (VisorServer+ContainerCodex).
+        if record.info.agent == .codex, placed == .sessions, let token = containerRunner.passThroughToken(for: agent) {
+            let servers = Self.containerCodexMCPServers(settings.agentProxy)
+            if !servers.isEmpty {
+                request.mcpServers = servers
+                request.environment[Self.containerMCPTokenVariable] = token
+            }
+        }
         do {
             let run = try await box.startAgent(request)
             containerRunner.started(agent, run: run)

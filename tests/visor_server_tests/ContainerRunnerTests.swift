@@ -1183,6 +1183,44 @@ extension ServerTests {
         #expect(!ContainerCodexSignIn.isCode("one-time") && !ContainerCodexSignIn.isCode("--device-auth"))
     }
 
+    /// A Codex agent in the container is given Nimbus's MCP through
+    /// agent-proxy's pass-through (AGENT_JOB's mcpServers): at its URL
+    /// there, its bearer from a variable holding the agent's own token for
+    /// the pass-through, which names its session. Claude's agents read
+    /// theirs from `.claude.json`, so none in their job; nor where the
+    /// pass-through serves no Nimbus.
+    @Test func aCodexAgentThereIsGivenNimbusThroughThePassThrough() async throws {
+        server.settings.agentProxy = AgentProxySettings(mcp: .init(upstreams: [
+            .init(name: "nimbus", url: "http://127.0.0.1:7445/mcp"), .init(name: "other", url: "http://127.0.0.1:7446/mcp"),
+        ]))
+        guard case .success(let id) = await server.startSessionInContainer(agent: .codex, title: "Codex with Nimbus") else {
+            Issue.record("not started")
+            return
+        }
+        let started = try #require(container.all.first)
+        #expect(started.agent.mcpServers == ["nimbus": ["type": "http", "url": AgentProxySettings.containerURL(of: "nimbus"),
+                                                        "bearerTokenEnvVar": VisorServer.containerMCPTokenVariable]])
+        let token = try #require(started.agent.environment[VisorServer.containerMCPTokenVariable])
+        #expect(server.passThroughSession(for: token) == id, "the agent's own, for its session")
+        #expect(token != started.agent.token, "not the wrapper's token")
+        let wrapper = dial(started)
+        wrapper.finish()
+
+        guard case .success = await server.startSessionInContainer(title: "Claude") else {
+            Issue.record("not started")
+            return
+        }
+        let claude = try #require(container.all.last)
+        #expect(claude.agent.mcpServers.isEmpty && claude.agent.environment[VisorServer.containerMCPTokenVariable] == nil)
+        server.settings.agentProxy = nil
+        guard case .success = await server.startSessionInContainer(agent: .codex, title: "No Nimbus") else {
+            Issue.record("not started")
+            return
+        }
+        let bare = try #require(container.all.last)
+        #expect(bare.agent.mcpServers.isEmpty && bare.agent.environment[VisorServer.containerMCPTokenVariable] == nil)
+    }
+
     /// The container's harness for each agent: Codex's for Codex, the
     /// runner's otherwise (and a test's runner stays a test's); and an agent
     /// it doesn't run is refused.
