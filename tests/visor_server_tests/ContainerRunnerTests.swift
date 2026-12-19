@@ -1205,8 +1205,8 @@ extension ServerTests {
         let there = rollout(conversation, in: sessions.appendingPathComponent(".codex"))
         #expect(FileManager.default.contents(atPath: there.path) == FileManager.default.contents(atPath: here.path), "its thread went in")
         let started = try #require(container.all.first)
-        #expect(started.agent.harness == "codex" && started.agent.resumeSessionID == conversation,
-                "\(started.agent.harness ?? "nil") \(started.agent.resumeSessionID)")
+        #expect(started.agent.harness == VisorServer.containerHarness(for: .codex, runner: server.containerRunner.harness))
+        #expect(started.agent.resumeSessionID == conversation)
         #expect(started.agent.workingDirectory == sessions.path + "/Codex/codex-moves")
         #expect(started.agent.environment["CODEX_HOME"] == sessions.path + "/.codex")
         let wrapper = dial(started)
@@ -1218,7 +1218,8 @@ extension ServerTests {
         wrapper.finish()
 
         #expect(refusal(server.moveBack("codex-moves", resume: conversation, cwd: outside.path, why: "a test", loud: false)) == nil)
-        #expect(await eventually { record.driven ? nil : true } == true, "\(record.notice ?? "") \(server.containerRunner.runningSessions)")
+        #expect(await eventually { server.isInContainer(record) ? nil : true } == true, "\(record.notice ?? "")")
+        print("codex-moves after:", record.move?.runsOn ?? "no move", record.driven, record.info.cwd, String(describing: type(of: record.process)))
         #expect(FileManager.default.contents(atPath: here.path) == FileManager.default.contents(atPath: there.path), "its turns there came back")
         #expect(record.notice?.contains("with its turns on the runner") == true, "\(record.notice ?? "")")
         #expect(record.info.cwd == outside.path)
