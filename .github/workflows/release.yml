@@ -11,16 +11,28 @@
 # BuildVariant set: Manager, 2026-12-12), both signed and notarized with the keys Nimbus' secret service releases to
 # this job alone (its grant names this file, the job `release`, refs/heads/main and workflow_dispatch: Nimbus'
 # docs/secrets.md), the Mac app opened, and a draft release with every asset, which Logan releases in Reviews.
-# Publishing it runs nothing: the tag alone (and Applications' promotion).
+#
+# Publishing it runs `site` (the tag and Applications' promotion aside): the site (site/) on GitHub Pages with that
+# release's web client (.github/actions/site). `run: site` does it by hand, from `tag` (empty: the latest release).
+# A job of its own: Pages' environment changes the job's OIDC subject, which Nimbus' secret service and cache write
+# are granted by.
 name: release
 on:
   workflow_dispatch:
     inputs:
       run:
-        description: "verify: the tests and the proof. release: verify, then the Alphas and Production signed, and a draft release."
+        description: "verify: the tests and the proof. release: verify, then the Alphas and Production signed, and a draft release. site: the site deployed, with tag's web client."
         type: choice
-        options: [verify, release]
+        options: [verify, release, site]
         default: verify
+      tag:
+        description: "site: the release whose web client goes up at app/ (empty for the latest release)"
+        type: string
+        required: false
+        default: ""
+  # Logan's Release in Reviews publishes the draft: the site goes up with its web client.
+  release:
+    types: [published]
 concurrency:
   group: release-${{ github.run_id }}
   cancel-in-progress: false
@@ -36,6 +48,7 @@ env:
   VISOR_AGENT_IMAGE: ghcr.io/attilathefun/visor-agent@sha256:092ad17868052d61f8958d432499a494cbfd61769b4ffc46456a2e849f15a152
 jobs:
   release:
+    if: github.event_name == 'workflow_dispatch' && inputs.run != 'site'
     runs-on: [self-hosted, ci-android]
     timeout-minutes: 360
     permissions:
@@ -234,3 +247,26 @@ jobs:
           tools/ci/proof_version.sh .ci/proof/proof "$VERSION" .ci/assets/proof.zip
           [ ! -f .ci/proof/proof/proof-diff.json ] || cp .ci/proof/proof/proof-diff.json .ci/assets/
           tools/ci/attach_release.sh "v$VERSION" .ci/assets
+
+  # The site with a release's web client: on its publication, or by hand (`run: site`).
+  site:
+    if: github.event_name == 'release' || inputs.run == 'site'
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v5
+      - id: site
+        uses: ./.github/actions/site
+        with:
+          tag: ${{ github.event.release.tag_name || inputs.tag }}
+          token: ${{ github.token }}

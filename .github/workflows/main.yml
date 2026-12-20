@@ -1,8 +1,12 @@
 # Visor's post-merge job (Logan, 2026-12-12: one pre-merge, one post-merge and one release job per repository): each
 # commit on main, built and tested as a pull request is (pr.yml), on Nimbus' `ci` runner, writing main's partition of
 # Nimbus' Bazel cache, which pull requests and releases read. It replaces populate, populate-nimbus and the nightly
-# populate-apple. Nothing published. The Apple step (juicebox) doesn't fail the job until juicebox has its clean
-# record (AttilaTheFun/juicebox docs/ci-burn-down.md).
+# populate-apple. Nothing published but the site. The Apple step (juicebox) doesn't fail the job until juicebox has
+# its clean record (AttilaTheFun/juicebox docs/ci-burn-down.md).
+#
+# `site`, beside it on the same runner: the site (site/) on GitHub Pages, when the commit changes site/ or the site's
+# action (.github/actions/site), with the latest release's web client. A job of its own because Pages' environment
+# changes the job's OIDC subject, which Nimbus' cache write is granted by.
 name: main
 on:
   push:
@@ -48,3 +52,30 @@ jobs:
           juicebox-ci run -- tools/ci/container_build.sh
       - if: always()
         run: juicebox-ci down || true
+
+  site:
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      # The commit's own changes (a pull request's merge, against main before it).
+      - id: changes
+        run: |
+          if git diff --name-only HEAD^1 HEAD | grep -qE '^(site/|\.github/actions/site/)'; then echo "site=true"; else echo "site=false"; fi >> "$GITHUB_OUTPUT"
+      - id: site
+        if: steps.changes.outputs.site == 'true'
+        uses: ./.github/actions/site
+        with:
+          token: ${{ github.token }}
