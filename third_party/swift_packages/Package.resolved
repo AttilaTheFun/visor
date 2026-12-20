@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/agent_protocol.git",
       "state" : {
-        "revision" : "46b16d3bfa260450de8a8b0a021340c64dd285f2",
-        "version" : "0.19.0"
+        "revision" : "1f677a6fec2f8fd52da8ed21263f294633c1bee5",
+        "version" : "0.20.0"
       }
     },
     {

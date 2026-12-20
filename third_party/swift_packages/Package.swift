@@ -67,10 +67,11 @@ let package = Package(
         // agent_protocol#37); 0.18.0: for Codex too, and in AGENT_JOB
         // (`mcpServers`; agent_protocol#38): Nimbus's for the Sessions
         // container's Codex; 0.19.0: Codex's goal met as a row, and its
-        // command refusals as notices (agent_protocol#39).
+        // command refusals as notices (agent_protocol#39); 0.20.0: Claude's
+        // goal met as a row, from its log (agent_protocol#40, #41).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.19.0"
+            exact: "0.20.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
