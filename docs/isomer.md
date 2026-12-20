@@ -36,8 +36,8 @@ frameworks) until 4 Nov 2026. One release ships red and blue.
   bridges over WebSocket, fetch and localStorage. Served at
   https://attilathefun.github.io/visor/app/: a release carries the site
   (`tools/isomer/package_site.sh`, attached to its draft) and
-  .github/workflows/pages.yml puts it up beside the site when the release
-  is published.
+  release.yml's `site` job puts it up beside the site when the release is
+  published.
 - **applications/visor_android**: VisorServices.kt implements the bridges
   over an SSL socket (a small RFC 6455 client of its own), HttpURLConnection
   and SharedPreferences.
