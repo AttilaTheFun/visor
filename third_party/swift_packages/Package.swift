@@ -19,6 +19,8 @@ let package = Package(
         .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.72.1"),
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
+            // 0.57.3: the transcript rises with the keyboard, its last
+            // rows no longer under the composer as it comes (agent_ui#114);
             // 0.57.2: Quick Look on Apple's platforms alone, so AgentUI
             // builds for the web and Android under isomer 0.72 (agent_ui#113);
             // 0.57.1: the composer's busy menu (send now, queue, stop) takes
@@ -35,7 +37,7 @@ let package = Package(
             // visor#560), the composer's suggestions in a 320 pt window
             // (agent_ui#106) and the composer centred in its pane on a Mac
             // (agent_ui#107).
-            exact: "0.57.2"
+            exact: "0.57.3"
         ),
         // agent_protocol: its services' Swift (VisorDriver, the native
         // runner) and agent-wrapper (the Mac app's Helpers), by release.
