@@ -1,6 +1,6 @@
 #!/bin/bash
 # Packages the web client as visor-isomer-site.tar.gz, the asset a GitHub
-# release carries and .github/workflows/pages.yml puts up beside the site, at
+# release carries and release.yml's `site` job puts up beside the site, at
 # https://attilathefun.github.io/visor/app/. NOT run by any build or test:
 # publishing is deliberate.
 #
@@ -11,7 +11,8 @@
 # against the stand-in server, on all three roads), and writes the archive:
 # the site at its root, with a .nojekyll. Then:
 #   gh release upload <tag> visor-isomer-site.tar.gz
-# before the release is published, or run pages.yml by hand after.
+# before the release is published, or after it, release.yml by hand:
+#   gh workflow run release.yml -f run=site -f tag=<tag>
 set -euo pipefail
 OUT="$PWD/visor-isomer-site.tar.gz"
 while [ $# -gt 0 ]; do
