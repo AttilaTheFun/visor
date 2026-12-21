@@ -107,12 +107,16 @@ struct GateChecker: Sendable {
     /// and, with the auth token rather than the App's (`bot` nil), only
     /// where GitHub says that token can't change workflows. The App's token
     /// is minted without `workflows` (GateRules), so GitHub refuses a push
-    /// that touches .github/workflows; a classic token without the
-    /// `workflow` scope is refused the same way. One with it, or a
-    /// fine-grained token (whose scopes GitHub doesn't say), could: its
-    /// pushes are refused, so the bot's limits never hang on which
-    /// credential is kept (the pack, which would say which files a push
-    /// touches, isn't read).
+    /// that adds or edits a file under .github/workflows; a classic token
+    /// without the `workflow` scope is refused the same way. GitHub lets a
+    /// push that deletes one through all the same (seen 21 Dec 2026), and
+    /// the pack, which would say which files a push touches, isn't read
+    /// here: a deletion on a branch is caught where it would take effect,
+    /// by the merge's own check, which refuses a pull request whose diff
+    /// touches .github/workflows unless it's allowed for that pull request.
+    /// A token with the `workflow` scope, or a fine-grained token (whose
+    /// scopes GitHub doesn't say), could change workflows: its pushes are
+    /// refused, so the bot's limits never hang on which credential is kept.
     private func push(_ repository: String, _ branches: [String]) async -> CheckOutcome {
         let answer = await github.get("/repos/\(repository)")
         guard answer.ok, let defaultBranch = answer["default_branch"]?.string else {
