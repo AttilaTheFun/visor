@@ -98,6 +98,7 @@ jobs:
       - name: The client's screens, headless
         run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
       - name: Blue Visor's web client
+        if: env.RELEASE != 'true'
         run: tools/ci/container_blue_web.sh review --build-only
       - uses: actions/setup-node@v4
         with:
@@ -106,6 +107,11 @@ jobs:
         run: |
           bazel shutdown || true
           tools/ci/linux_tests.sh
+      # A release's web client: its tests, and the end-to-end, layout and composer checks in Chromium (Node's above),
+      # then packed as visor-isomer-site.tar.gz for the draft; publishing the release puts it up at app/ (`site`).
+      - name: Blue Visor's web client, checked and packed (a release's)
+        if: env.RELEASE == 'true'
+        run: tools/ci/container_blue_web.sh review --site "$PWD/.ci/site/visor-isomer-site.tar.gz"
       # The runner's container is the phone (Waydroid's Android 13, arm64): booted first, then the APK built with
       # Isomer's driver (--config=drive) and its pictures taken, upright and on its side.
       - name: Android's pictures
@@ -247,6 +253,8 @@ jobs:
           tools/ci/proof_version.sh .ci/proof/proof "$VERSION" .ci/assets/proof.zip
           [ ! -f .ci/proof/proof/proof-diff.json ] || cp .ci/proof/proof/proof-diff.json .ci/assets/
           tools/ci/attach_release.sh "v$VERSION" .ci/assets
+          # The web client, not a build (no builds.json entry): beside them.
+          tools/ci/attach_release.sh --extra "v$VERSION" .ci/site
 
   # The site with a release's web client: on its publication, or by hand (`run: site`).
   site:

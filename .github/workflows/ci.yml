@@ -1,10 +1,12 @@
 name: CI
-# What isn't one of Visor's three jobs (pr.yml, main.yml, release.yml: Logan, 2026-12-12), by hand alone, on GitHub's
-# runners until Nimbus' can do them:
+# What isn't one of Visor's three jobs (pr.yml, main.yml, release.yml: Logan, 2026-12-12), by hand alone, on Nimbus'
+# `ci` runner (local/ci) like them (no job on GitHub's runners: Logan, 20 Dec 2026):
 # - `agent-image`: Visor's toolchain image (tools/containers/visor-agent/Dockerfile's build target,
-#   ghcr.io/attilathefun/visor-agent), built with Docker's buildx and pushed to ghcr. It changes rarely; a release
-#   whose tools/containers/ changed since the one before wants one. Its version: the last release's and this commit.
-# - `e2e-container-tool`: the e2e container tool built for the Mac and attached to a published release `tag`.
+#   ghcr.io/attilathefun/visor-agent), built with buildah (tools/containers/publish_agent_image.sh) and pushed to
+#   ghcr. It changes rarely; a release whose tools/containers/ changed since the one before wants one. Its version:
+#   the last release's and this commit.
+# - `e2e-container-tool`: the e2e container tool built for the Mac in juicebox (its Xcode 27.2) and attached to a
+#   published release `tag`.
 on:
   workflow_dispatch:
     inputs:
@@ -28,7 +30,7 @@ defaults:
 jobs:
   agent-image:
     if: inputs.run == 'agent-image'
-    runs-on: ubuntu-24.04-arm
+    runs-on: [self-hosted, ci]
     timeout-minutes: 90
     permissions:
       contents: read
@@ -42,7 +44,8 @@ jobs:
         run: |
           previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2> /dev/null || true)"
           echo "version=${previous#v}-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
-      - run: sudo --preserve-env=GHCR_USER,GHCR_TOKEN,VISOR_REF tools/containers/publish_agent_image.sh "$VERSION"
+      # As root (the runner's container is), so buildah needs no sudo.
+      - run: tools/containers/publish_agent_image.sh "$VERSION"
         env:
           VERSION: ${{ steps.version.outputs.version }}
           VISOR_REF: ${{ github.sha }}
@@ -51,7 +54,7 @@ jobs:
 
   e2e-container-tool:
     if: inputs.run == 'e2e-container-tool' && startsWith(inputs.tag, 'v')
-    runs-on: xcode-27
+    runs-on: [self-hosted, ci]
     timeout-minutes: 90
     permissions:
       contents: write
@@ -60,19 +63,23 @@ jobs:
       TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v5
-      - uses: ./.github/actions/bazel_cache
-        with:
-          group: apple
-      - name: Build
-        run: bazel build --config=apple_cross_mac --compilation_mode=opt //tools/e2e/container
-      - name: Packed
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      # In juicebox, which sees the checkout (so the zip comes out to .ci/e2e), with Nimbus' cache.
+      - name: Built and packed (juicebox)
         run: |
-          name="visor-e2e-container-${TAG#v}-macos-arm64"
-          mkdir -p "$RUNNER_TEMP/e2e/$name"
-          root="$(bazel info --config=apple_cross_mac --compilation_mode=opt execution_root 2>/dev/null)"
-          cp "$root/$(bazel cquery --config=apple_cross_mac --compilation_mode=opt --output=files //tools/e2e/container 2>/dev/null)" "$RUNNER_TEMP/e2e/$name/container"
-          (cd "$RUNNER_TEMP/e2e" && zip -qr "$name.zip" "$name" && rm -rf "$name" && shasum -a 256 "$name.zip" > "$name.zip.sha256")
+          juicebox-ci up
+          juicebox-ci run -- bash -eo pipefail -c '
+            name="visor-e2e-container-${1#v}-macos-arm64"
+            flags="--config=apple_cross_mac --compilation_mode=opt"
+            bazel build $flags //tools/e2e/container
+            rm -rf .ci/e2e && mkdir -p ".ci/e2e/$name"
+            root="$(bazel info $flags execution_root 2>/dev/null)"
+            cp "$root/$(bazel cquery $flags --output=files //tools/e2e/container 2>/dev/null)" ".ci/e2e/$name/container"
+            cd .ci/e2e && zip -qr "$name.zip" "$name" && rm -rf "$name" && shasum -a 256 "$name.zip" > "$name.zip.sha256"' _ "$TAG"
+      - if: always()
+        run: juicebox-ci down || true
       - name: Attached to the release
-        run: tools/ci/attach_release.sh --extra "$TAG" "$RUNNER_TEMP/e2e"
+        run: tools/ci/attach_release.sh --extra "$TAG" .ci/e2e
         env:
           GH_TOKEN: ${{ github.token }}
