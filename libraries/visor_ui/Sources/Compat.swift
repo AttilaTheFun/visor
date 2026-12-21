@@ -209,17 +209,21 @@ extension View {
         #endif
     }
 
-    /// The pane (Settings, a session's details) as a sheet on the Mac, in
-    /// a window too narrow for it beside the content (NarrowWindow): a
-    /// sheet's size, as the pane's column gave it one. Elsewhere as it is.
-    @ViewBuilder func paneSheetOnMac(_ sheet: Bool) -> some View {
+    /// The pane (Settings, a session's details) on the Mac: the system's
+    /// grouped form, at System Settings' margins. As a sheet, in a window
+    /// too narrow for it beside the content (NarrowWindow), the grouped
+    /// form keeps them itself (20 points a side), with a sheet's size, as
+    /// the pane's column gave it one. In the inspector beside the content,
+    /// the Mac's grouped form keeps half of them (10 points a side), and
+    /// the scroller drew over the cells' trailing edge: the other half is
+    /// given to its scroll view, so the cells sit 20 points in and the
+    /// scroller in the margin, as in System Settings. Elsewhere as it is.
+    @ViewBuilder func paneOnMac(sheet: Bool) -> some View {
         #if os(macOS)
         if sheet {
-            // Grouped, as the pane's column draws it (Settings' form in a
-            // sheet is otherwise the Mac's columns form).
             formStyle(.grouped).frame(minWidth: NarrowWindow.content, minHeight: 480, idealHeight: 640)
         } else {
-            self
+            formStyle(.grouped).contentMargins(.horizontal, 10, for: .scrollContent)
         }
         #else
         self
