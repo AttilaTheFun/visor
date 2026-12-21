@@ -1586,9 +1586,13 @@ container agents.
     up from main.yml's `site` job when a commit changes it, and from
     release.yml's when a release is published (or by hand: `run: site`),
     on Nimbus' `ci` runner.
-  - Other workflows: `Proof diff backfill` runs on `ubuntu-24.04`;
-    `Screenshots` (by hand) pictures the site's images on an `xcode-27` Mac
-    (tools/ci/hosted_screenshots.sh).
+  - Other workflows, by hand, on Nimbus' `ci` runner (no job runs on
+    GitHub's runners since 20 Dec 2026): `Screenshots` pictures the site's
+    images (tools/ci/hosted_screenshots.sh), the Mac's in juicebox and the
+    iPhone's in a leased macOS VM; `CI` builds Visor's agent image
+    (buildah) or the e2e container tool (in juicebox). A fork's pull request
+    reaches no Nimbus runner, so it has no build until a branch here carries
+    it.
   - main is strict: a pull request merges once its CI is green on main's
     head. One that touches a path CODEOWNERS gives Logan is his to merge;
     any other its agent squash-merges.
