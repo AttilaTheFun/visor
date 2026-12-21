@@ -1582,9 +1582,13 @@ container agents.
     Android for now), the web client is only built. Blue Visor's iPhone
     snapshots have no CI job
     (their Shireworks leases went with Shireworks' runners, 17 Nov 2026).
-  - Other workflows: `Site` (pages.yml) and `Proof diff backfill` run on
-    `ubuntu-24.04`; `Screenshots` (by hand) pictures the site's images on
-    an `xcode-27` Mac (tools/ci/hosted_screenshots.sh).
+  - The site (site/ and blue Visor's web client, .github/actions/site) goes
+    up from main.yml's `site` job when a commit changes it, and from
+    release.yml's when a release is published (or by hand: `run: site`),
+    on Nimbus' `ci` runner.
+  - Other workflows: `Proof diff backfill` runs on `ubuntu-24.04`;
+    `Screenshots` (by hand) pictures the site's images on an `xcode-27` Mac
+    (tools/ci/hosted_screenshots.sh).
   - main is strict: a pull request merges once its CI is green on main's
     head. One that touches a path CODEOWNERS gives Logan is his to merge;
     any other its agent squash-merges.
