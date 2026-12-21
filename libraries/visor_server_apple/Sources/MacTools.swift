@@ -25,10 +25,6 @@ public struct MacTools: ToolLocating {
         await POSIXUser.locate(tool, with: "/bin/zsh")
     }
 
-    public var claudeManagedSettings: [String] {
-        ["/Library/Managed Preferences/com.anthropic.claudecode.plist", "/Library/Application Support/ClaudeCode/managed-settings.json"]
-    }
-
     public var certificateBundle: String? { "/etc/ssl/cert.pem" }
 
     public func environment(_ base: [String: String]) -> [String: String] {

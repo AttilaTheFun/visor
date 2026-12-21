@@ -3,9 +3,18 @@
 <plist version="1.0">
 <dict>
 	<!-- UPDATE_APP_GROUP -->
+	<key>com.apple.application-identifier</key>
+	<string>$(AppIdentifierPrefix)com.LoganShire.Visor</string>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.LoganShire.Visor</string>
+		<!-- SHARED_SIGN_IN_KEYCHAIN_GROUP -->
+	</array>
 	<key>com.apple.developer.aps-environment</key>
 	<string>production</string>
 	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<key>com.apple.security.virtualization</key>
 	<true/>
 </dict>
 </plist>

@@ -5,10 +5,9 @@
 #   :latest, the image a Visor server of 0.44 to 0.49 made a session's
 #   container from (sessions in containers of their own were removed in
 #   0.50). What an agent works with and nothing to build with: Ubuntu,
-#   Claude Code, Codex and openrouter (OpenRouter's models), Node, git,
-#   ssh, tmux, ripgrep, Python, and Visor's own Linux programs
-#   (visor-server, visor-agent-host, this image's commit's), for anyone
-#   running it on its own.
+#   Claude Code, Codex, Node, git, ssh, tmux, ripgrep, Python, and
+#   Visor's own Linux programs (visor-server, visor-agent-host, this
+#   image's commit's), for anyone running it on its own.
 # - build (the last, so the default): ghcr.io/attilathefun/visor-agent, the
 #   same with the toolchains: Swift 6.4.0 (which Bazel's Swift package rules
 #   ask for on Linux; rules_applecross brings its own, 6.4.2, for the Apple
@@ -27,16 +26,6 @@
 # linked in (--static-swift-stdlib; SwiftPM's native build system, as its
 # newer one leaves CoreFoundation out of that link in 6.4.0), so the runtime
 # image needs no toolchain: only libcurl, which FoundationNetworking opens.
-
-# openrouter (github.com/AttilaTheFun/open_router_cli), built from a tag (or
-# any commit: OPENROUTER_REF) in a stage of its own; only the binary comes
-# over.
-FROM docker.io/library/swift:6.4.0-noble AS openrouter
-ARG OPENROUTER_REF=v0.5.0
-RUN git init -q /src && cd /src \
- && git fetch -q --depth 1 https://github.com/AttilaTheFun/open_router_cli "$OPENROUTER_REF" && git checkout -q FETCH_HEAD \
- && swift build -c release --build-system native --static-swift-stdlib --product openrouter \
- && install -m 755 "$(swift build -c release --build-system native --static-swift-stdlib --show-bin-path)/openrouter" /usr/local/bin/openrouter
 
 # Visor's own server and the agents' host (visor-server, visor-agent-host),
 # for a container that runs a Visor server of its own,
@@ -57,6 +46,7 @@ LABEL org.opencontainers.image.source="https://github.com/AttilaTheFun/visor"
 LABEL org.opencontainers.image.description="Visor's image: the Linux a session's agent runs in, in a container, with Claude Code and Codex."
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client tmux python3 unzip zip less procps ripgrep bubblewrap tini \
+      jq rsync file xz-utils \
       libcurl4t64 libstdc++6 \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=docker.io/library/node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
@@ -65,8 +55,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../
 RUN npm install -g @anthropic-ai/claude-code @openai/codex && npm cache clean --force
 ARG TARGETARCH
 # GitHub's CLI, pinned and checked like bazelisk: CI's scripts (a draft
-# release, a run's artifacts) and the agents' own use, its token the GitHub
-# proxy's (docs/github-proxy.md) where a session goes through it.
+# release, a run's artifacts) and the agents' own use.
 ARG GH_VERSION=2.103.3
 RUN case "${TARGETARCH:-arm64}" in \
       arm64) sum=ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63 ;; \
@@ -78,7 +67,6 @@ RUN case "${TARGETARCH:-arm64}" in \
  && tar -xzf /tmp/gh.tar.gz -C /tmp \
  && install -m 755 "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH:-arm64}/bin/gh" /usr/local/bin/gh \
  && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH:-arm64}"
-COPY --from=openrouter /usr/local/bin/openrouter /usr/local/bin/openrouter
 COPY --from=visor /usr/local/bin/visor-server /usr/local/bin/visor-agent-host /usr/local/bin/
 RUN git config --system --add safe.directory '*'
 # Visor's programs (/opt/visor/bin, mounted from the app) and its tools
@@ -98,6 +86,7 @@ LABEL org.opencontainers.image.description="Visor's agent image: the Linux a ses
 ARG TARGETARCH
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git openssh-client tmux python3 unzip zip less procps ripgrep bubblewrap tini \
+      jq rsync file xz-utils \
       libxml2 libgcc-13-dev lld clang pkg-config \
       libsdl2-dev libsdl2-ttf-dev libcurl4-openssl-dev libgl-dev libegl-dev libglvnd-dev libsqlite3-dev libgtk-3-dev libwebkit2gtk-4.1-dev \
       libnss3 \
@@ -146,8 +135,7 @@ ENV XDG_CACHE_HOME=/var/cache/bazel/xdg \
     npm_config_cache=/var/cache/bazel/npm \
     GRADLE_USER_HOME=/var/cache/bazel/gradle
 # GitHub's CLI, pinned and checked like bazelisk: CI's scripts (a draft
-# release, a run's artifacts) and the agents' own use, its token the GitHub
-# proxy's (docs/github-proxy.md) where a session goes through it.
+# release, a run's artifacts) and the agents' own use.
 ARG GH_VERSION=2.103.3
 RUN case "${TARGETARCH:-arm64}" in \
       arm64) sum=ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63 ;; \
@@ -160,7 +148,6 @@ RUN case "${TARGETARCH:-arm64}" in \
  && install -m 755 "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH:-arm64}/bin/gh" /usr/local/bin/gh \
  && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH:-arm64}"
 RUN npm install -g @anthropic-ai/claude-code @openai/codex && npm cache clean --force
-COPY --from=openrouter /usr/local/bin/openrouter /usr/local/bin/openrouter
 # The server finds the agents' host beside it.
 COPY --from=visor /usr/local/bin/visor-server /usr/local/bin/visor-agent-host /usr/local/bin/
 # The session's folder belongs to the Mac's user, not root: git works in it.

@@ -9,7 +9,10 @@ package(default_visibility = ["//visibility:public"])
 # transcript entries. Nothing in it is particular to a system: what is
 # (sockets, signals, secrets, pushes, …) is given by the binary that runs
 # it, as a ServerPlatform (visor_server_apple for the menu bar app; the
-# Linux and Windows command-line servers build with SwiftPM, Package.swift).
+# Linux command-line server builds with SwiftPM, Package.swift).
+# Its packages beyond the repository's own: swift-crypto (Crypto), for the
+# agents' tokens and the admin token, and swift_sql (SwiftSQL), for the
+# sessions' store.
 swift_library(
     name = "visor_server",
     copts = STRICT_SWIFT,
@@ -18,12 +21,16 @@ swift_library(
     # VisorSystem's and VisorAgent's `package` members are its to use.
     package_name = "visor",
     deps = [
-        "//:foundation",
-        "//libraries/agent_host_wire",
         "//libraries/claude_transcript",
         "//libraries/message_cache",
         "//libraries/visor_agent",
         "//libraries/visor_protocol",
         "//libraries/visor_system",
+        # HMAC-SHA256 and SHA-256 for the agents' tokens (JWT) and the admin
+        # token's hash: CryptoKit's API, on every system.
+        "@swiftpkg_swift_crypto//:Crypto",
+        # SQLite for the sessions' store (SessionStore), as for the message
+        # cache.
+        "@swiftpkg_swift_sql//:SwiftSQL",
     ],
 )

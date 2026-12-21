@@ -4,30 +4,33 @@ iPhone, iPad and Mac that drives them."""
 
 module(
     name = "visor",
-    version = "0.59.0",
+    version = "0.98.1",
 )
 
 bazel_dep(name = "platforms", version = "1.1.0")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
-# The BCR's apple_support 2.11.0, as rules_applecross (below) asks for: it
-# has the fix the older one was patched for.
+# The BCR's apple_support: 2.11.0 asked for here, as rules_applecross (below)
+# asks for (it has the fix the older one was patched for); isomer 0.71's
+# graph raises it to 2.13.0, which every build resolves.
 bazel_dep(name = "apple_support", version = "2.11.0")
 # rules_swift from the project's registry (AttilaTheFun/bazel_registry,
-# before the BCR in .bazelrc), as isomer asks for: 4.2.2.isomer.3 is
-# upstream's 4.2.2 with isomer's pull requests (the wasm SDK's clang
-# resource directory, Swift/C++ interop on Android, Android targets down to
-# the Swift SDK's own minimum). It sorts above the 4.2.2 rules_applecross
-# asks for, so no override holds it.
-bazel_dep(name = "rules_swift", version = "4.2.2.isomer.3")
+# before the BCR in .bazelrc): 4.4.0.isomer.4 is upstream's 4.4.0 (which
+# takes `swift.android_sdk(url = …)`, for Isomer's Swift SDKs) with isomer's
+# pull requests (Swift/C++ interop on Android, Android targets down to the
+# Swift SDK's own minimum, an SDK's implicit dependencies, on the web's SDK
+# too since isomer 0.72) and its worker finding a tool named without a path
+# on PATH (rules_applejuice's --config=applejuice). It's what isomer 0.72
+# asks for, and sorts above the 4.2.2 rules_applecross asks for.
+bazel_dep(name = "rules_swift", version = "4.4.0.isomer.4")
 
 # The server's one C file (libraries/visor_server_posix/c); already in the
 # graph at this version through rules_applecross.
 bazel_dep(name = "rules_cc", version = "0.2.26")
-# rules_apple from the project's registry: 5.3.1.applecross.6 is rules_apple
-# 5.3.1 with rules_applecross's patches (bundling and signing on Linux),
-# asking for rules_applecross 0.0.3.382f8c3, which asks for it back (a
-# preset pair, as isomer has it).
-bazel_dep(name = "rules_apple", version = "5.3.1.applecross.6")
+# rules_apple from the project's registry: 5.3.1.applecross.7 is rules_apple
+# 5.3.1 with rules_applecross's patches (bundling and signing on Linux), the
+# one rules_applecross 0.0.3.d44bc87 (below) asks for (a preset pair, as
+# isomer has it).
+bazel_dep(name = "rules_apple", version = "5.3.1.applecross.7")
 # Visor's own patch on top: on a phone (the lab's iPhone), a UI test's runner
 # app named as Xcode names a device's (<app>.xctrunner): a device finds no
 # container for the simulator's "com.apple.test." name.
@@ -35,7 +38,7 @@ single_version_override(
     module_name = "rules_apple",
     patch_strip = 1,
     patches = ["//third_party/patches:rules_apple_device_xctrunner.patch"],
-    version = "5.3.1.applecross.6",
+    version = "5.3.1.applecross.7",
 )
 
 # The Apple apps built on Linux (a container, a VM): rules_applecross (its
@@ -48,19 +51,22 @@ single_version_override(
 # served (a Shireworks server's /files/sha256/<hex>, with its read token in .netrc).
 # Without either, Linux fails to resolve apple-sdks.invalid. Its ported
 # tools (the clean-room ones, built for Linux) come the same way, by their
-# SHA-256 (third_party/applecross/ported_tools.sha256: newer than its last
-# release, whose codesign can't seal a Mac app's nested code), from the same
-# --distdir or a rewrite of ported-tools.invalid. The toolchains
+# SHA-256 (third_party/applecross/ported_tools.sha256: rules_applecross's
+# own at d44bc87, ported tools 0.0.142), from the same
+# --distdir or a rewrite of ported-tools.invalid, else from rules_applecross's
+# own public release of them (ported-tools-0.0.142, by name: the same
+# SHA-256s), where a builder's files don't have them yet. The toolchains
 # are registered for Linux alone, by the builder that has the SDKs
 # (.bazelrc's apple_on_linux, turned on in .bazelrc.user), so a Mac builds
 # as before and a Linux without them builds what runs on Linux.
-# From the project's registry: 0.0.3.382f8c3 is rules_applecross's main at
-# 382f8c3 (rules_apple's imported frameworks find its lipo on Linux, and
-# ibtool fixes), the preset rules_apple above asks for, until it has a
-# release in the BCR.
+# From the project's registry: 0.0.3.d44bc87 is rules_applecross's main at
+# d44bc87 (ported tools 0.0.142: actool compiles an Icon Composer document
+# strictly with Xcode's own flattened images, pre-rendered beside it in
+# DOC.icon/Flattened, rules_applecross#509), asking for the rules_apple
+# above, until it has a release in the BCR.
 # Its actool and coremlc take Xcode 27.0 or 27.2 alone (else
 # --config=relax_xcode_version).
-bazel_dep(name = "rules_applecross", version = "0.0.3.382f8c3")
+bazel_dep(name = "rules_applecross", version = "0.0.3.d44bc87")
 apple_cross_toolchain = use_extension("@rules_applecross//toolchain:extensions.bzl", "apple_cross_toolchain")
 # The Swift that built Xcode 27.2's SDKs.
 apple_cross_toolchain.swift(
@@ -76,8 +82,19 @@ apple_cross_toolchain.configure(
     name = "apple_cross_toolchain",
     apple_sdk_urls = ["https://apple-sdks.invalid/apple-sdks-27.2.tar.gz"],
     local_xcode = True,
+    # A Mac's ported tools (rules_applecross stages x86_64 Linux's on any
+    # host that isn't Linux): none, from an empty folder. A Mac building
+    # with these toolchains (.bazelrc's apple_cross_mac) bundles with its
+    # own Xcode and never runs them, and fetching them would need the
+    # placeholder below, which GitHub's runners can't reach. No x86_64 Linux
+    # builds Visor's Apple apps (CI's x86_64 runners build what runs on
+    # Linux; the builders that do are arm64), so none loses them.
+    ported_tools_archives = {"x86_64": "third_party/applecross/no_ported_tools"},
     ported_tools_manifest = "//third_party/applecross:ported_tools.sha256",
-    ported_tools_urls = ["https://ported-tools.invalid/sha256/{sha256}"],
+    ported_tools_urls = [
+        "https://ported-tools.invalid/sha256/{sha256}",
+        "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.142/{name}",
+    ],
     swift_tools = {
         "aarch64": "@applecross_swift_ubuntu24.04-aarch64//:tools",
         "x86_64": "@applecross_swift_ubuntu24.04//:tools",
@@ -92,8 +109,68 @@ register_toolchains(
     "@rules_applecross//toolchain:apple_bundling_on_linux",
     "@rules_applecross//toolchain:apple_bundling_on_macos",
 )
+
+# The iPhone app built on Linux with Xcode's own tools (--config=applejuice in
+# .bazelrc): rules_applejuice runs Xcode 27.2's clang, swiftc, ld, actool and
+# the rest in macOS's own userland on juicebox's runtime, so that its release
+# check can show an IPA built on Linux equals a Mac's plain Xcode build
+# (docs/DEVELOPMENT.md, "Build on Linux with Xcode's own tools"). A dev
+# dependency, and nothing else resolves differently: it asks for nothing above
+# the pins here. Its toolchains are registered by that config alone, and its
+# files are fetched only when a build under it needs them. Not Visor's build:
+# rules_applecross stays every other build's.
+bazel_dep(name = "rules_applejuice", version = "0.1.0", dev_dependency = True)
+applejuice = use_extension("@rules_applejuice//applejuice:extensions.bzl", "applejuice", dev_dependency = True)
+# Xcode 27.2's .xip (the App Store's), from a builder's own copy: a
+# placeholder each builder's .bazelrc.user rewrites (`--downloader_config`,
+# as for apple-sdks.invalid), never a public URL. Accepting its license is
+# the owner's, as on the owner's own Macs, and the owner has accepted it
+# (2026-12-18). Only --config=applejuice fetches Xcode; nothing else
+# evaluates this extension.
+applejuice.xcode(
+    urls = ["https://apple-xcode.invalid/Xcode_27.2.xip"],
+    sha256 = "c28b05526225394fa4017d7f9919c1c898822713edca68872cb4701599f01978",
+    accept_xcode_license = True,
+)
+# macOS 27.0.1's restore image, Apple's own: the userland Xcode's tools run in.
+applejuice.macos(
+    urls = ["https://updates.cdn-apple.com/2026FallFCS/59241290-5d51-4ca8-9df4-31624b9a4eac/UniversalMac_27.0.1_26A434_Restore.ipsw"],
+    sha256 = "2f016638293c3e641b8b25391a76fbc16563b3711915a5551cf8aa0f5598a5c1",
+)
+# juicebox's runtime 0.1.0 (its own code and open-source libraries: no Apple
+# file), relocated wherever Bazel unpacks it. One line: rules_applejuice's
+# release check rewrites it to the runtime its example pins.
+applejuice.runtime(urls = ["https://github.com/AttilaTheFun/juicebox/releases/download/v0.1.0/applejuice-runtime-0.1.0-linux-aarch64.tar.zst"], sha256 = "155ebedcfabc2bb53544e8fa3ff74863afb86e913d8777fd1f1d49d74dc6e6e8")
+use_repo(applejuice, "applejuice")
 bazel_dep(name = "rules_xcodeproj", version = "4.1.0")
-bazel_dep(name = "rules_swift_package_manager", version = "1.25.0.isomer.1")
+# Protocol buffers, for the client's gRPC link (protos/visor/client/v1):
+# proto_library, and protoc, prebuilt (the proto toolchain's, which
+# .bazelrc's --incompatible_enable_proto_toolchain_resolution turns on).
+# The versions the graph resolves already: rules_swift asks for protobuf
+# 34.0.bcr.1.
+bazel_dep(name = "protobuf", version = "34.0.bcr.1")
+bazel_dep(name = "rules_proto", version = "7.1.0")
+bazel_dep(name = "rules_swift_package_manager", version = "1.26.0")
+# Temporary, until cgrindel/rules_swift_package_manager#2783 settles it:
+# every package is built for at least the build's minimum OS (macOS 15, as
+# Visor's own code is), what its Package.swift declares only when higher.
+# Unpatched, a package that names no macOS is built for SwiftPM's 10.13,
+# and one that names an older one (Isomer's 13) for that: built with
+# Xcode's Swift, a package at 10.13 and code at 15 held differently sized
+# copies of one hidden specialization (Task.sleep(for:) on ContinuousClock),
+# and ld, which picks among weak copies atom by atom by alignment, paired
+# one copy's code with another's async context size: agent-wrapper aborted
+# at start ("freed pointer was not the last allocation"). A floor, not a
+# higher fallback alone (#691): a package that declares an older macOS
+# (Isomer, under --config=drive) imports one that declares none
+# (SwiftProtobuf), and rules_swift_package_manager refuses an import of a
+# higher minimum. swift.org's Swift isn't affected.
+single_version_override(
+    module_name = "rules_swift_package_manager",
+    patch_strip = 1,
+    patches = ["//third_party/patches:rules_swift_package_manager_minimum_os_floor.patch"],
+    version = "1.26.0",
+)
 
 # The chat, composer and navigation views: the agent_ui package, pinned by
 # revision in third_party/swift_packages.
@@ -110,18 +187,20 @@ swift_deps.from_package(
 # release's tag; the isomer module is handed to the generated repositories,
 # so `@isomer//` resolves in them.
 inject_repo(swift_deps, "isomer")
-# AgentUI's targets are told where SwiftUI and Foundation come from: isomer's
-# labels, which are Apple's own on Apple platforms (nothing to link), and
-# Isomer's on the web and Android and in a compiled feature.
+# AgentUI's targets are told where SwiftUI comes from: isomer's label, which
+# is Apple's own on Apple platforms (nothing to link), and Isomer's on the web
+# and Android and in a compiled feature, and the Linux client's (kept for
+# Linux, whose toolchain gives nothing implicitly; Foundation needs none
+# since 0.71).
 swift_deps.configure_package(
     name = "agent_ui",
     target_deps = {
-        "AgentUI": ["@isomer//:swift_ui", "@isomer//:foundation"],
-        "InboxUI": ["@isomer//:swift_ui", "@isomer//:foundation"],
-        "MessagesCore": ["@isomer//:swift_ui", "@isomer//:foundation"],
-        "MessagesUI": ["@isomer//:swift_ui", "@isomer//:foundation"],
-        "MarkdownViews": ["@isomer//:swift_ui", "@isomer//:foundation"],
-        "NavigationUI": ["@isomer//:swift_ui", "@isomer//:foundation"],
+        "AgentUI": ["@isomer//:swift_ui"],
+        "InboxUI": ["@isomer//:swift_ui"],
+        "MessagesCore": ["@isomer//:swift_ui"],
+        "MessagesUI": ["@isomer//:swift_ui"],
+        "MarkdownViews": ["@isomer//:swift_ui"],
+        "NavigationUI": ["@isomer//:swift_ui"],
     },
 )
 # swift-nio's and swift-crypto's manifests add their privacy manifests only
@@ -135,10 +214,27 @@ swift_deps.configure_package(
     name = "swift-crypto",
     patch_cmds = ["sed -i.orig 's/^#if canImport(Darwin)$/#if true/' Package.swift"],
 )
+# zstd (Containerization's archives) says its whole lib/ is public headers
+# (`publicHeadersPath: "."`): rules_swift_package_manager's module map then
+# holds every internal header, which can't build on its own
+# (FSE_STATIC_LINKING_ONLY and the rest are defined by the .c files that
+# include them). Its public headers alone, as zstd installs them: a folder
+# of its own whose module map names the three.
+swift_deps.configure_package(
+    name = "zstd",
+    patch_cmds = [
+        "mkdir -p lib/include && printf 'module libzstd [extern_c] {\\n    header \"../zstd.h\"\\n    header \"../zdict.h\"\\n    header \"../zstd_errors.h\"\\n    export *\\n}\\n' > lib/include/module.modulemap",
+        "sed -i.orig 's|publicHeadersPath: \"\\.\"|publicHeadersPath: \"include\"|' Package.swift",
+    ],
+)
 use_repo(
     swift_deps,
     "swift_package",
     "swiftpkg_agent_protocol",
+    # build_tools' sign, for CI's signing of the Apple apps (//tools/ci:sign).
+    "swiftpkg_build_tools",
+    # Apple's Containerization, for libraries/visor_container (the Mac's).
+    "swiftpkg_containerization",
     "swiftpkg_agent_ui",
     "swiftpkg_grpc_swift_2",
     "swiftpkg_grpc_swift_nio_transport",
@@ -151,28 +247,116 @@ use_repo(
     "swiftpkg_swift_nio",
     "swiftpkg_swift_nio_ssl",
     "swiftpkg_swift_nio_ssh",
+    "swiftpkg_shireworks_kit",
     "swiftpkg_swift_sql",
-    "swiftpkg_update_kit",
+)
+
+# whisper.cpp and ggml, for voice input (docs/voice-input.md), pinned by the
+# release tarball's SHA-256, built by third_party/whisper_cpp's BUILD file;
+# and whisper's tiny model, the tests' (the app downloads its models itself:
+# //libraries/visor_speech_models).
+speech_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+speech_archive(
+    name = "whisper_cpp",
+    build_file = "//third_party/whisper_cpp:whisper_cpp.BUILD",
+    sha256 = "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445",
+    strip_prefix = "whisper.cpp-1.9.6",
+    url = "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz",
+)
+
+speech_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+speech_file(
+    name = "whisper_tiny_model",
+    downloaded_file_path = "ggml-tiny.bin",
+    sha256 = "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+    urls = [
+        "https://github.com/AttilaTheFun/visor/releases/download/speech-models-1/ggml-tiny.bin",
+        "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin",
+    ],
+)
+
+# CI's signing tools (//tools/ci:rcodesign, :dmg), pinned by SHA-256 for
+# each Linux architecture, as build_tools' README lists them: rcodesign
+# (apple-platform-rs), which build_tools' `sign apple` signs and notarizes
+# the Apple apps with, and rules_applecross's `dmg` for Visor.app's disk
+# image. Linux alone: signing runs on GitHub's Ubuntu (tools/ci/sign_builds.sh).
+signing_tool_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+signing_tool_archive(
+    name = "rcodesign_linux_aarch64",
+    build_file_content = 'exports_files(["rcodesign"])',
+    sha256 = "4af92c87ddf52f5f2d1258a3b4e56c7dcb8f1b2468df744976c5f139e031961f",
+    strip_prefix = "apple-codesign-0.29.0-aarch64-unknown-linux-musl",
+    url = "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-aarch64-unknown-linux-musl.tar.gz",
+)
+
+signing_tool_archive(
+    name = "rcodesign_linux_x86_64",
+    build_file_content = 'exports_files(["rcodesign"])',
+    sha256 = "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002",
+    strip_prefix = "apple-codesign-0.29.0-x86_64-unknown-linux-musl",
+    url = "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz",
+)
+
+signing_tool_archive(
+    name = "dmg_linux_aarch64",
+    build_file_content = 'exports_files(["bin/dmg"])',
+    sha256 = "e902f3beb581aee24796084d2e2284241e35540a95230e01f5c1899ee61c4d52",
+    url = "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.92/dmg-linux-aarch64.tar.zst",
+)
+
+signing_tool_archive(
+    name = "dmg_linux_x86_64",
+    build_file_content = 'exports_files(["bin/dmg"])',
+    sha256 = "67ee77b978b2b7b0875c9201bb9b09e5a5f716a49450bc53c804a7e2db4866b9",
+    url = "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.92/dmg-linux-x86_64.tar.zst",
 )
 
 # The builder's own signing values (the Apple team), from .bazelrc.user.
 signing = use_extension("//tools/signing:extension.bzl", "signing")
 use_repo(signing, "visor_signing")
 
-# --- Isomer: SwiftUI for the web, Android, Linux and Windows, from the
-# --- project's registry. The client's libraries import SwiftUI and
-# --- Foundation through //:swift_ui and //:foundation, isomer's per-platform
-# --- labels: Apple's own on Apple platforms, Isomer's elsewhere.
-bazel_dep(name = "isomer", version = "0.52.1")
+# Visor's one team id (tools/team_id): VISOR_TEAM_ID's real value, or "".
+team_id = use_extension("//tools/team_id:extension.bzl", "team_id")
+use_repo(team_id, "visor_team_id")
+
+# The client id of the sign-in Logan's apps share (Shireworks Kit's GitHub
+# sign-in), from the builder's environment, not the repo: CI's builds to
+# publish set it from the repository's secrets (tools/shared_sign_in).
+shared_sign_in = use_extension("//tools/shared_sign_in:extension.bzl", "shared_sign_in")
+use_repo(shared_sign_in, "visor_shared_sign_in")
+
+# --- Isomer: SwiftUI for the web, Android and Linux, from the
+# --- project's registry. The client's libraries import SwiftUI through
+# --- //:swift_ui, isomer's per-platform label (Apple's own on Apple
+# --- platforms, Isomer's elsewhere; on Android the Swift SDK gives it to every
+# --- target, N42, and the web's comes in 0.72). Foundation needs no
+# --- dependency: the platform's, or Isomer's Swift SDK's.
+bazel_dep(name = "isomer", version = "0.72.1")
+
+# Isomer's AndroidX (the Android runtime's Compose and AndroidX), a module of
+# its own since isomer 0.54, at isomer's version (isomer's
+# docs/android_maven.md): Visor has no AndroidX of its own, so isomer's
+# `@isomer//android/maven:androidx` flags stay at their defaults, which find it.
+bazel_dep(name = "isomer_android_maven", version = "0.72.1")
+
+# Isomer's Android rules, a module of their own since isomer 0.59 (its
+# docs/platform_modules.md), at isomer's version: the app loads them from it
+# (`@isomer_android//:defs.bzl`), and it asks for rules_android,
+# rules_kotlin and rules_java, which isomer no longer does.
+bazel_dep(name = "isomer_android", version = "0.72.1")
 
 
 # isomer's Android cross-compile toolchains. The extension insists on a
 # root-level android.sdk tag even when only the NDK's cc toolchains are used.
-# The project registry's 0.5.0.isomer.1, which isomer asks for since 0.42: any
-# Linux takes Google's x86_64 SDK and NDK tools (an arm64 Linux, a container
-# on a Mac, runs them under Rosetta, with x86_64 glibc beside its own:
-# tools/containers/visor-agent), with no override of Visor's own.
-bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.1")
+# The project registry's 0.5.0.isomer.3, which isomer asks for at 0.71
+# (0.5.0.isomer.2 since 0.58, .1 since 0.42; its SDK repository loads on any rules_android):
+# any Linux takes Google's x86_64 SDK and NDK tools (an arm64 Linux, a
+# container on a Mac, runs them under Rosetta, with x86_64 glibc beside its
+# own: tools/containers/visor-agent), with no override of Visor's own.
+bazel_dep(name = "hermetic_android_toolchains", version = "0.5.0.isomer.3")
 
 # A dev dependency (0.5.0 reads the root module's tags alone, and reports
 # its repositories so): each root declares its own.
@@ -196,10 +380,27 @@ swift.toolchain(
     name = "swift_toolchain",
     swift_version = "6.4.2",
 )
-swift.wasm_sdk()
+# Isomer's Swift SDKs, whose Foundation is Isomer's (since isomer 0.56: its
+# README, "Upgrading isomer"): the -i18n ones, as the client formats dates
+# and numbers (.bazelrc's --@isomer//foundation:internationalization).
+swift.wasm_sdk(
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_wasm-i18n.artifactbundle.tar.gz",
+    sha256 = "ada4e7fd6a7fcb50443a6e274203e97862ea5fc186c7469174be810bcfe9a8dd",
+    # Isomer's frameworks given to every Swift target by the SDK itself, as
+    # on Android (isomer 0.72). Visor's SwiftUI targets keep their
+    # dependency all the same: the Linux client builds them too.
+    implicit_deps = ["@isomer//:implicit_frameworks"],
+)
 # No wasi-threads SDK beside it since isomer 0.41: it returns with Swift 6.5
 # (isomer's TODO.md), and nothing of Visor's builds for it.
-swift.android_sdk()
+swift.android_sdk(
+    url = "https://github.com/AttilaTheFun/isomer_hermetic_toolchains/releases/download/isomer-6.4.2.9/swift-6.4.2-RELEASE_android-i18n.artifactbundle.tar.gz",
+    sha256 = "1b9021a97c5d656c022db985c9b8caa0f5f9f035ef1f00113146c3eb3b834415",
+    # N42 (isomer 0.71): on Android, every Swift target is given Isomer's
+    # frameworks (Foundation, SwiftUI and the rest) by the SDK itself, so an
+    # Android-only target names none of them; the web's SDK, above, too.
+    implicit_deps = ["@isomer//:implicit_frameworks"],
+)
 use_repo(swift, "swift_toolchain")
 
 register_toolchains(
@@ -251,10 +452,72 @@ bazel_dep(name = "rules_go", version = "0.62.0")
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
 go_sdk.download(version = "1.24.12")
 
-# Maven: none of Visor's own. Isomer pins its AndroidX (`@isomer_maven`) and
-# rules_android's tools (`@rules_android_maven`) with its own lock files
-# (isomer's docs/android_maven.md); Visor's Kotlin, if it ever uses AndroidX,
-# depends on `@isomer//android/maven:androidx`.
+# Maven: none of Visor's own. isomer_android_maven pins Isomer's AndroidX
+# (`@isomer_maven`) with its own lock file (isomer's docs/android_maven.md).
+# Visor's Kotlin, if it ever uses AndroidX, depends on
+# `@isomer//android/maven:androidx`.
+#
+# Maven repositories of the modules Visor builds with, which they don't pin
+# and isomer no longer pins for its consumers (0.54): pinned here, as the
+# root module, to tools/maven's lock files. rules_android's tools
+# (`@rules_android_maven`: R8, bundletool, the desugaring libraries) and
+# Android's common libraries of its resource tools
+# (`@android_ide_common_30_1_3`), and the Bazel worker's (bazel_worker_java,
+# rules_android's: `@bazel_worker_maven`). rules_jvm_external merges each
+# tag with its module's (the module's artifacts; the lock file, the Android
+# rules and the repositories are the root's), so a cold build resolves
+# nothing with coursier against Maven Central (a cold CI job's had, and
+# Maven Central's rate limit failed it): Bazel's downloader fetches each
+# pinned jar by its sha256, into the repository cache, at Google's mirror of
+# Maven Central first (tools/ci/ci_bazel.sh's downloader config). A module
+# whose artifacts change fails the build until its repository is pinned
+# again, on Linux (a container), not a Mac, e.g.:
+#   REPIN=1 bazel run @unpinned_rules_android_maven//:pin
+bazel_dep(name = "rules_jvm_external", version = "7.1")
+
+maven = use_extension("@rules_jvm_external//:extensions.bzl", "maven")
+
+# rules_android's values for its two, which the root's would otherwise
+# replace.
+maven.install(
+    name = "rules_android_maven",
+    aar_import_bzl_label = "@rules_android//rules:rules.bzl",
+    known_contributing_modules = ["rules_android"],
+    lock_file = "//tools/maven:rules_android_maven_install.json",
+    repin_instructions = "rules_android's Maven artifacts changed: on Linux (a container), REPIN=1 bazel run @unpinned_rules_android_maven//:pin (MODULE.bazel).",
+    repositories = [
+        "https://maven.google.com",
+        "https://repo1.maven.org/maven2",
+    ],
+    use_starlark_android_rules = True,
+)
+maven.install(
+    name = "android_ide_common_30_1_3",
+    aar_import_bzl_label = "@rules_android//rules:rules.bzl",
+    known_contributing_modules = ["rules_android"],
+    lock_file = "//tools/maven:android_ide_common_30_1_3_install.json",
+    repin_instructions = "rules_android's Maven artifacts changed: on Linux (a container), REPIN=1 bazel run @unpinned_android_ide_common_30_1_3//:pin (MODULE.bazel).",
+    repositories = [
+        "https://maven.google.com",
+        "https://repo1.maven.org/maven2",
+    ],
+    use_starlark_android_rules = True,
+)
+maven.install(
+    name = "bazel_worker_maven",
+    known_contributing_modules = ["bazel_worker_java"],
+    lock_file = "//tools/maven:bazel_worker_maven_install.json",
+    repin_instructions = "bazel_worker_java's Maven artifacts changed: on Linux (a container), REPIN=1 bazel run @unpinned_bazel_worker_maven//:pin (MODULE.bazel).",
+)
+use_repo(
+    maven,
+    "android_ide_common_30_1_3",
+    "bazel_worker_maven",
+    "rules_android_maven",
+    "unpinned_android_ide_common_30_1_3",
+    "unpinned_bazel_worker_maven",
+    "unpinned_rules_android_maven",
+)
 
 android_tools = use_extension("@isomer//tools/android:extensions.bzl", "android_tools")
 use_repo(

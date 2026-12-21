@@ -9,7 +9,9 @@
 // a word (working, waiting, goal, idle) and when, so the device can bring
 // its widget up to date without opening the app. A change of state that
 // is not worth a notification — a turn beginning — goes as a silent push
-// with the same data. Nothing the agent or the user said goes to Apple.
+// with the same data, as does one a session doesn't tell (its
+// notifications switched off, or a turn of mail ending: SessionInfo+
+// Notifications). Nothing the agent or the user said goes to Apple.
 //
 // A computer with no key of its own (a Linux server, one in a container)
 // sends its pushes through a push proxy that holds the key and signs them
@@ -87,37 +89,89 @@ extension VisorServer {
     /// The address clients know this computer by, which a push's data names.
     var pushComputer: String { reachableAddress ?? hostName }
 
+    /// How long an approval waits unanswered before it's said again.
+    nonisolated static let approvalReminder: TimeInterval = 10 * 60
+
+    /// Pushes looked for every minute too, so an approval left waiting is
+    /// said again even when nothing else about its session changes.
+    func keepRemindingApprovals() {
+        approvalReminders?.cancel()
+        approvalReminders = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                self?.notifyPushes()
+            }
+        }
+    }
+
     /// Pushes for what changed since the sessions were last looked at.
-    func notifyPushes() {
+    func notifyPushes(now date: Date = Date()) {
         var next: [String: PushState] = [:]
         for record in sessions where !record.info.archived && !record.info.ended {
             let info = record.info
-            var state = PushState(busy: info.busy, waiting: info.pendingApproval != nil, failed: record.error != nil, goal: info.goal)
+            var state = PushState(busy: info.busy, waiting: info.pendingApproval != nil, failed: record.error != nil, goal: info.goal,
+                                  notification: info.notification?.id)
             let old = pushStates[info.id]
-            state.goalSince = info.goal == nil ? nil : (old?.goal == info.goal ? old?.goalSince : Date().timeIntervalSince1970)
+            let now = date.timeIntervalSince1970
+            state.goalSince = info.goal == nil ? nil : (old?.goal == info.goal ? old?.goalSince : now)
+            state.approval = info.pendingApproval?.id
+            let sameApproval = state.approval != nil && state.approval == old?.approval
+            state.approvalSince = state.approval == nil ? nil : (sameApproval ? old?.approvalSince : now)
+            state.reminded = sameApproval && old?.reminded == true
             next[info.id] = state
             guard let old else { continue }
             let name = Self.pushName(for: info)
             var said = false
-            if state.waiting, !old.waiting {
-                let asked = info.pendingApproval?.questions?.first.map { "Asks: " + $0.question }
-                push(name, asked ?? "Waiting for approval", session: info.id, kind: "waiting", status: state.status)
+            // Each kind as the session tells it (SessionInfo+Notifications):
+            // an approval, a question or the agent's own notification
+            // whatever the turn came from; a turn's end (finished, failed,
+            // a goal met) never for a turn of mail; nothing of a kind, or
+            // a session, switched off.
+            // Each approval asked, not only the first of a run of them: one
+            // that timed out unanswered is followed by the next at once.
+            if state.waiting, state.approval != old.approval, let approval = info.pendingApproval {
+                if let question = approval.questions?.first {
+                    if info.tells(.question) {
+                        push(name, "Asks: " + question.question, session: info.id, kind: PushKind.question.rawValue, status: state.status)
+                        said = true
+                    }
+                } else if info.tells(.permission) {
+                    push(name, "Waiting for approval", session: info.id, kind: PushKind.permission.rawValue, status: state.status)
+                    said = true
+                }
+            }
+            // Still unanswered after a while: said once more, so a session
+            // that asks before acting isn't left blocked unseen.
+            if state.waiting, let approval = info.pendingApproval, approval.questions == nil, !state.reminded,
+               let since = state.approvalSince, now - since >= Self.approvalReminder, info.tells(.permission) {
+                push(name, "Still waiting for approval (\(Int(Self.approvalReminder / 60)) min): \(approval.summary)", session: info.id,
+                     kind: PushKind.permission.rawValue, status: state.status)
+                state.reminded = true
+                next[info.id] = state
+                said = true
+            }
+            if let notification = info.notification, notification.id != old.notification, info.tells(.custom) {
+                push(name, notification.text, session: info.id, kind: PushKind.custom.rawValue, status: state.status)
                 said = true
             }
             if state.failed, !old.failed {
-                push(name, "Stopped with an error", session: info.id, kind: "failed", status: state.status)
-                said = true
+                if info.tells(.failed) {
+                    push(name, "Stopped with an error", session: info.id, kind: PushKind.failed.rawValue, status: state.status)
+                    said = true
+                }
             } else if let goal = old.goal, state.goal == nil {
                 // Met, not cleared by the user: the latest goal row is a met one.
-                if record.goalWasMet(goal) {
+                if record.goalWasMet(goal), info.tells(.goal) {
                     let taken = old.goalSince.map { Date().timeIntervalSince1970 - $0 }
-                    push(name, "Goal achieved" + (taken.map { " in " + Self.duration($0) } ?? ""), session: info.id, kind: "goal",
-                         status: state.status)
+                    push(name, "Goal achieved" + (taken.map { " in " + Self.duration($0) } ?? ""), session: info.id,
+                         kind: PushKind.goal.rawValue, status: state.status)
                     said = true
                 }
             } else if old.busy, !state.busy, !state.waiting {
-                push(name, "Turn finished", session: info.id, kind: "turn", status: state.status)
-                said = true
+                if info.tells(.turn) {
+                    push(name, "Turn finished", session: info.id, kind: PushKind.turn.rawValue, status: state.status)
+                    said = true
+                }
             }
             // A change nothing was said about (a turn beginning, a goal
             // set): the state alone, silently, for the widget.

@@ -2,7 +2,8 @@
 // has one, from a Settings button in the navigation bar, and no tab bar):
 // the computers, each one's settings a page of its own; the accounts, the
 // fork's and each Runner's; this device's notifications and appearance
-// (VisorPreferences); and About. The window's one trailing pane
+// (VisorPreferences); its voice input's models (VoiceSettingsSection); About; and, where the host can
+// (VisorHost.forgetEverything), Forget Everything. The window's one trailing pane
 // (VisorRootView, TrailingPane) shows it beside the detail in two columns
 // and as a sheet in one; the Mac's server keeps its own settings in the
 // menu bar app.
@@ -21,6 +22,8 @@ struct VisorSettingsView: View {
     @Bindable private var preferences = VisorPreferences.shared
     /// The computer whose page is open, by its id (a sign-in link opens one).
     @Binding var computer: String?
+    /// Forget Everything is asked to be confirmed.
+    @State private var forgetting = false
 
     /// Whether Settings is in a sheet, its stack the sheet's (a phone's
     /// pane, the onboarding's): there a computer's page is pushed. Beside
@@ -60,18 +63,15 @@ struct VisorSettingsView: View {
         }
     }
 
-    /// Which kinds this device is told of, by every computer: a computer
-    /// is told when one changes, and sends no push of a muted kind.
+    /// Whether this device is told anything, by every computer: each is
+    /// told when it changes, and sends this device no push while it's off.
+    /// Which kinds each session tells is its own, in its details.
     private var notifications: some View {
         Section {
-            ForEach(PushKind.allCases, id: \.self) { kind in
-                Toggle(kind.title, isOn: Binding(get: { preferences.notifies(kind) }, set: { preferences.setNotifies(kind, $0) }))
-                    .accessibilityIdentifier("settings-notify-" + kind.rawValue)
-            }
-        } header: {
-            Text("Notifications")
+            Toggle("Notifications", isOn: Binding(get: { preferences.notificationsOn }, set: { preferences.setNotificationsOn($0) }))
+                .accessibilityIdentifier("settings-notifications")
         } footer: {
-            Text("What this device is told of, by every computer.")
+            Text("Off: this device is told nothing, by any computer. Each session's details choose what it tells.")
         }
     }
 
@@ -113,15 +113,34 @@ struct VisorSettingsView: View {
                 Text("Computers")
             }
             if let account = VisorAccounts.current { AccountSection(account: account) }
-            ForEach(store.runners) { account in RunnerAccountSection(account: account) }
             notifications
             appearance
+            VoiceSettingsSection()
             Section {
                 LabeledContent("Visor", value: VisorHost.appVersion.isEmpty ? "Development build" : VisorHost.appVersion)
             } header: {
                 Text("About")
             }
+            if let forget = VisorHost.forgetEverything { forgetEverything(forget) }
         }
         .navigationTitle("Settings")
+    }
+
+    /// Forgetting all this app keeps, where its host can: its computers,
+    /// their passwords and keys, and its settings, then it quits. Asked
+    /// first.
+    private func forgetEverything(_ forget: @escaping @MainActor () -> Void) -> some View {
+        Section {
+            Button("Forget Everything…", role: .destructive) { forgetting = true }
+                .accessibilityIdentifier("settings-forget-everything")
+                .confirmationDialog("Forget everything?", isPresented: $forgetting, titleVisibility: .visible) {
+                    Button("Forget Everything and Quit", role: .destructive) { forget() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Every computer, its password and this device's key leave this app, with its settings and the messages it keeps, and it quits. The sessions stay on the computers.")
+                }
+        } footer: {
+            Text("To remove the app as well, move it to the Trash once it has quit.")
+        }
     }
 }

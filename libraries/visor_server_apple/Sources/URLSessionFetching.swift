@@ -11,7 +11,7 @@ public struct URLSessionFetching: HTTPFetching {
         outgoing.httpMethod = request.method
         for (name, value) in request.headers { outgoing.setValue(value, forHTTPHeaderField: name) }
         if !request.body.isEmpty { outgoing.httpBody = request.body }
-        let (data, response) = try await URLSession.shared.data(for: outgoing)
+        let (data, response) = try await URLSession.visorEphemeral.data(for: outgoing)
         let http = response as? HTTPURLResponse
         var headers: [String: String] = [:]
         for (name, value) in http?.allHeaderFields ?? [:] {

@@ -1,6 +1,7 @@
 #!/bin/bash
-# Blue Visor's web client (the client on Isomer: docs/isomer.md) in a Linux
-# container (CI's own, visor-jit, of the agent image named): built optimized, its tests
+# Blue Visor's web client (the client on Isomer: docs/isomer.md) on Linux
+# (CI's blue-web job, GitHub's x86_64 Ubuntu in Swift's image; or a
+# container of Visor's agent image): built optimized, its tests
 # run, then checked in headless Chromium — the end-to-end test against the
 # stand-in server on its three roads, the transcript's layout, and the
 # composer typed into. Chromium is Playwright's arm64 build at a pinned
@@ -8,38 +9,42 @@
 # Without ffmpeg the end-to-end review keeps its screens and makes no
 # recording. Run with `bazel run //tools/ci:container_blue_web`.
 #
-#   bazel run //tools/ci:container_blue_web -- <image> <review folder> [--build-only]
+#   bazel run //tools/ci:container_blue_web -- <review folder> [--build-only | --site <file>]
 #
 # --build-only builds the site and runs nothing, neither its tests nor
 # Chromium: CI's run until the Mac Studio (Logan, 5 Nov 2026: Visor is
 # iOS, macOS and Android for now; the web is kept building, not run).
+# --site <file> runs everything, then packs the site as
+# tools/isomer/package_site.sh does (with a .nojekyll, no AppleDouble
+# files) to <file>, an absolute path: visor-isomer-site.tar.gz, which a
+# release carries and its `site` job puts up at app/. A failed check
+# packs nothing.
 #
 # The review (tools/isomer/e2e/run.py --review) is written to the folder
 # given, in the checkout, for the run's `blue-web-review` artifact. The
 # script fails as the first step that fails, after all ran.
 set -euo pipefail
 ROOT="${BUILD_WORKSPACE_DIRECTORY:-$(cd "$(dirname "$0")/../.." && pwd)}"
-IMAGE="${1:?the agent image, ghcr.io/attilathefun/visor-agent:<version>}"
-REVIEW="$ROOT/${2:?the review folder, in the checkout}"
+REVIEW="$ROOT/${1:?the review folder, in the checkout}"
 RUNS=1
-case "${3:-}" in
+PACK=""
+case "${2:-}" in
     "") ;;
     --build-only) RUNS=0 ;;
-    *) echo "usage: container_blue_web.sh <image> <review folder> [--build-only]" >&2; exit 2 ;;
+    --site) PACK="${3:?--site takes the path of the archive}" ;;
+    *) echo "usage: container_blue_web.sh <review folder> [--build-only | --site <file>]" >&2; exit 2 ;;
 esac
 PLAYWRIGHT="1.64.1"
 
-# In a Linux container (CI's visor-jit, its Bazel reading Shireworks'
-# cache): run here, IMAGE unused, Chromium fetched for the run. Not on a
-# Mac: Shireworks runs nothing in a container from one (no mounts, no
-# volumes), so lease a container of the agent image and run it there.
+# On Linux (CI's job, or a container of the agent image): run here,
+# Chromium fetched for the run.
 if [ "$(uname -s)" != Linux ]; then
-    echo "container_blue_web: runs in a Linux container (CI's visor-jit, or a Shireworks container lease of the agent image): Shireworks has no way to run it in one from a Mac" >&2
+    echo "container_blue_web: runs on Linux (CI's blue-web job, or a container of Visor's agent image)" >&2
     exit 2
 fi
 
 steps='
-root=$1 review=$2 playwright=$3 runs=$4
+root=$1 review=$2 playwright=$3 runs=$4 pack=$5
 cd "$root"
 failed=0
 step() { echo "::group::$1"; shift; "$@" || { echo "::error::failed: $*"; failed=1; }; echo "::endgroup::"; }
@@ -66,15 +71,16 @@ site="$(bazel info -c opt execution_root 2>/dev/null)/$(bazel cquery -c opt --ou
 step "End to end" python3 tools/isomer/e2e/run.py --review "$review" "$site"
 step "Layout" node tools/isomer/e2e/transcript_layout_check.js "$site"
 step "Composer" node tools/isomer/e2e/composer_check.js "$site"
+if [ -n "$pack" ] && [ "$failed" -eq 0 ]; then
+    work="$(mktemp -d)"
+    cp -RL "$site"/. "$work"/ && chmod -R u+w "$work" && touch "$work/.nojekyll"
+    mkdir -p "$(dirname "$pack")"
+    step "Packed" tar -czf "$pack" -C "$work" .
+    rm -rf "$work"
+fi
 exit $failed
 '
 
 cd "$ROOT"
 mkdir -p "$REVIEW"
-# And how much memory it took (tools/ci/memory_watch.sh).
-. "$ROOT/tools/ci/memory_watch.sh"
-memory_watch_start
-status=0
-bash -c "$steps" container_blue_web "$ROOT" "$REVIEW" "$PLAYWRIGHT" "$RUNS" || status=$?
-memory_watch_report "container_blue_web"
-exit "$status"
+exec bash -c "$steps" container_blue_web "$ROOT" "$REVIEW" "$PLAYWRIGHT" "$RUNS" "$PACK"

@@ -3,9 +3,14 @@ import Synchronization
 import VisorProtocol
 
 public enum AgentEvent: Sendable {
-    /// More of the reply being written.
-    /// Words streamed for the assistant message with this id.
+    /// More of the reply being written: words streamed for the assistant
+    /// message with this id. The server takes them only as a sign that
+    /// the agent is responding (TurnState); the words come with the
+    /// message's row.
     case delta(message: String, text: String)
+    /// The agent has the message it was sent, and its turn has begun (or
+    /// one it began itself has): no longer sending.
+    case turnBegan
     /// What the agent is doing now, or nothing (one line, for a list).
     case activity(String?)
     /// The model is thinking, or has stopped.
@@ -21,6 +26,11 @@ public enum AgentEvent: Sendable {
     /// The tokens the last request carried, and the model's window: how
     /// full the agent's context is.
     case context(used: Int, limit: Int?)
+    /// The agent compacted its context, from this many tokens (0: it
+    /// didn't say), without saying its size now (one that says is
+    /// `.context`): the last reading is gone, and the next request's is
+    /// the context's size.
+    case compacted(before: Int)
     /// The agent's own session id, once it has one: where its transcript
     /// file is.
     case session(String)
@@ -61,4 +71,7 @@ public enum AgentEvent: Sendable {
     /// request_user_input): shown as the session's pending approval, with
     /// its questions; the answers go back through `AgentProcess.answer`.
     case question(ApprovalRequest)
+    /// The agent no longer waits on the question or approval with this id
+    /// (it gave up on it, or it was answered elsewhere): no longer shown.
+    case withdrawn(String)
 }

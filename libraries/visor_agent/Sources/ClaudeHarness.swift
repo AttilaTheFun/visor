@@ -5,14 +5,14 @@ import VisorProtocol
 import VisorSystem
 
 /// Claude Code, and anything that speaks its stream-json protocol under
-/// another tool name (Ori).
+/// another tool name.
 public final class ClaudeHarness: AgentHarness {
     public static let efforts = ["low", "medium", "high", "xhigh", "max"]
     public let kind: AgentKind
     public let tool: String
 
     /// Claude Code's own: the last record of the row's turn, which
-    /// `--resume-session-at` takes (the OpenRouter CLI takes none).
+    /// `--resume-session-at` takes (another CLI takes none).
     public func forkPoint(row: String, id: String, cwd: String) -> String? {
         tool == "claude" ? ClaudeForkPoint.point(row: row, id: id, cwd: cwd) : nil
     }
@@ -23,12 +23,23 @@ public final class ClaudeHarness: AgentHarness {
     /// Claude Code's, kept beside the session's file (ClaudeSubagent).
     public func subagents(id: String, cwd: String) -> [SubagentInfo] {
         guard tool == "claude", let file = ClaudeSessionFiles.locate(sessionID: id, cwd: cwd) else { return [] }
-        return ClaudeSubagent.all(of: file).map { SubagentInfo(id: $0.id, description: $0.description, type: $0.type, running: !$0.finished, call: $0.toolUseID) }
+        return Self.subagents(of: file)
     }
 
     public func subagentTranscript(id: String, cwd: String, subagent: String) -> [TranscriptEntry] {
-        guard tool == "claude", let file = ClaudeSessionFiles.locate(sessionID: id, cwd: cwd),
-              let agent = ClaudeSubagent.all(of: file).first(where: { $0.id == subagent }) else { return [] }
+        guard tool == "claude", let file = ClaudeSessionFiles.locate(sessionID: id, cwd: cwd) else { return [] }
+        return Self.subagentTranscript(of: file, subagent: subagent)
+    }
+
+    /// The subagents of the conversation in `file`, wherever its Claude keeps
+    /// it (this computer's folder, or the Sessions container's).
+    public static func subagents(of file: URL) -> [SubagentInfo] {
+        ClaudeSubagent.all(of: file).map { SubagentInfo(id: $0.id, description: $0.description, type: $0.type, running: !$0.finished, call: $0.toolUseID) }
+    }
+
+    /// One of them's conversation, as rows.
+    public static func subagentTranscript(of file: URL, subagent: String) -> [TranscriptEntry] {
+        guard let agent = ClaudeSubagent.all(of: file).first(where: { $0.id == subagent }) else { return [] }
         return TranscriptAssembler.rows(in: ClaudeBranch.current(of: ClaudeTranscriptParser.lines(contentsOf: agent.transcript, sidechain: true)).records)
     }
 
@@ -88,15 +99,35 @@ public final class ClaudeHarness: AgentHarness {
     /// still says so.
     public static func refreshModels() async -> ModelRefresh {
         guard let executable = ToolPath.resolve("claude") else { return .unchanged }
-        let request = #"{"type":"control_request","request_id":"visor-models","request":{"subtype":"initialize"}}"#
-        let parsed = await Command.ask(executable, ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
-                                       saying: [request], environment: ToolPath.environment()) { line -> ModelList? in
-            guard let object = JSON.object(line), object["type"] as? String == "control_response",
-                  let response = object["response"] as? [String: Any],
-                  let list = ((response["response"] as? [String: Any]) ?? response)["models"] as? [[String: Any]] else { return nil }
-            // The answer, whatever it holds: an empty list ends the asking too.
-            return parse(models: list) ?? ModelList(models: [], defaultModel: nil)
+        let parsed = await Command.ask(executable, modelsArguments, saying: [modelsRequest], environment: ToolPath.environment()) { line in
+            models(inLine: line)
         }
+        return take(parsed)
+    }
+
+    /// `claude`'s arguments for the models' `initialize`, wherever it runs
+    /// (here, or in the Sessions container: VisorServer+ContainerClaude).
+    package static let modelsArguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+    /// The `initialize` control request, a line of its standard input.
+    package static let modelsRequest = #"{"type":"control_request","request_id":"visor-models","request":{"subtype":"initialize"}}"#
+
+    /// The models in a line of what `claude` answered `initialize` with:
+    /// the answer, whatever it holds (an empty list ends the asking too);
+    /// nil for any other line.
+    package static func models(inLine line: String) -> ModelList? {
+        guard let object = JSON.object(line), object["type"] as? String == "control_response",
+              let response = object["response"] as? [String: Any],
+              let list = ((response["response"] as? [String: Any]) ?? response)["models"] as? [[String: Any]] else { return nil }
+        return parse(models: list) ?? ModelList(models: [], defaultModel: nil)
+    }
+
+    /// The models in what `claude` wrote, by line; nil when no line answered.
+    package static func models(inOutput text: String) -> ModelList? {
+        text.split(separator: "\n").lazy.compactMap { models(inLine: String($0)) }.first
+    }
+
+    /// An answer taken, as the list held is replaced or doubted.
+    package static func take(_ parsed: ModelList?) -> ModelRefresh {
         guard let parsed, !parsed.models.isEmpty else { return .unchanged }
         return asked.withLock { asked in
             if !accepts(parsed.models, over: asked.taken?.models), asked.doubted != parsed.models {
@@ -168,6 +199,8 @@ public final class ClaudeHarness: AgentHarness {
     }
 
     @MainActor public func makeProcess(cwd: String, skipPermissions: Bool, resume: String?) -> AgentProcess {
-        ClaudeProcess(cwd: cwd, skipPermissions: skipPermissions, resume: resume, tool: tool)
+        // Claude's agent starts under agent-wrapper alone (IdleProcess until
+        // then): the server starts no CLI of its own.
+        IdleProcess(agent: .claude, cwd: cwd, skipPermissions: skipPermissions, resume: resume)
     }
 }

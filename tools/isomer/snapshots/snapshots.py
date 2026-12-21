@@ -22,13 +22,14 @@ Targets:
                held in portrait, however the phone lies
   android-lab-landscape  the same, held in landscape (references of its own)
   web-desktop  the web client in desktop Safari, on a Mac leased from
-               Shireworks (tools/ci/shireworks.sh, with SHIREWORKS_SERVERS
+               Shireworks (tools/shireworks/shireworks.sh, with SHIREWORKS_SERVERS
                and a key or token), driven by safaridriver there
   macos        the macOS app, on the same lease, its window cropped from the
                machine's screenshot
 
-In CI (tools/ci/blue_ios_lease.sh) web-mobile runs on an iOS lease of
-Shireworks', the web site built on Linux: VISOR_SNAPSHOT_IOS_LEASE names the
+On an iOS lease of Shireworks' (by hand; CI has no job for it since it
+runs on GitHub's runners alone), the web site built on Linux:
+VISOR_SNAPSHOT_IOS_LEASE names the
 lease it drives (`shireworks.sh simctl`, its screenshots), and
 VISOR_SNAPSHOT_WEB_BASE where the lease's simulator reaches the site,
 served on a Mac slot beside it (serve_site.py), which a lease needs;
@@ -135,14 +136,14 @@ def bazel_output(target, *flags, suffix=""):
 
 # --- the web site, served on the loopback (to a simulator, or the leased Mac over SSH)
 
-# CI's (tools/ci/blue_ios_lease.sh): the iOS lease web-mobile drives, and
+# On an iOS lease (by hand): the iOS lease web-mobile drives, and
 # where the lease's simulator reaches the web site, served on a Mac slot
 # beside it (serve_site.py), or the site itself, served here.
 IOS_LEASE = os.environ.get("VISOR_SNAPSHOT_IOS_LEASE", "")
 WEB_BASE = os.environ.get("VISOR_SNAPSHOT_WEB_BASE", "").rstrip("/")
 WEB_SITE = os.environ.get("VISOR_SNAPSHOT_WEB_SITE", "")
 # Shireworks' REST API, through the script every repository's CI copies.
-SHIREWORKS = ["sh", os.path.join(ROOT, "tools", "ci", "shireworks.sh")]
+SHIREWORKS = ["sh", os.path.join(ROOT, "tools", "shireworks", "shireworks.sh")]
 
 @functools.lru_cache(None)
 def web_site():
@@ -428,7 +429,7 @@ class AndroidLabLandscape(AndroidLab):
         return []
 
 # --- a Mac leased from Shireworks (desktop Safari and the Mac app): through
-# tools/ci/shireworks.sh, with this computer's SHIREWORKS_SERVERS and key or
+# tools/shireworks/shireworks.sh, with this computer's SHIREWORKS_SERVERS and key or
 # token; one lease for the run, its SSH by a key of the run's own, released
 # when it ends
 
@@ -520,11 +521,11 @@ class MacOS:
     # Red Visor's Mac app.
     describe = {"app": "Visor", "device": "macOS (a Shireworks lease)", "orientation": ""}
 
-    """The Mac app on a leased Mac: the machine's screenshot (its own, taken
+    """Visor.app on a leased Mac: the machine's screenshot (its own, taken
     from outside the guest, so no permission in it), cropped to the app's
     window as CGWindowList gives its frame (no menu bar, Dock or wallpaper)."""
     def prepare(self):
-        archive = bazel_output("//applications/visor_macos:visor_macos", suffix=".zip")
+        archive = bazel_output("//applications/visor_mac:visor_mac", suffix=".zip")
         unpacked = "/tmp/visor-snapshot-macos"
         remove(unpacked)
         zipfile.ZipFile(archive).extractall(unpacked)
@@ -532,15 +533,18 @@ class MacOS:
         # zipfile drops the executable bits
         sh(["chmod", "-R", "u+x", os.path.join(self.app, "Contents", "MacOS")])
         mac = mac_lease()
-        guest("pkill -x Visor; rm -rf ~/Applications/Visor.app; mkdir -p ~/Applications", check=False)
+        # Visor.app (applications/visor_mac), on the lease alone: its saved
+        # state and defaults are the user's.
+        guest("pkill -x Visor; rm -rf ~/Applications/Visor.app /tmp/visor-snapshot.app; mkdir -p ~/Applications", check=False)
         subprocess.run(guest_ssh(mac) + ["cat > /tmp/windows.js"], input=WINDOWS_JS.encode(), check=True)
         subprocess.run(["scp", "-rq", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
-                        "-o", "LogLevel=ERROR", "-o", "IdentitiesOnly=yes", "-i", mac["key"], "-P", mac["port"], self.app, f"{mac['target']}:Applications/Visor.app"], check=True)
+                        "-o", "LogLevel=ERROR", "-o", "IdentitiesOnly=yes", "-i", mac["key"], "-P", mac["port"], self.app, f"{mac['target']}:/tmp/visor-snapshot.app"], check=True)
+        guest("rm -rf ~/Applications/Visor.app; mv /tmp/visor-snapshot.app ~/Applications/Visor.app")
     def capture(self, screen, out):
         # A fresh window each time: no restored frame or state.
-        guest("pkill -x Visor; sleep 1; rm -rf ~/Library/Saved\\ Application\\ State/com.LoganShire.VisorClient.macOS.savedState; "
-              "defaults delete com.LoganShire.VisorClient.macOS 'NSWindow Frame main' 2>/dev/null; "
-              + as_user(f"open ~/Applications/Visor.app --args -visor.fixture snapshot -visor.fixture.screen {screen}"), check=False)
+        guest("pkill -x Visor; sleep 1; rm -rf ~/Library/Saved\\ Application\\ State/com.LoganShire.Visor.savedState; "
+              "defaults delete com.LoganShire.Visor 'NSWindow Frame main' 2>/dev/null; "
+              + as_user(f"open --env ISO_DRIVER=none ~/Applications/Visor.app --args -visor.fixture snapshot -visor.fixture.screen {screen}"), check=False)
         time.sleep(SETTLE)
         windows = guest(as_user("osascript -l JavaScript /tmp/windows.js")).stdout.splitlines()
         rows = [line.split("\t") for line in windows]

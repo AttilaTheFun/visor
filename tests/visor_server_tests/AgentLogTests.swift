@@ -1,6 +1,6 @@
-// Every agent's log reads into the same rows: Codex's rollout and the
-// openrouter CLI's log are read as lines of Claude's shape — a list, each
-// line after the last — and assembled the way Claude's are.
+// Every agent's log reads into the same rows: Codex's rollout is read as
+// lines of Claude's shape — a list, each line after the last — and
+// assembled the way Claude's are.
 
 import ClaudeTranscript
 @testable import VisorAgent
@@ -116,21 +116,6 @@ extension ServerTests {
         #expect(SessionCatalog.codexRoot(environment: ["CODEX_HOME": "~/elsewhere"]).path == ((NSHomeDirectory() as NSString).appendingPathComponent("elsewhere")))
         #expect(SessionCatalog.codexRoot(environment: [:]).path == SessionCatalog.home.appendingPathComponent(".codex").path)
     }
-
-    @Test func testOpenRouterLogReadsAsRows() {
-        let data = jsonl([
-            ["id": "u1", "message": ["role": "user", "content": "Add a README"]],
-            ["id": "a1", "message": ["role": "assistant", "content": "",
-                                     "tool_calls": [["id": "c1", "type": "function", "function": ["name": "bash", "arguments": "{\"command\":\"ls\"}"]]]]],
-            ["id": "t1", "message": ["role": "tool", "content": "README.md", "tool_call_id": "c1"]],
-            ["id": "a2", "message": ["role": "assistant", "content": "Done."]],
-        ])
-        let rows = TranscriptAssembler.rows(in: OpenRouterLogParser().lines(in: data).compactMap(\.record))
-        #expect(rows.map(\.role) == [.user, .assistant, .tool, .assistant])
-        #expect((rows[1].activities) == ["bash: ls"])
-        #expect(rows.map(\.id).first == "user-file-u1")
-        #expect((rows[3].text) == "Done.")
-    }
 }
 }
 
@@ -141,10 +126,10 @@ extension ServerTests {
     /// interruption) "<synthetic>": no model, so the session keeps showing
     /// the one that ran.
     @Test func testASyntheticMessageNamesNoModel() {
-        #expect(ClaudeProcess.ranModel("<synthetic>") == nil)
-        #expect(ClaudeProcess.ranModel("") == nil)
-        #expect(ClaudeProcess.ranModel(nil) == nil)
-        #expect(ClaudeProcess.ranModel("claude-opus-5-5") == "claude-opus-5-5")
+        #expect(ClaudeOutput.ranModel("<synthetic>") == nil)
+        #expect(ClaudeOutput.ranModel("") == nil)
+        #expect(ClaudeOutput.ranModel(nil) == nil)
+        #expect(ClaudeOutput.ranModel("claude-opus-5-5") == "claude-opus-5-5")
     }
 
     @Test func testGoalsBecomeTheirOwnRows() {
@@ -221,7 +206,7 @@ extension ServerTests {
 
     @Test func testTheSessionFollowsTheLatestMarks() {
         let record = SessionRecord(info: SessionInfo(id: "S", agent: .claude, cwd: "/tmp", title: "", created: 0),
-                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                                   process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
         record.replaceEntriesForTesting([TranscriptEntry(id: "goal-file-1", role: .tool, text: "Ship it", toolName: "goal"),
                                          TranscriptEntry(id: "loop-file-1", role: .tool, text: "wake 1790000600", toolName: "loop")])
         #expect(record.info.goal == "Ship it")

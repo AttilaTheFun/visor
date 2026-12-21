@@ -1,10 +1,12 @@
 #!/bin/bash
-# Checks, before a Mac app's .zip is published, that what Applications Server
-# signs it from is there: the server signs each piece of code again with the
-# entitlements its signature already carries (`codesign -d --entitlements`),
-# so an app built unsigned would lose them (the microphone, Visor.app's).
-# rules_apple signs the app ad hoc with its entitlements, on Linux too (the
-# cross toolchain's codesign); this says so or fails. The app's executable
+# Checks, before a Mac app's .zip is signed, that what CI's signing
+# (tools/ci/sign_builds.sh: apple_sign.sh, copied from AttilaTheFun/shireworks)
+# signs it from is there: it signs each piece of code again with the
+# entitlements its signature already carries (apple_profiles.py, by
+# rcodesign), so an app built unsigned would lose them (the microphone,
+# Visor.app's). rules_apple signs the app ad hoc with its entitlements (CI's
+# build on a Nimbus runner, on Linux, --config=ci_device); this says so or
+# fails. The app's executable
 # (its CFBundleExecutable) must have a code signature (LC_CODE_SIGNATURE)
 # holding each entitlement named, and every program in Contents/Helpers a
 # signature of its own.

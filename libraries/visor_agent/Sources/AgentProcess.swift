@@ -22,12 +22,6 @@ public protocol AgentProcess: AnyObject {
     /// effect when the agent next (re)spawns, like `skipPermissions`.
     var model: String? { get set }
     var effort: String? { get set }
-    /// How the agent reaches the app: the port and the agent-side token,
-    /// plus this session's id. The permission shim is given it in manual
-    /// mode, and the agent itself always has it in its environment — that
-    /// is how a session knows which session it is (VISOR_SESSION) and can
-    /// ask the server to restart into it.
-    var approvalEnvironment: [String: String] { get set }
     /// The agent's own session id (Claude's session, Codex's thread), once
     /// a turn has started it; what `resumeCommand` and unarchiving use.
     var resumeID: String? { get }
@@ -55,9 +49,6 @@ public protocol AgentProcess: AnyObject {
     /// behind runs on with nobody at the other end of its pipes), and what
     /// comes before another agent is started on the same session.
     func end(within deadline: Duration) async
-    /// The running agent's pid, written down so a later launch can
-    /// recognise one of ours that outlived us.
-    var processID: Int32? { get }
     /// Sets a goal carried from another computer (a session moved here),
     /// paused, so nothing runs until the user carries on with it. Whether
     /// the agent keeps goals.
@@ -69,6 +60,12 @@ public protocol AgentProcess: AnyObject {
     /// The user's answers to a question the agent asked (`.question`), by
     /// question; nil when the user would not answer.
     func answer(_ request: String, with answers: [String: String]?)
+    /// The user's Allow or Deny of a permission prompt the agent raised
+    /// through its process (`.question` with no questions, or with them for
+    /// an AskUserQuestion: its answers): a driven agent's, which its driver
+    /// sends to its wrapper. Whether the process took it; false for one
+    /// whose prompts go another way (the MCP server's `approve`).
+    func decide(_ request: String, allow: Bool, answers: [String: String]?) -> Bool
     /// Makes the agent's next spawn a copy of the conversation it resumes
     /// (up to `message`, when given), with an id of its own, rather than
     /// going on in that conversation: a fork or a branch. Whether the
@@ -88,6 +85,8 @@ public extension AgentProcess {
     func resume(at message: String?) {}
 
     func answer(_ request: String, with answers: [String: String]?) {}
+
+    func decide(_ request: String, allow: Bool, answers: [String: String]?) -> Bool { false }
 
     func fork(at message: String?) -> Bool { false }
 

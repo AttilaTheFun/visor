@@ -6,15 +6,35 @@ import MessageCache
 import VisorProtocol
 
 extension SessionRecord {
+    /// How long, and how many, sends' ids are kept to know one asked again.
+    static let sendsKeptFor: TimeInterval = 15 * 60
+    static let sendsKept = 200
+
+    /// Whether the client's send with this id is new here, noting it: one
+    /// its client sent again because the answer was lost on the way back
+    /// (a connection closed under it, 26 Nov 2026) was taken already, and
+    /// is not taken twice.
+    func takeSend(_ id: String, now: Date = Date()) -> Bool {
+        takenSends = takenSends.filter { now.timeIntervalSince($0.value) < Self.sendsKeptFor }
+        guard takenSends[id] == nil else { return false }
+        if takenSends.count >= Self.sendsKept, let oldest = takenSends.min(by: { $0.value < $1.value })?.key {
+            takenSends.removeValue(forKey: oldest)
+        }
+        takenSends[id] = now
+        return true
+    }
+
     /// The user's words, handed to the agent. Every agent writes them to
     /// its log, which is the transcript: they are remembered as sent until
     /// the log has them, and are no row until then.
-    func appendUser(_ text: String, images: [String] = []) {
+    func appendUser(_ text: String, images: [String] = [], origin: TurnOrigin = .user) {
         error = nil
         unwritten.append((text: text, seen: userRows(entries, saying: text), orphaned: nil))
         noteDelivered()
-        // The session's summary is the latest thing said, already.
-        if let preview = Self.preview(of: TranscriptEntry(id: "", role: .user, text: text)), preview != info.preview {
+        // The session's summary is the latest thing said, already — but
+        // never mail, which is no word to the person (latestPreview).
+        let row = TranscriptEntry(id: "", role: .user, text: text)
+        if !Self.isMail(row), let preview = Self.preview(of: row), preview != info.preview {
             info.preview = preview
             info.updated = Date().timeIntervalSince1970
             onInfoChanged?()
@@ -61,11 +81,44 @@ extension SessionRecord {
         return untaken.map(\.text)
     }
 
-    /// Holds a message, and its files, until the turn ends: behind what
-    /// waits already, or (`first`) ahead of it.
-    func enqueue(_ text: String, images: [String] = [], first: Bool = false) {
+    /// Holds a message, its files and where it came from, until the turn
+    /// ends: behind what waits already, or (`first`) ahead of it.
+    func enqueue(_ text: String, images: [String] = [], first: Bool = false, origin: TurnOrigin = .user) {
+        lineUpQueue()
         info.queued.insert(text, at: first ? 0 : info.queued.count)
         queuedImages.insert(images, at: first ? 0 : queuedImages.count)
+        queuedOrigins.insert(origin, at: first ? 0 : queuedOrigins.count)
+    }
+
+    /// The files and origins beside the queue, one for each of its
+    /// messages: what a message put there without them (or taken out
+    /// alone) would leave out of step.
+    func lineUpQueue() {
+        if queuedImages.count != info.queued.count {
+            queuedImages = info.queued.indices.map { $0 < queuedImages.count ? queuedImages[$0] : [] }
+        }
+        if queuedOrigins.count != info.queued.count {
+            queuedOrigins = info.queued.indices.map { $0 < queuedOrigins.count ? queuedOrigins[$0] : Self.origin(of: info.queued[$0]) }
+        }
+    }
+
+    /// Where words came from, told by their form alone: mail by the forms
+    /// the server hands it over in, the server's own nudges by theirs, and
+    /// anything else the person's.
+    static func origin(of text: String) -> TurnOrigin {
+        if TurnOrigin.isMail(text) { return .mail }
+        return text.hasPrefix("[Visor]") ? .system : .user
+    }
+
+    /// Drops the queued messages that `drop` picks, with their files and
+    /// origins.
+    func dropQueued(where drop: (String) -> Bool) {
+        lineUpQueue()
+        for index in info.queued.indices.reversed() where drop(info.queued[index]) {
+            info.queued.remove(at: index)
+            queuedImages.remove(at: index)
+            queuedOrigins.remove(at: index)
+        }
     }
 
     /// Whether these words end the session's goal (`/goal clear`).
@@ -82,22 +135,61 @@ extension SessionRecord {
     /// A mail notice counts what is unread when its turn comes, and goes
     /// only if any is: messages that came while it waited are in its count,
     /// and ones read meanwhile are not.
-    func takeNextQueued() -> (text: String, images: [String])? {
+    func takeNextQueued() -> (text: String, images: [String], origin: TurnOrigin)? {
+        lineUpQueue()
         while !info.queued.isEmpty {
             let text = info.queued.removeFirst()
-            let images = queuedImages.isEmpty ? [] : queuedImages.removeFirst()
-            guard Mailbox.isNotice(text) else { return (text, images) }
+            let images = queuedImages.removeFirst()
+            let origin = queuedOrigins.removeFirst()
+            guard Mailbox.isNotice(text) else { return (text, images, origin) }
             // A runner's agent has no inbox to read: its mail comes as turns.
-            if !driven, mailbox.unread > 0 { return (Mailbox.notice(unread: mailbox.unread), images) }
+            if !driven, mailbox.unread > 0 { return (Mailbox.notice(unread: mailbox.unread), images, .mail) }
         }
         return nil
     }
 
+    /// What separates the messages of one turn handed over together.
+    static let joinedSeparator = "\n\n---\n\n"
+
+    /// Whether these words are a slash command (`/compact`, `/goal clear`):
+    /// handed over on their own, never joined to words around them.
+    static func isCommand(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/")
+    }
+
+    /// The messages waiting at a turn's end, as the next turn: the ones in
+    /// front, oldest first, joined into one (each as it was written, so
+    /// mail keeps its `@@from` header; `joinedSeparator` between them), so
+    /// the agent answers them together rather than being stopped between
+    /// them. A slash command goes on its own, and ends what's joined before
+    /// it. Their files together; the person's turn if any of it is the
+    /// person's, else mail's if any is, else the first one's.
+    func takeQueuedTurn() -> (text: String, images: [String], origin: TurnOrigin)? {
+        guard let first = takeNextQueued() else { return nil }
+        guard !Self.isCommand(first.text) else { return first }
+        var texts = [first.text], images = first.images, origins = [first.origin]
+        while let next = info.queued.first, !Self.isCommand(next), let taken = takeNextQueued() {
+            // A notice skipped (nothing unread) took a command with it:
+            // put back, for its own turn.
+            if Self.isCommand(taken.text) {
+                enqueue(taken.text, images: taken.images, first: true, origin: taken.origin)
+                break
+            }
+            texts.append(taken.text)
+            images += taken.images
+            origins.append(taken.origin)
+        }
+        let origin: TurnOrigin = origins.contains(.user) ? .user : origins.contains(.mail) ? .mail : origins[0]
+        return (texts.joined(separator: Self.joinedSeparator), images, origin)
+    }
+
     /// Drops one queued message and its files, or all of them.
     func unqueue(_ text: String?) {
-        guard let text else { info.queued = []; queuedImages = []; return }
+        guard let text else { info.queued = []; queuedImages = []; queuedOrigins = []; return }
+        lineUpQueue()
         guard let index = info.queued.firstIndex(of: text) else { return }
         info.queued.remove(at: index)
-        if index < queuedImages.count { queuedImages.remove(at: index) }
+        queuedImages.remove(at: index)
+        queuedOrigins.remove(at: index)
     }
 }

@@ -1,8 +1,10 @@
 import Foundation
 // The cache behaves the same whatever holds it: rows by place, appended,
-// prepended, replaced, dropped by source; states kept; words found.
+// prepended, replaced, dropped by source; states kept; words found; the
+// pins an earlier server kept here read, and none kept now.
 
 import MessageCache
+import SwiftSQL
 import VisorProtocol
 import Synchronization
 import Testing
@@ -127,5 +129,30 @@ import Testing
             #expect((cache.lastMessage(in: "s", idPrefixes: ["goal-file-"], userTexts: ["/goal clear"])?.id) == "u")
             #expect(cache.lastMessage(in: "s", idPrefixes: ["loop-file-"]) == nil)
         }
+    }
+
+    /// The pins a server of 0.73 kept here before its sessions' store: read
+    /// from a `pins` table an earlier build left, kept by a new schema,
+    /// which drops the rows; none from a file without the table, which the
+    /// cache no longer makes; and nil, not none, from a cache in memory,
+    /// which has no file to read them from.
+    @Test func testPinsAnEarlierBuildKeptAreReadAndNoneAreMade() throws {
+        #expect(MessageCache.inMemory().pinnedSessions() == nil)
+        #expect(try MessageCache.sqliteInMemory().pinnedSessions() == nil)
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory() + "visor-pins-" + String(UInt64.random(in: 0...UInt64.max)), isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let path = folder.appendingPathComponent("messages.sqlite").path
+        try MessageCache.open(named: "messages", in: folder).append("s", [TranscriptEntry(id: "r", role: .assistant, text: "row")])
+        #expect(try Database(path: path).query("SELECT COUNT(*) FROM sqlite_master WHERE name = 'pins'", row: { $0.int(0) }) == [0], "not made")
+        #expect(MessageCache.open(named: "messages", in: folder).pinnedSessions() == [])
+
+        // As the earlier build left it.
+        try Database(path: path).execute(#"CREATE TABLE "pins" ("session" TEXT PRIMARY KEY NOT NULL); INSERT INTO pins VALUES ('s')"#)
+        #expect(MessageCache.open(named: "messages", in: folder).pinnedSessions() == ["s"])
+        // A cache of another schema: its rows dropped, the pins left.
+        try Database(path: path).execute("PRAGMA user_version = \(MessageCache.schemaVersion - 1)")
+        let rebuilt = MessageCache.open(named: "messages", in: folder)
+        #expect(rebuilt.count(in: "s") == 0, "the rows dropped")
+        #expect(rebuilt.pinnedSessions() == ["s"], "the pins left")
     }
 }

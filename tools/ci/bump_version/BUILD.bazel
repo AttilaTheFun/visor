@@ -1,0 +1,20 @@
+load("@rules_swift//swift:swift.bzl", "swift_binary")
+load("//tools/swift:defs.bzl", "STRICT_SWIFT")
+
+# The version every app of Visor's is released as, written where it's
+# committed (AGENTS.md, versions): the committed version is
+# the next release's, exactly (MAJOR.MINOR.N, N from 1), and a release
+# builds what's committed.
+#
+#   bazel run //tools/ci/bump_version -- <MAJOR.MINOR.N>   every place moved to it
+#   bazel run //tools/ci/bump_version -- --check           every place says the same, MAJOR.MINOR.N
+#   bazel run //tools/ci/bump_version -- --print           the committed version
+#
+# Each place must be found exactly once: one the tool doesn't know fails
+# rather than drifting.
+swift_binary(
+    name = "bump_version",
+    srcs = glob(["Sources/*.swift"]),
+    copts = STRICT_SWIFT,
+    module_name = "BumpVersion",
+)

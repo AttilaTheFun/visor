@@ -1,14 +1,18 @@
 // Visor's application delegate on the Mac: the server's life (started at
-// launch, its agents ended before a quit, as Visor Server did), the
-// client's pushes (the token and the notifications, as the Mac client did),
-// and the Dock icon, which the app shows only while one of its windows is
-// open: it is a menu bar app first.
+// launch, in the app's own process; its agents ended before a quit, as
+// Visor Server did, asked over the server's API, and the app exits 0, which
+// its launchd agent leaves alone), the client's pushes (the token and the
+// notifications), a second instance's word to show the window
+// (MacAppInstance), and the Dock icon: a menu bar app first (LSUIElement),
+// with the Dock icon only while one of its windows is open, unless Hide Dock
+// Icon (Settings, on by default) is off, when it's there throughout
+// (docs/menu-bar-app.md).
 
 import AppKit
 import SwiftUI
 import UserNotifications
 import VisorClient
-import VisorServer
+import VisorLaunchAgent
 import VisorServices
 
 @MainActor
@@ -17,7 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // The server runs from launch, whether or not a window or the menu
         // is ever opened, once it has a password. Without one, Settings
         // opens over the window when it shows (SceneOpeners).
-        VisorServer.shared.start()
+        // With Hide Dock Icon off, a regular app from the start: set before anything shows.
+        if !Self.hidesDockIcon { NSApp.setActivationPolicy(.regular) }
+        LocalServer.shared.launched()
         UNUserNotificationCenter.current().delegate = self
         // Once launched, when AppKit delivers the token to this delegate:
         // asked any earlier, the answer can go nowhere.
@@ -29,24 +35,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         // tools/signing) or its container, the library does nothing.
         VisorUpdates.start()
         Self.followWindows()
+        // At login launchd starts Visor (its agent): macOS's own relaunch of
+        // the apps that were open at logout ("Reopen windows when logging
+        // back in") would be a second open, taken for a person's, which
+        // brings the window up (NCH's check of #537). Not with the agent
+        // wanted: launchd's is the one start at login.
+        if AppAgentService.wanted, LocalServer.startsAtLoginProblem == nil { NSApp.disableRelaunchOnLogin() }
+        // A second instance (opened while this one runs) ends at once and
+        // asks for this one's window.
+        DistributedNotificationCenter.default().addObserver(forName: MacAppInstance.showWindow, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                Self.showMainWindow()
+            }
+        }
     }
 
     /// The agents go before the app does: quitting waits for them. The
-    /// menu's Quit Visor ends them first (`VisorServer.quit`); this is for
-    /// a quit that comes from outside (logging out, another app asking).
+    /// server is asked to stop as any client asks it (`/api/quit`, at its
+    /// socket file): it ends its agents, then ends the app (AppLifecycle,
+    /// AppTermination), which exits 0, or, relaunching, has already left
+    /// them. Before the hand-back has given the app its server, or with
+    /// another server staying, the app quits alone.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !VisorServer.shared.agentsEnded else { return .terminateNow }
+        guard LocalServer.shared.mode == .inApp, !AppTermination.serverEnded else { return .terminateNow }
+        AppTermination.pending = true
         Task {
-            await VisorServer.shared.endAll()
-            sender.reply(toApplicationShouldTerminate: true)
+            do {
+                try await LocalServer.shared.client.quitServer()
+            } catch {
+                // Nobody to ask: the app goes as it is.
+                NSLog("Visor: the server didn't take /api/quit: %@", VisorAgentServer.problem(error))
+                guard AppTermination.pending else { return }
+                AppTermination.pending = false
+                sender.reply(toApplicationShouldTerminate: true)
+            }
         }
         return .terminateLater
+    }
+
+    /// Ending, as AppKit ends it (Quit Visor, `/api/quit`: an exit of 0,
+    /// which the agent's KeepAlive leaves stopped; a crash never comes
+    /// here): the Quit's marker, this process's pid, for an update's watch
+    /// that follows it (AppAgentJob.quitMarker), which then leaves it
+    /// stopped. Only the instance that holds the lock is followed.
+    func applicationWillTerminate(_ notification: Notification) {
+        guard MacAppInstance.holdsLock, !VisorFixture.active else { return }
+        let marker = AppAgentJob.quitMarker(bundleID: MacPlaces.own)
+        try? "\(ProcessInfo.processInfo.processIdentifier)\n".write(toFile: marker, atomically: true, encoding: .utf8)
     }
 
     /// Opened again (from the Finder, the Dock, Spotlight) with no window
     /// showing: Visor's window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag, let open = Self.openWindow { Self.show(window: VisorMacApp.mainWindow, with: open) }
+        if !flag { Self.showMainWindow() }
         return true
     }
 
@@ -62,8 +103,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         openSettingsAction = openSettings
     }
 
+    /// Hide Dock Icon (Settings › General): on unless turned off.
+    static let hideDockIconKey = "HideDockIcon"
+
+    static var hidesDockIcon: Bool {
+        UserDefaults.standard.object(forKey: hideDockIconKey) as? Bool ?? true
+    }
+
+    /// Hide Dock Icon turned on or off: kept, and the Dock icon matched now.
+    static func setHidesDockIcon(_ hides: Bool) {
+        UserDefaults.standard.set(hides, forKey: hideDockIconKey)
+        matchWindows()
+    }
+
     /// The Dock icon while a window of the app's own is open, and the menu
-    /// bar alone when the last one closes. An app with no Dock icon is not
+    /// bar alone when the last one closes (with Hide Dock Icon off, the Dock
+    /// icon throughout). An app with no Dock icon is not
     /// brought forward by macOS, however it asks (Visor Server 0.30), so a
     /// window is shown with the app a regular one.
     static func followWindows() {
@@ -94,8 +149,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     private static func matchWindows(closing: ObjectIdentifier? = nil) {
-        let wanted: NSApplication.ActivationPolicy = windows(but: closing).isEmpty ? .accessory : .regular
+        let wanted: NSApplication.ActivationPolicy = windows(but: closing).isEmpty && hidesDockIcon ? .accessory : .regular
         if NSApp.activationPolicy() != wanted { NSApp.setActivationPolicy(wanted) }
+    }
+
+    /// Visor's window, in front, from AppKit's side (opening Visor again, a
+    /// second instance): SwiftUI's own way to it once a view has handed it
+    /// over; before then (no window yet since the launch, which shows none),
+    /// a `visor://open` link to this app itself, which the window scene
+    /// answers (`handlesExternalEvents`) and the store passes over.
+    static func showMainWindow() {
+        if let open = openWindow { return show(window: VisorMacApp.mainWindow, with: open) }
+        NSApp.setActivationPolicy(.regular)
+        guard let link = URL(string: "visor://open") else { return }
+        NSWorkspace.shared.open([link], withApplicationAt: Bundle.main.bundleURL, configuration: NSWorkspace.OpenConfiguration())
+        NSApp.activate()
     }
 
     /// A window of the app's, in front of every other app's.
@@ -103,14 +171,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         NSApp.setActivationPolicy(.regular)
         openWindow(id: id)
         NSApp.activate()
-    }
-
-    /// ⌘Q in Visor's window: the windows closed and the app back in the
-    /// menu bar. Quitting ends the server's agents, so only the menu's Quit
-    /// Visor does that.
-    static func backToTheMenuBar() {
-        for window in windows() { window.close() }
-        NSApp.setActivationPolicy(.accessory)
     }
 
     /// Opens Settings in front of every other app's windows, as Visor Server

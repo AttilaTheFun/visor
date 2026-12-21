@@ -6,7 +6,9 @@ import VisorClient
 import VisorProtocol
 import VisorServices
 import VisorUI
+import VisorVoice
 #if os(iOS)
+import ShireworksKit
 #endif
 
 #if os(iOS)
@@ -28,7 +30,7 @@ struct VisorApp: App {
         // The host's services first: the store connects through them.
         installVisorServices(socket: NativeVisorSocketService(), http: NativeVisorHTTPService(), settings: NativeVisorSettingsService(),
                              notifications: NativeVisorNotificationService(), widget: WidgetFeed(), ssh: NativeVisorSSHService(), network: NativeVisorNetworkService(),
-                             dictation: NativeVisorDictationService(), deviceName: UIDevice.current.name,
+                             dictation: WhisperDictationService(microphone: NativeVisorMicrophone(), cleanup: NativeVisorTextCleanup()), deviceName: UIDevice.current.name,
                              appVersion: Self.bundleVersion, platformName: UIDevice.current.userInterfaceIdiom == .pad ? "iPadOS" : "iOS")
         // Asked once, at first launch: turns finished, goals done, agents
         // waiting for approval.
@@ -49,6 +51,11 @@ struct VisorApp: App {
                 // the camera opens this, and adds that computer;
                 // visor://sign-in shows a computer's settings.
                 .onOpenURL { url in store.open(url.absoluteString) }
+                // Shireworks Kit: crashes and a shake filed as issues in
+                // the Info.plist's ShireworksRepository, and the build
+                // written for Shireworks (CI's builds to publish carry the
+                // keys: tools/shared_sign_in, tools/signing).
+                .shireworks()
         }
     }
 }

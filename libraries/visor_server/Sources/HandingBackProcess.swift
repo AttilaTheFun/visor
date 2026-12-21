@@ -1,0 +1,29 @@
+// A driven session's process that can hand its session back (agent_protocol's
+// DriverMessage.hand_back): its wrapper said protocol 2 or more in its hello,
+// so, asked to, it ends its agent as a stop does and then returns the
+// conversation (AgentDriver.ReturnConversation) instead of leaving it where
+// it ran. VisorDriver's DrivenProcess; moveBack asks it (VisorServer+HandBack).
+
+import VisorAgent
+
+@MainActor
+package protocol HandingBackProcess: AgentProcess {
+    /// Whether its wrapper takes a hand-back: its latest hello said
+    /// protocol 2 or more.
+    var takesHandBack: Bool { get }
+    /// Its agent ended and its conversation returned: `hand_back` down to its
+    /// wrapper, or held for the wrapper's next connection.
+    func handBack()
+    /// Whether its wrapper takes a model change live: its latest hello said
+    /// protocol 3 or more (agent_protocol 0.12.0).
+    var takesModelLive: Bool { get }
+    /// The model and effort for its turns from now, down to its wrapper
+    /// (DriverMessage.model), or held for its next connection: the harness
+    /// that runs takes them, with no restart (Claude's effort aside, a
+    /// launch option).
+    func changeModel(_ model: String?, effort: String?)
+    /// A new memory limit for its agent and what it runs (0: none), down to
+    /// its wrapper (DriverMessage.memory_limit) when its hello said protocol
+    /// 5 or more; an older wrapper keeps the one it started with.
+    func setMemoryLimit(_ bytes: UInt64)
+}

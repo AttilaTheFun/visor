@@ -13,23 +13,30 @@ import VisorSystem
 
 extension VisorServer {
     /// Listens once there is a password (or nothing is asked); without
-    /// one the menu says so and Settings is where to go.
+    /// one the menu says so and Settings is where to go. Visor.app's own
+    /// server (`appKey` set) listens on its socket file from the start, so
+    /// the app can set one.
     public func start() {
-        guard listener == nil, !password.isEmpty || settings.asksNothing else { return }
+        if appKey != nil, socketListener == nil {
+            _ = serving()
+            listenForSSH()
+        }
+        // A password kept but unreadable for now (a locked keychain) is
+        // no reason not to serve the port: every sign-in is refused until
+        // it reads (VisorServer+PasswordUnreadable), and it's read again.
+        guard listener == nil, !password.isEmpty || settings.asksNothing || passwordUnreadable != nil else { return }
         // An agent that has gone leaves a pipe that cannot be written to:
         // that is an error to the write, not a signal that ends the app.
         ServerPlatform.current.processes.ignoreBrokenPipes()
+        // A native endpoint its pass-through would refuse, said once.
+        logPassThroughTokenProblems()
         // Where the agents' tools are, for those not in the usual places.
         let tools = harnesses.all.map(\.tool) + ["node"]
         Task {
             await ToolPath.locate(tools)
             broadcastCatalogs()
         }
-        let http = HTTPServer { [weak self] request, respond in
-            guard let self else { return respond(HTTPResponse(500, "{\"error\":\"gone\"}")) }
-            self.route(request, respond: respond)
-        }
-        self.http = http
+        let http = serving()
         let options = ListeningOptions(port: port, everywhere: settings.reachableFromNetwork, tls: tlsIdentity)
         do {
             try listen(options)
@@ -40,26 +47,67 @@ extension VisorServer {
             retryListening(options, for: http)
         }
         listenForSSH()
+        // Said once listening is settled (a listen clears `lastError`).
+        if passwordUnreadable != nil { watchUnreadablePassword() }
         keepModelsFresh()
+        keepRemindingApprovals()
+        keepCodexSignedIn()
+        keepWaking()
         resumePending()
+        // A super compact the last server went away under carries on.
+        resumeSuperCompaction()
     }
 
     /// The socket file: `~/.visor/server.sock`, short enough for a socket
-    /// path anywhere, in a folder of this user's alone; in VISOR_RUNTIME_DIR
-    /// when that is set (a home that can't hold a socket) — or where a test
-    /// or a staging server puts its own, away from the installed server's.
+    /// path anywhere, in a folder of this user's alone; where the binary
+    /// places it (`placedSocketPath`: Visor.app's on the Visor volume,
+    /// `/Volumes/Visor/run/server.sock`); in VISOR_RUNTIME_DIR when that is
+    /// set (a home that can't hold a socket) — or where a test or a staging
+    /// server puts its own, away from the installed server's.
     public static var socketPath: String {
         if let socketPathOverride { return socketPathOverride }
         if let runtime = runtimeDirectory() { return runtime.appendingPathComponent("server.sock", isDirectory: false).path }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".visor/server.sock", isDirectory: false).path
+        if let placedSocketPath { return placedSocketPath }
+        return legacySocketPath
     }
     public static var socketPathOverride: String?
+    /// Where the binary keeps the socket file instead of `~/.visor`: set
+    /// before the server starts, and in the clients of the same process.
+    public static var placedSocketPath: String?
+
+    /// `~/.visor/server.sock`: the socket file before the Visor volume, and
+    /// what an SSH client of 0.64 still reaches (`nc -U
+    /// ~/.visor/server.sock`). With the socket file placed elsewhere, it's a
+    /// link to it for one release (0.65, and 0.66 for the app group's
+    /// container), then goes (docs/DEVELOPMENT.md).
+    public static var legacySocketPath: String {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".visor/server.sock", isDirectory: false).path
+    }
+
+    /// Where else the socket file was, linked to the one placed (with
+    /// `legacySocketPath`) for a release: in 0.66, with the socket file in
+    /// the app group's container, the Visor volume's `run/server.sock`,
+    /// which a 0.65 SSH client asks for first.
+    public static var legacySocketLinks: [String] = []
+
+    /// The REST side's server, made the first time a listener needs it
+    /// after a start (the socket file's may be first).
+    private func serving() -> HTTPServer {
+        if let http { return http }
+        let http = HTTPServer { [weak self] request, respond in
+            guard let self else { return respond(HTTPResponse(500, "{\"error\":\"gone\"}")) }
+            self.route(request, respond: respond)
+        }
+        self.http = http
+        return http
+    }
 
     /// Listens on the socket file, when SSH clients are let in without a
-    /// password. A system without socket files, or a folder that cannot
-    /// be made, is logged and leaves the port as the only path.
+    /// password, or Visor.app is this server's client (`appKey`). A system
+    /// without socket files, or a folder that cannot be made, is logged and
+    /// leaves the port as the only path.
     private func listenForSSH() {
-        guard settings.sshEnabled, socketListener == nil else { return }
+        guard settings.sshEnabled || appKey != nil, socketListener == nil else { return }
         let path = Self.socketPath
         let folder = (path as NSString).deletingLastPathComponent
         // Another server answers there (the installed one, with this one a
@@ -74,9 +122,44 @@ extension VisorServer {
                 self?.accept(stream, trusted: true)
             }
             Self.log("listening for SSH clients at \(path)")
+            removeLegacySocketLinks(besides: path)
         } catch {
             Self.log("not listening for SSH clients: \(error)")
         }
+    }
+
+    /// The links to the socket file that 0.65 and 0.66 made for a release
+    /// (`~/.visor/server.sock`, and `legacySocketLinks`), removed: a link
+    /// alone, never a socket another server answers at, and `~/.visor` with
+    /// it once it's empty. Visor keeps nothing in the home folder
+    /// (docs/sandboxed.md).
+    private func removeLegacySocketLinks(besides path: String) {
+        guard Self.socketPathOverride == nil else { return }
+        Self.removeSocketLinks([Self.legacySocketPath] + Self.legacySocketLinks, besides: path)
+    }
+
+    /// Each of `links` that is a symbolic link, and isn't `path`, removed;
+    /// its folder too once it's empty, unless `path` is in it. What was
+    /// removed.
+    @discardableResult
+    static func removeSocketLinks(_ links: [String], besides path: String) -> [String] {
+        let files = FileManager.default
+        var removed: [String] = []
+        for link in links where link != path {
+            guard (try? files.destinationOfSymbolicLink(atPath: link)) != nil else { continue }
+            do {
+                try files.removeItem(atPath: link)
+                removed.append(link)
+                log("removed \(link), a link to the socket file from 0.65")
+            } catch {
+                log("\(link) couldn't be removed: \(error)")
+            }
+            let folder = (link as NSString).deletingLastPathComponent
+            if !path.hasPrefix(folder + "/"), (try? files.contentsOfDirectory(atPath: folder))?.isEmpty == true {
+                try? files.removeItem(atPath: folder)
+            }
+        }
+        return removed
     }
 
     /// Asks the agents for their models now and every few hours (a new
@@ -89,12 +172,11 @@ extension VisorServer {
         modelsRefresh = Task {
             var soon = true
             while !Task.isCancelled {
-                async let claude = ClaudeHarness.refreshModels()
+                // In the Sessions container while it's on (VisorServer+ContainerClaude).
+                async let claude = refreshClaudeModels()
                 async let codex = CodexHarness.refreshModels()
-                // OpenRouter's list, from its CLI, when it is a day old.
-                async let openrouter = OpenRouterHarness.refreshIfStale()
-                let answers = await (claude, codex, openrouter)
-                if answers.0 == .changed || answers.1 == .changed || answers.2 { broadcastCatalogs() }
+                let answers = await (claude, codex)
+                if answers.0 == .changed || answers.1 == .changed { broadcastCatalogs() }
                 let again: Duration = soon || answers.0 == .doubted ? .seconds(5 * 60) : .seconds(6 * 60 * 60)
                 soon = false
                 try? await Task.sleep(for: again)
@@ -111,7 +193,8 @@ extension VisorServer {
     private func listen(_ options: ListeningOptions) throws {
         listener = try ServerPlatform.current.listening.listen(options) { [weak self] stream in self?.accept(stream) }
         listening = true
-        lastError = nil
+        // The unreadable password's notice stays until it reads.
+        if passwordUnreadable == nil { lastError = nil }
         Self.log("listening on \(options.everywhere ? "every interface" : "127.0.0.1"):\(port)\(options.tls == nil ? "" : " with TLS")")
     }
 
@@ -172,10 +255,12 @@ extension VisorServer {
 
     private func acceptClient(_ stream: any ByteStream, received: Data, trusted: Bool) {
         let client = ClientConnection(stream: stream, received: received)
-        client.trusted = trusted
         if let end = HTTPServer.headerEnd(received) {
             client.headers = HTTPServer.headers(String(decoding: received[..<end], as: UTF8.self))
         }
+        // The socket file's: as this user, while SSH clients are, or for
+        // Visor.app itself.
+        client.trusted = trusts(socketFile: trusted, headers: client.headers)
         let key = ObjectIdentifier(client)
         connections[key] = client
         clientCount = connections.count
@@ -189,7 +274,6 @@ extension VisorServer {
             self.clientCount = self.connections.count
             if let gone { self.logLeaving(gone) }
             for session in self.sessions { session.subscribers.remove(key) }
-            if let gone { self.withdrawApprovals(askedBy: gone) }
         }
         client.start()
     }

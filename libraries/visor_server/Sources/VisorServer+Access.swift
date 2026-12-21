@@ -1,5 +1,6 @@
-// Who is let in: the password, and the tokens `hello` hands out; and
-// where the password is kept.
+// Who is let in: the password, and the tokens `hello` hands out, each
+// compared whole (SecretToken); how many wrong ones an address may show
+// (PasswordThrottle); and where the password is kept.
 
 import ClaudeTranscript
 import MessageCache
@@ -7,46 +8,151 @@ import Foundation
 import VisorProtocol
 
 extension VisorServer {
-    /// The agents' token as kept, made the first time.
-    static func keptAgentToken() -> String {
-        if let kept = secrets.get("agentToken"), !kept.isEmpty { return kept }
-        let made = UUID().uuidString
-        secrets.set("agentToken", made)
-        return made
-    }
-
-    /// The password as kept: the system's place for secrets.
-    static func keptPassword() -> String {
-        secrets.get("password") ?? ""
+    /// The password as kept: the system's place for secrets; empty when
+    /// none is, or when it can't be read, which is said (`unreadable`).
+    static func keptPassword() -> (password: String, unreadable: String?) {
+        switch secrets.lookup("password") {
+        case .found(let password): (password, nil)
+        case .absent: ("", nil)
+        case .unreadable(let why): ("", why)
+        }
     }
 
     /// Whether a request may be answered: it came on a trusted connection
     /// (the socket file, through SSH as this user); the server asks nothing
     /// and the front it sits behind (if it was told of one) vouches for it;
-    /// or the bearer is the password or a token `hello` issued.
+    /// or the bearer is the password, a token `hello` issued, or the admin
+    /// token (AdminToken). Not while the address it came from is locked
+    /// out for wrong passwords (PasswordThrottle): then nothing it shows is
+    /// looked at.
+    ///
+    /// Never an agent's token, a session's or a runner's agent's: those act
+    /// as their own session over the socket's `agent` and
+    /// `approval_request` (and a runner's agent over its driver stream),
+    /// never over REST, whose every route is an admin's (VisorServer+REST:
+    /// none is a session's own). The tools an agent runs that need the
+    /// admin side (a deploy, a restart, a backup: docs/DEVELOPMENT.md) take
+    /// the admin token from $VISOR_ADMIN_TOKEN, which Visor never gives an
+    /// agent.
     func authorized(_ request: HTTPRequest) -> Bool {
-        if request.trusted { return true }
+        if trusts(socketFile: request.trusted, headers: request.headers) { return true }
+        // An agent's token is refused even where nothing is asked.
+        if isAgentToken(request.authorization) { return false }
         if settings.asksNothing { return front?.admits(request.headers) ?? true }
         guard let bearer = request.authorization, !bearer.isEmpty else { return false }
-        // The agent token too: the agents this server started (and the
-        // tools they run, such as a deploy) hold it, and no one else.
-        return bearer == password || tokens.contains(bearer) || bearer == agentToken
+        guard passwordThrottle.retryAfter(request.clientAddress) == nil, admits(bearer) else { return false }
+        passwordThrottle.succeeded(request.clientAddress)
+        return true
     }
+
+    /// Whether `secret` is the password, a token `hello` issued, or the
+    /// admin token: each compared in a time that doesn't say how much of
+    /// it matched.
+    func admits(_ secret: String?) -> Bool {
+        SecretToken.same(secret, password) || SecretToken.any(tokens, is: secret) || adminToken.admits(secret)
+    }
+
+    /// A wrong password (or token) from `address`, counted: the one that
+    /// locks the address out is logged, by the address alone.
+    func wrongPassword(from address: String?) {
+        guard passwordThrottle.failed(address), let address else { return }
+        Self.log("\(address) is locked out for \(Int(PasswordThrottle.lockout / 60)) minutes: "
+            + "\(PasswordThrottle.allowed) wrong passwords within \(Int(PasswordThrottle.window)) seconds")
+    }
+
+    /// What an address locked out for wrong passwords is told, with the
+    /// seconds until it may try again.
+    static func lockedOut(retryAfter seconds: Int) -> String {
+        "Too many wrong passwords from this address: try again in \(seconds) seconds."
+    }
+
+    /// Whether a connection on the socket file is let in as this user,
+    /// without a password: while SSH clients are (`sshEnabled`), and always
+    /// for Visor.app on this computer (`isOwnApp`). One on the port never is.
+    func trusts(socketFile: Bool, headers: [String: String]) -> Bool {
+        socketFile && (settings.sshEnabled || isOwnApp(socketFile: socketFile, headers: headers))
+    }
+
+    /// Whether a connection is Visor.app's own, on this computer: on the
+    /// socket file, showing the app key (`appKey`), which the keychain
+    /// gives Visor's processes alone. Its menu's calls are taken from it
+    /// alone: the admin token reset without it, an emergency rotation of
+    /// the signing keys; and, with SSH clients off, every call of its own.
+    ///
+    /// A call there that doesn't show it has the key asked again
+    /// (`appKeyAskedAgain`, at most every `appKeyAskInterval`): a key
+    /// another process of Visor's kept since is taken, and with none kept
+    /// this one is kept again, for the app's next call (AppKeyKeeper).
+    func isOwnApp(socketFile: Bool, headers: [String: String]) -> Bool {
+        guard socketFile, appKey != nil else { return false }
+        if SecretToken.same(headers[Self.appKeyHeader], appKey) { return true }
+        guard let askAgain = appKeyAskedAgain,
+              appKeyLastAsked.map({ Date().timeIntervalSince($0) >= Self.appKeyAskInterval }) ?? true else { return false }
+        appKeyLastAsked = Date()
+        guard let kept = askAgain(appKey) else { return false }
+        appKey = kept
+        return SecretToken.same(headers[Self.appKeyHeader], appKey)
+    }
+
+    /// How often, at most, the app key is asked again: seconds.
+    nonisolated static let appKeyAskInterval: TimeInterval = 5
+
+    func isOwnApp(_ request: HTTPRequest) -> Bool { isOwnApp(socketFile: request.trusted, headers: request.headers) }
+
+    /// The header the app key is shown in (lower-cased, as headers are read).
+    nonisolated public static let appKeyHeader = "x-visor-app-key"
 
     /// The answer to a request that is not let in: it wants the password.
     /// It says whose computer this is (its id, as `hello` does), so a
     /// client that reached it at another computer's path knows the path
-    /// is wrong rather than taking it for that computer asking.
+    /// is wrong rather than taking it for that computer asking. An agent's
+    /// token is told it is not a REST credential. A wrong bearer is counted
+    /// against its address; one locked out is answered 429, with
+    /// `Retry-After`.
     func refusal(_ request: HTTPRequest) -> HTTPResponse {
-        HTTPResponse(401, "{\"error\":\"wrong password\",\"id\":\"\(id)\"}")
+        if !request.trusted, isAgentToken(request.authorization) {
+            return HTTPResponse(401, Envelope.error(Self.agentTokenRefusedOverREST).encoded())
+        }
+        if let wait = passwordThrottle.retryAfter(request.clientAddress) {
+            var response = HTTPResponse(429, Envelope.error(Self.lockedOut(retryAfter: wait)).encoded())
+            response.headers["Retry-After"] = "\(wait)"
+            return response
+        }
+        if !settings.asksNothing, let bearer = request.authorization, !bearer.isEmpty { wrongPassword(from: request.clientAddress) }
+        return HTTPResponse(401, "{\"error\":\"wrong password\",\"id\":\"\(id)\"}")
     }
 
-    /// A token for the socket's login, for a client that `hello` let in.
-    func issueToken() -> String {
+    /// What an agent's token shown to the REST side is told.
+    static let agentTokenRefusedOverREST = "A session's token acts as its own session over Visor's socket, never over REST: "
+        + "the REST side takes the password, or the admin token ($VISOR_ADMIN_TOKEN)."
+
+    /// A token for the socket's login, for a client that `hello` let in;
+    /// `byAdmin`, for one the admin token let in (or a token of these),
+    /// which goes when the admin token is rotated or reset.
+    func issueToken(byAdmin: Bool = false) -> String {
         let token = UUID().uuidString.lowercased()
         tokens.append(token)
-        if tokens.count > 512 { tokens.removeFirst(tokens.count - 512) }
+        if byAdmin { adminHelloTokens.insert(token) }
+        if tokens.count > 512 {
+            for old in tokens.prefix(tokens.count - 512) { adminHelloTokens.remove(old) }
+            tokens.removeFirst(tokens.count - 512)
+        }
         return token
+    }
+
+    /// Whether `bearer` is the admin token, or a `hello` token handed out
+    /// to it.
+    func isAdminBearer(_ bearer: String?) -> Bool {
+        adminToken.admits(bearer) || SecretToken.any(adminHelloTokens, is: bearer)
+    }
+
+    /// The `hello` tokens the admin token led to, gone (the admin token
+    /// was rotated or reset): the old admin token's holder keeps nothing.
+    func forgetAdminHelloTokens() {
+        guard !adminHelloTokens.isEmpty else { return }
+        tokens.removeAll { adminHelloTokens.contains($0) }
+        Self.log("admin token replaced: the \(adminHelloTokens.count) hello token(s) handed out to it are gone")
+        adminHelloTokens = []
     }
 
     /// Four short words, easy to type on a phone.

@@ -18,7 +18,8 @@ public final class CodexHarness: AgentHarness {
     public var commands: [SlashCommand] { CodexCommand.offered }
 
     @MainActor public func makeProcess(cwd: String, skipPermissions: Bool, resume: String?) -> AgentProcess {
-        CodexAppServerProcess(cwd: cwd, skipPermissions: skipPermissions, resume: resume)
+        // Codex's agent starts under agent-wrapper alone (IdleProcess until then).
+        IdleProcess(agent: .codex, cwd: cwd, skipPermissions: skipPermissions, resume: resume)
     }
 
     /// Codex's own list, as its app-server answered `model/list`; its

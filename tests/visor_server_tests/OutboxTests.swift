@@ -14,7 +14,7 @@ extension ServerTests {
 
     private func record() -> SessionRecord {
         let info = SessionInfo(id: "s", agent: .claude, cwd: "/tmp", title: "t", created: 0)
-        return SessionRecord(info: info, process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil))
+        return SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil))
     }
 
     @Test func testQueuedMessagesKeepTheirFiles() {
@@ -78,7 +78,7 @@ extension ServerTests {
         // Neither kept on disk nor read back from it.
         _ = r.apply(.busy(true))
         #expect(r.info.delivered == ["and the case"])
-        let reloaded = SessionRecord(info: r.info, process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil))
+        let reloaded = SessionRecord(info: r.info, process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil))
         #expect(reloaded.info.delivered == [])
     }
 

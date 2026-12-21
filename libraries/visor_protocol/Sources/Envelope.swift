@@ -2,14 +2,14 @@
 // A client logs in with the host's password, then starts, drives and
 // watches agent sessions — Claude Code or Codex processes the menu bar app
 // spawns on the host. The server normalises each agent's own JSON stream
-// into transcript entries, deltas and activity lines, so a client renders
+// into transcript entries, turn states and activity lines, so a client renders
 // one shape for every agent (AgentUI's TranscriptMessage).
 
 /// Every message, both directions, is one envelope; `type` says which
 /// fields are set. Client → server: login, start, send, stop, subscribe,
-/// permissions, settings, approve, archive, unarchive, end. Agent side
+/// permissions, notifications, pin, unpin, settings, approve, archive, unarchive, end. Agent side
 /// (the permission MCP shim, with the app's token): approval_request;
-/// the app answers approval_result. Server → client: welcome, error, sessions, transcript, delta,
+/// the app answers approval_result. Server → client: welcome, error, sessions, transcript, turn,
 /// entry, activity, busy, failure.
 public struct Envelope: Codable, Sendable {
     public var type: String
@@ -34,7 +34,7 @@ public struct Envelope: Codable, Sendable {
     /// start / permissions: run the agent without permission prompts (auto)
     /// or with the agent's own guarded mode (manual).
     public var skipPermissions: Bool?
-    // send / stop / subscribe / end / transcript / delta / entry / activity / busy / failure
+    // send / stop / subscribe / end / transcript / turn / entry / activity / busy / failure
     public var session: String?
     public var text: String?
     // sessions / welcome
@@ -140,9 +140,11 @@ public struct Envelope: Codable, Sendable {
     /// The turn's status lines so far — tool calls, subagents, shells,
     /// thinking — as the computer keeps them.
     public var status: [StatusItem]?
-    /// What is streaming, or streamed and not yet on the record, one
-    /// assistant message each, in an ephemeral snapshot.
-    public var streams: [StreamChunk]?
+    /// `ephemeral` and `turn`: where the session's turn stands (sending,
+    /// thinking, responding, waiting on something, idle). Absent from a
+    /// server of 0.64.1 or before, whose client reads it from `busy`, `status`
+    /// and the rest (TurnState+Precedence).
+    public var turn: TurnState?
     public var folders: [String]?
     public var resumable: [ResumableSession]?
     /// The slash commands a session's agent takes (`commands`).
@@ -152,6 +154,10 @@ public struct Envelope: Codable, Sendable {
     public var outbox: [MailMessage]?
     /// `hello`: the server's own addresses, as clients read them.
     public var addresses: [String]?
+    /// `hello`: the server's socket file, which an SSH client reaches it at
+    /// (`nc -U`), while it listens there; its SSH addresses carry it too
+    /// (`?socket=`, SSHAddress). From 0.66.
+    public var socket: String?
     /// An agent's request about a session on another server: that server,
     /// by its id or its name ("" or nil: this one).
     public var server: String?
@@ -178,6 +184,10 @@ public struct Envelope: Codable, Sendable {
     /// shows, in memory, and asks again for those it let go of. Absent:
     /// they may.
     public var keepMessages: Bool?
+    /// `hello`: the server keeps sessions' pins (`SessionInfo.pinned`,
+    /// `pin` and `unpin`), from 0.73. Absent: it has none, and a client
+    /// offers no Pin.
+    public var pins: Bool?
     /// `start`: the session's agent runs in a container on the server's
     /// computer rather than on the computer itself, its folder mounted
     /// there. `contain`: the session moves into its container (true) or out
@@ -185,6 +195,8 @@ public struct Envelope: Codable, Sendable {
     /// Gone in 0.50: a server of 0.50 or later answers `start` with it, and
     /// `contain`, with an error, and never says it can.
     public var container: Bool?
+    /// `notifications`: the session's notifications on (true) or off.
+    public var on: Bool?
     /// A device's push token, hex (`push`), with its kind ("ios", "macos")
     /// and service ("sandbox", "production").
     public var deviceToken: String?
@@ -198,25 +210,26 @@ public struct Envelope: Codable, Sendable {
     /// Moving a session to another server (VisorServer+Migration.swift):
     /// the move it is part of (an offer's token where the session was, a
     /// plan's id where it goes), what the session's server offers, what
-    /// the other will do, the steps chosen or the one taken, the file read
-    /// or written, and where in it (`data` holds the bytes, base64).
+    /// the other will do, the file read or written, and where in it
+    /// (`data` holds the bytes, base64). A client before 0.61 also sent the
+    /// projects' `steps`, which a server of 0.61 or later passes over.
     /// `hello`: the server's version and build, as installed and running
     /// ("0.31 (8)").
     public var version: String?
     public var migration: String?
     public var offer: MigrationOffer?
     public var plan: MigrationPlan?
-    public var steps: [MigrationStep]?
     public var file: MigrationFile?
     public var offset: Int?
     /// Sessions backed up to a folder and restored from one
     /// (`/api/backups`): the backup made or restored from, those kept on
-    /// the computer, the sessions a request is about (all when none), and
-    /// whether the projects a move would copy are backed up too.
+    /// the computer, and the sessions a request is about (all when none).
+    /// (A client before 0.61 could ask for `projects` too, which a server
+    /// of 0.61 or later passes over: a backup carries the agent's own files
+    /// only.)
     public var backup: SessionBackup?
     public var backups: [SessionBackup]?
     public var sessionIDs: [String]?
-    public var projects: Bool?
 
     public init(type: String) { self.type = type }
 
@@ -226,14 +239,19 @@ public struct Envelope: Codable, Sendable {
 extension Envelope {
     /// Everything about a session that is not the record, in one piece,
     /// sent when a client subscribes so nothing ephemeral is missed:
-    /// the streams, the status lines, the activity, busy, the approval
-    /// waiting, the queue, the notice.
-    public static func ephemeral(session: String, streams: [StreamChunk], status: [StatusItem], activity: String?, busy: Bool,
+    /// the turn's state, the status lines, the activity, busy, the
+    /// approval waiting, the queue, the notice.
+    public static func ephemeral(session: String, turn: TurnState, status: [StatusItem], activity: String?, busy: Bool,
                                  approval: ApprovalRequest?, queued: [String], notice: String?, signIn: String? = nil) -> Envelope {
-        var e = Envelope(type: "ephemeral"); e.session = session; e.streams = streams; e.status = status
+        var e = Envelope(type: "ephemeral"); e.session = session; e.turn = turn; e.status = status
         e.activity = activity; e.busy = busy; e.approval = approval; e.notice = notice; e.signIn = signIn
         if !queued.isEmpty { e.folders = queued }
         return e
+    }
+    /// The turn's state changed: one of sending, thinking, responding,
+    /// waiting (on what) and idle.
+    public static func turn(session: String, _ turn: TurnState) -> Envelope {
+        var e = Envelope(type: "turn"); e.session = session; e.turn = turn; return e
     }
     /// The turn's status lines changed.
     public static func status(session: String, items: [StatusItem]) -> Envelope {
@@ -317,6 +335,25 @@ extension Envelope {
     public static func unsubscribe(session: String) -> Envelope {
         var e = Envelope(type: "unsubscribe"); e.session = session; return e
     }
+    /// The session's notifications on or off (`SessionInfo.notifications`),
+    /// for every device.
+    public static func notifications(session: String, on: Bool) -> Envelope {
+        var e = Envelope(type: "notifications"); e.session = session; e.on = on; return e
+    }
+    /// One kind of the session's notifications on or off
+    /// (`SessionInfo.notificationsOff`), for every device: the kind in
+    /// `text`. A server before 0.82 doesn't know it and ignores it.
+    public static func notificationKind(session: String, kind: PushKind, on: Bool) -> Envelope {
+        var e = Envelope(type: "notificationKind"); e.session = session; e.text = kind.rawValue; e.on = on; return e
+    }
+    /// The session pinned to the top of its computer's list
+    /// (`SessionInfo.pinned`), or unpinned: for every device.
+    public static func pin(session: String) -> Envelope {
+        var e = Envelope(type: "pin"); e.session = session; return e
+    }
+    public static func unpin(session: String) -> Envelope {
+        var e = Envelope(type: "unpin"); e.session = session; return e
+    }
     public static func permissions(session: String, skipPermissions: Bool) -> Envelope {
         var e = Envelope(type: "permissions"); e.session = session; e.skipPermissions = skipPermissions; return e
     }
@@ -365,12 +402,6 @@ extension Envelope {
     }
     public static func transcript(session: String, entries: [TranscriptEntry], streaming: String, activity: String?, busy: Bool, error: String?) -> Envelope {
         var e = Envelope(type: "transcript"); e.session = session; e.entries = entries; e.streaming = streaming; e.activity = activity; e.busy = busy; e.error = error; return e
-    }
-    /// Words streamed for one assistant message, named by the message's
-    /// own id, so a client keeps each message as its own row — and keeps
-    /// it, complete, until the transcript carries a row with that id.
-    public static func delta(session: String, message id: String, text: String) -> Envelope {
-        var e = Envelope(type: "delta"); e.session = session; e.id = id; e.text = text; return e
     }
     /// A new entry, or a replacement for the entry with the same id.
     public static func entry(session: String, _ entry: TranscriptEntry) -> Envelope {

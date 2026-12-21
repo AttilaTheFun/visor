@@ -93,6 +93,218 @@ extension ServerTests {
         #expect((server.route(request("/api/hello")).status) == 401)
     }
 
+    private func request(_ path: String, bearer: String?, from peer: String?, forwardedFor: String? = nil) -> HTTPRequest {
+        var made = request(path, bearer: bearer)
+        made.peer = peer
+        made.headers["x-forwarded-for"] = forwardedFor
+        return made
+    }
+
+    /// Five wrong passwords from one address within a minute and it is
+    /// answered 429 for five minutes, saying when to try again, whatever it
+    /// shows; another address, and this computer, are let in as before.
+    @Test func testWrongPasswordsLockTheirAddressOut() {
+        let clock = SetTime()
+        server.passwordThrottle = PasswordThrottle(now: { clock.now })
+        server.password = "pearl-grove"
+        let stranger = "192.168.1.66"
+        for _ in 0..<PasswordThrottle.allowed {
+            #expect(server.route(request("/api/hello", bearer: "amber-birch", from: stranger)).status == 401)
+        }
+        let locked = server.route(request("/api/hello", bearer: "pearl-grove", from: stranger))
+        #expect(locked.status == 429, "not even the password, while it's out")
+        #expect(locked.headers["Retry-After"] == "300")
+        #expect(locked.body.contains("try again in 300 seconds"))
+        #expect(server.route(request("/api/sessions", bearer: "pearl-grove", from: "192.168.1.20")).status == 200, "its owner, beside it")
+        #expect(server.route(request("/api/sessions", bearer: "pearl-grove", from: "127.0.0.1")).status == 200)
+        for _ in 0..<(PasswordThrottle.allowed * 2) {
+            #expect(server.route(request("/api/sessions", bearer: "wrong", from: "127.0.0.1")).status == 401, "this computer is never locked out")
+            #expect(server.route(request("/api/sessions", bearer: "wrong", from: nil)).status == 401)
+        }
+        #expect(server.route(request("/api/sessions", bearer: "pearl-grove", from: nil)).status == 200)
+        // No bearer at all is not a guess.
+        for _ in 0..<(PasswordThrottle.allowed * 2) {
+            #expect(server.route(request("/api/hello", bearer: nil, from: "192.168.1.21")).status == 401)
+        }
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: "192.168.1.21")).status == 200)
+
+        clock.now = clock.now.addingTimeInterval(PasswordThrottle.lockout)
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: stranger)).status == 200, "let in once its time is up")
+        // And the right one forgets the wrong ones: four more aren't five.
+        for _ in 1..<PasswordThrottle.allowed {
+            #expect(server.route(request("/api/hello", bearer: "wrong", from: stranger)).status == 401)
+        }
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: stranger)).status == 200)
+    }
+
+    /// Over the wire: a connection's own address is what is counted, and a
+    /// locked-out one is told `429 Too Many Requests` with `Retry-After`.
+    @Test func testALockedOutConnectionIsToldWhenToTryAgain() {
+        server.password = "pearl-grove"
+        #expect(server.http != nil, "the REST side is served")
+        func call(_ bearer: String, from address: String) -> String {
+            let stream = PeerStream(from: address)
+            server.accept(stream)
+            stream.arrive("GET /api/hello HTTP/1.1\r\nHost: visor\r\nAuthorization: Bearer \(bearer)\r\n\r\n")
+            return String(decoding: stream.sent, as: UTF8.self)
+        }
+        for _ in 0..<PasswordThrottle.allowed { #expect(call("wrong", from: "2001:db8:0:7::1").hasPrefix("HTTP/1.1 401 ")) }
+        let locked = call("pearl-grove", from: "2001:db8:0:7::2")
+        #expect(locked.hasPrefix("HTTP/1.1 429 Too Many Requests\r\n"), "its /64 is one address")
+        #expect(locked.contains("\r\nRetry-After: 300\r\n"))
+        #expect(call("pearl-grove", from: "2001:db8:0:8::1").hasPrefix("HTTP/1.1 200 "))
+    }
+
+    /// The socket's login is counted the same, and refused the same while
+    /// its address is locked out.
+    @Test func testWrongPasswordsAtTheSocketsLoginLockTheAddressOut() {
+        server.password = "pearl-grove"
+        func login(password: String? = nil, token: String? = nil, from address: String) -> Bool {
+            let client = ClientConnection(stream: PeerStream(from: address))
+            var envelope = Envelope(type: "login")
+            envelope.password = password
+            envelope.token = token
+            server.handle(envelope, from: client)
+            return client.authenticated
+        }
+        #expect(login(password: "pearl-grove", from: "192.168.1.66"))
+        for _ in 0..<(PasswordThrottle.allowed - 1) { #expect(!login(password: "amber-birch", from: "192.168.1.66")) }
+        #expect(!login(token: "not-a-token", from: "192.168.1.66"))
+        #expect(!login(password: "pearl-grove", from: "192.168.1.66"), "locked out")
+        #expect(server.passwordThrottle.retryAfter("192.168.1.66") == 300)
+        #expect(login(password: "pearl-grove", from: "192.168.1.67"))
+        let hello = Envelope.decode(server.route(request("/api/hello", bearer: "pearl-grove")).body)
+        #expect(login(token: hello?.token, from: "192.168.1.68"))
+        #expect(!login(token: hello?.token, from: "192.168.1.66"), "not even a token, while it's out")
+    }
+
+    /// Behind `tailscale serve` (proxying to loopback, the client in
+    /// X-Forwarded-For) each client is counted by its own address, not
+    /// let off as this computer; loopback without the header still is, and
+    /// the header from anywhere but loopback is never read.
+    @Test func testTailscaleServesClientsAreCountedByTheirOwnAddress() {
+        server.password = "pearl-grove"
+        let tailnet = "100.101.102.103"
+        for _ in 0..<PasswordThrottle.allowed {
+            #expect(server.route(request("/api/hello", bearer: "amber-birch", from: "127.0.0.1", forwardedFor: tailnet)).status == 401)
+        }
+        let locked = server.route(request("/api/hello", bearer: "pearl-grove", from: "127.0.0.1", forwardedFor: tailnet))
+        #expect(locked.status == 429, "the client tailscale serve named is locked out")
+        #expect(locked.headers["Retry-After"] == "300")
+        #expect(server.passwordThrottle.retryAfter(tailnet) == 300)
+        // Another of its clients is counted on its own.
+        #expect(server.route(request("/api/sessions", bearer: "pearl-grove", from: "127.0.0.1", forwardedFor: "100.101.102.104")).status == 200)
+        for _ in 1..<PasswordThrottle.allowed {
+            #expect(server.route(request("/api/hello", bearer: "wrong", from: "127.0.0.1", forwardedFor: "100.101.102.105")).status == 401)
+        }
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: "127.0.0.1", forwardedFor: "100.101.102.105")).status == 200)
+        // The right-most entry is tailscale serve's: what the client said
+        // before it is not who it is.
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: "127.0.0.1", forwardedFor: "192.168.1.9, \(tailnet)")).status == 429)
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: "::1", forwardedFor: "\(tailnet), 192.168.1.9")).status == 200)
+        // This computer without the header is never counted.
+        for _ in 0..<(PasswordThrottle.allowed * 2) {
+            #expect(server.route(request("/api/sessions", bearer: "wrong", from: "127.0.0.1")).status == 401)
+        }
+        #expect(server.route(request("/api/sessions", bearer: "pearl-grove", from: "127.0.0.1")).status == 200)
+        // From the network the header is the client's word: its own address
+        // is what is counted, and the address it names never.
+        for _ in 0..<PasswordThrottle.allowed {
+            #expect(server.route(request("/api/hello", bearer: "wrong", from: "192.168.1.66", forwardedFor: "192.168.1.20")).status == 401)
+        }
+        #expect(server.passwordThrottle.retryAfter("192.168.1.66") == 300)
+        #expect(server.passwordThrottle.retryAfter("192.168.1.20") == nil)
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: "192.168.1.20")).status == 200)
+        // Nor can a locked-out address name another to get in.
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: "192.168.1.66", forwardedFor: "192.168.1.20")).status == 429)
+    }
+
+    /// An IPv6 client tailscale serve names is counted by its /64, as one
+    /// that came straight here is.
+    @Test func testTailscaleServesIPv6ClientIsCountedByItsSlash64() {
+        server.password = "pearl-grove"
+        for _ in 0..<PasswordThrottle.allowed {
+            #expect(server.route(request("/api/hello", bearer: "wrong", from: "::1", forwardedFor: "2001:db8:0:7::1")).status == 401)
+        }
+        #expect(server.passwordThrottle.retryAfter("2001:db8:0:7::ffff") == 300)
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: "127.0.0.1", forwardedFor: "2001:db8:0:7::2")).status == 429)
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: "127.0.0.1", forwardedFor: "2001:db8:0:8::1")).status == 200)
+    }
+
+    /// A tailnet's IPv6 address is counted whole, straight here or named
+    /// by tailscale serve: its nodes share one /64, each given its own
+    /// address. Any other IPv6 address is still counted by its /64.
+    @Test func testTailnetIPv6AddressesAreCountedEachOnItsOwn() {
+        server.password = "pearl-grove"
+        let first = "fd7a:115c:a1e0:ab12:4843:cd96:6265:6667"
+        let second = "fd7a:115c:a1e0:ab12:4843:cd96:6265:6668"
+        for _ in 0..<PasswordThrottle.allowed {
+            #expect(server.route(request("/api/hello", bearer: "wrong", from: "127.0.0.1", forwardedFor: first)).status == 401)
+        }
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: "127.0.0.1", forwardedFor: first)).status == 429)
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: first)).status == 429, "the same node, straight here")
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: "127.0.0.1", forwardedFor: second)).status == 200,
+                "another node of the tailnet")
+        for _ in 0..<PasswordThrottle.allowed {
+            #expect(server.route(request("/api/hello", bearer: "wrong", from: second)).status == 401)
+        }
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: second)).status == 429)
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: "fd7a:115c:a1e0:ab12:4843:cd96:6265:6669")).status == 200)
+        // Outside the tailnet's range, one /64 is one count.
+        for host in 1...PasswordThrottle.allowed {
+            #expect(server.route(request("/api/hello", bearer: "wrong", from: "2001:db8:0:9::\(host)")).status == 401)
+        }
+        #expect(server.route(request("/api/hello", bearer: "pearl-grove", from: "2001:db8:0:9::ffff")).status == 429)
+    }
+
+    /// Over the wire, the same: the connection's own address is loopback,
+    /// and the request's X-Forwarded-For names the client.
+    @Test func testTailscaleServesClientIsCountedOverTheWire() {
+        server.password = "pearl-grove"
+        #expect(server.http != nil, "the REST side is served")
+        func call(_ bearer: String, forwardedFor: String) -> String {
+            let stream = PeerStream(from: "127.0.0.1")
+            server.accept(stream)
+            stream.arrive("GET /api/hello HTTP/1.1\r\nHost: visor\r\nAuthorization: Bearer \(bearer)\r\nX-Forwarded-For: \(forwardedFor)\r\n\r\n")
+            return String(decoding: stream.sent, as: UTF8.self)
+        }
+        for _ in 0..<PasswordThrottle.allowed { #expect(call("wrong", forwardedFor: "203.0.113.7").hasPrefix("HTTP/1.1 401 ")) }
+        #expect(call("pearl-grove", forwardedFor: "203.0.113.7").hasPrefix("HTTP/1.1 429 Too Many Requests\r\n"))
+        #expect(call("pearl-grove", forwardedFor: "203.0.113.8").hasPrefix("HTTP/1.1 200 "))
+    }
+
+    /// The socket's login behind `tailscale serve`: counted by the client
+    /// its upgrade's X-Forwarded-For names, over the wire too.
+    @Test func testTailscaleServesClientsLoginIsCountedByItsOwnAddress() {
+        server.password = "pearl-grove"
+        func login(password: String, from address: String, forwardedFor: String? = nil) -> Bool {
+            let client = ClientConnection(stream: PeerStream(from: address))
+            client.headers["x-forwarded-for"] = forwardedFor
+            var envelope = Envelope(type: "login")
+            envelope.password = password
+            server.handle(envelope, from: client)
+            return client.authenticated
+        }
+        for _ in 0..<PasswordThrottle.allowed { #expect(!login(password: "amber-birch", from: "127.0.0.1", forwardedFor: "100.101.102.103")) }
+        #expect(server.passwordThrottle.retryAfter("100.101.102.103") == 300)
+        #expect(!login(password: "pearl-grove", from: "127.0.0.1", forwardedFor: "100.101.102.103"), "locked out")
+        #expect(login(password: "pearl-grove", from: "127.0.0.1", forwardedFor: "100.101.102.104"), "another of its clients")
+        #expect(login(password: "pearl-grove", from: "127.0.0.1"), "this computer")
+        for _ in 0..<PasswordThrottle.allowed { #expect(!login(password: "wrong", from: "192.168.1.66", forwardedFor: "192.168.1.20")) }
+        #expect(server.passwordThrottle.retryAfter("192.168.1.20") == nil, "the network's word is not read")
+        #expect(login(password: "pearl-grove", from: "192.168.1.20"))
+
+        // An upgrade that arrives: its headers are what the login is
+        // counted by.
+        let stream = PeerStream(from: "127.0.0.1")
+        server.accept(stream)
+        stream.arrive("GET / HTTP/1.1\r\nHost: visor\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+            + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nX-Forwarded-For: 100.101.102.103\r\n\r\n")
+        #expect(String(decoding: stream.sent, as: UTF8.self).hasPrefix("HTTP/1.1 101 "))
+        let accepted = server.connections.values.first { $0.peer == "127.0.0.1" }
+        #expect(accepted?.clientAddress == "100.101.102.103")
+    }
+
     /// hello says whether clients may keep the sessions' messages on their
     /// disk: only when they may not, so a server from before reads as yes.
     @Test func testHelloAsksClientsToKeepMessagesInMemoryOnlyWhenSet() async throws {
@@ -276,27 +488,48 @@ extension ServerTests {
         VisorServer.authorizedKeysPathOverride = folder.appendingPathComponent("ssh/authorized_keys").path
         defer { VisorServer.authorizedKeysPathOverride = nil }
         server.password = "pearl-grove"
-        func post(_ line: String, bearer: String? = "pearl-grove") -> Int {
+        func post(_ line: String, device: String? = nil, bearer: String? = "pearl-grove", path: String = "/api/ssh/keys") -> Int {
             var body = Envelope(type: "ssh")
             body.text = line
+            body.title = device
             var headers: [String: String] = [:]
             if let bearer { headers["authorization"] = "Bearer " + bearer }
-            return server.route(HTTPRequest(method: "POST", path: "/api/ssh/keys", headers: headers, body: body.encoded())).status
+            return server.route(HTTPRequest(method: "POST", path: path, headers: headers, body: body.encoded())).status
         }
-        let key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGqz1sYyl1Y1kK5lN0w0C5oZ6QwYyq3lQ1kDnq1Z2y7A visor"
-        #expect(post(key, bearer: nil) == 401)
-        #expect(post(key) == 200)
-        #expect(post(key) == 200, "the same key again is no change")
+        let blob = "AAAAC3NzaC1lZDI1NTE5AAAAIGqz1sYyl1Y1kK5lN0w0C5oZ6QwYyq3lQ1kDnq1Z2y7A"
+        let key = "ssh-ed25519 \(blob) visor"
+        #expect(post(key, device: "Logan's iPhone", bearer: nil) == 401)
+        #expect(post(key, device: "Logan's iPhone") == 200)
+        #expect(post(key, device: "Logan's iPhone") == 200, "the same key again is no change")
         #expect(post("ssh-ed25519 AAAAother visor") == 200)
         #expect(post("rm -rf /") == 400)
         #expect(post("ssh-ed25519 AAAA$not$base64") == 400)
         #expect(post("ssh-ed25519") == 400)
-        let kept = try String(contentsOfFile: VisorServer.authorizedKeysPath, encoding: .utf8)
-        #expect(kept == (key + "\nssh-ed25519 AAAAother visor\n"))
+        var kept = try String(contentsOfFile: VisorServer.authorizedKeysPath, encoding: .utf8)
+        // Each line tagged with its device, else its own comment.
+        #expect(kept == "ssh-ed25519 \(blob) visor:Logan-s-iPhone\nssh-ed25519 AAAAother visor:visor\n")
         let fileMode = try FileManager.default.attributesOfItem(atPath: VisorServer.authorizedKeysPath)[.posixPermissions] as? Int
         let folderMode = try FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent("ssh").path)[.posixPermissions] as? Int
         #expect((fileMode.map { $0 & 0o777 }) == 0o600)
         #expect((folderMode.map { $0 & 0o777 }) == 0o700)
+
+        // Forget this device: Visor's line goes, one added by hand stays,
+        // and 0.64's untagged `visor` line is tagged when it comes again.
+        let byHand = "ssh-ed25519 AAAAbyhand me@laptop"
+        let older = "ssh-ed25519 AAAAolder visor"
+        try (kept + byHand + "\n" + older + "\n").write(toFile: VisorServer.authorizedKeysPath, atomically: true, encoding: .utf8)
+        #expect(post(key, path: "/api/ssh/keys/forget") == 200)
+        #expect(post("ssh-ed25519 AAAAbyhand", path: "/api/ssh/keys/forget") == 200, "nothing of Visor's to forget")
+        #expect(post("ssh-ed25519 AAAAolder", device: "Mini") == 200)
+        kept = try String(contentsOfFile: VisorServer.authorizedKeysPath, encoding: .utf8)
+        #expect(kept == "ssh-ed25519 AAAAother visor:visor\n\(byHand)\nssh-ed25519 AAAAolder visor:Mini\n")
+        #expect(post("ssh-ed25519 AAAAolder", path: "/api/ssh/keys/forget") == 200)
+        #expect(post("not a key", path: "/api/ssh/keys/forget") == 400)
+        #expect(try String(contentsOfFile: VisorServer.authorizedKeysPath, encoding: .utf8) == "ssh-ed25519 AAAAother visor:visor\n\(byHand)\n")
+        #expect(VisorServer.isVisorsKeyLine("ssh-ed25519 AAAA visor:Mini"))
+        #expect(VisorServer.isVisorsKeyLine("ssh-ed25519 AAAA visor"))
+        #expect(!VisorServer.isVisorsKeyLine("ssh-ed25519 AAAA visor@box"))
+        #expect(!VisorServer.isVisorsKeyLine("ssh-ed25519 AAAA my visor"))
 
         server.settings.proxyEnabled = true
         server.settings.publicAddress = "https://proxy.example.com/visor"
@@ -307,6 +540,28 @@ extension ServerTests {
         #expect((ConnectionCode(parsing: code.encoded)?.paths) == code.paths)
     }
 }
+}
+
+/// The time as a test sets it.
+@MainActor
+private final class SetTime {
+    var now = Date(timeIntervalSince1970: 1_800_000_000)
+}
+
+/// A connection from an address on the network: what is sent to it kept,
+/// and a way to say something to it.
+@MainActor
+private final class PeerStream: ByteStream {
+    let remoteAddress: String?
+    var sent = Data()
+    private var reader: (@MainActor (Data?) -> Void)?
+
+    init(from address: String) { remoteAddress = address }
+
+    func receive(_ chunk: @escaping @MainActor (Data?) -> Void) { reader = chunk }
+    func send(_ data: Data, sent: (@MainActor () -> Void)?) { self.sent.append(data); sent?() }
+    func close() {}
+    func arrive(_ text: String) { reader?(Data(text.utf8)) }
 }
 
 /// A stream that keeps what is sent to it.

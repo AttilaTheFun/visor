@@ -26,7 +26,7 @@ extension VisorServer {
             let title = info.title.isEmpty ? info.agent.title : info.title
             // The agent's own id, not ours: it is the one that resumes the
             // conversation in a terminal. Empty until the first turn.
-            let id = record.process.resumeID ?? info.id
+            let id = localConversation(of: record) ?? info.id
             let state = info.archived ? " (archived)" : ""
             rows.append("| \(computer) | \(project) | `\(folder)` | \(title)\(state) | \(info.agent.title) | `\(id)` |")
         }

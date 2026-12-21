@@ -1,8 +1,8 @@
 #!/bin/bash
 # The Mac's part of the proof (ci.yml's verify), on one of
 # GitHub's own Macs (`xcode-27`, a desktop session whose shell may picture
-# the screen): Visor.app (applications/visor_mac), built on Linux by the
-# proof's build job and signed ad hoc there, opened on the screenshot
+# the screen): Visor.app (applications/visor_mac), built on an `xcode-27`
+# Mac by the proof's build job and signed ad hoc there, opened on the screenshot
 # fixture in the light look, once for each of the fixture's screens (each
 # failing if the app is still busy once it should have settled), on a
 # screen of 1920 by 1080 points (displayplacer; the runner's own is 1024 by
@@ -20,6 +20,8 @@
 #
 #   VISOR_SNAPSHOT_SETTLE  seconds a screen is given (default 8; the
 #                          search's matches in messages, twice that more)
+#   VISOR_PROOF_MAC_SCREENS  the screens, in place of all of them (a few,
+#                          by hand in a VM)
 #
 # Fails when a screen's window never showed, after every screen.
 set -euo pipefail
@@ -28,7 +30,10 @@ me="$(basename "$0")"
 apps="$(cd "$1" && pwd)"
 mkdir -p "$2"
 out="$(cd "$2" && pwd)"
-SCREENS="sessions machines chat question goal inspector models search connect runner runner-accounts new-session commands settings"
+# A screen ending in a width (chat-320) is the same screen in a window that
+# many points wide (the fixture's fixture.width): at 320, the content at its
+# narrowest, the sidebar collapsed and the chat or the pane in what is left.
+SCREENS="${VISOR_PROOF_MAC_SCREENS:-sessions machines chat question goal inspector models search connect new-session commands settings chat-320 inspector-320}"
 SETTLE="${VISOR_SNAPSHOT_SETTLE:-8}"
 [ -f "$apps/visor_mac.zip" ] || { echo "$me: no visor_mac.zip in $apps" >&2; exit 1; }
 
@@ -91,8 +96,10 @@ scrollbars="$(defaults read -g AppleShowScrollBars 2> /dev/null || true)"
 echo "The runner's scroll bars: ${scrollbars:-unset (Automatic)}"
 for screen in $SCREENS; do
     echo "::group::$screen"
+    width=()
     case "$screen" in
         *-overlay) defaults write -g AppleShowScrollBars WhenScrolling; fixture="${screen%-overlay}" ;;
+        *-[0-9][0-9][0-9]) fixture="${screen%-*}"; width=(-visor.fixture.width "${screen##*-}") ;;
         *) fixture="$screen" ;;
     esac
     # Each launch a first one, whatever the one before did (a crash left
@@ -103,9 +110,14 @@ for screen in $SCREENS; do
     # the fixture, with no windows restored from the run before, and a text
     # field's caret held lit rather than blinking (AppKit's blink periods,
     # in milliseconds): a picture caught it lit or not from run to run
-    # (visor#244).
-    open -n --stdout "$out/logs/$screen.log" --stderr "$out/logs/$screen.log" "$app" --args \
-        -visor.fixture snapshot -visor.fixture.screen "$fixture" -visor.fixture.appearance light \
+    # (visor#244). Its driver off (ISO_DRIVER=none): the app is built with
+    # Isomer's (--config=drive, as the iPhone's is in the same build), but
+    # nothing here drives it. Left on, it dials a hub that isn't there once
+    # a second, and before each dial it reads the whole window through
+    # accessibility, every menu opened: 50% of the runner's CPU on the
+    # settings screen, 33% on commands (0.63's release run).
+    open -n --env ISO_DRIVER=none --stdout "$out/logs/$screen.log" --stderr "$out/logs/$screen.log" "$app" --args \
+        -visor.fixture snapshot -visor.fixture.screen "$fixture" -visor.fixture.appearance light ${width[@]+"${width[@]}"} \
         -ApplePersistenceIgnoreState YES \
         -NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 0.001
     pid=""
@@ -132,6 +144,11 @@ for screen in $SCREENS; do
         status=1
     fi
     echo "$screen: ${cpu:-?}% CPU once settled"
+    # The driver said nothing: it was off, so the CPU above is the app's own.
+    if grep -q '^\[iso\] driver' "$out/logs/$screen.log" 2> /dev/null; then
+        echo "::error::$screen: Isomer's driver dialled out (ISO_DRIVER=none didn't reach the app)"
+        status=1
+    fi
     # In front again, should another window have come over it.
     open -a "$app"
     sleep 1

@@ -24,7 +24,7 @@ extension ServerTests {
 
     private func record() -> SessionRecord {
         let info = SessionInfo(id: "S", agent: .claude, cwd: "/root/work", title: "S", created: 0)
-        return SessionRecord(info: info, process: ClaudeProcess(cwd: "/root/work", skipPermissions: true, resume: nil))
+        return SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: "/root/work", skipPermissions: true, resume: nil))
     }
 
     @Test func testAServerInAContainerSaysSoOfItsSessions() throws {

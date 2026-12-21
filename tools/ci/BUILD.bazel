@@ -1,16 +1,50 @@
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 
-# CI's build of the apps in a Linux container leased from the runner's Mac's
-# Shireworks (ci.yml's container job).
+# CI's build of the apps where their tools run: Linux's on Linux, Apple's
+# on a Mac (ci.yml's container job, and container-apple by hand).
 sh_binary(
     name = "container_build",
     srcs = ["container_build.sh"],
 )
 
-# Blue Visor's web client built, tested and checked in headless Chromium, in
-# a Linux container leased from the runner's Mac's Shireworks (ci.yml's
-# blue-web job).
+# Blue Visor's web client built, tested and checked in headless Chromium,
+# on Linux (ci.yml's blue-web job).
 sh_binary(
     name = "container_blue_web",
     srcs = ["container_blue_web.sh"],
+)
+
+# CI's signing of the Apple apps (tools/ci/sign_builds.sh, on GitHub's
+# Ubuntu): build_tools' `sign` (third_party/swift_packages, pinned), and
+# what `sign apple` runs (MODULE.bazel's signing tools, Linux's alone):
+# rcodesign, and rules_applecross's dmg for Visor.app's disk image. Built
+# by sign_builds.sh once the keys are out of its environment, then run
+# directly: never `bazel run` with a key set (build_tools' README).
+alias(
+    name = "sign",
+    actual = "@swiftpkg_build_tools//:sign",
+)
+
+# build_tools' mac-vm: a step that needs macOS, from a CI job on a Nimbus
+# runner, run in a macOS VM leased in the job's name, its folder copied in
+# and back (.github/actions/mac_vm, release.yml).
+alias(
+    name = "mac_vm",
+    actual = "@swiftpkg_build_tools//:mac-vm",
+)
+
+alias(
+    name = "rcodesign",
+    actual = select({
+        "@platforms//cpu:aarch64": "@rcodesign_linux_aarch64//:rcodesign",
+        "@platforms//cpu:x86_64": "@rcodesign_linux_x86_64//:rcodesign",
+    }),
+)
+
+alias(
+    name = "dmg",
+    actual = select({
+        "@platforms//cpu:aarch64": "@dmg_linux_aarch64//:bin/dmg",
+        "@platforms//cpu:x86_64": "@dmg_linux_x86_64//:bin/dmg",
+    }),
 )

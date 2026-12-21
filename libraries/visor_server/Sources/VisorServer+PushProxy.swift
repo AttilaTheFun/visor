@@ -1,8 +1,8 @@
 // The push proxy (`ServerSettings.pushProxy`): where a computer with no APNs
 // key of its own sends its pushes, unsigned, for the proxy to sign with the
-// key it alone holds (MultiPass's, say: a server in a container keeps no
-// key). Set over REST with the server's password, never
-// an agent's token (`GET`/`PUT /api/push-proxy`), as the MCP servers are.
+// key it alone holds (a server in a container keeps no key). Set over
+// REST with the server's password, never an agent's token (`GET`/`PUT
+// /api/push-proxy`), as the MCP servers are.
 
 import Foundation
 import VisorProtocol
@@ -26,12 +26,9 @@ extension VisorServer {
 
     /// `PUT /api/push-proxy {url, token?}`: the proxy, or none (an empty
     /// url, which forgets the token too). A token sent is kept with the
-    /// secrets; none sent keeps the one kept. Not with an agent's token: an
-    /// agent that could move the proxy could send the pushes anywhere.
+    /// secrets; none sent keeps the one kept. Never with an agent's token (authorized):
+    /// an agent that could move the proxy could send the pushes anywhere.
     func restSetPushProxy(_ call: RESTCall) -> HTTPResponse {
-        if !call.request.trusted, call.request.authorization == agentToken {
-            return HTTPResponse(403, Envelope.error("An agent can't set this computer's push proxy.").encoded())
-        }
         guard let body = parseJSON(call.request.body), let url = body["url"].string else {
             return HTTPResponse(400, Envelope.error("Send {\"url\": …, \"token\": …}.").encoded())
         }

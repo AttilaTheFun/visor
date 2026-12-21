@@ -1,5 +1,48 @@
 # Agents, runners and a server that relays (design, Visor 0.50+)
 
+**Deprecated (19 Nov 2026): Visor's dispatcher half.** Logan's decisions
+(19 Nov, via Manager): agent jobs become plain CI jobs on Nimbus's
+self-hosted runners and never connect to Visor, and Visor owns a container
+runner of its own for long-lived interactive sessions. So these are
+deprecated now, and removed once agent jobs run on Nimbus CI:
+- agent_protocol's `AgentDispatcher` as Visor serves it: `Claim`,
+  `Report` and `Renew`;
+- `POST /api/jobs`, and the waiting and claimed jobs jobs.json keeps;
+- runner tokens: `/api/runners/tokens` and the `runnerTokensRequired`
+  setting;
+- Visor's NativeRunner, the driven `runs-on:native` runner: a native
+  session is a plain session on this computer;
+- the `visor.multipass.internal` name for this computer's driver
+  (MultiPass is retired, and gone from both Macs): `visor.agent.internal`
+  is the one.
+
+Until then each works as this document says, and the first use of one in
+a server's run is logged as deprecated (a job queued over `POST
+/api/jobs`, a claim from a runner other than Visor's own native one, a
+runner token minted or listed, a connection, job or setting naming
+`visor.multipass.internal`); `/api/jobs` and `/api/runners/tokens` say so
+in their answers too (`deprecated`). Kept: the wrapper↔driver half
+(`Connect`, `Conversation`, `ReturnConversation` and the hand-back, the
+MCP relay, approvals, the agents' JWTs), and moveToRunner and moveBack.
+
+**18 Nov 2026: MultiPass is retired.** Where this says MultiPass:
+Shireworks' agent-proxy fronts container agents, and clients (a phone,
+another Mac) reach a Mac's Visor server directly, by its connection code
+or address; the client's MultiPass sign-in is removed. What it left in
+Visor's data folder (`runner.json`, `runner-secrets.json` and its
+`.lock`, `hosts.jsonl`, `github-proxy-ca.pem`, `containers/`,
+`container-tools/`), none of which Visor reads, is moved aside into
+`<data>/retired-<date>/` (this user's alone, 0700: `runner-secrets.json`
+holds tokens) when the server starts, and logged; never deleted: Logan's
+to delete once he's sure nothing needs them. `visor_mcp.js` went the same way once every agent ran under
+agent-wrapper: it is moved aside into `retired-<date>/` with the rest.
+
+**19 Nov 2026: agent-proxy is Visor's** (docs/agent-proxy.md). Shireworks'
+agent-proxy moved into libraries/visor_agent_proxy: the native sessions'
+MCP pass-through on 7439 and the containers' egress, GitHub gate and DNS,
+run by Visor (off until settings.json has `agentProxy`). Where this says
+Shireworks' agent-proxy, after each Mac's cut-over it is Visor's.
+
 Logan, 11 Nov 2026 (via Manager), in his words:
 
 > the visor server can just be a dumb http server embedded in the mac app
@@ -124,8 +167,12 @@ Logan's answers to the plan's questions (12 Nov):
     on issues), and its clients.
   - **logan-shire-agent** is the agents': every GitHub request an agent
     makes goes out as it.
-  - MultiPass holds logan-shire-agent's key and adds the App's token to an
-    agent's GitHub traffic as it proxies it (its GitHub proxy and gate).
+  - For agents in containers, MultiPass holds logan-shire-agent's key and
+    adds the App's token to their GitHub traffic as it proxies it (its
+    GitHub proxy and gate); Shireworks' agent-proxy takes that over.
+    Native agents get no proxy from Visor, and no GitHub MCP (gh_mcp is
+    retired, 3 Dec 2026): they use `gh` and `git` with the Mac's own
+    sign-in, as the person would.
   - No agent's container, and no runner, wrapper or agent process, ever
     holds that token or the key.
 - **agent_protocol** has its own repository, AttilaTheFun/agent_protocol
@@ -138,6 +185,259 @@ Logan's answers to the plan's questions (12 Nov):
 - **Existing sessions** all move: first to run natively, then the
   co-tenant container goes, Shireworks' primary container is made, and
   they move into it (a phase of its own, planned with Shireworks).
+
+## A runner's agents, authenticated, with Visor's tools (as built, 15 Nov)
+
+Deprecated (19 Nov 2026), in part: the dispatcher's side of this (a
+job's `Claim`, `Report` and `Renew`, runner tokens, jobs queued over `POST
+/api/jobs`) goes once agent jobs run on Nimbus CI; what the driver gives a
+session (its token, its MCP, approvals) stays, for Visor's own container
+runner.
+
+What a session run by any runner's agent (Visor's native runner, or
+Shireworks' container runner) gets from Visor's driver and dispatcher
+(libraries/visor_driver), over agent_protocol: unmerged, with
+agent_protocol#9, #10 and #12.
+
+- **Its own token.** Each job's agent has a token of its own
+  (`Job.token`): a JWT of the server's (docs/protocol.md, "Agents'
+  tokens") for `aud` `visor.runner-agent`, its `sub` the session the agent
+  carries on (a moved session's id, or a new session's, the agent's own),
+  its `agent` the agent's id, its `scope` `messages`, `approvals`, `mcp`
+  and `job`, lasting an hour. No table of them is kept: the server's
+  signing keys verify them. It is minted when the job is queued (a new
+  session's, a moved session's, each later agent of a moved session:
+  `resumeDriven` queues a new agent) and again when a runner claims it. A
+  runner hands it to the wrapper outside its environment (on a
+  descriptor, `AGENT_TOKEN_FD`: the Sessions container's standard input;
+  the native runner's `AGENT_TOKEN` until it does the same:
+  agent_protocol#17), and the wrapper shows it on every call it makes for
+  the agent as `authorization: Bearer <token>`. The driver refuses, with UNAUTHENTICATED, a `Connect` or
+  `Conversation` whose token isn't the agent's (none, a wrong one,
+  another server's, a session's, or another agent's: the hello's agent
+  must be the token's `agent`), whose session is archived, or whose agent's
+  job isn't held here; and the dispatcher a `Report` or `Renew` the same.
+  A `Claim` shows the runner's own token (below), not an agent's: it is
+  how a runner is given a job and its token. These tokens are only the
+  gRPC port's: the server's REST and WebSocket side never takes one.
+  - **Refreshed:** while its wrapper is connected, the driver sends it a
+    fresh token (`DriverMessage.token`) a sixth of its life before each
+    it holds ends (ten minutes of an hour); the wrapper shows it from then
+    on, on its next connection and every call.
+  - **Expired:** a wrapper that dials back in with a token past its `exp`
+    (away longer than an hour) is refused, and its session, if that agent
+    still carries it on, is carried on by a new job with a fresh token, as
+    Restart Agent does (`resumeDriven`, #437's path): only while no wrapper
+    of that agent is connected (one that is means the expired token is
+    someone else's copy: refused, nothing restarted), and once per session
+    in ten minutes at most. The wrapper's own reports (`Started`,
+    `Progress`, `Blocked`, `Completed`, `Failed`) must show a live token:
+    its stream keeps it fresh. Only the runner's `Renew` and its `Released`
+    report are taken past the token's `exp`, and only for a day after it
+    (`AgentTokens.expiredTokenGrace`): a runner shows the token its claim
+    gave it until it reads agent_protocol's `RenewResponse.token`. A token
+    signed by a key an ordinary rotation retired more than a day ago is
+    taken the same way, within the same window, so a rotation doesn't end
+    a long job sooner than its token would; an emergency rotation's
+    dropped keys are refused outright. Past the window, a `Renew` is
+    answered with no claim (as a gone job's is: the runner ends its agent),
+    a `Released` is refused, the claim lapses, and the job is given out
+    again with a fresh token. So a job on a runner that doesn't yet read
+    `RenewResponse.token` runs at most about a day and an hour on one
+    claim. The window is a stopgap: the real fix is agent_protocol's fresh
+    token in `RenewResponse` (being added), which the runner shows from
+    then on; once Shireworks' runner uses it, the window goes.
+  - **Gone with its job:** when its session ends, its move fails or is
+    given up, or its agent is stopped (`stopJobs`), its token is no longer
+    taken: its runner's renewal is told the claim isn't its own (so the
+    runner ends its agent), its reports are let go, and its wrapper can't
+    dial in. An emergency rotation of the signing keys refuses every one
+    at once, and restarts each runner's agent on a new job.
+  - **Its environment:** a runner's agent is never given the admin token
+    (`VISOR_ADMIN_TOKEN`) or Shireworks' session (`SHIREWORKS_SESSION`)
+    from the runner's own environment (Visor's native runner strips both,
+    AgentEnvironment); nor is either in its job.
+- **The runner's own token, on Claim.** Deprecated (19 Nov 2026), with
+  the dispatcher: agent jobs move to Nimbus CI, and runner tokens are
+  removed once they run there. Visor mints a token for each
+  runner name (`container@<computer>`, as the runner's claims say it),
+  kept with the server's secrets (`runnerTokens`; never in the sessions' store,
+  jobs.json or the log) and shown once, when minted. The computer's owner
+  mints, lists and revokes them over REST (the password, a `hello` token,
+  the admin token, or the socket file; never an agent's token, which the
+  REST side refuses with 401):
+  - `POST /api/runners/tokens {"runner": "container@mini"}` →
+    `{"runner", "token", "created", "replaced"}`: the token, this once (a
+    runner that had one gets a new one; the old stops working);
+  - `GET /api/runners/tokens` → `{"required", "runners": [{"runner",
+    "created", "own"?}]}`: names, never tokens;
+  - `DELETE /api/runners/tokens/<runner>` (the name percent-encoded) →
+    `{"runner", "revoked": true}`, 404 for a runner with none;
+  - `PUT /api/runners/tokens {"required": true|false}`: the server's
+    `runnerTokensRequired` setting (settings.json), as `GET` answers.
+
+  A `Claim` shows it as `authorization: Bearer <runner token>`, and its
+  `runner` must be the name it was minted for: a token that isn't a
+  runner's of this server (or was revoked) is refused UNAUTHENTICATED,
+  another runner's PERMISSION_DENIED. A `Renew` or a `Report` (Released,
+  say) shows the job's agent token as before; a runner token shown beside
+  it (a second `authorization: Bearer` value, either order) must be the
+  runner's that holds the claim (PERMISSION_DENIED otherwise).
+  `runnerTokensRequired` is off until the runners that claim here send
+  one: off, a claim with none is let in (logged once per runner name), a
+  wrong one refused all the same; on, a claim with none is refused
+  UNAUTHENTICATED. The order: agent_protocol released; Shireworks' runner
+  sends `AGENT_TOKEN` and the bearers, its runner token on Claim; then the
+  setting turned on. Visor's own native runner (in the server's process,
+  on loopback) is given a token for its name at each start, held in
+  memory alone (listed with `"own": true`), and shows it on its claims
+  and beside its jobs' tokens on its renewals and releases, so it claims
+  with tokens required.
+- **What MCP a container session gets** (Logan, 16 Nov, via Manager):
+  Visor's and Shireworks', and nothing of the computer's. "In a container"
+  is the job's: it asks for a container runner (`runs-on:container`, as a
+  move into a container's does), or, asking for no kind, the runner that
+  claimed it says `container` among its capabilities (Shireworks' does);
+  not known (a claim from before the server's restart, by a runner that
+  said neither), it is taken to be. A session on **Visor's own native
+  runner** (`runs-on:native`, or claimed by a runner that says `native`)
+  runs on this computer, and keeps the computer's passed-on servers as
+  any native session does: the rest of this item is a container's.
+  - **Visor's**: the agent's MCP server `visor`, which its wrapper starts
+    (`--mcp-config`) and relays over its connection to this driver
+    (`WrapperMessage.mcp`, agent_protocol#10). It is answered here by
+    Visor's own MCP bridge (libraries/visor_mcp_bridge, through the
+    driver's DrivenMCP, as for every session on this computer), as the
+    session the token says it is, with Visor's own tools only:
+    `list_sessions`, `send_message`, `read_messages`, `message_status`,
+    `read_inbox`, `read_outbox`. `approve` is the wrapper's own, never
+    listed here.
+  - **Never the MCP servers this computer passes on** to its native
+    sessions (`GET`/`PUT /api/mcp`: gh, shireworks, …, the
+    `mcp__visor__<endpoint>__*` tools), whatever the session's per-server
+    switches say: the driver's bridge doesn't list, watch or call them
+    (a call of one is refused), and the server answers a container
+    session's `mcp_tools` with none and refuses its `mcp_call`.
+  - Its asks (`list_sessions`, `send_message`, …) are answered as its
+    session by the driver, which knows it by its job's token: the agent
+    is never given a native session's token (docs/protocol.md, "Agents'
+    tokens"); neither is a REST credential.
+  - **Shireworks'**: from the container itself, at
+    `http://shireworks.agent.internal/mcp/shireworks`, through the
+    container network's agent-proxy, which adds Shireworks' key to each
+    request: the container holds no token for it. Claude finds it in an
+    `mcpServers` entry of the primary container's Claude user config,
+    which Shireworks provides once shireworks#451 ships:
+
+    ```json
+    {"mcpServers":{"shireworks":{"type":"http","url":"http://shireworks.agent.internal/mcp/shireworks"}}}
+    ```
+
+    Claude loads it beside the wrapper's `visor` server, which adds no
+    other.
+  - **GitHub**: no MCP. `gh` is the plain CLI over HTTPS, through the
+    container network and agent-proxy, which adds logan-shire-agent's
+    credentials.
+- **Approvals.** A session that asks before acting has its agent's
+  permission prompts (the wrapper's `mcp__visor__approve`, sent as
+  `WrapperMessage.approval`) shown as the session's pending approval, as a
+  session's on this computer are, with an AskUserQuestion's questions; the
+  person's answer goes back as `DriverMessage.approval` (allowed; with the
+  answers in the tool's input for a question; or denied, and why). A
+  prompt the agent withdraws (`approval_withdrawn`), or whose wrapper's
+  connection drops, is no longer shown; a wrapper that dials again asks
+  again, and one already answered is answered again.
+- **Whether it asks** is the job's (`Job.skip_permissions`), from the
+  session's own setting; a job queued by `POST /api/jobs` asks unless it
+  says `skipPermissions: true`. A session moved into a container still
+  starts acting without asking (it touches only its volumes); set to ask
+  (Permissions), its next agent's job asks.
+  - The field is an `optional bool` with presence (agent_protocol#12).
+    Absent is a dispatcher that predates it (Visor 0.59.1 and earlier):
+    the runner keeps passing `--skip-permissions`, so its agents act. False
+    is manual approvals; true is bypass.
+  - So Visor says it on every job it queues, false included:
+    `queueStart`, `resumeJob` (`queueResume`, and so `resumeDriven` and a
+    move into a container, and the claims `adopt` holds), and the jobs
+    jobs.json keeps (`StoredJob`), so a restarted server's jobs still
+    say. A job left unset would read as an old dispatcher's and act.
+  - A runner puts `skipPermissions` in `AGENT_JOB` only when the job has
+    it, and passes `--skip-permissions` only when it is absent or true.
+    The native runner puts it there when the job has it (always, from
+    Visor's dispatcher) and never passes `--skip-permissions`.
+
+## Moving back with its conversation: the hand-back (as built, 18 Nov)
+
+A session moved to a runner and moved back (`POST
+/api/sessions/<id>/moveBack`, Move Back, or a move that failed) used to
+carry on here from the conversation it had before it moved: what its
+runner's agent said there stayed there. On the Mini, a container's Claude
+folder is `/Volumes/Sessions/.claude`, which this computer never reads (a
+word told in the container wasn't known after moving back, in the 18 Nov
+pilot). agent_protocol 0.5.0 (#15)
+lets it come back: `DriverMessage.hand_back`, and `ReturnConversation` on
+the driver.
+
+- **Asked of a wrapper that says protocol 2.** The driver keeps what each
+  wrapper's hello said it understands (`WrapperHello.protocol`) with its
+  session's process (DrivenProcess). Moving back a session whose wrapper
+  said 2 or more sends `hand_back` in place of `stop`: the wrapper ends
+  the agent as a stop does, and once its harness has ended returns its
+  conversation. The session waits, `stopping`, for 2 minutes
+  (`handBackWait`) for the return to begin, and once it has, 5 more
+  (`handBackReceiveWait`, the wrapper's own deadline) for it to end.
+- **Who may return it.** `ReturnConversation` shows the agent's own token,
+  as `Connect` does: the header's agent must be the token's `agent`, its
+  job held here and claimed (a runner holds its claim; a runner token
+  beside it must be that runner's), its session moving back and waiting
+  for that agent's conversation (its move's `agent`). Anything else is
+  refused (UNAUTHENTICATED, PERMISSION_DENIED, or FAILED_PRECONDITION for
+  a return nobody asked for), and nothing is written.
+- **What it may return** (held to #444's rules for a move here:
+  ReturnedConversationIntake). The header's harness is Claude's, its
+  session id a UUID (or none, and then no file), its working directory a
+  full path. Each file's place must be exactly
+  `projects/<key>/<session>.jsonl`, or under `projects/<key>/<session>/`
+  or `projects/<key>/memory/`, where `<key>` is the header's working
+  directory as the wrapper keys it (every character but an ASCII letter or
+  digit as `-`, `/Volumes/Sessions/Claude/<agent>` as
+  `-Volumes-Sessions-Claude-<agent>`) and `<session>` the header's: no
+  absolute place, no `.`, `..` or empty part, each place once, a file's
+  pieces together. A key Claude shortened on the runner (a very long
+  path) isn't the header's, and is refused. Its files are held to a
+  move's caps as they come (VisorServer+MigrationSize): 2 GiB a file,
+  4 GiB in all, 200,000 files, and 1 GiB left free beyond them on the
+  disk Claude's folder is on (`handBackLimits`). Past any, it is refused
+  (INVALID_ARGUMENT, RESOURCE_EXHAUSTED) with nothing written.
+- **Where it goes.** Only under the session's own project folder here:
+  Claude's folder (`~/.claude`, or `$CLAUDE_CONFIG_DIR`, as Visor's
+  agents take it), `projects/<this computer's key for the folder the
+  session moves back to>/`, as `claude --resume <session>` run in that
+  folder looks for it (ClaudeSessionFiles.projectDirectoryName, the key a
+  move here and `SessionCatalog.conversationFiles` use). Each file is
+  staged first, in a fresh `.visor-handback-<uuid>` folder inside it,
+  and put in place only once the whole conversation has come, on the
+  server's main actor, so a move back given up meanwhile is never written
+  to. Before anything is moved, every folder on the way and what is at
+  each place are looked at without following a link: a link, or a file
+  where a folder should be, is a refusal. A file already there that is
+  shorter is set aside as `<name>.before-handback-<time>`, never removed;
+  one as long or longer is left as it is. The driver answers how many
+  files it took, and of which session.
+- **The session resumes it.** Once placed, the session is native again on
+  the returned session id, its notice "Back on this computer, with its
+  turns on the runner: …". An older wrapper (protocol 1), a return that
+  doesn't begin or end in time, one refused, or one whose transcript
+  isn't among what came: the agent is told to stop (if it wasn't handed
+  back), and the session carries on from the conversation it had before it
+  moved, its notice saying its turns on the runner weren't returned, and
+  why (when its agent had begun there: Started said its session). A move
+  that failed (its agent has ended) isn't handed back.
+- **REST's `moveBack` takes `{}`.** `resume`, unless given, is the
+  conversation known here: the runner's own (`move.conversation`) when
+  this computer has it (Visor's native runner shares its Claude folder),
+  else the one it had before it moved (`move.resume`); a returned one
+  comes first. It answers once the session is back.
 
 ## Logan's answers (11 Nov, later)
 
@@ -193,6 +493,12 @@ The sections below have been brought into line with it.
 
 ## The native runner, and Visor on its own
 
+Deprecated (19 Nov 2026): Visor's NativeRunner, the driven `runs-on:native`
+runner. A native session is a plain session on this computer, as New
+Session starts it; long-lived sessions elsewhere run in Visor's own
+container runner, and agent jobs as Nimbus CI jobs. It is removed once
+agent jobs run on CI.
+
 Logan, 11 Nov: "I think 3rd parties may still want to use the native visor
 agents either because they don't care as much about the purity of the machine
 or their build process is more complex and requires tools that can't work on
@@ -218,16 +524,21 @@ no Shireworks and no MultiPass:
   starts a native session at once, in a folder the user picks, as today.
 - **Permissions:** Claude Code's own approval modes, auto or manual, the
   session's choice (#341). There's no bypass on the computer itself.
-- **The network:** with no MultiPass, agents use the Mac's network as they do
-  today. With MultiPass installed, the native runner gives its agents
-  `HTTP(S)_PROXY` and the CA bundle pointing at it, for the egress log,
-  credentials and GitHub's rules.
+- **The network:** agents use the Mac's network as `claude` on the command
+  line does. Visor proxies nothing for them (Logan, 14 Nov 2026): no
+  `HTTP(S)_PROXY`, CA bundle or `GH_TOKEN` from Visor or its native runner,
+  with MultiPass installed or not.
 - **Reaching it from elsewhere** (a phone, another Mac) needs MultiPass, the
   only authenticated way in. Without it, Visor is a single-Mac app.
 - Runners in containers (Shireworks') and agent jobs are additions on top,
   for those who have them.
 
 ## The runner protocol, for anyone's runner
+
+Deprecated (19 Nov 2026): agent jobs are plain CI jobs on Nimbus's
+runners, which never connect to Visor, so no outside runner pulls from
+Visor's dispatcher (agent_protocol's `AgentDispatcher`, what this became).
+It is removed once agent jobs run on CI.
 
 The runner protocol is a documented, stable interface that anyone's runner
 implements, not a private contract between Visor and Shireworks. Logan wants it
@@ -347,7 +658,7 @@ Logan, 11 Nov. The runners Visor and Shireworks bring:
 ### What moves where
 
 The code that is today one server's, `SessionRecord`, the harnesses
-(`ClaudeProcess`, `CodexAppServerProcess`, OpenRouter), transcripts,
+(`ClaudeProcess`, `CodexAppServerProcess`), transcripts,
 approvals, subagents and model lists, moves into the **wrapped agent**. It
 becomes a library, `visor_agent`, that `visor-agent-host` runs for one session.
 
@@ -428,6 +739,10 @@ state for reads and relayed actions for writes. New for clients:
 
 ## The queue
 
+Deprecated (19 Nov 2026): what was built is agent_protocol's queue
+(`POST /api/jobs`, jobs.json's waiting and claimed jobs), removed once
+agent jobs run on Nimbus CI.
+
 Every job is an entry (`QueueEntry`), kept by the server in its SQLite store
 (swift_sql):
 - `id`, `kind` (`start`, `archive`, `copyOut`, `startFromCopy`, `delete`) and
@@ -479,6 +794,11 @@ entries can be cancelled.
   on any runner, as today's restore does.
 
 ## A container runner and agent jobs (Shireworks', for one)
+
+Deprecated (19 Nov 2026): agent jobs become plain CI jobs on Nimbus's
+self-hosted runners, with the logan-shire-agent identity the runner gives
+them, and never touch Visor; the container runner for Visor's sessions is
+Visor's own. What follows is removed once agent jobs run on CI.
 
 Shireworks' runner, as agreed with Shireworks on 11 Nov and placed by Logan's
 answers: any runner that speaks agent_protocol does the same.
@@ -632,6 +952,10 @@ Shireworks (shireworks#261, §14).
   shows "Released in vX" by following release → pull requests → `Fixes #n`.
 
 ## Permissions
+
+As built (15 Nov): the job says (`Job.skip_permissions`, from the
+session), and an agent that asks asks through its driver ("A runner's
+agents, authenticated, with Visor's tools", above). The design before it:
 
 A wrapped agent knows its place. In a container (`place: container`), it always
 skips permission prompts: Claude's bypassPermissions, Codex's full access. On

@@ -66,14 +66,5 @@ extension ServerTests {
         ask("c", skip: false)
         #expect(asked.info.skipPermissions, "a client's ask for manual refused")
     }
-
-    @Test func testCodexHasFullAccessOnlyInAContainer() {
-        host(inContainer: false)
-        let native = CodexAppServerProcess(cwd: "/tmp", skipPermissions: true, resume: nil)
-        #expect((native.threadParams()["sandbox"] as? String) == "workspace-write", "its own sandbox, auto-approving or not")
-        host(inContainer: true)
-        let contained = CodexAppServerProcess(cwd: "/tmp", skipPermissions: true, resume: nil)
-        #expect((contained.threadParams()["sandbox"] as? String) == "danger-full-access")
-    }
 }
 }

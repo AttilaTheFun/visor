@@ -1,13 +1,18 @@
-load("//tools/swift:defs.bzl", "STRICT_SWIFT")
+load("//tools/swift:defs.bzl", "ISOMER_APPLE_DRIVER", "STRICT_SWIFT")
 load("@rules_apple//apple:apple.bzl", "local_provisioning_profile")
 load("@rules_apple//apple:ios.bzl", "ios_application", "ios_extension")
 load("@rules_swift//swift:swift.bzl", "swift_library")
 load("@rules_xcodeproj//xcodeproj:defs.bzl", "xcode_provisioning_profile")
 load("@visor_signing//:signing.bzl", "TEAM_ID")
-load("//tools/signing:defs.bzl", "update_entitlements", "update_group_entitlement", "update_infoplist")
+load("//tools/shared_sign_in:defs.bzl", "shared_sign_in_entitlements", "shared_sign_in_infoplist")
+load("//tools/signing:defs.bzl", "PLACEHOLDER", "update_entitlements", "update_group_entitlement", "update_infoplist")
 load("//tools/variant:defs.bzl", "variant_infoplist")
 
 package(default_visibility = ["//visibility:public"])
+
+# The Info.plist, for the test that holds Shireworks Kit's keys out of it
+# (tests/visor_plists_tests).
+exports_files(["Info.plist"])
 
 # Signing: the bundle id here, and your Apple team id in .bazelrc.user
 # (`common --repo_env=VISOR_TEAM_ID=<team>`, see tools/signing), which is
@@ -26,7 +31,7 @@ variant_infoplist(
     url_scheme = "visor",
 )
 
-# The app group shared with Applications, for UpdateKit: the builder's own
+# The app group shared with Shireworks, for Shireworks Kit: the builder's own
 # (VISOR_UPDATE_APP_GROUP, tools/signing), which CI's distribution builds
 # set. With none, the app names no group and checks for no updates.
 update_infoplist(name = "update_plist")
@@ -41,8 +46,25 @@ update_entitlements(
     template = "app.simulator.entitlements",
 )
 
+# CI's device build's (ci_device, below): the same, and, where the builder
+# has it (tools/shared_sign_in: CI's builds to publish), the keychain group
+# of the sign-in Logan's apps share (`<team>.com.LoganShire.github`,
+# Shireworks Kit's), its lock in UPDATE_APP_GROUP's container above. The App ID's profile
+# must grant both groups.
+shared_sign_in_entitlements(
+    name = "app_ci_entitlements",
+    substitutions = {PLACEHOLDER: update_group_entitlement()},
+    template = "app.entitlements",
+)
+
+# Shireworks Kit's shared sign-in (GitHubShared…, and ShireworksRepository):
+# in CI's device build alone, where the builder has it. It is the kit's
+# only sign-in: every other build, or a device not signed in to
+# Shireworks, files nothing.
+shared_sign_in_infoplist(name = "shared_sign_in_plist")
+
 # The client on a phone: compiled Swift, real SwiftUI, the shared VisorUI
-# screens. The host sources are shared with the Mac client (a filegroup);
+# screens. The host sources are shared with Visor.app on the Mac (a filegroup);
 # only the @main is guarded by os().
 filegroup(
     name = "host_srcs",
@@ -55,12 +77,12 @@ swift_library(
     srcs = [":host_srcs"],
     module_name = "VisorIOSHost",
     deps = [
-        "//:foundation",
-        "@swiftpkg_update_kit//:UpdateKit",
+        "@swiftpkg_shireworks_kit//:ShireworksKit",
         "//libraries/visor_client",
         "//libraries/visor_protocol",
         "//libraries/visor_services",
         "//libraries/visor_ui",
+        "//libraries/visor_voice",
     ],
 )
 
@@ -103,9 +125,9 @@ xcode_provisioning_profile(
 # the team's, so it signs ad hoc (--ios_signing_cert_name=-) with this
 # placeholder, the app and its widget alike, which allows what their
 # entitlements ask for (push, the keychain group, the app group if any).
-# Applications Server replaces both, the profiles and the signatures, with
-# each bundle id's own (AttilaTheFun/applications' docs/CI.md, "What the
-# server does with each build"). A plain plist: rules_applecross reads the
+# Shireworks' signing service replaces both, the profiles and the
+# signatures, with each bundle id's own (AttilaTheFun/applications'
+# docs/CI.md, "Signing"). A plain plist: rules_applecross reads the
 # plist in a profile off a Mac, so this builds on Linux alone, as CI does.
 # The setting refines the device's alone, so the selects below take it.
 config_setting(
@@ -189,7 +211,6 @@ swift_library(
     copts = STRICT_SWIFT,
     srcs = glob(["Widget/*.swift"]),
     module_name = "VisorWidget",
-    deps = ["//:foundation"],
 )
 
 ios_extension(
@@ -220,6 +241,7 @@ ios_application(
     app_icons = ["//artwork/app-icon:app_icon"],
     bundle_id = BUNDLE_ID,
     entitlements = select({
+        ":ci_device": ":app_ci_entitlements",
         "@apple_support//constraints:device": ":app_entitlements",
         "//conditions:default": ":app_simulator_entitlements",
     }),
@@ -232,12 +254,16 @@ ios_application(
         "Info.plist",
         ":update_plist",
         ":variant_plist",
-    ],
+    ] + select({
+        ":ci_device": [":shared_sign_in_plist"],
+        "//conditions:default": [],
+    }),
     minimum_os_version = "18.0",
     provisioning_profile = select({
         ":ci_device": ":ci_placeholder_profile",
         "@apple_support//constraints:device": ":app_profile",
         "//conditions:default": None,
     }),
-    deps = [":ios_lib"],
+    # Isomer's driver with --config=drive alone (tools/swift/defs.bzl).
+    deps = [":ios_lib"] + ISOMER_APPLE_DRIVER,
 )

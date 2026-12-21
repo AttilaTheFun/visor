@@ -7,6 +7,16 @@ public enum SessionAction: Equatable, Sendable {
     /// Takes a message out of the queue (every queued one when nil).
     case unqueue(text: String?)
     case permissions(skip: Bool)
+    /// The session's notifications on or off, for every device
+    /// (`SessionInfo.notifications`).
+    case notifications(on: Bool)
+    /// One kind of the session's notifications on or off, for every
+    /// device (`SessionInfo.notificationsOff`).
+    case notificationKind(PushKind, on: Bool)
+    /// The session pinned to the top of its computer's list, or
+    /// unpinned, for every device (`SessionInfo.pinned`).
+    case pin
+    case unpin
     case settings(model: String?, effort: String?)
     /// Answers a tool call waiting on the user: allowed or denied, and a
     /// question's answers (by question) when the call was a question.
@@ -48,4 +58,17 @@ public enum SessionAction: Equatable, Sendable {
     /// (`container`, Shireworks' primary container), which picks its
     /// conversation up and clones its repositories.
     case moveToRunner(runsOn: String)
+    /// Into its computer's Sessions container (docs/containers.md, "Placing
+    /// sessions"): its agent here ended, and one started there on the same
+    /// conversation.
+    case moveToContainer
+    /// Back on its computer from the container (or a runner), with its
+    /// conversation handed back.
+    case moveBack
+    /// Into its computer's admin container (docs/containers.md, "Admin
+    /// sessions"), moved back by itself after `hours` when given.
+    case moveIntoAdmin(hours: Int?)
+    /// Out of the admin container: into the Sessions container if it takes
+    /// sessions, else back on its computer.
+    case moveOutOfAdmin
 }

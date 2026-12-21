@@ -20,7 +20,15 @@ public struct VisorRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The app has been in the background since it was last in front.
     @State private var wasInBackground = false
-    @State private var columns: NavigationSplitViewVisibility = .all
+    /// The sidebar hidden from the start where the Mac window opens too
+    /// narrow for it (a picture's fixture.width: NarrowWindow).
+    @State private var columns: NavigationSplitViewVisibility = NarrowWindow.opensNarrow ? .detailOnly : .all
+    /// The Mac's detail column, as wide as it was laid out (0 until then):
+    /// whether the pane fits beside the content (NarrowWindow).
+    @State private var detailWidth: CGFloat = 0
+    /// Whether the Mac's window is too narrow for the sidebar beside the
+    /// content (NarrowWindow): its sheets' least widths are the content's.
+    @State private var narrowWindow = false
     /// What the open session's screen calls when its session is ended.
     @State private var endSession = ViewAction()
     /// What a session's page or row opens: its fork, its branch, its side
@@ -33,11 +41,24 @@ public struct VisorRootView: View {
     /// What a fork's or branch's page calls when it is ended there.
     @State private var popSubPage = ViewAction()
     @State private var composing = false
+    /// The compose opens on Restore (the fixture's `restore`), or on Restore
+    /// with its file picker open (File › Import…).
+    @State private var composeRestores = false
+    @State private var composeImports = false
+    /// A session being exported as a session archive (File › Export…, or
+    /// its menu's Export…).
+    @State private var exporting: SessionExport?
     @State private var renamingSession: SessionTarget?
     @State private var renamingProject: ProjectTarget?
     @State private var deletingSession: SessionTarget?
     /// A session being moved to another computer.
     @State private var migrating: SessionMigration?
+    /// A session whose places Migrate… offers (MigratePlaces).
+    @State private var placing: SessionTarget?
+    /// A session about to be moved into the admin container: how long, asked.
+    @State private var placingInAdmin: SessionTarget?
+    /// A session being super-compacted (its menu's Super Compact…).
+    @State private var superCompacting: SuperCompact?
     @State private var removingProject: ProjectTarget?
     /// A project whose folder the computer can no longer find.
     @State private var troubled: ProjectTarget?
@@ -84,7 +105,10 @@ public struct VisorRootView: View {
         store.noteViewing(serverID: session?.serverID, sessionID: session?.sessionID)
     }
 
-    /// Settings with its title and Done, where it is a sheet.
+    /// Settings with its title and Done, where it is a sheet. Add Computer
+    /// opens over it from here: on the iPhone a view whose sheet is up
+    /// presents no other, so the root's waited until Settings closed.
+    /// Connected or cancelled, Settings is there again.
     private var settingsSheet: some View {
         NavigationStack {
             VisorSettingsView(computer: $settingsComputer, inSheet: true)
@@ -95,6 +119,32 @@ public struct VisorRootView: View {
                     }
                 }
         }
+        .sheet(isPresented: addingServer(fromSettings: true)) { addComputer }
+    }
+
+    /// Whether Settings is up as a sheet: on a phone's width, and wherever
+    /// the onboarding opens it (it has no pane).
+    private var settingsIsSheet: Bool {
+        pane == .settings && (paneIsSheet || onboarding)
+    }
+
+    /// Whether Add Computer is open from Settings' sheet (`fromSettings`)
+    /// or from the root: `store.addingServer` from the one Settings being
+    /// a sheet says, so it opens once.
+    private func addingServer(fromSettings: Bool) -> Binding<Bool> {
+        Binding(get: { store.addingServer && settingsIsSheet == fromSettings }, set: { open in
+            if open || settingsIsSheet == fromSettings { store.addingServer = open }
+        })
+    }
+
+    /// Add Computer: the computer added and kept, or nothing.
+    private var addComputer: some View {
+        AddAgentServerSheet { record in
+            store.add(record)
+            store.addingServer = false
+        } cancel: {
+            store.addingServer = false
+        }
     }
 
     /// What the pane shows: Settings, or a session's details (in a sheet
@@ -102,14 +152,14 @@ public struct VisorRootView: View {
     @ViewBuilder private var paneContent: some View {
         switch pane {
         case .settings:
-            if compact {
+            if paneIsSheet {
                 settingsSheet
             } else {
                 VisorSettingsView(computer: $settingsComputer)
             }
         case .session(let which):
             if let host = store.server(for: which.serverID), let info = host.transcript(for: which.sessionID).info {
-                SessionInspector(host: host, session: info, compact: compact,
+                SessionInspector(host: host, session: info, compact: paneIsSheet,
                                  close: { pane = nil },
                                  archive: { pane = nil; host.archive(which.sessionID) },
                                  end: {
@@ -130,7 +180,7 @@ public struct VisorRootView: View {
         if Compat.paneOnDetailColumn {
             split
         } else {
-            split.adaptiveInspector(isPresented: paneOpen, compact: compact) { paneContent }
+            split.adaptiveInspector(isPresented: paneOpen, compact: paneIsSheet) { paneContent }
         }
     }
 
@@ -141,6 +191,13 @@ public struct VisorRootView: View {
     }
 
     private var compact: Bool { sizeClass == .compact }
+
+    /// Whether the pane is a sheet: on a phone's width, and on the Mac
+    /// where the detail column hasn't room for the content's least beside
+    /// the pane (NarrowWindow).
+    private var paneIsSheet: Bool {
+        compact || (NarrowWindow.applies && detailWidth > 0 && detailWidth < NarrowWindow.besidePane)
+    }
     private var searching: Bool { !search.trimmed.isEmpty }
 
     /// The onboarding while it is needed (the default one: while there
@@ -170,18 +227,19 @@ public struct VisorRootView: View {
             // Settings › Appearance; screenshots: one look, whatever the
             // device's.
             .preferredColorScheme(colorScheme)
-            .sheet(isPresented: Binding(get: { store.addingServer }, set: { store.addingServer = $0 })) {
-                AddAgentServerSheet { record in
-                    store.add(record)
-                    store.addingServer = false
-                } cancel: {
-                    store.addingServer = false
-                }
-            }
+            .sheet(isPresented: addingServer(fromSettings: false)) { addComputer }
+            // The sheets' least widths in a narrow Mac window (MacSheetWidth).
+            .environment(\.narrowWindow, narrowWindow)
+            .onGeometryChange(for: Bool.self) { NarrowWindow.applies && $0.size.width < NarrowWindow.besideSidebar } action: { narrowWindow = $0 }
+    }
+
+    /// The onboarding is on screen (the app's, or the fixture's).
+    private var onboarding: Bool {
+        VisorFixture.screen == "onboarding" || VisorOnboardings.current.isNeeded(store)
     }
 
     @ViewBuilder private var root: some View {
-        if VisorFixture.screen == "onboarding" || VisorOnboardings.current.isNeeded(store) {
+        if onboarding {
             // No split view yet, so no pane: Settings is a sheet, opened by
             // the onboarding's own Settings button (the trailing pane in its
             // environment), as every tab of a host has its gear.
@@ -205,25 +263,59 @@ public struct VisorRootView: View {
         // an iPad the detail column's took its navigation title). Attached
         // once: a second inspector beside it, even closed, looped AppKit's
         // layout (TrailingPane).
+        // On the Mac, the window no narrower than its columns need (the
+        // content's 320, and the sidebar's room while it shows), and the
+        // pane a sheet where the detail column has no room for it beside
+        // the content (NarrowWindow).
         paneOnSplitView(NavigationSplitView(columnVisibility: $columns) {
             sidebar
         } detail: {
             if Compat.paneOnDetailColumn {
-                detailView.adaptiveInspector(isPresented: paneOpen, compact: compact) { paneContent }
+                detailView.adaptiveInspector(isPresented: paneOpen, compact: paneIsSheet) { paneContent.paneSheetOnMac(paneIsSheet) }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
             } else {
                 detailView
             }
         }
-        .navigationSplitViewStyle(.balanced))
+        .navigationSplitViewStyle(.balanced)
+        .narrowWindowMinimum(sidebarShown: columns != .detailOnly)
+        // The sidebar shown in a window too narrow for it beside the content:
+        // the window widened to fit them, as its least is now.
+        .onChange(of: columns) { _, now in
+            if NarrowWindow.applies, now != .detailOnly { Compat.widenWindow(toAtLeast: NarrowWindow.besideSidebar) }
+        })
         .environment(\.trailingPane, $pane)
-        .sheet(isPresented: $composing) {
-            ComposeSessionSheet(store: store) { serverID, id in
+        .sheet(isPresented: $composing, onDismiss: {
+            composeRestores = false
+            composeImports = false
+        }) {
+            ComposeSessionSheet(store: store, started: { serverID, id in
                 selection = .session(SessionSelection(serverID: serverID, sessionID: id))
-            }
+            }, startsOnRestore: composeRestores, importsAtOnce: composeImports)
+        }
+        .itemSheet($exporting) { export in
+            SessionExportSheet(export: export)
+        }
+        // The Mac's File › Export… and File › Import…, from its menu bar.
+        .onChange(of: store.exportRequested) {
+            guard store.exportRequested else { return }
+            store.exportRequested = false
+            exportViewedSession()
+        }
+        .onChange(of: store.importRequested) {
+            guard store.importRequested else { return }
+            store.importRequested = false
+            composeImports = true
+            composing = true
         }
         .itemSheet($migrating) { migration in
             MigrationSheet(migration: migration) { id in
                 selection = .session(SessionSelection(serverID: migration.to.id, sessionID: id))
+            }
+        }
+        .itemSheet($superCompacting) { compact in
+            SuperCompactSheet(compact: compact) { id in
+                selection = .session(SessionSelection(serverID: compact.host.id, sessionID: id))
             }
         }
         .itemSheet($locating) { target in
@@ -255,6 +347,65 @@ public struct VisorRootView: View {
             }
         } message: {
             Text("A name for this folder in Visor. The folder itself is not renamed; clear the name to use the folder's own again.")
+        }
+        .alert("Migrate “\(placing?.session.title ?? "")”", isPresented: presenting($placing)) {
+            if let target = placing {
+                let places = places(of: target.session, on: target.host)
+                if places.back {
+                    Button(places.name) {
+                        target.host.moveBack(target.session.id)
+                        placing = nil
+                    }
+                }
+                if places.intoContainer {
+                    Button(places.containerName) {
+                        target.host.moveToContainer(target.session.id)
+                        placing = nil
+                    }
+                }
+                // The admin container: how long is asked next.
+                if places.intoAdmin {
+                    Button(places.adminName + "…") {
+                        placingInAdmin = target
+                        placing = nil
+                    }
+                }
+                if places.inAdmin {
+                    Button("Move Out of \(places.adminName)", role: .destructive) {
+                        target.host.moveOutOfAdmin(target.session.id)
+                        placing = nil
+                    }
+                }
+                ForEach(places.elsewhere, id: \.id) { other in
+                    Button(other.record.name) {
+                        if !places.elsewhereWaits { migrating = SessionMigration(session: target.session, from: target.host, to: other) }
+                        placing = nil
+                    }
+                    .disabled(places.elsewhereWaits)
+                }
+            }
+            Button("Cancel", role: .cancel) { placing = nil }
+        } message: {
+            Text(placing.map { places(of: $0.session, on: $0.host).said } ?? "")
+        }
+        // How long a session stays in the admin container: until moved out,
+        // or back by itself after a few hours. Never a default: chosen.
+        .alert("Move “\(placingInAdmin?.session.title ?? "")” into the Admin Container", isPresented: presenting($placingInAdmin)) {
+            if let target = placingInAdmin {
+                ForEach([1, 8, 24], id: \.self) { hours in
+                    Button(hours == 1 ? "For 1 Hour" : "For \(hours) Hours") {
+                        target.host.moveIntoAdmin(target.session.id, hours: hours)
+                        placingInAdmin = nil
+                    }
+                }
+                Button("Until Moved Out") {
+                    target.host.moveIntoAdmin(target.session.id, hours: nil)
+                    placingInAdmin = nil
+                }
+            }
+            Button("Cancel", role: .cancel) { placingInAdmin = nil }
+        } message: {
+            Text("There, its GitHub and Nimbus calls act with your rights. Ask it to check with you before each admin action.")
         }
         .alert("Remove this session?", isPresented: presenting($deletingSession)) {
             Button("Cancel", role: .cancel) { deletingSession = nil }
@@ -312,7 +463,7 @@ public struct VisorRootView: View {
         }
         .onChange(of: selection) { _, value in
             // Another session's chat starts with nothing over it, or with
-            // the page it was opened for (a capsule in the list).
+            // the page it was opened for from outside its chat.
             subPath = pendingPath ?? []
             pendingPath = nil
             // A session's inspector open: it follows the selection, so its
@@ -384,14 +535,24 @@ public struct VisorRootView: View {
         still.disablesAnimations = true
         withTransaction(still) {
             switch screen {
-            case "chat", "inspector", "models", "learns-earlier", "arrivals", "burst", "torrent", "question", "commands":
+            case "chat", "inspector", "models", "learns-earlier", "arrivals", "burst", "torrent", "turn", "turn-tool", "turn-subagents", "turn-background", "question", "commands", "sign-in-code":
                 selection = .session(SessionSelection(serverID: VisorFixture.serverID, sessionID: VisorFixture.chatSession))
             case "goal", "earlier":
                 selection = .session(SessionSelection(serverID: VisorFixture.serverID, sessionID: VisorFixture.goalSession))
             case "search":
                 search = VisorFixture.searchQuery
-            case "new-session":
+            case "new-session", "new-session-container-refused", "new-session-no-container":
                 composing = true
+            case "restore":
+                composeRestores = true
+                composing = true
+
+            case "super-compact-running", "super-compact-review", "super-compact-done":
+                // The sheet over the chat (once carried on, the new session's).
+                let shown = screen == "super-compact-done" ? VisorFixture.continuedSession : VisorFixture.chatSession
+                selection = .session(SessionSelection(serverID: VisorFixture.serverID, sessionID: shown))
+                openFixtureSuperCompact()
+
             case "settings":
                 // Beside a chat: the case a Mac's layout looped on with two
                 // inspectors (TrailingPane).
@@ -399,6 +560,21 @@ public struct VisorRootView: View {
                 settingsPresented.wrappedValue = true
             default:
                 break
+            }
+        }
+    }
+
+    /// The fixture's Super Compact sheet, of the chat, once its computer
+    /// has listed it.
+    private func openFixtureSuperCompact() {
+        Task { @MainActor in
+            for _ in 0..<100 {
+                if let host = store.server(for: VisorFixture.serverID),
+                   let chat = host.sessions.first(where: { $0.id == VisorFixture.chatSession }) {
+                    superCompacting = SuperCompact(session: chat, host: host)
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 100_000_000)
             }
         }
     }
@@ -428,29 +604,24 @@ public struct VisorRootView: View {
             if !compact, let compose {
                 ToolbarItem(placement: .primaryAction) {
                     Button("New session", systemImage: "square.and.pencil", action: compose)
+                        .accessibilityIdentifier("new-session")
                 }
             }
         }
     }
 
-    /// One section per computer, headed by its name and whether it is
-    /// answering: its sessions, the latest activity first; its projects'
-    /// archives. A Runner's computers come together, after those added by
-    /// hand. The last section adds a computer. Each computer's settings and
-    /// the accounts are in Settings (VisorSettingsView). Search narrows the
-    /// rows in every section at once.
+    /// One section per computer, by name, headed by its name and whether
+    /// it is answering: its sessions, those pinned first, each by title
+    /// (SidebarOrder: nothing that happens moves a row); its projects'
+    /// archives. The last section adds a computer. Each computer's
+    /// settings and the account are in Settings (VisorSettingsView).
+    /// Search narrows the rows in every section at once.
     private var outline: some View {
         // On a phone the selection is what shows: a session's chat, or the
         // list again once Back clears it.
         List(selection: $selection) {
-            ForEach(store.ownServers) { host in
+            ForEach(store.servers.sorted { SidebarOrder.computer($0.record.name, before: $1.record.name) }) { host in
                 HostSection(host: host) { host in hostRows(host) }
-            }
-            // Each Runner's computers.
-            ForEach(store.runners) { account in
-                ForEach(store.servers(of: account)) { host in
-                    HostSection(host: host) { host in hostRows(host) }
-                }
             }
             // What was said, as well as what the sessions are called.
             if searching, !messageHits.isEmpty {
@@ -506,7 +677,7 @@ public struct VisorRootView: View {
     @ViewBuilder private func hostRows(_ host: AgentServerConnection) -> some View {
         let projects = entries(for: host)
         let cards = projects.flatMap { entry in entry.project.sessions.map { SessionCard(host: host, project: entry.project, session: $0) } }
-            .sorted { $0.updated > $1.updated }
+            .sorted { SidebarOrder.session($0.session, before: $1.session) }
         let archived = projects.flatMap(\.project.archived)
         // While messages match the search below, a computer with no
         // session named so says nothing.
@@ -517,9 +688,7 @@ public struct VisorRootView: View {
         }
         ForEach(cards) { card in
             let which = SessionSelection(serverID: host.id, sessionID: card.session.id)
-            SessionCardRow(session: card.session, selected: selection == .session(which),
-                           subSessions: SubSessionList.items(of: card.session, children: host.children(of: card.session.id)),
-                           open: openSelection, serverID: host.id)
+            SessionCardRow(session: card.session, selected: selection == .session(which))
                 .tag(ContentSelection.session(which))
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button { host.archive(card.session.id) } label: { Label("Archive", systemImage: "archivebox") }
@@ -542,29 +711,56 @@ public struct VisorRootView: View {
         }
     }
 
+    /// Where `session` of `host` can go from Migrate…: the other computers
+    /// connected now that migrate.
+    private func places(of session: SessionInfo, on host: AgentServerConnection) -> MigratePlaces {
+        MigratePlaces(session: session, host: host, others: store.servers.filter { $0.id != host.id && $0.state == .connected && $0.migrates })
+    }
+
+    /// The session on screen exported (File › Export…).
+    private func exportViewedSession() {
+        guard let serverID = store.viewedServer, let id = store.viewedSession, let host = store.server(for: serverID), host.archives,
+              let session = host.projects.flatMap({ $0.sessions + $0.archived }).first(where: { $0.id == id }) else { return }
+        exporting = SessionExport(session: session, host: host)
+    }
+
     @ViewBuilder private func sessionMenu(_ card: SessionCard) -> some View {
         let host = card.host, session = card.session
+        // To the top of its computer's list, among those pinned; unpinned,
+        // back among the rest. Not from a server that keeps no pins
+        // (before 0.73).
+        if host.pins {
+            if !session.pinned {
+                Button { host.pin(session.id) } label: { Label("Pin", systemImage: "pin") }
+            } else {
+                Button { host.unpin(session.id) } label: { Label("Unpin", systemImage: "pin.slash") }
+            }
+        }
         Button { nameDraft = session.title; renamingSession = SessionTarget(host: host, session: session) } label: {
             Label("Rename", systemImage: "pencil")
         }
         Button { host.archive(session.id) } label: { Label("Archive", systemImage: "archivebox") }
         AgentStateButtons(host: host, session: session)
-        // To another computer connected now; this one keeps the session
-        // until the user removes it.
-        let others = store.servers.filter { $0.id != host.id && $0.state == .connected && $0.migrates }
-        if host.migrates, !others.isEmpty {
-            Menu {
-                ForEach(others, id: \.id) { other in
-                    Button(other.record.name) { migrating = SessionMigration(session: session, from: host, to: other) }
-                }
-            } label: {
+        // As one file, to keep, carry or import elsewhere (Session
+        // archive v1); the session stays.
+        if host.archives {
+            Button { exporting = SessionExport(session: session, host: host) } label: {
+                Label("Export…", systemImage: "square.and.arrow.up")
+            }
+        }
+        // Where else it can be: its computer, that computer's Sessions
+        // container, another computer (MigratePlaces).
+        if places(of: session, on: host).offers {
+            Button { placing = SessionTarget(host: host, session: session) } label: {
                 Label("Migrate…", systemImage: "arrow.right.circle")
             }
         }
-        // Into a runner's container, the same session carried on there
-        // (docs/runners.md); the server says why when it can't.
-        if session.agent == .claude {
-            Button { host.moveToRunner(session.id) } label: { Label("Move to a Runner", systemImage: "shippingbox") }
+        // Its conversation condensed into HANDOFF.md, reviewed, and a new
+        // session carrying the work on from it (docs/super-compact.md).
+        if session.agent == .claude, host.superCompacts {
+            Button { superCompacting = SuperCompact(session: session, host: host) } label: {
+                Label("Super Compact…", systemImage: "arrow.down.right.and.arrow.up.left")
+            }
         }
         // The command that picks the same conversation up in a terminal
         // on the computer itself.
@@ -624,10 +820,12 @@ public struct VisorRootView: View {
                 // width, on the stack's root content, never on the stack too:
                 // two minimums for one column left AppKit's update-constraints
                 // pass taking a new minimum each round until it threw
-                // (Applications, 9 Nov 2026). The least it lays out in beside
-                // Settings; the Mac window's minimum fits the sidebar, this
-                // and Settings (VisorMacApp).
-                .navigationSplitViewColumnWidth(min: 440, ideal: 720)
+                // (Applications, 9 Nov 2026). Its least is 320, the
+                // narrowest an iPad app gets in Stage Manager (Logan, 27 Nov
+                // 2026): the chat, the composer and the rest lay out in it.
+                // The window is no narrower than this and the sidebar beside
+                // it while the sidebar shows (NarrowWindow).
+                .navigationSplitViewColumnWidth(min: 320, ideal: 720)
                 .navigationDestination(for: SubSessionRoute.self) { route in
                     if let which = selection?.session, let host = store.server(for: which.serverID) { subPage(route, host: host) }
                 }

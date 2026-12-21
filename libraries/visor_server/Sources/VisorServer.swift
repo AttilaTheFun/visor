@@ -37,14 +37,29 @@ public final class VisorServer {
     /// carries it.
     public var password: String {
         didSet {
-            Self.secrets.set("password", password)
+            if !holdingReadPassword {
+                Self.secrets.set("password", password)
+                // One set meanwhile ends the wait for the kept one.
+                if passwordUnreadable != nil, !password.isEmpty { passwordSetWhileUnreadable() }
+            }
             if listener == nil, !password.isEmpty { start() }
         }
     }
 
+    /// Why the kept password couldn't be read at the start (a locked login
+    /// keychain, an item that doesn't trust this build), until it reads:
+    /// the port is served meanwhile and every sign-in with a password is
+    /// refused (VisorServer+PasswordUnreadable), never "no password set".
+    var passwordUnreadable: String?
+    /// The task reading it again while it can't be read.
+    var passwordReread: Task<Void, Never>?
+    /// While the password is set from a read, not by a person: not
+    /// written back.
+    var holdingReadPassword = false
+
     /// Where the password is kept: the system's place for secrets (the
     /// platform's); tests swap in their own.
-    static var secrets: any SecretStore = ServerPlatform.current.secrets
+    package static var secrets: any SecretStore = ServerPlatform.current.secrets
 
     /// How the server is reached (ServerSettings): kept as set, and
     /// listened by again when how it listens changes.
@@ -57,12 +72,42 @@ public final class VisorServer {
                 listenAgain()
             }
             if settings.lan != oldValue.lan || settings.vpn != oldValue.vpn { refusedPaths.removeAll() }
-            if settings.detachAgents != oldValue.detachAgents { applyAgentDetaching() }
             // Asking nothing: a server with no password yet starts now.
             if settings.asksNothing, !oldValue.asksNothing, listener == nil { start() }
             if settings.mcpEndpoints != oldValue.mcpEndpoints {
                 fillMCPSwitches()
                 broadcastSessions()
+            }
+            if settings.container != oldValue.container || settings.adminContainer != oldValue.adminContainer
+                || settings.agentProxy != oldValue.agentProxy { containerSettingsChanged() }
+        }
+    }
+    /// The Sessions container's engine (VisorServer+Container), given by a
+    /// Mac's background server; none elsewhere. Told of the settings as
+    /// it's given.
+    public var sessionsContainer: (any SessionsContainer)? {
+        didSet {
+            containerSettingsChanged()
+            // The sessions placed in it, read before it was given: their
+            // agents started in it now.
+            if sessionsContainer != nil { resumeContainerSessions() }
+            // Their files, on its Sessions volume, to page back in.
+            for record in sessions where isInContainer(record) { indexForPaging(record) }
+        }
+    }
+    /// The admin container's engine (VisorServer+Container, docs/containers.md,
+    /// "The admin container"), beside the Sessions container's: given by a
+    /// Mac's background server; none elsewhere. A session is placed in it
+    /// only by a move into it (VisorServer+AdminPlacements).
+    public var adminContainer: (any SessionsContainer)? {
+        didSet {
+            containerSettingsChanged()
+            // Its sessions' placements looked at first (one ended while the
+            // server was down is taken out), then those placed in it, read
+            // before it was given, started.
+            if adminContainer != nil {
+                takeUpAdmin()
+                resumeContainerSessions()
             }
         }
     }
@@ -84,14 +129,27 @@ public final class VisorServer {
     /// moving here, by their plans' ids (VisorServer+Migration.swift).
     var migrationsOut: [String: OutgoingMigration] = [:]
     var migrationsIn: [String: IncomingMigration] = [:]
-    /// The agent shims' connections waiting for an approval's answer: by
-    /// session, then by request id. The server's, not the session's: a
-    /// connection is a client of this server.
-    var approvalWaiters: [String: [String: ClientConnection]] = [:]
-    /// A folder for each session, and the repositories apart
-    /// (VISOR_SESSIONS_DIR, VISOR_SOURCES_DIR): nil where sessions work
-    /// where they are asked to.
+    /// Session archives being uploaded to import, by their tokens
+    /// (VisorServer+SessionArchive.swift).
+    var importsIn: [String: IncomingImport] = [:]
+    /// The bytes free on the disk a URL is on, which a move here must fit
+    /// (VisorServer+MigrationSize.swift): the system's word, or a test's.
+    var freeBytes: (URL) -> Int? = { VisorServer.systemFreeBytes($0) }
+    /// This computer's cores and memory, which the Sessions container's
+    /// CPUs and memory must fit (VisorServer+ContainerResources): the
+    /// system's word, or a test's.
+    var hostResources: () -> (cores: Int, memoryBytes: UInt64) = {
+        (ProcessInfo.processInfo.activeProcessorCount, ProcessInfo.processInfo.physicalMemory)
+    }
+    /// A folder for each session (VISOR_SESSIONS_DIR): nil where sessions
+    /// work where they are asked to.
     public var sessionFolders: SessionFolders?
+    /// Where a session moved here from another computer, and a Super
+    /// Compact's new session, gets its folder (`<root>/<Agent>/<id>`) when
+    /// the server keeps no folder for each session: the Sessions volume on
+    /// a Mac that has one (Visor.app's), else nil, the data folder's
+    /// `Sessions/` (VisorServer+MigrationArrival).
+    public var arrivalRoot: String?
     /// The front this server sits behind when its auth is `none`
     /// (VISOR_TRUST and the headers it names): why a request is let in,
     /// and whom it names. Nil: anyone who reaches it, as `owner`.
@@ -124,9 +182,24 @@ public final class VisorServer {
     /// Told of each silent push of a session's state (tests listen).
     var onStatusPush: ((_ session: String, _ status: String) -> Void)?
     var modelsRefresh: Task<Void, Never>?
+    /// Approvals left waiting, said again (VisorServer+Push).
+    var approvalReminders: Task<Void, Never>?
+    /// The container's Codex sign-in kept fresh (VisorServer+ContainerCodexLogin).
+    var codexRefresh: Task<Void, Never>?
+    /// Wake-ups looked for (VisorServer+WakeUps).
+    var wakeUpTimer: Task<Void, Never>?
+    /// How the container's Codex sign-in stood at its last look; nil
+    /// before one, or with no sign-in there.
+    var codexSignIn: CodexSignInState?
     /// Tokens handed out by `hello` to clients the path (or the password)
     /// let in, for the socket's login; new each launch.
     var tokens: [String] = []
+    /// Those of `tokens` handed out to a request the admin token let in (or
+    /// one of these): gone when the admin token is rotated or reset.
+    var adminHelloTokens: Set<String> = []
+    /// The wrong passwords each address showed, and those locked out for
+    /// them (VisorServer+Access).
+    var passwordThrottle = PasswordThrottle()
 
     public let port: UInt16
 
@@ -136,40 +209,129 @@ public final class VisorServer {
     var http: HTTPServer?
     var connections: [ObjectIdentifier: ClientConnection] = [:]
 
-    /// What the agents present instead of the password (their tools, the
-    /// permission shim): kept from launch to launch, since an agent under
-    /// its host outlives the server that started it.
-    let agentToken: String
+    /// The agents' tokens, minted and verified with the signing keys kept
+    /// with the secrets (AgentTokens): native sessions' and runners'
+    /// agents'.
+    package let agentTokens: AgentTokens
+    /// The admin token's hash: kept with the secrets (the menu bar app's),
+    /// or given at launch (the command-line server's:
+    /// useAdminTokenGivenAtLaunch).
+    package var adminToken: AdminToken
+    /// Whether an emergency rotation of the signing keys (every other key
+    /// dropped) may be asked over REST (`POST /api/keys/rotate
+    /// {dropPrevious}`, `visor-server keys rotate --drop-previous`): the
+    /// command-line server's, where there is no menu bar. Off in the menu
+    /// bar app, whose menu is the only way (rotateSigningKeys).
+    public var emergencyRotationOverREST = false
+    /// What Visor.app shows at the socket file to be taken for itself, its
+    /// menu and Settings (VisorServer+Access, `X-Visor-App-Key`): kept in
+    /// the Mac's keychain, which gives it to Visor's own processes alone,
+    /// and set by the Mac's binaries; nil elsewhere. While it is set, the
+    /// socket file is listened on from the start, password or none, and
+    /// whatever `sshEnabled` says (the app's way to its own server); and the
+    /// menu's own calls, a reset of the admin token without it and an
+    /// emergency rotation of the signing keys, are taken from it alone.
+    public var appKey: String?
+    /// The app key asked again, after a call at the socket file didn't show
+    /// `appKey` (AppKeyKeeper.reconciled): the one kept now when it's
+    /// another, taken as `appKey`; nil when there's nothing new. Set by the
+    /// Mac's binaries beside `appKey`.
+    public var appKeyAskedAgain: (@Sendable (String?) -> String?)?
+    /// When it was last asked again: at most every few seconds
+    /// (VisorServer+Access).
+    var appKeyLastAsked: Date?
+    /// When each driven session's agent was last restarted for a wrapper
+    /// that dialled in with an expired token (resumeAfterExpiredToken).
+    var expiredTokenResumes: [String: Date] = [:]
+    /// Driven sessions moving back whose runners' agents were asked to
+    /// return their conversations, by session id (VisorServer+HandBack).
+    var handingBack: [String: PendingHandBack] = [:]
+    /// How long a move back waits for its runner's agent to begin returning
+    /// its conversation before it carries on without it: 2 minutes.
+    package var handBackWait: Duration = .seconds(120)
+    /// How long it waits for a return that has begun to end: 5 minutes,
+    /// the wrapper's own deadline for it (ConversationReturn.deadline).
+    package var handBackReceiveWait: Duration = .seconds(300)
+    /// How much a returned conversation may bring: a move's caps.
+    package var handBackLimits = HandBackLimits()
+    /// The admin placements and their trail (AdminPlacements), in the data
+    /// folder beside the settings.
+    @ObservationIgnored package lazy var adminPlacements = AdminPlacements(folder: VisorServer.settingsURL.deletingLastPathComponent())
+    /// The runners' own tokens, which agent_protocol's Claim asks
+    /// (RunnerTokens): kept with the secrets.
+    package let runnerTokens: RunnerTokens
 
     /// Sessions this launch was asked to bring back into a running state:
     /// they were mid-turn when the app went away, and were named on the
     /// command line (or in VISOR_RESUME). Nudged once the listener is up.
     var pendingResumes: [String] = []
+    /// The Super Compact job running, if one is: one at a time per server
+    /// (VisorServer+SuperCompact).
+    var superCompaction: SuperCompaction?
+    /// What `claude auth status` in the Sessions container said last, and
+    /// when (VisorServer+ContainerSignedIn).
+    var containerClaudeSignIn: (signedIn: Bool, asked: Date)?
 
     public init(port: UInt16 = Envelope.defaultPort) {
         self.port = port
-        password = Self.keptPassword()
-        agentToken = Self.keptAgentToken()
-        applyAgentDetaching()
+        let kept = Self.keptPassword()
+        password = kept.password
+        passwordUnreadable = kept.unreadable
+        runnerTokens = RunnerTokens(secrets: Self.secrets)
+        adminToken = AdminToken(keptIn: Self.secrets, keepingToken: Self.keepsAdminToken)
+        // Its issuer is this server's id, made below the first time.
+        agentTokens = AgentTokens(secrets: Self.secrets, issuer: "")
+        Self.forgetRetiredSecrets()
+        RetiredFiles.moveAside(in: HostFolders.dataFolder)
+        // gh_mcp retired: its settings out before agent-proxy reads them.
+        let retired = settings.retireGitHubMCP()
+        if !retired.isEmpty {
+            settings.keep(at: Self.settingsURL)
+            Self.log("gh_mcp is retired: " + retired.joined(separator: ", ") + " taken out of settings.json. Container sessions reach "
+                + "GitHub through agent-proxy's relay as the GitHub App; native sessions use gh and git with this Mac's own sign-in")
+        }
+        // agent-proxy's MCP upstreams made entries, once (ServerSettings+Entries):
+        // the settings before kept beside.
+        var migrated = settings
+        let moved = migrated.migrateUpstreamsToEntries()
+        if !moved.isEmpty {
+            // Only once the settings before are kept beside: else left as they are, and said.
+            let before = Self.settingsURL.deletingLastPathComponent().appendingPathComponent("settings.json.before-entries")
+            do {
+                if !FileManager.default.fileExists(atPath: before.path) { try FileManager.default.copyItem(at: Self.settingsURL, to: before) }
+                settings = migrated
+                for line in moved { Self.log("agent-proxy: \(line)") }
+            } catch {
+                Self.log("agent-proxy: the upstreams weren't made entries: settings.json couldn't be kept beside as \(before.lastPathComponent) (\(error))")
+            }
+        }
+        retireHostFiles()
         if settings.serverID.isEmpty { settings.serverID = UUID().uuidString.lowercased() }
+        agentTokens.issuer = id
         loadSessions()
         takeRollbackNote()
     }
 
-    /// A server apart from the user's own: its own port, a folder of its
-    /// own for what it keeps, the password given and held in memory, and
-    /// reached from this computer only. For trying a build against real
-    /// agents without touching the installed server's sessions or its
-    /// keychain (tools/staging_server).
-    public static func staging(port: UInt16, root: URL, password: String) -> VisorServer {
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        storeRoot = root
-        secrets = MemorySecrets()
-        ServerCache.shared = .inMemory()
-        let server = VisorServer(port: port)
-        server.password = password
-        return server
+    /// The GitHub proxy's token for this server, kept with the secrets
+    /// until its proxy setup was removed (visor#422): nothing reads it
+    /// now, so it is deleted at load.
+    static let retiredGitHubProxyTokenKey = "github.proxyToken"
+
+    /// Deletes the secrets no part of the server reads any more.
+    static func forgetRetiredSecrets() {
+        secrets.set(retiredGitHubProxyTokenKey, nil)
+        secrets.set(retiredRunnerAgentTokensKey, nil)
+        for key in retiredHostAgentTokensKeys { secrets.set(key, nil) }
     }
+
+    /// The tokens agents on the old host path held before each had a JWT:
+    /// the shared one of 0.59 and earlier, and each session's random one of
+    /// 0.60 and 0.61 (#421, #441). No agent holds one any more.
+    static let retiredHostAgentTokensKeys = ["agentToken", "sessionAgentTokens"]
+
+    /// The runners' agents' random tokens #438 kept before they were JWTs
+    /// (never deployed): nothing reads them.
+    static let retiredRunnerAgentTokensKey = "runnerAgentTokens"
 
     /// The connection code a client takes to add this computer in one
     /// step: its name, its address, the password. Nil until there is an
@@ -188,16 +350,19 @@ public final class VisorServer {
         settings.standalone || ProcessInfo.processInfo.environment["VISOR_STANDALONE"] == "1"
     }
 
-    /// sessions.json in the platform's data directory (on a Mac
-    /// ~/Library/Application Support/Visor; archive.json before sessions
-    /// were all kept, read once and folded in).
+    /// The platform's data directory (on a Mac /Volumes/Visor/Data, or
+    /// ~/Library/Application Support/Visor without the volume), where the
+    /// sessions' store is, and the rest of what the server keeps.
     /// Tests point this at a scratch folder: a server built over the real
-    /// archive ends the agents it records as orphans of a previous life.
+    /// store ends the agents it records as orphans of a previous life.
     static var storeRoot: URL? {
         get { HostFolders.dataRoot }
         set { HostFolders.dataRoot = newValue }
     }
-    static var storeURL: URL { HostFolders.dataFolder.appendingPathComponent("sessions.json", isDirectory: false) }
+    /// The sessions' store: server.sqlite in the data directory
+    /// (SessionStore; sessions.json before 0.74, imported once:
+    /// VisorServer+SessionImport).
+    static var storeURL: URL { HostFolders.dataFolder.appendingPathComponent("server.sqlite", isDirectory: false) }
 
     /// Beside the sessions: the slash commands each agent last listed.
     static var commandsURL: URL { storeURL.deletingLastPathComponent().appendingPathComponent("commands.json", isDirectory: false) }
@@ -213,6 +378,23 @@ public final class VisorServer {
         off, checking the state of anything you had started before you carry on.
         """
 
+    /// What a session is told when a restart stopped what its agent had
+    /// running in the background (`labels`: its shells, monitors and
+    /// subagents), though no turn was cut short. Claude Code says only
+    /// "stopped" of them and starts no turn, so without this a session that
+    /// waited on one (a CI watch, a timer) would wait on for good.
+    static func backgroundNudge(_ labels: [String]) -> String {
+        let named = labels.prefix(10).map { "- \($0)" }.joined(separator: "\n")
+        let more = labels.count > 10 ? "\n- and \(labels.count - 10) more" : ""
+        return """
+            [Visor] The Visor server restarted, and your agent with it, so what you had running in the background \
+            stopped and will not report its end:
+            \(named)\(more)
+            Check where each one had got to, start again what still needs to run, and carry on with what you were \
+            waiting on it for.
+            """
+    }
+
     /// What an agent restarted from a client is told, when it was working.
     static let restartNudge = """
         [Visor] Your process was restarted from Visor while you were working, so that turn was cut \
@@ -220,9 +402,15 @@ public final class VisorServer {
         off, checking the state of anything you had started before you carry on.
         """
 
-    /// False once a store failed to decode: nothing is written until the
-    /// app is restarted against a file it understands.
+    /// False once a store failed to open or decode: nothing is written
+    /// until the app is restarted against one it understands.
     var storeIsReadable = true
+    /// The sessions' store, opened as the sessions are first read; nil if
+    /// it couldn't be.
+    @ObservationIgnored var sessionStore: SessionStore?
+    /// Each session's row as it was last written or read, by id: what a
+    /// save compares the sessions with, to write only those that changed.
+    @ObservationIgnored var writtenRows: [String: SessionStore.Row] = [:]
 
     /// The last write of the sessions failed; cleared by the next that works.
     var savingFailed = false
@@ -268,13 +456,54 @@ public final class VisorServer {
     /// the wrapper's stream, waiting for it to dial again). None where no
     /// driver runs: such a session's agent runs here instead.
     package var drivenProcess: (@MainActor (SessionInfo) -> AgentProcess)?
+    /// How long a tool call's turn state is shown at least (TurnPacer):
+    /// none, for a test that follows each change as it is told.
+    package var toolHeld: Duration = TurnPacer.toolHeld
     /// Where jobs for runners go (`POST /api/jobs`): VisorDriver's
     /// dispatcher. None where no dispatcher runs.
     package var jobs: (any AgentJobQueue)?
+    /// Who a container's agents commit as, asked of the agent-proxy in this
+    /// process (VisorServer+ContainerGitIdentity): the Sessions container's,
+    /// the GitHub App's bot; the admin container's, the owner. None, or nil
+    /// from it: no git identity is given.
+    /// Set once agent-proxy is folded in, after the server's start: an
+    /// agent started before then waits for it, with
+    /// `containerGitIdentityExpected`.
+    /// Whether the admin container's GitHub acts as the owner now, and as
+    /// whom (the Mac's shared sign-in, asked of the app: OwnerGitHub); nil
+    /// where this server can't say. Said in `GET /api/admin-sessions`.
+    @ObservationIgnored public var ownerGitHub: (@Sendable () async -> OwnerGitHubStanding)?
+    @ObservationIgnored public var containerGitIdentity: (@Sendable (PlacedContainer) async -> ContainerGitIdentity?)? {
+        didSet { if let containerGitIdentity { containerGitIdentityGiven(containerGitIdentity) } }
+    }
+    /// Whether `containerGitIdentity` is to come: said before the server
+    /// starts where agent-proxy is folded into it (MacServer.run), so the
+    /// agents carried on at its start wait for it, within
+    /// `containerGitIdentityWait`.
+    @ObservationIgnored public var containerGitIdentityExpected = false
+    /// How long an agent's start waits for its git identity: agent-proxy's
+    /// fold-in and its answer together. A test's is shorter.
+    @ObservationIgnored package var containerGitIdentityWait: Duration = .seconds(10)
+    /// The agents' starts waiting for `containerGitIdentity` to be set, by
+    /// a key of each's own (VisorServer+ContainerGitIdentity).
+    @ObservationIgnored var containerGitIdentityWaiters: [UUID: ContainerGitIdentityWaiter] = [:]
+    /// The agents Visor starts itself in its Sessions container, for the
+    /// sessions placed there (VisorServer+ContainerRunner): the driver
+    /// asks it of their tokens.
+    @ObservationIgnored package lazy var containerRunner = ContainerRunner(tokens: agentTokens) { [weak self] id in
+        self?.session(id).map { !$0.info.archived }
+    }
+    /// The wrappers of the native sessions whose agents dial in
+    /// (VisorServer+NativeDialIn): the
+    /// driver asks it of their tokens.
+    @ObservationIgnored package lazy var nativeWrappers = NativeWrappers(tokens: agentTokens) { [weak self] id in
+        self?.session(id).map { !$0.info.archived }
+    }
 
     /// The sessions' store, written once `archiveSaveDelay` after a change
-    /// however many come in it (saveArchive): written whole on each, it
-    /// was most of the gigabytes a day the Mac saw Visor write.
+    /// however many come in it (saveArchive): written whole on each, when
+    /// it was sessions.json, it was most of the gigabytes a day the Mac saw
+    /// Visor write.
     var archiveSavePending = false
     /// How long a change waits to be written with those after it.
     var archiveSaveDelay: Duration = .seconds(30)

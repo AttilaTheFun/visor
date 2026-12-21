@@ -21,7 +21,6 @@ swift_library(
     srcs = ["VisorProbe.swift"],
     module_name = "VisorProbe",
     tags = ["manual"],
-    deps = ["//:foundation"],
 )
 
 # rules_apple's own runner, but for the simulator it makes or reuses

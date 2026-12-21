@@ -1,4 +1,4 @@
-// The Mac client on the screenshot fixture, as its window shows it, saved
+// Visor's window on the Mac on the screenshot fixture, as it shows, saved
 // as a picture: the screen named on the command line opened, a moment for
 // the thread to settle, the window captured (`screencapture`), and out.
 // The window is the app's own content in a window made here (an executable
@@ -62,7 +62,7 @@ enum MacScreenshots {
         // tracking) is captured all the same, and the tool always ends.
         let number = window.windowNumber
         // `hold`: the window kept up for a minute, pictured from outside (a
-        // VM's screen, through its lease: tools/ci/mac_vm_screenshots.sh),
+        // VM's screen, through a Shireworks lease, by hand),
         // where nothing in the VM may capture the screen.
         if hold {
             // At the top of the screen, clear of the Dock, which a picture

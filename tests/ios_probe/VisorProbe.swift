@@ -448,7 +448,7 @@ final class VisorProbe: XCTestCase {
     private func fixtureShots(_ orientation: UIDeviceOrientation) {
         try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
         XCUIDevice.shared.orientation = orientation
-        for screen in ["sessions", "machines", "chat", "question", "goal", "inspector", "models", "search", "connect", "runner", "runner-accounts", "new-session", "commands"] {
+        for screen in ["sessions", "machines", "chat", "question", "goal", "inspector", "models", "search", "connect", "new-session", "commands"] {
             let app = XCUIApplication()
             app.launchArguments = ["-visor.fixture", "snapshot", "-visor.fixture.screen", screen]
             app.launch()
@@ -729,12 +729,11 @@ final class VisorProbe: XCTestCase {
         app.terminate()
     }
 
-    /// Refusing dictation leaves the app running: the system's answer to
-    /// the speech recognition prompt comes on a queue of its own, and a
-    /// handler for it built on the main actor trapped there (0.29). Needs
-    /// the prompt undecided (tools/ios_ui_tests.sh resets the simulator's
-    /// permissions first; CI's simulator is new each run).
-    func testRefusingDictationLeavesTheAppRunning() throws {
+    /// The microphone's first tap asks before voice input's speech model
+    /// is downloaded (docs/voice-input.md), and Cancel downloads nothing,
+    /// leaving the app running and the microphone where it was. Needs a
+    /// simulator without the model (CI's is new each run).
+    func testTheFirstDictationAsksBeforeDownloading() throws {
         XCUIDevice.shared.orientation = Self.runOrientation
         let app = XCUIApplication()
         app.launchArguments = ["-visor.fixture", "snapshot", "-visor.fixture.screen", "chat"]
@@ -742,14 +741,14 @@ final class VisorProbe: XCTestCase {
         let mic = app.buttons["dictate"]
         XCTAssertTrue(mic.waitForExistence(timeout: 10), "no microphone in the composer")
         mic.tap()
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let refuse = springboard.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
-        XCTAssertTrue(refuse.waitForExistence(timeout: 10), "no permission prompt: reset the simulator's permissions first")
-        refuse.tap()
-        Thread.sleep(forTimeInterval: 2)
-        XCTAssertEqual(app.state, .runningForeground, "the app ended when dictation was refused")
-        XCTAssertTrue(mic.exists, "the composer is gone after dictation was refused")
-        shot(app, "dictation-refused")
+        let alert = app.alerts["Voice input needs a speech model"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "no question before the download")
+        XCTAssertTrue(alert.buttons["Download Accurate"].exists)
+        shot(app, "dictation-download")
+        alert.buttons["Cancel"].tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(mic.exists, "the microphone is where it was")
         app.terminate()
     }
 

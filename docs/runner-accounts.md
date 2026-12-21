@@ -1,5 +1,11 @@
 # Signing in to Runners (design)
 
+**18 Nov 2026: removed.** The client's sign-in to a Runner, by then a
+MultiPass account (`RunnerAccount`, `RunnerSignInForm`, the sidebar's and
+Settings' Runner sections), is gone: MultiPass is retired and no client
+used it. A computer is added by its connection code or address alone.
+What follows is the design as it was.
+
 Logan, 7 Nov 2026: "our model should be you log in, connecting to the visor
 runner (Visor.app) with its URL username and password with pluggable auth so
 we could replace that in the fork, and then all of the servers it proxies /
@@ -182,8 +188,8 @@ path), not a need.
   token. Connection codes go from the Runner's menu and Settings.
 - The Runner's port per server (`front set`) and the mini's socat
   forwarders go.
-- A server run without a Runner (the Linux `visor-server` on its own,
-  Windows) keeps its password and code, as now.
+- A server run without a Runner (the Linux `visor-server` on its own)
+  keeps its password and code, as now.
 
 ## Steps
 

@@ -1,13 +1,17 @@
 // Moving a session to another server, through a client connected to both
 // (`POST /api/migration/<step>`; the client's side is SessionMigration).
-// Where the session is: an offer of it — the agent's own files for its
-// conversation, and the projects it works in — read a piece at a time,
-// with a project packed for copying when it cannot be cloned. Where it
-// goes (VisorServer+MigrationArrival.swift): a plan of what will be done
-// with each project, the files written, projects cloned or unpacked, and
-// at the end the session started on the same conversation. The session it
-// came from is left as it is, for the user to remove once the new one
-// works.
+// A move carries the agent's own files for the conversation and nothing
+// else (Logan, 17 Nov): its transcript, the folder the agent keeps beside
+// it (Claude's subagents and long tool results), and Claude's memory. No
+// project, working tree or clone: the session runs in a new, empty folder
+// there, and its agent clones what it needs. Where the session is: an
+// offer of it, read a piece at a time. Where it goes
+// (VisorServer+MigrationArrival.swift): a plan (the new folder), the files
+// written, and at the end the session started on the same conversation.
+// The session it came from is left as it is, for the user to remove once
+// the new one works. Peers are only the user's own paired servers
+// (docs/protocol.md); what one offers is held to what a move takes all the
+// same (VisorServer+MigrationContainment.swift).
 
 import Foundation
 import VisorAgent
@@ -21,20 +25,30 @@ extension VisorServer {
     /// for it.
     static let migrationLifetime: TimeInterval = 6 * 60 * 60
 
+    /// What a client before 0.61 is told when it asks for a project to be
+    /// packed, cloned or unpacked.
+    static let projectStepsRemoved = "Moving a session's projects was removed in Visor 0.61: a move carries the agent's own files, "
+        + "and the session's agent clones what it needs on the other computer. Update Visor on this device."
+
     static var migrationsFolder: URL { storeURL.deletingLastPathComponent().appendingPathComponent("migrations", isDirectory: true) }
 
     func routeMigration(_ step: String, body: Envelope, respond: @escaping (HTTPResponse) -> Void) {
         Task {
             let reply: Envelope
             switch step {
-            case "offer": reply = await migrationOffer(body)
+            case "offer":
+                // In the Sessions container: its turns there are in the
+                // container's Claude folder, which an offer doesn't read.
+                if let record = session(body.session), isInContainer(record) {
+                    return respond(HTTPResponse(409, Envelope.error(Self.containerMigrationRefusal(record)).encoded()))
+                }
+                reply = await migrationOffer(body)
             case "read": reply = migrationRead(body)
-            case "pack": reply = await migrationPack(body)
             case "plan": reply = await migrationPlan(body)
             case "write": reply = migrationWrite(body)
-            case "clone": reply = await migrationClone(body)
-            case "unpack": reply = await migrationUnpack(body)
             case "finish": reply = await migrationFinish(body)
+            // A client before 0.61 asks these to bring a session's projects.
+            case "pack", "clone", "unpack": return respond(HTTPResponse(410, Envelope.error(Self.projectStepsRemoved).encoded()))
             default: return respond(HTTPResponse(404, Envelope.error("No such step").encoded()))
             }
             respond(reply.type == "error" ? HTTPResponse(400, reply.encoded()) : .json(reply.encoded()))
@@ -43,12 +57,20 @@ extension VisorServer {
 
     // MARK: Where the session is
 
+    /// Why a session in the Sessions container isn't offered to another
+    /// computer: its conversation there would be left behind.
+    static func containerMigrationRefusal(_ record: SessionRecord) -> String {
+        "“\(record.info.title)” is in the Sessions container: move it back to this computer first, so its conversation there comes with it."
+    }
+
     /// The session (`session`) offered for moving: its conversation's files
-    /// (a folder packed), and its projects.
+    /// (a folder packed). Refused for one in the Sessions container
+    /// (routeMigration answers that 409).
     func migrationOffer(_ body: Envelope) async -> Envelope {
         ageMigrations()
         guard let record = session(body.session) else { return .error("No such session") }
-        guard let resume = record.process.resumeID, !resume.isEmpty else {
+        guard !isInContainer(record) else { return .error(Self.containerMigrationRefusal(record)) }
+        guard let resume = localConversation(of: record) else {
             return .error("“\(record.info.title)” has no conversation to move yet: send it a message first.")
         }
         let token = UUID().uuidString.lowercased()
@@ -65,16 +87,21 @@ extension VisorServer {
         return e
     }
 
-    /// A session as a move offers it (or a backup keeps it): its
+    /// A session as a move offers it (or a backup or an export keeps it): its
     /// conversation's files — each by an id, where it is here, a folder
-    /// packed into `folder` first, a file to its last whole line — and the
-    /// projects it works in.
+    /// packed into `folder` first, a file to its last whole line — and
+    /// Claude's memory with them; refused when a file, or all of them, is
+    /// more than a move carries (migrationFileCap, migrationTotalCap), in
+    /// words that name it, its size and what would help (tooLarge).
     func offer(of record: SessionRecord, resume: String, token: String,
                packingInto folder: URL) async -> Result<(offer: MigrationOffer, urls: [String: URL]), MigrationFailure> {
         var files: [MigrationFile] = []
         var urls: [String: URL] = [:]
+        // Where each is here, for a refusal to name.
+        var sources: [String: URL] = [:]
         for (index, file) in SessionCatalog.conversationFiles(agent: record.info.agent, id: resume, cwd: record.info.cwd).enumerated() {
             let id = "conversation-\(index)"
+            sources[id] = file.url
             if file.folder {
                 let archive = folder.appendingPathComponent(id + ".tgz", isDirectory: false)
                 if let problem = await Self.pack(folder: file.url, into: archive) {
@@ -87,21 +114,23 @@ extension VisorServer {
                 files.append(MigrationFile(id: id, place: file.place, size: Self.wholeLines(of: file.url), packed: false))
             }
         }
-        // A Claude conversation's project memory with it (VisorServer+
-        // MigrationMemory).
+        // A Claude conversation's project memory with it, where Claude Code
+        // keeps it (VisorServer+MigrationMemory).
         if record.info.agent == .claude, let conversation = urls["conversation-0"],
-           let memory = await Self.packMemory(beside: conversation, into: folder) {
+           let memory = await Self.packMemory(of: conversation, cwd: record.info.cwd, into: folder) {
             urls[memory.file.id] = memory.url
+            sources[memory.file.id] = memory.source
             files.append(memory.file)
         }
         guard files.contains(where: { !$0.packed }) else {
             return .failure(MigrationFailure(message: "The agent's own record of “\(record.info.title)” is not on this computer."))
         }
-        let home = SessionCatalog.home.path
-        let projects = await ProjectSurvey.projects(cwd: record.info.cwd, conversation: urls["conversation-0"], home: home)
+        if let problem = Self.tooLarge(files, at: sources, title: record.info.title) {
+            return .failure(MigrationFailure(message: problem))
+        }
         var info = record.info
         info.cwd = (info.cwd as NSString).expandingTildeInPath
-        let offer = MigrationOffer(token: token, from: hostName, session: info, resumeID: resume, home: home, files: files, projects: projects)
+        let offer = MigrationOffer(token: token, from: hostName, session: info, resumeID: resume, home: SessionCatalog.home.path, files: files)
         return .success((offer, urls))
     }
 
@@ -126,27 +155,10 @@ extension VisorServer {
         }
     }
 
-    /// A project of the offer's (`path`) packed for copying: the file to
-    /// read it from.
-    func migrationPack(_ body: Envelope) async -> Envelope {
-        guard let token = body.migration, var offer = migrationsOut[token] else { return .error("That move has ended; start it again.") }
-        guard let path = body.path, let top = await ProjectSurvey.toplevel(of: path), top == path else {
-            return .error("\(body.path ?? "That") is not a git repository here.")
-        }
-        let id = "project-\(offer.files.count)"
-        let archive = offer.folder.appendingPathComponent(id + ".tgz", isDirectory: false)
-        if let problem = await ProjectSurvey.pack(top, into: archive) { return .error("Could not pack \(top): \(problem)") }
-        offer.files[id] = archive
-        migrationsOut[token] = offer
-        var e = Envelope(type: "migration")
-        e.file = MigrationFile(id: id, place: "", size: Self.fileSize(archive), packed: true)
-        return e
-    }
-
     // MARK: Keeping
 
-    /// Offers and plans past their time go, with what was packed or written
-    /// for them.
+    /// Offers (and exports), plans and imports' uploads past their time go,
+    /// with what was packed or written for them.
     func ageMigrations(now: Date = Date()) {
         for (token, offer) in migrationsOut where now.timeIntervalSince(offer.created) > Self.migrationLifetime {
             try? FileManager.default.removeItem(at: offer.folder)
@@ -155,6 +167,10 @@ extension VisorServer {
         for (id, move) in migrationsIn where now.timeIntervalSince(move.created) > Self.migrationLifetime {
             try? FileManager.default.removeItem(at: move.folder)
             migrationsIn[id] = nil
+        }
+        for (token, upload) in importsIn where now.timeIntervalSince(upload.created) > Self.migrationLifetime {
+            try? FileManager.default.removeItem(at: upload.folder)
+            importsIn[token] = nil
         }
     }
 

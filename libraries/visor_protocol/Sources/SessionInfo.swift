@@ -29,12 +29,22 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// The model a turn actually ran on, as the agent reported it: for
     /// display, so a fallback is visible; never for launching.
     public var reportedModel: String?
+    /// The agent-wrapper running its agent, by its version, as its hello
+    /// said (agent_protocol 0.15.0's WrapperHello.version): a session under
+    /// the wrapper's; nil for the host path's, or a wrapper too old to say.
+    public var wrapperVersion: String?
     /// The effort level (nil: the model's default).
     public var effort: String?
     /// Tokens the agent's last request carried (its context), and the
     /// model's window. Both nil until a turn reports them.
     public var contextUsed: Int?
     public var contextLimit: Int?
+    /// The agent compacted its context without saying its size after (one
+    /// that says sets `contextUsed`), and no request since has said its
+    /// size (`contextUsed` is nil until one does): the tokens it held
+    /// before, 0 when the agent didn't say. Nil otherwise, and always from
+    /// a server that doesn't tell of compactions.
+    public var contextCompacted: Int?
     /// What the session has used in all, as far as Visor has seen it: nil
     /// until a turn reports it.
     public var usage: SessionUsage?
@@ -66,6 +76,12 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// between turns — a monitor, a command, a subagent — as the agent
     /// reports the list; empty when nothing is.
     public var background: [StatusItem] = []
+    /// Where its turn stands (sending, thinking, responding, waiting on
+    /// something), for the list's line under a session at work; nil when
+    /// idle, and from a server of 0.64.1 or before (a client reads it from
+    /// `busy`, `pendingApproval` and `background` then). Never read back
+    /// from the store: a turn doesn't outlive the server that saw it.
+    public var turn: TurnState?
     /// How much memory the agent and what it runs are using, in bytes, as
     /// its host last said; nil where the agent has no host, or is not
     /// running.
@@ -82,7 +98,7 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// when it ran in one rather than on the computer itself; nil on the
     /// computer, and always from a server of 0.50 or later.
     public var container: SessionContainer?
-    /// The system its agent runs on: "macos", "linux" or "windows"; nil
+    /// The system its agent runs on: "macos" or "linux"; nil
     /// from a server of 0.37 or before.
     public var system: String?
     /// Its agent runs in a container that the server didn't make for it:
@@ -107,6 +123,60 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// tells an inspector showing them to read them again (`mail`).
     public var unreadMail: Int = 0
     public var mailChanged: Double?
+    /// Whether the session tells the person anything — pushes from its
+    /// server, a client's own notifications: on unless switched off
+    /// (`notifications`), for a noisy session. Its state, preview and the
+    /// widget's silent pushes go on regardless. The session's, kept on its
+    /// server, so every device sees the same.
+    public var notifications: Bool = true
+    /// The kinds switched off while `notifications` is on (`PushKind`'s raw
+    /// values): kept on its server like `notifications`. Nil from a server
+    /// before 0.82, which has no such switches.
+    public var notificationsOff: [String]?
+    /// What its agent last asked to tell the person (the MCP tool
+    /// `notify`), told by its server's push or by a client's own
+    /// notification when its id is new.
+    public var notification: SessionNotification?
+    /// Where its latest turn came from (the one running, or the last):
+    /// nil before its first, and from a server before 0.61, which a client
+    /// takes as the person's own.
+    public var turnOrigin: TurnOrigin?
+    /// Super Compact's cut-over (docs/super-compact.md): the session that
+    /// carries this one's work on, from its HANDOFF.md, once this one is
+    /// archived for it (its mail goes there from then on); and, on that
+    /// session, the one it carries on. Nil from a server before 0.64.
+    public var continuedAs: String?
+    public var continuedFrom: String?
+    /// Where its agent runs on its server: this computer, its Sessions
+    /// container, or a runner's. Nil from a server before 0.64, which a
+    /// client takes as the computer's own (or `inContainer`'s).
+    public var placement: SessionPlacement?
+    /// True when its placement is the computer's admin container rather
+    /// than its Sessions container (placement `container` either way, so
+    /// a client before 0.79 sees it in a container); nil otherwise.
+    public var adminContainer: Bool?
+    /// Its placement in the admin container while it's there
+    /// (AdminPlacement: moved in by whom, since and until when); nil
+    /// otherwise.
+    public var adminPlacement: AdminPlacement?
+    /// True when its native agent commits and pushes as this computer's own
+    /// user (its git config, and gh for its credentials) rather than as the
+    /// bot the computer's agents file names (`agents/<kind>.env`): none of
+    /// that file's git settings reach it. Nil otherwise, and from a server
+    /// before 0.90. A container's agents commit as the gate's bot whatever
+    /// it says.
+    public var actsAsOwner: Bool?
+    /// Pinned to the top of its computer's list: pinned sessions list
+    /// first. The session's, kept by its server (in its row of the
+    /// sessions' store), so every device lists the same. False from a
+    /// server before 0.73, which has no pins.
+    public var pinned: Bool {
+        get { pin == true }
+        set { pin = newValue ? true : nil }
+    }
+    /// `pinned` as it is kept: nil unless pinned, so the store, whose copy
+    /// is never pinned (its pin is its row's), writes nothing of it.
+    private var pin: Bool?
 
     public init(id: String, agent: AgentKind, cwd: String, title: String, busy: Bool = false, ended: Bool = false,
                 skipPermissions: Bool = true, archived: Bool = false, resumeCommand: String? = nil,
@@ -146,9 +216,11 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
         resumeCommand = try c.decodeIfPresent(String.self, forKey: .resumeCommand)
         model = try c.decodeIfPresent(String.self, forKey: .model)
         reportedModel = try c.decodeIfPresent(String.self, forKey: .reportedModel)
+        wrapperVersion = try c.decodeIfPresent(String.self, forKey: .wrapperVersion)
         effort = try c.decodeIfPresent(String.self, forKey: .effort)
         contextUsed = try c.decodeIfPresent(Int.self, forKey: .contextUsed)
         contextLimit = try c.decodeIfPresent(Int.self, forKey: .contextLimit)
+        contextCompacted = try c.decodeIfPresent(Int.self, forKey: .contextCompacted)
         usage = try c.decodeIfPresent(SessionUsage.self, forKey: .usage)
         queued = try c.decodeIfPresent([String].self, forKey: .queued) ?? []
         delivered = try c.decodeIfPresent([String].self, forKey: .delivered) ?? []
@@ -173,5 +245,16 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
         mcp = try c.decodeIfPresent([MCPSwitch].self, forKey: .mcp) ?? []
         unreadMail = try c.decodeIfPresent(Int.self, forKey: .unreadMail) ?? 0
         mailChanged = try c.decodeIfPresent(Double.self, forKey: .mailChanged)
+        notifications = try c.decodeIfPresent(Bool.self, forKey: .notifications) ?? true
+        notificationsOff = try c.decodeIfPresent([String].self, forKey: .notificationsOff)
+        notification = try? c.decodeIfPresent(SessionNotification.self, forKey: .notification)
+        turnOrigin = (try? c.decodeIfPresent(TurnOrigin.self, forKey: .turnOrigin)) ?? nil
+        continuedAs = try c.decodeIfPresent(String.self, forKey: .continuedAs)
+        continuedFrom = try c.decodeIfPresent(String.self, forKey: .continuedFrom)
+        // A placement a later build wrote, which this one has not heard of, is none.
+        placement = (try? c.decodeIfPresent(SessionPlacement.self, forKey: .placement)) ?? nil
+        adminContainer = try c.decodeIfPresent(Bool.self, forKey: .adminContainer)
+        adminPlacement = (try? c.decodeIfPresent(AdminPlacement.self, forKey: .adminPlacement)) ?? nil
+        actsAsOwner = try c.decodeIfPresent(Bool.self, forKey: .actsAsOwner) == true ? true : nil
     }
 }

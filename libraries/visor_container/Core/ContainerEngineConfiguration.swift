@@ -1,0 +1,46 @@
+// What the server's settings say of the Sessions container, resolved for
+// this Mac (ContainerSettings and agent-proxy's relay port): read by the
+// engine each time it needs them, so a change takes effect at its next
+// start (and turning it off stops it).
+
+import VisorProtocol
+
+public struct ContainerEngineConfiguration: Equatable, Sendable {
+    public var enabled: Bool
+    public var cpus: Int
+    public var memoryGiB: Int
+    public var idleMinutes: Int
+    /// The agent image: the release's or Settings'; nil when neither pins one.
+    public var image: ImageDigest?
+    /// agent-proxy's relay listener on loopback: the container's way out.
+    public var relayPort: Int?
+    /// The checkouts' folder as the guest sees it (and agents are told it);
+    /// nil: none.
+    public var checkouts: String?
+    /// The same folder on the host: `checkouts` itself unless set (the
+    /// Visor volume's `Sources/`, shared at /Volumes/Sources).
+    public var checkoutsOnHost: String?
+    /// The checkouts' folder, host and guest; nil: none.
+    public var checkoutsShare: SharedFolder? { checkouts.map { SharedFolder(host: checkoutsOnHost ?? $0, guest: $0) } }
+    /// agent-proxy's MCP pass-through's servers, for its Claude (written at
+    /// each boot); nil: its Claude's file isn't touched.
+    public var claudeMCP: ContainerClaudeMCP?
+    /// Its Claude's CLAUDE.md, made at a boot when there's none; nil: never.
+    public var claudeInstructions: ContainerClaudeInstructions?
+    /// Claude Code's managed settings and CLAUDE.md, written afresh at each
+    /// boot and shared read-only (the admin container's); nil: none.
+    public var managedClaude: ContainerManagedClaude?
+
+    public init(enabled: Bool, cpus: Int, memoryGiB: Int, idleMinutes: Int, image: ImageDigest?, relayPort: Int?, checkouts: String? = nil,
+                claudeMCP: ContainerClaudeMCP? = nil, claudeInstructions: ContainerClaudeInstructions? = nil) {
+        self.enabled = enabled
+        self.cpus = cpus
+        self.memoryGiB = memoryGiB
+        self.idleMinutes = idleMinutes
+        self.image = image
+        self.relayPort = relayPort
+        self.checkouts = checkouts
+        self.claudeMCP = claudeMCP
+        self.claudeInstructions = claudeInstructions
+    }
+}

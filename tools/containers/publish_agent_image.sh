@@ -10,11 +10,12 @@
 # the session containers Visor made, which it no longer makes: no longer
 # pushed.)
 #
-# CI's agent-image job runs it in a visor-jit container, as every job but the
-# headful proofs (Logan, 8 Nov 2026); until 0.48 it ran on the mini with
-# Apple's container. buildah comes from the distribution's packages when the
-# image has none, and builds as the container's root, which a Shireworks server
-# container's VM makes a root of its own. A package the registry hasn't had
+# CI's agent-image job runs it as root (sudo, with VISOR_REF the commit) on
+# GitHub's arm64 Ubuntu runner (ubuntu-24.04-arm), arm64 as the containers
+# that run the image; until 17 Nov 2026 in a Shireworks container, until 0.48
+# on the mini with Apple's container. buildah comes from the distribution's
+# packages when the machine has none, and builds as root (a Shireworks server
+# container's VM makes a root of its own). A package the registry hasn't had
 # before is private until its owner makes it public, once.
 #
 #   GHCR_USER=<user> GHCR_TOKEN=<token> tools/containers/publish_agent_image.sh 0.48.1
@@ -36,10 +37,11 @@ trap 'rm -rf "$work"' EXIT
 commit="${VISOR_REF:-$(git -C "$here" rev-parse HEAD)}"
 
 root_do() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
-if ! command -v buildah > /dev/null; then
-  root_do env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends buildah > /dev/null ||
+# buildah, and netavark, which it asks for even with the host's network (Nimbus' ci image has buildah alone).
+if ! command -v buildah > /dev/null || [ ! -x /usr/lib/podman/netavark ]; then
+  root_do env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends buildah netavark > /dev/null ||
     { root_do apt-get update -qq > /dev/null &&
-      root_do env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends buildah > /dev/null; }
+      root_do env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends buildah netavark > /dev/null; }
 fi
 echo "$(buildah --version)"
 
@@ -54,11 +56,13 @@ fi
 # latest. The kernel's overlay storage (a Shireworks server container is a VM, its
 # disk ext4), and chroot isolation, which needs no user namespace;
 # VISOR_BUILDAH_STORAGE=vfs where overlay can't be had (slower, and every
-# layer a whole copy on the disk).
+# layer a whole copy on the disk). The host's network: a CI runner reaches
+# the internet through its proxy on its own loopback, which a network of
+# the build's own wouldn't see (the proxy's variables go in by default).
 storage="${VISOR_BUILDAH_STORAGE:-overlay}"
 publish() {
   local target="$1" repository="$2" image="localhost/visor-$1:$version"
-  buildah --storage-driver "$storage" build --isolation chroot --layers --target "$target" \
+  buildah --storage-driver "$storage" build --isolation chroot --network host --layers --target "$target" \
     --build-arg VISOR_REF="$commit" --build-arg TARGETARCH=arm64 --platform linux/arm64 \
     --tag "$image" --file "$here/visor-agent/Dockerfile" "$here/visor-agent"
   if [ "$publish" != 1 ]; then

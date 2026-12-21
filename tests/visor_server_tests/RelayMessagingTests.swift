@@ -45,7 +45,7 @@ extension ServerTests {
     private func record(_ id: String, _ title: String, busy: Bool = false) -> SessionRecord {
         var info = SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: title, created: 0)
         info.busy = busy
-        return SessionRecord(info: info, process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil),
+        return SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil),
                              entries: [TranscriptEntry(id: "u1", role: .user, text: "Ship it")])
     }
 
@@ -85,7 +85,7 @@ extension ServerTests {
     private func ask(_ mode: String, about target: String? = nil, server: String? = nil, text: String? = nil,
                      messageID: String? = nil) async -> Envelope {
         var e = Envelope(type: "agent")
-        e.token = here.agentToken
+        e.token = here.agentToken(for: "A")
         e.client = "A"
         e.mode = mode
         e.session = target
@@ -269,7 +269,7 @@ extension ServerTests {
             #expect((here.sessions.first?.mailbox.outbox.map(\.state)) == [.delivered], Comment(rawValue: version))
 
             var read = Envelope(type: "agent")
-            read.token = there.agentToken
+            read.token = there.agentToken(for: "B")
             read.client = "B"
             read.mode = "inbox"
             read.id = "r2"

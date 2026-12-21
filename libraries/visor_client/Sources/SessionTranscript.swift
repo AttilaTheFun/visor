@@ -15,11 +15,16 @@ import VisorServices
 /// starts a frame over (`flush`): what the computer says back to a send
 /// waits until the thread has finished moving for it. Coming back to a
 /// thread that moved on, the pages it catches up on are told together
-/// once the last is in, and at most once a frame until then.
+/// once the last is in (at most once a frame only if it outlasts
+/// `catchUpPatience`), and told as history (`caughtUp`): the thread goes
+/// to its end once, rather than easing each page's rows in.
 ///
 /// Observed (Observation) through one counter, `tick`, advanced when views
 /// are told: every property a view reads touches it, and the state itself
-/// is kept untracked, so a frame's changes reach a view once.
+/// is kept untracked, so a frame's changes reach a view once. The reply
+/// being written is not drawn: where the turn stands (`turnState`:
+/// sending, thinking, responding, waiting on something) is one line under
+/// the thread, and the reply appears when its row syncs.
 @MainActor
 @Observable
 public final class SessionTranscript {
@@ -41,12 +46,34 @@ public final class SessionTranscript {
     @ObservationIgnored private var frameEnds: Task<Void, Never>?
     /// A catch-up is under way (a client that was away is brought up a
     /// page at a time, each page a request of its own): its pages are not
-    /// told as they come, which steps the thread through what it missed,
-    /// but at most once a frame, and the whole of it the moment its last
-    /// page is in.
+    /// told as they come, which stepped the thread through what it
+    /// missed, a jump to its end each time, but the whole of it the moment
+    /// its last page is in; at most once a frame only once it has gone on
+    /// for longer than `catchUpPatience`.
     @ObservationIgnored private var catchingUp = false
-    /// When views were last told.
-    @ObservationIgnored private var lastTold: ContinuousClock.Instant?
+    /// When the catch-up under way began.
+    @ObservationIgnored private var catchUpBegan: ContinuousClock.Instant?
+    /// How long a catch-up is told as one (nanoseconds): a link so slow
+    /// that its pages take longer is told what is in so far once a frame
+    /// after that, rather than nothing.
+    public static var catchUpPatience: UInt64 = 4_000_000_000
+    /// The app came back from the background, at this moment, and the
+    /// rows held have not been brought up to date since: what the next
+    /// sync brings is history caught up on, not a reply.
+    @ObservationIgnored private var cameBack: ContinuousClock.Instant?
+    /// How long after coming back an answer still counts as the catch-up:
+    /// a sync held open until the agent next writes is a reply.
+    static let comebackWindow: Duration = .seconds(10)
+    /// Rows changed since views were last told are history caught up on.
+    @ObservationIgnored private var historyComing = false
+    /// The rows views were last told of are history the client caught up
+    /// on (back from the background, or a catch-up in pages), not a reply:
+    /// the thread goes to its end once, rather than easing them in.
+    @ObservationIgnored private var _caughtUp = false
+    public var caughtUp: Bool { _ = tick; return _caughtUp }
+    /// When views were last told (read by tests: what a catch-up's end
+    /// does depends on it).
+    @ObservationIgnored private(set) var lastTold: ContinuousClock.Instant?
 
     /// Every change comes here.
     private func changed() {
@@ -61,6 +88,8 @@ public final class SessionTranscript {
 
     private func announce() {
         dirty = false
+        _caughtUp = historyComing
+        historyComing = false
         announced += 1
         lastTold = .now
         tick &+= 1
@@ -75,12 +104,33 @@ public final class SessionTranscript {
         startFrame()
     }
 
+    /// The catch-up under way has gone on longer than `catchUpPatience`.
+    private var catchUpOutlastedPatience: Bool {
+        guard let catchUpBegan else { return false }
+        return ContinuousClock.now - catchUpBegan >= .nanoseconds(Int64(Self.catchUpPatience))
+    }
+
+    /// The app is back from the background: what the next sync brings,
+    /// soon, is history caught up on.
+    public func expectCatchUp() {
+        cameBack = .now
+    }
+
+    /// A sync answered with nothing new: the rows held are up to date, and
+    /// what comes next is not a catch-up.
+    func upToDate() {
+        cameBack = nil
+    }
+
     private func startFrame() {
         framing = true
         frameEnds?.cancel()
         frameEnds = Task { [weak self] in
             try? await Task.sleep(nanoseconds: SessionTranscript.frame)
             guard !Task.isCancelled, let self else { return }
+            // A catch-up within its patience is told when its last page
+            // is in; the frame goes on until then.
+            if self.dirty, self.catchingUp, !self.catchUpOutlastedPatience { return self.startFrame() }
             if self.dirty { self.announce(); self.startFrame() } else { self.framing = false }
         }
     }
@@ -99,7 +149,7 @@ public final class SessionTranscript {
     /// its copies — the one sent from here, the computer's copy, the
     /// agent's own record of it — so the view sees one row that changes,
     /// not one removed and another inserted.
-    @ObservationIgnored private var displayIDs: [String: String] = [:]
+    @ObservationIgnored var displayIDs: [String: String] = [:]
     public func displayID(of entry: TranscriptEntry) -> String { displayIDs[entry.id] ?? entry.id }
 
     /// The ids of the rows the thread shows, in order: the record's under
@@ -107,7 +157,13 @@ public final class SessionTranscript {
     var shownIDs: [String] { _entries.map(displayID(of:)) + _sending.filter(\.shown).map(\.id) }
 
     /// A rebuilt set of rows: a row that is new here and has the same role
-    /// and words as one that went takes that one's display id.
+    /// and words as one that went takes that one's display id. `new` is
+    /// every row held after, not only the answer's: a row kept before the
+    /// row the answer follows has not gone, and a new row shown under its
+    /// id as well is one id shown twice. Rows of calls and no words, and
+    /// mail's notices, are alike by the dozen; a thread with an id shown
+    /// twice is laid out wrong by the list (a row out of place, one shown
+    /// twice) and is not redrawn as it changes.
     private func carryDisplayIDs(from old: [TranscriptEntry], to new: [TranscriptEntry]) {
         let kept = Set(new.map(\.id))
         var gone: [String: [String]] = [:]
@@ -122,12 +178,24 @@ public final class SessionTranscript {
         }
     }
 
+    /// Each row shown under an id no other row is shown under: a display
+    /// id that is a row's own id, or one an earlier row is shown under
+    /// already, goes, and its row is shown under its own. (A row that went,
+    /// and whose id a new row took, can come back: a page of earlier rows
+    /// read again.)
+    private func keepDisplayIDsUnique() {
+        guard !displayIDs.isEmpty else { return }
+        var taken = Set(_entries.map(\.id))
+        for row in _entries {
+            guard let shown = displayIDs[row.id] else { continue }
+            if !taken.insert(shown).inserted { displayIDs[row.id] = nil }
+        }
+    }
+
     static func likeness(_ entry: TranscriptEntry) -> String {
         entry.role.rawValue + "|" + AgentServerConnection.trimmed(entry.text)
     }
 
-    /// The record's rows, as synced: all the thread shows. What streams
-    /// is not kept or drawn — the sync answers as soon as the record moves.
     /// The session as the computer's list has it, told with the rest of
     /// the transcript a frame at a time: the chat reads it here, not in
     /// the list, which changes whenever any session on the computer does
@@ -154,7 +222,7 @@ public final class SessionTranscript {
         }
     }
 
-    @ObservationIgnored private var _entries: [TranscriptEntry] = []
+    @ObservationIgnored var _entries: [TranscriptEntry] = []
     public var entries: [TranscriptEntry] {
         get { _ = tick; return _entries }
         set { _entries = newValue; changed() }
@@ -167,8 +235,28 @@ public final class SessionTranscript {
     @ObservationIgnored private var _busy: Bool = false
     public var busy: Bool {
         get { _ = tick; return _busy }
-        set { _busy = newValue; changed() }
+        set {
+            _busy = newValue
+            // A turn running: what was sent has reached the agent.
+            if newValue { awaitingTurn = false }
+            changed()
+        }
     }
+    /// Where the turn stands as the server says (`ephemeral` and `turn`);
+    /// nil from a server before turn states, or before it has said.
+    @ObservationIgnored private var _toldTurn: TurnState? = nil
+    var toldTurn: TurnState? {
+        get { _ = tick; return _toldTurn }
+        set {
+            guard newValue != _toldTurn else { return }
+            _toldTurn = newValue
+            if newValue?.isIdle == false { awaitingTurn = false }
+            changed()
+        }
+    }
+    /// A message was put in the thread to go to an idle agent, and the
+    /// server has said nothing of a turn since: it is on its way.
+    @ObservationIgnored var awaitingTurn = false
     @ObservationIgnored private var _error: String? = nil
     public var error: String? {
         get { _ = tick; return _error }
@@ -184,6 +272,18 @@ public final class SessionTranscript {
             _signIn = newValue
             // The `/login` that started it is taken.
             if newValue != nil { _sending.removeAll { $0.entry.text.hasPrefix("/login") } }
+            changed()
+        }
+    }
+    /// The sign-in page (`signIn`) whose code has been sent, from the
+    /// composer or the prompt that asks for it: nothing more to ask for
+    /// while the sign-in ends.
+    @ObservationIgnored private var _signInCodeSent: String? = nil
+    public var signInCodeSent: String? {
+        get { _ = tick; return _signInCodeSent }
+        set {
+            guard newValue != _signInCodeSent else { return }
+            _signInCodeSent = newValue
             changed()
         }
     }
@@ -239,11 +339,52 @@ public final class SessionTranscript {
         /// of them is this message, whatever its words (the same thing
         /// said twice is two messages).
         public var had: Set<String> = []
+        /// Why the computer never took it, once a send has failed: kept in
+        /// the thread, its words not lost, until it is sent again or let
+        /// go of (26 Nov 2026: messages dropped from the thread with
+        /// nothing said, and the agent never had them).
+        public var failure: String?
+        /// In the thread and on its way: sent, and not yet on the record.
+        var onItsWay: Bool { shown && failure == nil }
     }
     @ObservationIgnored private var _sending: [Outgoing] = []
     public var sending: [Outgoing] {
         get { _ = tick; return _sending }
-        set { _sending = newValue; changed() }
+        set {
+            // One more in the thread, for an idle agent: sending until the
+            // server says the turn has moved on (one put there once its
+            // turn is under way has got there).
+            // One that was not sent is on its way nowhere.
+            let shown = Set(_sending.filter(\.onItsWay).map(\.id))
+            if newValue.contains(where: { $0.onItsWay && !shown.contains($0.id) }), !_busy, _toldTurn?.isIdle ?? true { awaitingTurn = true }
+            _sending = newValue
+            if !_sending.contains(where: \.onItsWay) { awaitingTurn = false }
+            changed()
+        }
+    }
+
+    /// The messages the computer never took, oldest first.
+    public var unsent: [Outgoing] { sending.filter { $0.failure != nil } }
+
+    /// What the thread says of them while there are any: that they were
+    /// not sent, and why.
+    public var unsentWords: String? {
+        guard let last = unsent.last, let failure = last.failure else { return nil }
+        let count = unsent.count
+        return (count == 1 ? "A message was not sent" : "\(count) messages were not sent") + ": \(failure). Send them again from Not sent."
+    }
+
+    /// Where the turn stands, for the line under the thread: the server's
+    /// word (TurnState), or, from a server before turn states, what its
+    /// busy, status lines, approval, sign-in and background say
+    /// (TurnState+Precedence). A message this client just put in the
+    /// thread is `sending` until the server says more.
+    public var turnState: TurnState {
+        _ = tick
+        let told = _toldTurn ?? TurnState.of(approval: _pendingApproval, signIn: _signIn != nil, busy: _busy, sending: false,
+                                              responding: false, status: _turnStatus, background: _info?.background ?? [])
+        if told.isIdle, awaitingTurn { return TurnState(.sending) }
+        return told
     }
 
     /// The generation of the rows held; a different one in an answer means
@@ -308,6 +449,16 @@ public final class SessionTranscript {
         // catch-up (`catchingUp`).
         let wasCatchingUp = catchingUp
         catchingUp = envelope.later == true && !rows.isEmpty
+        if catchingUp, !wasCatchingUp { catchUpBegan = .now }
+        if !catchingUp { catchUpBegan = nil }
+        // History caught up on: a catch-up's pages, or the first answer
+        // after coming back from the background.
+        let back = cameBack.map { ContinuousClock.now - $0 < Self.comebackWindow } ?? false
+        cameBack = nil
+        // Set before the rows are: a change told at once is told as such.
+        if !first, back || catchingUp || wasCatchingUp, !rows.isEmpty || !(envelope.removed ?? []).isEmpty {
+            historyComing = true
+        }
         let write: CacheWrite
         // The rows replaced by the answer's, not merged with them.
         var replaced = false
@@ -379,22 +530,22 @@ public final class SessionTranscript {
             entries = next
         } else {
             replaced = true
-            carryDisplayIDs(from: entries, to: rows)
+            let old = entries
+            var next = rows
             // The whole carries on the history held when its first row
             // follows a row held (`follows`): the rows before it stay, here
             // and in the cache. Otherwise it is the history.
             if let follows = envelope.follows, !follows.isEmpty, !rows.isEmpty {
-                if let index = entries.firstIndex(where: { $0.id == follows }) {
-                    entries = Array(entries[...index]) + rows
+                if let index = old.firstIndex(where: { $0.id == follows }) {
+                    next = Array(old[...index]) + rows
                     replaced = false
-                } else {
-                    entries = rows
                 }
                 write = .follow(after: follows, rows)
             } else {
-                entries = rows
                 write = .replace(rows)
             }
+            carryDisplayIDs(from: old, to: next)
+            entries = next
             generation = envelope.generation ?? generation
             // Earlier pages start over from these rows.
             loadingEarlier = false
@@ -422,6 +573,7 @@ public final class SessionTranscript {
         loaded = true
         keep?(write, SyncState(revision: revision, generation: generation))
         settleSending()
+        keepDisplayIDsUnique()
         if first { flush() } else if wasCatchingUp && !catchingUp { endCatchUp() }
     }
 
@@ -431,12 +583,16 @@ public final class SessionTranscript {
     func release() {
         entries = []
         displayIDs = [:]
+        // Told again on subscribing (`ephemeral`), as the server has it.
+        toldTurn = nil
         loaded = false
         // Asked for whole again, unless the cache says where it stood.
         revision = 0
         generation = -1
         catchUp = nil
         catchingUp = false
+        catchUpBegan = nil
+        cameBack = nil
         loadingEarlier = false
         earlierAsked = nil
         reachedStart = false
@@ -468,7 +624,10 @@ public final class SessionTranscript {
     func putEarlier(_ rows: [TranscriptEntry], more: Bool) -> Int {
         let held = Set(entries.map(\.id))
         let older = rows.filter { !held.contains($0.id) }
-        if !older.isEmpty { entries = older + entries }
+        if !older.isEmpty {
+            entries = older + entries
+            keepDisplayIDsUnique()
+        }
         hasEarlier = more
         loadingEarlier = false
         return older.count
@@ -586,13 +745,19 @@ public final class SessionTranscript {
             activity = envelope.activity
             latestActivity = envelope.activity
             busy = envelope.busy ?? false
+            // Where the turn stands (none from a server before turn states).
+            toldTurn = envelope.turn
             pendingApproval = envelope.approval
             signIn = envelope.signIn
             take(notice: envelope.notice)
         case "status":
             turnStatus = envelope.status ?? []
+        case "turn":
+            toldTurn = envelope.turn
         case "delta", "streamEnd":
-            // A reply being written: not drawn. Its row comes with the sync.
+            // A reply's words as a server of 0.64.1 or before streams them: not
+            // drawn. Its row comes with the sync, and the turn's state says
+            // what the agent is doing meanwhile.
             break
         case "entry":
             // Rows come from the record, over HTTP; the socket's copy is
@@ -605,8 +770,9 @@ public final class SessionTranscript {
             if !busy { pendingApproval = nil }
         case "failure":
             error = envelope.message
-            // What was on its way did not arrive.
-            sending.removeAll()
+            // What was on its way did not arrive. One that was never sent
+            // stays, to be sent again.
+            sending.removeAll { $0.failure == nil }
         case "notice":
             take(notice: envelope.notice)
         case "approval":

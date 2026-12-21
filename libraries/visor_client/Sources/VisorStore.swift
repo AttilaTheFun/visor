@@ -30,6 +30,19 @@ public final class VisorStore {
     /// A computer whose settings a `visor://sign-in` link asked for (its
     /// address), for the view to show; cleared once it has.
     public var openingSettings: String?
+    /// The session on screen, by its computer's id and its own: what the
+    /// Mac's File › Export… exports.
+    public private(set) var viewedServer: String?
+    public private(set) var viewedSession: String?
+    /// Words dictated from outside the composer (the Mac's voice shortcut),
+    /// for the session they're for: its screen adds them to its draft and
+    /// clears this.
+    public var dictated: DictatedText?
+    /// File › Export… (the session on screen) and File › Import… asked for
+    /// from the Mac's menu bar, a scene away from the view, for the view to
+    /// open; cleared once it has.
+    public var exportRequested = false
+    public var importRequested = false
     /// Bumped when a server's record changes, so views of the store refresh.
     private var revision = 0
     /// Under the key an earlier build saved its computers.
@@ -40,9 +53,6 @@ public final class VisorStore {
     /// false where there is none. While it is not, a view shows the
     /// account's sign-in in place of the computers.
     public internal(set) var accountSignedIn = false
-    /// The Runners signed in to, or signed out of and kept
-    /// (`RunnerAccounts`), in the order they were added.
-    public internal(set) var runners: [RunnerAccount] = []
 
     public init() {
         // Screenshot tests: only the canned server, its rows in memory,
@@ -50,10 +60,9 @@ public final class VisorStore {
         if VisorFixture.active {
             AgentServerProviders.register(FixtureAgentServerProvider())
             MessageCache.storageProvider = { _ in MemoryStorage() }
-            runners = VisorFixture.runners
-            servers = [AgentServerConnection(record: VisorFixture.runnerRecord)]
+            servers = [AgentServerConnection(record: VisorFixture.record)]
             for server in servers { observe(server); server.connect() }
-            addingServer = VisorFixture.screen == "connect" || VisorFixture.screen == "runner"
+            addingServer = VisorFixture.screen == "connect"
             return
         }
         // The computers are kept with the secrets (the keychain on Apple):
@@ -75,7 +84,6 @@ public final class VisorStore {
         }
         for server in servers { observe(server); server.connect() }
         startAccount()
-        startRunners()
         listenForNotifications()
         courier.start()
         AgentServerAuthenticators.whenSignedIn { [weak self] id, serving in self?.signedIn(id, serving: serving) }
@@ -118,6 +126,8 @@ public final class VisorStore {
     /// The session on screen, if any: a notification about it, with the app
     /// in front, is not shown over it.
     public func noteViewing(serverID: String?, sessionID: String?) {
+        viewedServer = sessionID == nil ? nil : serverID
+        viewedSession = serverID == nil ? nil : sessionID
         guard let serverID, let sessionID, let server = server(for: serverID) else {
             VisorNotificationHandler.shared.viewing = nil
             return
@@ -302,7 +312,7 @@ public final class VisorStore {
         // Requests must not ride connections that died while the app was
         // away: the host starts over with new ones.
         if fresh { VisorHost.http?.reset() }
-        servers.forEach { $0.resume() }
+        servers.forEach { $0.resume(afterBackground: afterBackground) }
     }
 
     /// The app left the front for the background: each server's retry

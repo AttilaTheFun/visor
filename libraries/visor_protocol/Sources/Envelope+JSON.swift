@@ -66,10 +66,7 @@ extension Envelope {
         e.questions = value["questions"].array?.compactMap(AgentQuestion.init(json:))
         if case .object(let map) = value["answers"] { e.answers = map.compactMapValues(\.string) }
         e.status = value["status"].array?.compactMap(StatusItem.init(json:))
-        e.streams = value["streams"].array?.compactMap { item in
-            guard let id = item["id"].string, let text = item["text"].string else { return nil }
-            return StreamChunk(id: id, text: text)
-        }
+        e.turn = TurnState(json: value["turn"])
         e.images = value["images"].array?.compactMap(\.string)
         e.folders = value["folders"].array?.compactMap(\.string)
         e.addresses = value["addresses"].array?.compactMap(\.string)
@@ -81,7 +78,9 @@ extension Envelope {
         e.codes = ConnectionCodes(json: value["codes"])
         e.standalone = value["standalone"].bool
         e.keepMessages = value["keepMessages"].bool
+        e.pins = value["pins"].bool
         e.container = value["container"].bool
+        e.on = value["on"].bool
         e.resumable = value["resumable"].array?.compactMap(ResumableSession.init(json:))
         e.deviceToken = value["deviceToken"].string
         e.platform = value["platform"].string
@@ -92,13 +91,11 @@ extension Envelope {
         e.migration = value["migration"].string
         e.offer = MigrationOffer(json: value["offer"])
         e.plan = MigrationPlan(json: value["plan"])
-        e.steps = value["steps"].array?.compactMap(MigrationStep.init(json:))
         e.file = MigrationFile(json: value["file"])
         e.offset = value["offset"].int
         e.backup = SessionBackup(json: value["backup"])
         e.backups = value["backups"].array?.compactMap(SessionBackup.init(json:))
         e.sessionIDs = value["sessionIDs"].array?.compactMap(\.string)
-        e.projects = value["projects"].bool
         e.commands = value["commands"].array?.compactMap { item in
             item["name"].string.map { SlashCommand(name: $0, description: item["description"].string ?? "", argumentHint: item["argumentHint"].string ?? "") }
         }
@@ -147,7 +144,7 @@ extension Envelope {
         if let questions { o["questions"] = .array(questions.map(\.json)) }
         if let answers { o["answers"] = .object(answers.mapValues(JSONValue.string)) }
         if let status { o["status"] = .array(status.map(\.json)) }
-        if let streams { o["streams"] = .array(streams.map { .object(["id": .string($0.id), "text": .string($0.text)]) }) }
+        if let turn { o["turn"] = turn.json }
         if let images, !images.isEmpty { o["images"] = .array(images.map(JSONValue.string)) }
         if let folders { o["folders"] = .array(folders.map(JSONValue.string)) }
         if let addresses { o["addresses"] = .array(addresses.map(JSONValue.string)) }
@@ -158,7 +155,9 @@ extension Envelope {
         if let codes { o["codes"] = codes.json }
         putBool("standalone", standalone)
         putBool("keepMessages", keepMessages)
+        putBool("pins", pins)
         putBool("container", container)
+        putBool("on", on)
         if let resumable { o["resumable"] = .array(resumable.map(\.json)) }
         if let deviceToken { o["deviceToken"] = .string(deviceToken) }
         if let platform { o["platform"] = .string(platform) }
@@ -169,13 +168,11 @@ extension Envelope {
         if let migration { o["migration"] = .string(migration) }
         if let offer { o["offer"] = offer.json }
         if let plan { o["plan"] = plan.json }
-        if let steps { o["steps"] = .array(steps.map(\.json)) }
         if let file { o["file"] = file.json }
         if let offset { o["offset"] = .number(Double(offset)) }
         if let backup { o["backup"] = backup.json }
         if let backups { o["backups"] = .array(backups.map(\.json)) }
         if let sessionIDs { o["sessionIDs"] = .array(sessionIDs.map(JSONValue.string)) }
-        putBool("projects", projects)
         if let commands {
             o["commands"] = .array(commands.map { .object(["name": .string($0.name), "description": .string($0.description), "argumentHint": .string($0.argumentHint)]) })
         }

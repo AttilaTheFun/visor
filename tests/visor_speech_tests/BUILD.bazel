@@ -1,0 +1,22 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+load("//tools/swift:defs.bzl", "STRICT_SWIFT")
+
+# whisper.cpp end to end on Linux: whisper's tiny model (pinned by its
+# SHA-256) reads whisper's own spoken sample.
+swift_test(
+    name = "visor_speech_tests",
+    srcs = glob(["*.swift"]),
+    copts = STRICT_SWIFT,
+    data = [
+        "@whisper_cpp//:samples/jfk.wav",
+        "@whisper_tiny_model//file",
+    ],
+    module_name = "VisorSpeechTests",
+    target_compatible_with = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+    deps = [
+        "//libraries/visor_speech",
+    ],
+)

@@ -11,6 +11,12 @@ common --repo_env=ACCEPTED_ANDROID_NDK_LICENSE_VERSION=r30
 common --repo_env=ACCEPTED_ANDROID_SDK_LICENSE_VERSION=35
 common --android_platforms=@rules_android//:arm64-v8a
 
+# Protocol buffers' protoc through toolchain resolution: protobuf's
+# prebuilt one for the machine that runs it, never compiled from source
+# (swift_proto_library's compilers in tools/proto name no protoc of their
+# own).
+common --incompatible_enable_proto_toolchain_resolution
+
 # rules_java's hermetic JDK 17, for rules_android's Java actions.
 common --java_language_version=17
 common --java_runtime_version=remotejdk_17
@@ -38,9 +44,10 @@ build --@isomer//foundation:internationalization
 # The Apple apps built on Linux with rules_applecross (MODULE.bazel), on a
 # builder that has Xcode 27.2's SDK archive: its .bazelrc.user says where
 # (`--distdir`, or a `--downloader_config` to a Shireworks server) and turns this
-# on with `build:linux --config=apple_on_linux`. Without it (GitHub's
-# runners) Linux builds what runs on Linux alone, and nothing fetches the
-# SDKs. Its toolchains (the clean-room Apple tools, LLD, the Swift that
+# on with `build:linux --config=apple_on_linux`. Without it (CI's Linux
+# jobs: Apple's SDKs may not be redistributed, so CI builds the Apple
+# targets on GitHub's `xcode-27` Macs) Linux builds what runs on Linux
+# alone, and nothing fetches the SDKs. Its toolchains (the clean-room Apple tools, LLD, the Swift that
 # built the SDKs) take the Apple targets; the host's own C and Swift
 # toolchains still build what runs on Linux (Isomer's Linux pieces link its
 # system libraries); rules_apple's own actions find the staged tools by
@@ -59,13 +66,46 @@ build:apple_on_linux --action_env=PATH=external/rules_applecross++apple_cross_to
 # CPU is each build's own: --ios_multi_cpus accumulates rather than
 # replaces, so a default here plus a device build's arm64 (--config=
 # ci_device) made two slices, which no lipo here joins. A simulator build
-# says --ios_multi_cpus=sim_arm64 (container_build.sh's CI run, the proof,
+# says --ios_multi_cpus=sim_arm64 (an agent's build in a Linux container,
 # blue's snapshots), as Linux's own default, x86_64, an Apple-silicon
 # simulator refuses.
 build:apple_on_linux --macos_cpus=arm64
-# Its clean-room tools make a near match to Xcode's output where they cannot
-# make it byte for byte (Visor's Icon Composer icon, drawn flat).
-build:apple_on_linux --action_env=RULES_APPLECROSS_RESOURCE_OUTPUT_MODE=relaxed
+# Strict: its clean-room tools' output is Xcode's, byte for byte, or the build
+# fails. Visor's Icon Composer icon is compiled from Xcode's own flattened
+# images, pre-rendered beside the document (artwork/app-icon/Visor.icon/
+# Flattened; docs/DEVELOPMENT.md, "The app icon").
+
+# A proposal's and a release's Apple apps, built on a Mac (CI's `xcode-27`:
+# alpha-apple, release-apple) with rules_applecross's toolchains as on
+# Linux: swift.org's Swift 6.4.2 (MODULE.bazel's applecross_swift, its
+# macOS package) and LLVM's ld64.lld compile and link, the Mac's own Xcode
+# 27.2 gives the SDKs (local_xcode), and Xcode's own actool, ibtool and
+# macro plugins bundle (apple_bundling_on_macos). Not Xcode's own Swift:
+# 0.62.1, which it built, aborted at launch on macOS 27.0
+# (docs/DEVELOPMENT.md, "Release builds"). The ported tools rules_applecross
+# stages are Linux's, which a Mac never runs: it reads them from an empty
+# folder (MODULE.bazel), so nothing of Shireworks' is fetched. Unlike
+# apple_on_linux, no DEVELOPER_DIR or PATH of the staged tree: the Mac's
+# own actions (plisttool's xcrun, actool) find its selected Xcode.
+build:apple_cross_mac --extra_toolchains=@apple_cross_toolchain//:all
+build:apple_cross_mac --xcode_version_config=@apple_cross_toolchain//:host_xcodes
+build:apple_cross_mac --@rules_apple//apple:sdk_tool_files=@apple_cross_toolchain//:sdk_tool_files
+build:apple_cross_mac --macos_cpus=arm64
+build:apple_cross_mac --repo_env=RULES_APPLECROSS_LOCAL_XCODE=1
+
+# The iPhone app built on Linux with Xcode 27.2's own tools, run in macOS's
+# userland on juicebox's runtime (rules_applejuice, MODULE.bazel): for
+# rules_applejuice's release check, which compares the IPA with a plain Mac
+# build (Xcode's own toolchain, no --config), not with a release's
+# (apple_cross_mac). `bazel run @applejuice//:up` boots macOS and writes
+# .applejuice.bazelrc (ignored by git) with the rest of this config: its
+# paths, its socket and the toolchain's identity. Never with apple_on_linux:
+# both register toolchains for the Apple targets, so a builder whose
+# .bazelrc.user says `build:linux --config=apple_on_linux` must not build
+# with this; the check runs on one that doesn't.
+build:applejuice --extra_toolchains=@applejuice//:all
+build:applejuice --xcode_version_config=@applejuice//:host_xcodes
+build:applejuice --macos_cpus=arm64
 
 # Isomer's Linux WebView (WebKitGTK) includes glibconfig.h and
 # dbus-arch-deps.h from under /usr/lib, which Bazel accepts only as the cc
@@ -83,11 +123,40 @@ build:beta --//tools/variant:variant=beta
 build:prod --//tools/variant:variant=production
 build:adhoc --//tools/variant:variant=adhoc
 # CI's iPhone and iPad app: a device build, signed ad hoc with a placeholder
-# profile (applications/visor_ios/BUILD.bazel), which Applications Server
-# signs again with the team's identity and each bundle id's profile when it
-# is published (tools/ci/publish_from_ci.sh).
+# profile (applications/visor_ios/BUILD.bazel), which CI's signing job signs
+# again with the team's identity and each bundle id's profile
+# (tools/ci/sign_builds.sh).
 build:ci_device --ios_multi_cpus=arm64
 build:ci_device --ios_signing_cert_name=-
 
+# Isomer's driver (isomer's docs/driver_in_apps.md): a build to drive, never
+# a release's. With it every client carries the driver: Android and the web
+# (Isomer's hosts link it), the iPhone, iPad and Mac (Apple's SwiftUI: the
+# accessibility driver, through @isomer//:isomer, linked only with this).
+# Launched with ISO_DRIVER=<a hub's URL> the app dials out to it; without,
+# to `iso hub` on its machine. docs/DEVELOPMENT.md, "Driving the client".
+build:drive --@isomer//drive:headful
+# The client headless (//applications/visor_headless) and its driver tests
+# (//tests/feature_map_tests): built for Isomer's headless host on the
+# building machine (a Linux container), nothing drawn. Not in the same
+# invocation as --config=drive: the two flags in one build shadow
+# swift-crypto's modules (isomer's AGENTS.md).
+build:headless --@isomer//headless
+
+# BuildBuddy's remote cache and build results (--config=buildbuddy): no key
+# here. CI turns it on with the key, the BUILDBUDDY_API_KEY secret, in every
+# job, in a file of the job's own outside the checkout (tools/ci/ci_bazel.sh):
+# main's and a release's runs in the default instance, which the signed
+# builds read, a pull request's or a branch's in `visor-unreviewed`.
+build:buildbuddy --bes_results_url=https://app.buildbuddy.io/invocation/
+build:buildbuddy --bes_backend=grpcs://remote.buildbuddy.io
+build:buildbuddy --remote_cache=grpcs://remote.buildbuddy.io
+build:buildbuddy --remote_timeout=10m
+
+# rules_applejuice's machine-specific flags, under build:applejuice alone
+# (written by `bazel run @applejuice//:up`).
+try-import %workspace%/.applejuice.bazelrc
+
 # Your own settings, such as the signing team (tools/signing).
 try-import %workspace%/.bazelrc.user
+

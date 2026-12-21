@@ -74,6 +74,10 @@ public protocol AgentServer: AnyObject {
     /// A message from the user, with the paths of any pictures already
     /// uploaded. Sent to a working agent, it waits in the session's queue.
     func sendMessage(_ session: String, text: String, images: [String]) async throws -> [SessionInfo]
+    /// The same, under the id of the row it was sent from: a server takes
+    /// a send it has had under that id once, so it may be sent again when
+    /// whether it arrived isn't known.
+    func sendMessage(_ session: String, text: String, images: [String], id: String) async throws -> [SessionInfo]
     /// The session's rows past `revision` in `generation`, as a transcript
     /// envelope; the server holds the answer until the rows have moved
     /// (or for a while, then answers with the same). With `after`, a
@@ -162,41 +166,111 @@ public protocol AgentServer: AnyObject {
 
     /// Whether sessions move to and from this server.
     var migrates: Bool { get }
-    /// A session offered for moving elsewhere: its conversation's files and
-    /// its projects.
+    /// A session offered for moving elsewhere: its agent's files for its
+    /// conversation.
     func migrationOffer(for session: String) async throws -> MigrationOffer
     /// Up to `length` bytes of one of an offer's files from `offset`,
     /// base64, and where the next piece starts.
     func migrationRead(_ offer: String, file: String, offset: Int, length: Int) async throws -> (data: String, next: Int)
-    /// A project of an offer's, packed for copying.
-    func migrationPack(_ offer: String, project: String) async throws -> MigrationFile
     /// What this server will do with a session offered by another.
     func migrationPlan(for offer: MigrationOffer) async throws -> MigrationPlan
     /// A piece of a file carried here for a move, at `offset`.
     func migrationWrite(_ plan: String, file: String, offset: Int, data: String) async throws
-    /// Clones a project the plan said to clone.
-    func migrationClone(_ plan: String, step: MigrationStep) async throws
-    /// Unpacks a project carried here where its step says.
-    func migrationUnpack(_ plan: String, file: String, step: MigrationStep) async throws
-    /// Ends a move here, making the chosen steps' folders, the session run
-    /// in `cwd` (the plan's when nil): the new session's id, and the
-    /// server's sessions.
-    func migrationFinish(_ plan: String, steps: [MigrationStep], cwd: String?) async throws -> (session: String, sessions: [SessionInfo])
+    /// Ends a move here, the session started in the plan's new folder: the
+    /// new session's id, and the server's sessions.
+    func migrationFinish(_ plan: String) async throws -> (session: String, sessions: [SessionInfo])
 
     // MARK: Backing sessions up (`/api/backups`)
 
     /// Whether this server backs its sessions up to a folder and restores
     /// them from one.
     var backsUp: Bool { get }
-    /// Backs up the sessions named (every one not archived, when nil), the
-    /// projects a move would copy too when `projects`: the backup, with
-    /// what became of each session.
-    func backUp(sessions: [String]?, projects: Bool) async throws -> SessionBackup
+    /// Backs up the sessions named (every one not archived, when nil): the
+    /// backup, with what became of each session.
+    func backUp(sessions: [String]?) async throws -> SessionBackup
     /// The backups kept on the server's computer, newest first.
     func backups() async throws -> [SessionBackup]
     /// Puts back the sessions of the backup at `path` (those named, or
     /// all): what became of each, and the server's sessions.
     func restore(_ path: String, sessions: [String]?) async throws -> (backup: SessionBackup, sessions: [SessionInfo])
+
+    // MARK: Session archives (`/api/sessions/<id>/export`, `/api/import`)
+
+    /// Whether this server exports sessions as session archives, imports
+    /// them, and restores one session of a backup by itself.
+    var archives: Bool { get }
+
+    /// The session as a session archive, kept on the server for reading a
+    /// piece at a time (migrationRead, the file `archive`): the token to
+    /// read it with, and its name and size (`place`, `size`).
+    func exportSession(_ session: String) async throws -> (token: String, file: MigrationFile)
+    /// An upload begun of a session archive of `size` bytes called `name`:
+    /// the token its pieces are written with.
+    func importUpload(size: Int, name: String) async throws -> String
+    /// A piece of the upload at `offset`, base64: where the next starts.
+    func importWrite(_ token: String, offset: Int, data: String) async throws -> Int
+    /// The upload imported into the server's backups store: the backup it
+    /// is kept as.
+    func importFinish(_ token: String) async throws -> SessionBackup
+
+    // MARK: Admin sessions (`/api/admin-sessions`)
+
+    /// The sessions in the admin container, then the latest moved out, and
+    /// the trail's latest steps; the server's refusal thrown (`unsupported`
+    /// from a server before 0.80).
+    func adminSessions() async throws -> AdminSessions
+    /// How its admin container stands: nil from a server that has none, or
+    /// doesn't say (before 0.79).
+    func adminContainer() async -> ContainerStatus?
+
+    // MARK: The Sessions container (`/api/container`)
+
+    /// How its Sessions container stands: nil from a server that has none,
+    /// or doesn't say (before 0.64). What Migrate… offers it by.
+    func sessionsContainer() async -> ContainerStatus?
+    /// A new Claude Code session in the Sessions container, its agent
+    /// started there in a folder of its own, with `text` its first message
+    /// if one is given: the session, once its agent has started; else the
+    /// server's refusal, in its words (the container off, not ready).
+    func startSessionInContainer(agent: AgentKind, title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo
+    /// The Claude credential of the container's agents (a `claude
+    /// setup-token` token) kept as agent-proxy's, or removed with nil: how
+    /// the container stands after; the server's refusal, in its words, when
+    /// it isn't a setup-token's.
+    func setContainerClaudeCredential(_ token: String?) async throws -> ContainerStatus
+    /// The Claude account `name` kept with `token` (a `claude setup-token`
+    /// token), or removed with nil: how the container stands after; the
+    /// server's refusal, in its words (0.73 and later).
+    func setContainerClaudeAccount(_ name: String, token: String?) async throws -> ContainerStatus
+    /// The account preferred (`active`: one kept) and whether agent-proxy
+    /// goes on with the next at a limit, each left as it is when nil.
+    func chooseContainerClaudeAccount(active: String?, failover: Bool?) async throws -> ContainerStatus
+
+    // MARK: Super Compact (`/api/sessions/<id>/super-compact`)
+
+    /// Whether this server condenses a session's conversation into
+    /// HANDOFF.md and carries the session on from it (docs/super-compact.md).
+    var superCompacts: Bool { get }
+    /// The session's job running, else its latest; nil when it has had none.
+    func superCompact(of session: String) async throws -> SuperCompactStatus?
+    /// Starts a job on the session (or carries its failed one on).
+    func startSuperCompact(_ session: String) async throws -> SuperCompactStatus
+    /// Cancels the session's running job, or discards a handoff that is
+    /// done and waiting for its review.
+    func cancelSuperCompact(_ session: String) async throws -> SuperCompactStatus
+    /// HANDOFF.md of the session's job that is done.
+    func superCompactHandoff(of session: String) async throws -> String
+    /// The person's edits saved as HANDOFF.md: the job, its check run on them.
+    func saveSuperCompactHandoff(of session: String, text: String) async throws -> SuperCompactStatus
+    /// The cut-over: the new session started from HANDOFF.md, the old one
+    /// archived. The new session's id, and the server's sessions.
+    func superCompactCutover(_ session: String) async throws -> (session: String, sessions: [SessionInfo])
+
+    // MARK: Pins
+
+    /// Whether this server keeps its sessions' pins (`SessionInfo.pinned`,
+    /// `act`'s `pin` and `unpin`): what Pin is offered by.
+    var pins: Bool { get }
 
     // MARK: Identity and SSH
 
@@ -207,9 +281,26 @@ public protocol AgentServer: AnyObject {
     /// Puts this device's SSH public key among the server's user's
     /// authorized keys, so this device comes in over SSH from now on.
     func authorizeSSHKey(_ line: String) async throws
+    /// "Forget this device": its SSH public key taken out of the server's
+    /// user's authorized keys, where Visor put it.
+    func forgetSSHKey(_ line: String) async throws
 }
 
 public extension AgentServer {
+    /// Every Claude account agent-proxy keeps for the container removed (the
+    /// old shared token, from before the container signed in by itself), as
+    /// `status` names them (a server before 0.73: its single credential):
+    /// how the container stands after.
+    func removeContainerClaudeAccounts(_ status: ContainerStatus) async throws -> ContainerStatus {
+        guard let accounts = status.claudeAccounts else { return try await setContainerClaudeCredential(nil) }
+        var after = status
+        for account in accounts { after = try await setContainerClaudeAccount(account.name, token: nil) }
+        return after
+    }
+
+    func sendMessage(_ session: String, text: String, images: [String], id: String) async throws -> [SessionInfo] {
+        try await sendMessage(session, text: text, images: images)
+    }
     var racesPaths: Bool { false }
     func authenticate(_ record: AgentServerRecord, byFirstOf paths: [String], headStarts: [Int32],
                       timeouts: [Int32]) async throws -> (name: String?, path: String) {
@@ -243,20 +334,42 @@ public extension AgentServer {
     func migrationRead(_ offer: String, file: String, offset: Int, length: Int) async throws -> (data: String, next: Int) {
         throw AgentServerError.unsupported
     }
-    func migrationPack(_ offer: String, project: String) async throws -> MigrationFile { throw AgentServerError.unsupported }
     func migrationPlan(for offer: MigrationOffer) async throws -> MigrationPlan { throw AgentServerError.unsupported }
     func migrationWrite(_ plan: String, file: String, offset: Int, data: String) async throws { throw AgentServerError.unsupported }
-    func migrationClone(_ plan: String, step: MigrationStep) async throws { throw AgentServerError.unsupported }
-    func migrationUnpack(_ plan: String, file: String, step: MigrationStep) async throws { throw AgentServerError.unsupported }
-    func migrationFinish(_ plan: String, steps: [MigrationStep], cwd: String?) async throws -> (session: String, sessions: [SessionInfo]) {
+    func migrationFinish(_ plan: String) async throws -> (session: String, sessions: [SessionInfo]) {
         throw AgentServerError.unsupported
     }
     var backsUp: Bool { false }
-    func backUp(sessions: [String]?, projects: Bool) async throws -> SessionBackup { throw AgentServerError.unsupported }
+    func backUp(sessions: [String]?) async throws -> SessionBackup { throw AgentServerError.unsupported }
     func backups() async throws -> [SessionBackup] { throw AgentServerError.unsupported }
     func restore(_ path: String, sessions: [String]?) async throws -> (backup: SessionBackup, sessions: [SessionInfo]) {
         throw AgentServerError.unsupported
     }
+    var archives: Bool { false }
+    func exportSession(_ session: String) async throws -> (token: String, file: MigrationFile) { throw AgentServerError.unsupported }
+    func importUpload(size: Int, name: String) async throws -> String { throw AgentServerError.unsupported }
+    func importWrite(_ token: String, offset: Int, data: String) async throws -> Int { throw AgentServerError.unsupported }
+    func importFinish(_ token: String) async throws -> SessionBackup { throw AgentServerError.unsupported }
+    func sessionsContainer() async -> ContainerStatus? { nil }
+    func adminSessions() async throws -> AdminSessions { throw AgentServerError.unsupported }
+    func adminContainer() async -> ContainerStatus? { nil }
+    func startSessionInContainer(agent: AgentKind, title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
+        throw AgentServerError.unsupported
+    }
+    func setContainerClaudeCredential(_ token: String?) async throws -> ContainerStatus { throw AgentServerError.unsupported }
+    func setContainerClaudeAccount(_ name: String, token: String?) async throws -> ContainerStatus { throw AgentServerError.unsupported }
+    func chooseContainerClaudeAccount(active: String?, failover: Bool?) async throws -> ContainerStatus { throw AgentServerError.unsupported }
+    var superCompacts: Bool { false }
+    func superCompact(of session: String) async throws -> SuperCompactStatus? { throw AgentServerError.unsupported }
+    func startSuperCompact(_ session: String) async throws -> SuperCompactStatus { throw AgentServerError.unsupported }
+    func cancelSuperCompact(_ session: String) async throws -> SuperCompactStatus { throw AgentServerError.unsupported }
+    func superCompactHandoff(of session: String) async throws -> String { throw AgentServerError.unsupported }
+    func saveSuperCompactHandoff(of session: String, text: String) async throws -> SuperCompactStatus { throw AgentServerError.unsupported }
+    func superCompactCutover(_ session: String) async throws -> (session: String, sessions: [SessionInfo]) {
+        throw AgentServerError.unsupported
+    }
+    var pins: Bool { false }
     var identity: ServerIdentity? { nil }
     func authorizeSSHKey(_ line: String) async throws { throw AgentServerError.unsupported }
+    func forgetSSHKey(_ line: String) async throws { throw AgentServerError.unsupported }
 }

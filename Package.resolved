@@ -1,13 +1,13 @@
 {
-  "originHash" : "1982f458c17a26086209c7659bbeda63b95381138854f5d170d382399731c080",
+  "originHash" : "320519c8ce9bd9d678d3d3c0b38d533998e08b106b439e9fc877749e77bf89d2",
   "pins" : [
     {
       "identity" : "agent_protocol",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/agent_protocol.git",
       "state" : {
-        "revision" : "90ceb24a8d22757aa94f7bee78e0f2dbdb436ea0",
-        "version" : "0.2.0"
+        "revision" : "1f677a6fec2f8fd52da8ed21263f294633c1bee5",
+        "version" : "0.20.0"
       }
     },
     {

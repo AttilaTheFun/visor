@@ -8,7 +8,8 @@ import VisorServices
 /// something is taken, and nothing changes. What it answers with goes
 /// through the wire's own coding first (`wire`), as a server's answer
 /// does: a screenshot of the fixture is then a run of the decoders too, on
-/// whatever platform it is taken.
+/// whatever platform it is taken. (Two settings are kept, for their
+/// switches: a session's notifications, and its pin.)
 final class FixtureAgentServer: AgentServer {
     private var onEvent: (@MainActor (AgentServerEvent) -> Void)?
 
@@ -27,8 +28,10 @@ final class FixtureAgentServer: AgentServer {
     func openChannel(onEvent: @escaping @MainActor (AgentServerEvent) -> Void) {
         self.onEvent = onEvent
         let welcome = Self.welcome
+        // As a server of this build lists them (its notifications' kinds).
+        let sessions = kept(welcome.sessions ?? [])
         Task {
-            onEvent(.welcome(name: welcome.host ?? "", sessions: welcome.sessions ?? [], catalogs: welcome.catalogs ?? []))
+            onEvent(.welcome(name: welcome.host ?? "", sessions: sessions, catalogs: welcome.catalogs ?? []))
         }
     }
 
@@ -39,17 +42,76 @@ final class FixtureAgentServer: AgentServer {
     }
 
     func unsubscribe(_ session: String) {}
-    func signIn(_ session: String, code: String) {}
+
+    /// The sign-in-code screen's sign-in has had its code: it waits no more.
+    private var signedIn = false
+
+    /// A sign-in's code, taken as a server takes it: the sign-in ends, and
+    /// the session is told so — here with the code it was given, so a test
+    /// sees what reached the sign-in, and by which way (a message for the
+    /// agent goes nowhere in the fixture).
+    func signIn(_ session: String, code: String) {
+        guard let onEvent else { return }
+        signedIn = true
+        let reply = Self.wire(.ephemeral(session: session, turn: .idle, status: [], activity: nil, busy: false,
+                                         approval: nil, queued: [], notice: "Signed in to Claude again with the code \(code).",
+                                         signIn: nil))
+        Task { onEvent(.session(reply)) }
+    }
+
+    /// The turn screen's turn has begun its steps, and has ended.
+    private var turnStarted = false
+    private var turnEnded = false
+    /// Where its turn stands: what a subscribe's state gives, as a
+    /// server's does.
+    private var turnNow = VisorFixture.turnSteps[0]
 
     func subscribe(_ session: String) {
         guard let onEvent else { return }
-        // The chat waits on a tool call; on the question screen, on a question.
-        let approval: ApprovalRequest? = session != VisorFixture.chatSession ? nil
+        if session == VisorFixture.chatSession, VisorFixture.screen == "turn" { return walkTurn(onEvent) }
+        if session == VisorFixture.chatSession, let still = VisorFixture.stillTurn {
+            let busy = still.waits.first?.kind != .background
+            let reply = Self.wire(.ephemeral(session: session, turn: still, status: [], activity: nil, busy: busy,
+                                             approval: nil, queued: [], notice: nil, signIn: nil))
+            Task { onEvent(.session(reply)) }
+            return
+        }
+        // The chat waits on a tool call; on the question screen, on a
+        // question; on the sign-in-code screen, on Claude's sign-in.
+        let signingIn = session == VisorFixture.chatSession && VisorFixture.screen == "sign-in-code" && !signedIn
+        let approval: ApprovalRequest? = session != VisorFixture.chatSession || signingIn ? nil
             : VisorFixture.screen == "question" ? VisorFixture.question
             : ApprovalRequest(id: "fixture-approval", tool: "Bash", summary: "swift test --filter SyncTests")
-        let reply = Self.wire(.ephemeral(session: session, streams: [], status: [], activity: nil, busy: false,
-                                         approval: approval, queued: [], notice: nil))
+        let turn = TurnState.of(approval: approval, signIn: signingIn, busy: false, sending: false, responding: false, status: [], background: [])
+        let reply = Self.wire(.ephemeral(session: session, turn: turn, status: [], activity: nil, busy: false,
+                                         approval: approval, queued: [], notice: nil,
+                                         signIn: signingIn ? VisorFixture.signInPage : nil))
         Task { onEvent(.session(reply)) }
+    }
+
+    /// The turn screen's chat: a turn going through its states, as a
+    /// server tells them (`ephemeral` on subscribing, then `turn` as each
+    /// comes), then its end; its reply's row comes with the sync a moment
+    /// after (`transcript(of:)`). No words of the reply come before it.
+    private func walkTurn(_ onEvent: @escaping @MainActor (AgentServerEvent) -> Void) {
+        let session = VisorFixture.chatSession
+        let snapshot = Self.wire(.ephemeral(session: session, turn: turnNow, status: [], activity: nil, busy: !turnEnded,
+                                            approval: nil, queued: [], notice: nil, signIn: nil))
+        Task { onEvent(.session(snapshot)) }
+        guard !turnStarted else { return }
+        turnStarted = true
+        Task {
+            for step in VisorFixture.turnSteps.dropFirst() {
+                try? await Task.sleep(nanoseconds: VisorFixture.turnStep)
+                turnNow = step
+                onEvent(.session(Self.wire(.turn(session: session, step))))
+            }
+            try? await Task.sleep(nanoseconds: VisorFixture.turnStep)
+            turnNow = .idle
+            turnEnded = true
+            onEvent(.session(Self.wire(.busy(session: session, false))))
+            onEvent(.session(Self.wire(.turn(session: session, .idle))))
+        }
     }
 
     func acknowledge(_ session: String) {}
@@ -70,9 +132,156 @@ final class FixtureAgentServer: AgentServer {
         }
     }
 
-    func sessions() async throws -> [SessionInfo] { Self.welcome.sessions ?? [] }
+    /// The sessions whose notifications were switched off here: the one
+    /// setting the fixture keeps, as a server keeps it, so its switch in
+    /// Session details stays where it was put.
+    private var muted: Set<String> = []
+    /// The kinds of notification switched off, by session.
+    private var kindsOff: [String: Set<String>] = [:]
+    /// The sessions pinned here, and those unpinned here: kept, as a
+    /// server keeps them, so a pin or an unpin stays (the fixture's own
+    /// pins until then).
+    private var pinned: Set<String> = []
+    private var unpinned: Set<String> = []
+    /// It keeps pins, as a server of 0.73 or later does.
+    var pins: Bool { true }
+    /// Where the sessions moved here are placed (Migrate…'s container and
+    /// back).
+    private var placed: [String: SessionPlacement] = [:]
+
+    /// The fixture's sessions, with what was switched and moved here.
+    private func kept(_ sessions: [SessionInfo]) -> [SessionInfo] {
+        sessions.map { info in
+            var info = info
+            info.notifications = !muted.contains(info.id)
+            info.notificationsOff = PushKind.allCases.map(\.rawValue).filter { kindsOff[info.id, default: []].contains($0) }
+            if pinned.contains(info.id) { info.pinned = true } else if unpinned.contains(info.id) { info.pinned = false }
+            if let place = placed[info.id] { info.placement = place }
+            return info
+        }
+    }
+
+    /// The fixture's computer has a Sessions container, on, that takes
+    /// sessions (so Migrate… and New Session offer it); on
+    /// `new-session-no-container`, one turned off, which takes none. It's
+    /// signed in to Claude by itself, with the old shared token still kept
+    /// until it's removed.
+    func sessionsContainer() async -> ContainerStatus? {
+        VisorFixture.screen == "new-session-no-container"
+            ? ContainerStatus(state: .off, enabled: false, canRun: true, cpus: 8, memoryGiB: 16, idleMinutes: 30,
+                              claudeCredential: !claudeAccounts.isEmpty, claudeAccounts: claudeAccountStatuses, claudeFailover: claudeFailover)
+            : ContainerStatus(state: .stopped, enabled: true, canRun: true, cpus: 8, memoryGiB: 16, idleMinutes: 30,
+                              claudeCredential: !claudeAccounts.isEmpty, claudeAccounts: claudeAccountStatuses, claudeFailover: claudeFailover,
+                              claudeSignedIn: true)
+    }
+
+    /// The container's Claude accounts kept, by name (their tokens never
+    /// kept here): the old shared one at first; the one preferred; failover.
+    private var claudeAccounts: [String] = [ClaudeCredential.defaultName]
+    private var claudeActive: String?
+    private var claudeFailover = true
+
+    /// The accounts as a server says, the active one (or the first) in use.
+    private var claudeAccountStatuses: [ClaudeAccountStatus] {
+        let active = claudeActive.flatMap { claudeAccounts.contains($0) ? $0 : nil } ?? claudeAccounts.first
+        return claudeAccounts.map { ClaudeAccountStatus(name: $0, active: $0 == active, inUse: $0 == active) }
+    }
+
+    /// Kept (or removed) as `default`, as a server before 0.73 keeps it.
+    func setContainerClaudeCredential(_ token: String?) async throws -> ContainerStatus {
+        try await setContainerClaudeAccount(ClaudeCredential.defaultName, token: token)
+    }
+
+    /// Kept (or removed), as a server keeps it: refused, in the server's
+    /// words, for a name that isn't one or a token that isn't a
+    /// setup-token's; never kept or shown here.
+    func setContainerClaudeAccount(_ name: String, token: String?) async throws -> ContainerStatus {
+        guard ClaudeCredential.isAccountName(name) else { throw AgentServerError.message(ClaudeCredential.nameProblem) }
+        if let token {
+            if let problem = ClaudeCredential.problem(token) { throw AgentServerError.message(problem) }
+            if !claudeAccounts.contains(name) { claudeAccounts.append(name) }
+        } else {
+            claudeAccounts.removeAll { $0 == name }
+            if claudeActive == name { claudeActive = nil }
+        }
+        return await sessionsContainer() ?? ContainerStatus(state: .off)
+    }
+
+    /// The account preferred, and failover, as a server keeps them.
+    func chooseContainerClaudeAccount(active: String?, failover: Bool?) async throws -> ContainerStatus {
+        if let active {
+            guard claudeAccounts.contains(active) else { throw AgentServerError.message("No Claude account is named \(active).") }
+            claudeActive = active
+        }
+        if let failover { claudeFailover = failover }
+        return await sessionsContainer() ?? ContainerStatus(state: .off)
+    }
+
+    /// The sessions New Session started in the container here.
+    private var startedInContainer: [SessionInfo] = []
+
+    /// New Session in the container, as a server answers once its agent
+    /// has started there: a Claude Code session placed in it, in a folder
+    /// of its own on Sessions (`VisorFixture.containerSession`). On
+    /// `new-session-container-refused`, refused as a server refuses one
+    /// whose container went without egress since it was last asked.
+    func startSessionInContainer(agent: AgentKind, title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
+        if VisorFixture.screen == "new-session-container-refused" {
+            throw AgentServerError.message(VisorFixture.containerRefusal)
+        }
+        let id = VisorFixture.containerSession
+        var info = SessionInfo(id: id, agent: agent, cwd: VisorFixture.containerSessionsFolder + (agent == .codex ? "/Codex/" : "/Claude/") + id,
+                               title: title.isEmpty ? "\(agent.title) (container)" : title, skipPermissions: true,
+                               model: model, effort: effort, created: VisorFixture.now)
+        info.updated = VisorFixture.now
+        info.placement = .container
+        startedInContainer.removeAll { $0.id == id }
+        startedInContainer.append(info)
+        return Self.wire(.sessions([info])).sessions?.first ?? info
+    }
+
+    func sessions() async throws -> [SessionInfo] { kept(listed) }
+
+    /// The fixture's sessions, those restored and started in the
+    /// container, and the chat carried on once it has been (Super
+    /// Compact's cut-over).
+    var listed: [SessionInfo] {
+        let all = (Self.welcome.sessions ?? []) + restored + startedInContainer
+        return cutOver ? VisorFixture.continued(all) : all
+    }
+
+    // Super Compact (FixtureAgentServer+SuperCompact): the chat's job, its
+    // HANDOFF.md as edited, and whether it has been cut over.
+    // The job is the screen's until the first call asks for it (`seeded`).
+    var superCompactJob: SuperCompactStatus?
+    var superCompactSeeded = false
+    /// A job started here runs on to its end (the one the running screen
+    /// opens on stays where it is, for its pictures).
+    var superCompactFinishes = false
+    var superCompactHandoff = VisorFixture.handoff
+    var cutOver = false
     func startSession(id: String, agent: AgentKind, cwd: String, title: String, skipPermissions: Bool, resume: String?) async throws -> [SessionInfo] { [] }
-    func act(_ action: SessionAction, on session: String) async throws -> [SessionInfo] { [] }
+    func act(_ action: SessionAction, on session: String) async throws -> [SessionInfo] {
+        // Moved into the container or back, as a server answers: the
+        // session, placed there (kept, as the screens move on).
+        if action == .moveToContainer || action == .moveBack {
+            placed[session] = action == .moveToContainer ? .container : .host
+            return kept(listed).filter { $0.id == session }.map { Self.wire(.sessions([$0])).sessions?.first ?? $0 }
+        }
+        switch action {
+        case .notifications(let on): if on { muted.remove(session) } else { muted.insert(session) }
+        case .notificationKind(let kind, let on):
+            if on { kindsOff[session, default: []].remove(kind.rawValue) } else { kindsOff[session, default: []].insert(kind.rawValue) }
+        case .pin:
+            unpinned.remove(session)
+            pinned.insert(session)
+        case .unpin:
+            pinned.remove(session)
+            unpinned.insert(session)
+        default: return []
+        }
+        return kept(Self.welcome.sessions ?? []).filter { $0.id == session }.map { Self.wire(.sessions([$0])).sessions?.first ?? $0 }
+    }
     func sendMessage(_ session: String, text: String, images: [String]) async throws -> [SessionInfo] { [] }
 
     func transcript(of session: String, since revision: Int, generation: Int, after: String?) async throws -> Envelope {
@@ -123,6 +332,18 @@ final class FixtureAgentServer: AgentServer {
             e.generation = 1
             return Self.wire(e)
         }
+        if VisorFixture.screen == "turn", session == VisorFixture.chatSession, revision == 1 {
+            // The reply's row, once the turn has ended, and a moment
+            // longer, as the record catches up.
+            while !turnEnded { try await Task.sleep(nanoseconds: 100_000_000) }
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            var e = Envelope.transcript(session: session, entries: [VisorFixture.turnReply],
+                                        streaming: "", activity: nil, busy: false, error: nil)
+            e.after = [VisorFixture.transcript.last?.id ?? ""]
+            e.revision = 2
+            e.generation = 1
+            return Self.wire(e)
+        }
         if VisorFixture.screen == "burst", session == VisorFixture.chatSession, revision == 1 {
             // A burst of long rows at once, as a reply that ran on while
             // the app was away comes in when it is back: more than a
@@ -147,6 +368,7 @@ final class FixtureAgentServer: AgentServer {
             throw CancellationError()
         }
         let rows = session == VisorFixture.chatSession ? VisorFixture.transcript
+            : session == VisorFixture.continuedSession ? VisorFixture.continuedTranscript
             : [TranscriptEntry(id: session + "-1", role: .user, text: "Start on this."),
                TranscriptEntry(id: session + "-2", role: .assistant, text: VisorFixture.sessions.first { $0.id == session }?.preview ?? "")]
         var e = Envelope.transcript(session: session, entries: rows, streaming: "", activity: nil, busy: false, error: nil)
@@ -174,4 +396,50 @@ final class FixtureAgentServer: AgentServer {
         [SearchHit(session: VisorFixture.chatSession, message: "f9", role: "assistant", snippet: "Rows now sync in the background…",
                    title: "Offline sync", cwd: "/Users/visor/Developer/weather")]
     }
+
+    // MARK: Session archives
+
+    /// The sessions restored here from VisorFixture.backups, listed from
+    /// then on as a server lists a session it started again.
+    private var restored: [SessionInfo] = []
+
+    var archives: Bool { true }
+
+    func backups() async throws -> [SessionBackup] { VisorFixture.backups.map { SessionBackup(json: $0.json) ?? $0 } }
+
+    /// A session of one of VisorFixture.backups put back as a server puts
+    /// it back: refused while it is here when imported, else restored.
+    func restore(_ path: String, sessions ids: [String]?) async throws -> (backup: SessionBackup, sessions: [SessionInfo]) {
+        guard var backup = VisorFixture.backups.first(where: { $0.path == path }) else { throw AgentServerError.message("No such backup") }
+        let here = Set(((Self.welcome.sessions ?? []) + restored).map(\.id))
+        backup.sessions = backup.sessions.filter { ids?.contains($0.id) ?? true }.map { item in
+            var item = item
+            if here.contains(item.id) {
+                item.outcome = backup.imported ? "Not restored: “\(item.title)” (\(item.id)) is on this computer already. Remove it first, then restore it."
+                    : "Here already: left as it is."
+            } else {
+                item.outcome = "Restored."
+                restored.append(SessionInfo(id: item.id, agent: .claude, cwd: VisorFixture.restoredFolder, title: item.title, created: VisorFixture.now))
+            }
+            return item
+        }
+        return (backup, kept((Self.welcome.sessions ?? []) + restored))
+    }
+
+    /// An export: the session's name and a small archive's bytes.
+    func exportSession(_ session: String) async throws -> (token: String, file: MigrationFile) {
+        let title = VisorFixture.sessions.first { $0.id == session }?.title ?? "Session"
+        return (session, MigrationFile(id: "archive", place: "\(title)-2026-11-20.visorsession", size: VisorFixture.archive.count, packed: true))
+    }
+
+    func migrationRead(_ offer: String, file: String, offset: Int, length: Int) async throws -> (data: String, next: Int) {
+        let bytes = VisorFixture.archive
+        let end = min(bytes.count, offset + length)
+        return (bytes[min(offset, end)..<end].base64EncodedString(), end)
+    }
+
+    /// An import: taken, and kept as VisorFixture's imported backup.
+    func importUpload(size: Int, name: String) async throws -> String { "fixture-import" }
+    func importWrite(_ token: String, offset: Int, data: String) async throws -> Int { offset + (Data(base64Encoded: data)?.count ?? 0) }
+    func importFinish(_ token: String) async throws -> SessionBackup { VisorFixture.backups[0] }
 }

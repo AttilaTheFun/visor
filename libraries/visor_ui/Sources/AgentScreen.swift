@@ -14,9 +14,6 @@ struct AgentScreen: View {
     var host: AgentServerConnection
     let sessionID: String
     private let transcript: SessionTranscript
-    @Environment(\.openURL) private var openURL
-    /// The sign-in page last offered (`/login`): offered once.
-    @State private var signInOffered: String?
     /// The agent's questions open, and the last request opened on its own.
     @State private var answering = false
     @State private var questionsOffered: String?
@@ -99,6 +96,7 @@ struct AgentScreen: View {
     /// waiting for, when it is not simply the next message.
     private var placeholder: String {
         if transcript.signIn != nil { return "Paste the sign-in code…" }
+        if info?.agent.startable == false { return "This session's agent is no longer available" }
         if info?.agentState == .stopped { return "The agent is stopped: messages wait until it starts…" }
         return "Message \(info?.agent.title ?? "the agent")…"
     }
@@ -163,6 +161,8 @@ struct AgentScreen: View {
         // Kept by a view of its own that reads the draft: read here (an
         // onChange of it), each keystroke evaluated the whole screen again.
         .background(DraftKeeper(draft: $draft, server: host.record.id, session: sessionID))
+        // Words dictated for this session from outside the composer (the Mac's voice shortcut), after the draft.
+        .background(DictatedTaker(draft: $draft, server: host.record.id, session: sessionID))
         // Left: a little later its rows go from memory (the cache keeps
         // them) and its sync stops, unless it is shown again first.
         .onDisappear {
@@ -199,18 +199,9 @@ struct AgentScreen: View {
         } message: {
             Text(transcript.notice ?? "")
         }
-        // Signing Claude Code in again (`/login`): its page, to open here;
-        // the code it shows is what the user sends next.
-        .alert("Sign In to Claude", isPresented: Binding(get: { transcript.signIn != nil && transcript.signIn != signInOffered },
-                                                         set: { if !$0 { signInOffered = transcript.signIn } })) {
-            Button("Open Sign-In Page") {
-                signInOffered = transcript.signIn
-                if let page = transcript.signIn, let url = URL(string: page) { openURL(url) }
-            }
-            Button("Later", role: .cancel) { signInOffered = transcript.signIn }
-        } message: {
-            Text("Sign in on the page that opens, then paste the code it shows here and send it.")
-        }
+        // Signing Claude Code in again (`/login`): its page, to open here,
+        // and the code it shows asked for when the user is back.
+        .signInToClaude(host: host, sessionID: sessionID, transcript: transcript)
         // The conversation went on elsewhere, beside the branch shown: the
         // user chooses which to carry on.
         .alert("This Conversation Went On Elsewhere", isPresented: Binding(get: { info?.otherBranch != nil }, set: { _ in })) {
@@ -232,11 +223,12 @@ struct AgentScreen: View {
     private var chat: some View {
         AgentView(
             messages: rows,
-            // The path to the computer, when it is down, says more than
-            // what the turn was last heard doing.
-            status: connectionStatus == nil ? statusItems.map(ActivityItem.init) : [],
-            activity: connectionStatus ?? transcript.activity,
-            error: transcript.error,
+            // One line under the thread: where the turn stands (sending,
+            // thinking, responding, waiting on what), or the path to the
+            // computer when it is down, which says more.
+            status: connectionStatus == nil ? Self.turnLine(transcript.turnState) : [],
+            activity: connectionStatus ?? transcript.turnState.words,
+            error: transcript.error ?? transcript.unsentWords,
             emptyTitle: transcript.loaded ? (info?.archived == true ? "Archived" : "What should we do?") : "Loading…",
             emptyBody: transcript.loaded
                 ? "Write the first message below; \(info?.agent.title ?? "the agent") starts in \(info?.cwd ?? "its directory")."
@@ -280,7 +272,10 @@ struct AgentScreen: View {
             focus: $composerFocused,
             branchFromHere: branchFromHere,
             // Once the reader stops: rows far above them are let go of.
-            viewport: { [host, sessionID] viewport in host.reading(sessionID, top: viewport.topID) }
+            viewport: { [host, sessionID] viewport in host.reading(sessionID, top: viewport.topID) },
+            // What came while the app was in the background, or in a
+            // catch-up's pages: one jump to the end, not eased in.
+            catchUp: transcript.caughtUp
         ) {
             if let approval = transcript.pendingApproval {
                 ApprovalControls(request: approval, host: host, sessionID: sessionID, answering: $answering)
@@ -350,6 +345,28 @@ struct AgentScreen: View {
                     .agentPillButton()
                     .accessibilityLabel("Looping")
                     .accessibilityIdentifier("loop")
+                }
+                // What the computer never took: in the thread still, to be
+                // sent again or let go of, never dropped unsaid.
+                if !transcript.unsent.isEmpty {
+                    let count = transcript.unsent.count
+                    Menu {
+                        Button { host.resend(sessionID) } label: {
+                            Label(count == 1 ? "Send it again" : "Send all \(count) again", systemImage: "arrow.clockwise")
+                        }
+                        Button(role: .destructive) { host.discardUnsent(sessionID) } label: {
+                            Label(count == 1 ? "Discard it" : "Discard all \(count)", systemImage: "trash")
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "exclamationmark.circle").font(.caption)
+                            AgentPillLabel("Not sent")
+                        }
+                    }
+                    .foregroundColor(.red)
+                    .agentPillButton()
+                    .accessibilityLabel(count == 1 ? "A message was not sent" : "\(count) messages were not sent")
+                    .accessibilityIdentifier("unsent")
                 }
                 // What the user has said while the agent works. It goes
                 // over when the turn ends; this is how to jump the queue
@@ -434,14 +451,42 @@ struct AgentScreen: View {
         .onAppear { offerQuestions() }
         .onChange(of: transcript.pendingApproval?.id) { _, _ in offerQuestions() }
         .overlay(alignment: .top) {
-            if info?.archived == true {
-                Text("Archived — a message resumes it")
-                    .font(.caption)
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(Capsule().fill(Color.secondary.opacity(0.15)))
-                    .padding(.top, 6)
+            VStack(spacing: 6) {
+                // Super Compact's cut-over: the session that carries this
+                // one on, and the one this carries on, each a tap away.
+                if let next = info?.continuedAs {
+                    continuation("Continued as", next, id: "continued-as")
+                } else if info?.archived == true {
+                    Text("Archived — a message resumes it")
+                        .font(.caption)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                }
+                if let previous = info?.continuedFrom {
+                    continuation("Continued from", previous, id: "continued-from")
+                }
             }
+            .padding(.top, 6)
         }
+    }
+
+    /// A row linking to the session `other`, "Continued as “…”" or
+    /// "Continued from “…”": opened in the window when tapped.
+    private func continuation(_ words: String, _ other: String, id: String) -> some View {
+        let title = host.sessions.first { $0.id == other }?.title ?? other
+        return Button { open(.session(SessionSelection(serverID: host.id, sessionID: other))) } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.triangle.turn.up.right.circle")
+                Text("\(words) “\(title)”")
+                Image(systemName: "chevron.right").font(.caption2)
+            }
+            .font(.caption)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Capsule().fill(Color.accentColor.opacity(0.15)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(words) “\(title)”")
+        .accessibilityIdentifier(id)
     }
 
     /// Opens the agent's questions when a new request asks some (once
@@ -470,24 +515,25 @@ struct AgentScreen: View {
     }
 
     /// The record's rows, each under the id it keeps through its copies.
-    /// The record's rows, then what was just sent to an idle agent: in the
-    /// thread at once, under the id its copy in the record takes over, so
-    /// the row stays where it is when the record catches up. Then what the
-    /// agent was handed from the queue and has not written down yet.
+    /// Then what was just sent to an idle agent: in the thread at once,
+    /// under the id its copy in the record takes over, so the row stays
+    /// where it is when the record catches up; then what the agent was
+    /// handed from the queue and has not written down yet. The reply being
+    /// written is not drawn: it is the line under the thread
+    /// ("Responding…") until its row syncs.
     private var rows: [TranscriptMessage] {
         transcript.entries.map { TranscriptMessage($0, host: host.id, id: transcript.displayID(of: $0)) }
             + transcript.sending.filter(\.shown).map { TranscriptMessage($0.entry, host: host.id, id: $0.id) }
             + transcript.deliveredEntries.map { TranscriptMessage($0, host: host.id, id: $0.id) }
     }
 
-    /// The session's name, as the sidebar lists it.
-    /// The turn's status lines while the agent works; what it has in the
-    /// background between turns (the status row shows the last running
-    /// item, so the two are never mixed: a monitor must not hide the
-    /// thinking).
-    private var statusItems: [StatusItem] {
-        if transcript.busy { return transcript.turnStatus }
-        return info?.background ?? []
+    /// The turn's line, with its work's symbol (a shell, a monitor, a
+    /// subagent, a tool) when it waits on one: the status row shows a
+    /// running item's words and symbol, and the plain words (`activity`)
+    /// otherwise.
+    static func turnLine(_ turn: TurnState) -> [ActivityItem] {
+        guard let work = turn.work, let words = turn.words else { return [] }
+        return [ActivityItem(StatusItem(id: "turn", kind: work, label: words, running: true))]
     }
 
     private var sessionTitle: String {
@@ -574,5 +620,26 @@ private struct DraftKeeper: View {
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .onChange(of: draft) { _, now in SavedDrafts.keep(now, server: server, session: session) }
+    }
+}
+
+/// Takes words dictated for this session from outside its composer
+/// (VisorStore.dictated, the Mac's voice shortcut) into its draft, after what's
+/// there: a view of its own, so the screen doesn't read the store's field.
+private struct DictatedTaker: View {
+    @Environment(VisorStore.self) private var store
+    @Binding var draft: String
+    let server: String
+    let session: String
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onChange(of: store.dictated, initial: true) { _, dictated in
+                guard let dictated, dictated.server == server, dictated.session == session else { return }
+                store.dictated = nil
+                guard !dictated.text.isEmpty else { return }
+                draft = draft.isEmpty || draft.hasSuffix(" ") || draft.hasSuffix("\n") ? draft + dictated.text : draft + " " + dictated.text
+            }
     }
 }

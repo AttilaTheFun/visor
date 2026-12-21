@@ -1,0 +1,26 @@
+load("//tools/swift:defs.bzl", "STRICT_SWIFT")
+load("@rules_swift//swift:swift.bzl", "swift_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# The three APFS volumes Visor keeps what is its own on, Sessions, Sources
+# and Visor: what `diskutil` says of them (parsed from its plists), whether
+# Visor Disk Utility (applications/visor_disk_utility) adopts one or creates
+# it, and whether one it adopts is as it should be (mounted where Visor
+# looks, case-sensitive, the person's), the commands it runs, the guard that
+# lets nothing but those run (Sessions never erased, no volume ever
+# deleted), and the status file it leaves for Visor (volumes.json).
+# DiskVolumes, the read-only side, is what Visor's server finds them with;
+# VisorFolders is where Visor keeps its things, on the Visor volume once
+# it's there, and VisorFolderMove what moves them there once. VisorLayout is
+# where the containers' folders are (Sessions, Sources, Admin): on separate
+# volumes, or folders of one Visor volume, each at its usual guest path.
+# Foundation alone, with nothing run here: the same on Linux, where its tests run.
+swift_library(
+    name = "visor_disk_volumes",
+    copts = STRICT_SWIFT,
+    srcs = glob(["Sources/*.swift"]),
+    module_name = "DiskVolumes",
+    deps = [
+    ],
+)

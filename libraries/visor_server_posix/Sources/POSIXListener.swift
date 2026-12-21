@@ -9,8 +9,10 @@ import VisorSystem
 final class POSIXListener: Listener {
     private let descriptor: Int32
     private let stopped = StopFlag()
-    /// The socket file, when that is what is listened on: removed at stop.
+    /// The socket file, when that is what is listened on: removed at stop
+    /// if it is still the one bound here (`bound`), not a later listener's.
     private let unixPath: String?
+    private let bound: SocketFileIdentity?
 
     init(port: UInt16, everywhere: Bool, unixPath: String? = nil, accept: @escaping @MainActor (any ByteStream) -> Void) throws {
         let descriptor = unixPath.map { visor_listen_unix($0) } ?? visor_listen(port, everywhere ? 1 : 0)
@@ -20,6 +22,7 @@ final class POSIXListener: Listener {
         }
         self.descriptor = descriptor
         self.unixPath = unixPath
+        bound = unixPath.flatMap { SocketFileIdentity.of($0) }
         let stopped = self.stopped
         let (connections, arrived) = AsyncStream.makeStream(of: Int32.self)
         Thread.detachNewThread {
@@ -42,7 +45,7 @@ final class POSIXListener: Listener {
     func stop() {
         stopped.set()
         visor_shutdown(descriptor)
-        if let unixPath { unlink(unixPath) }
+        if let unixPath { SocketFileIdentity.remove(unixPath, ifStill: bound) }
     }
 }
 

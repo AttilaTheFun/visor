@@ -1,0 +1,52 @@
+load("@rules_apple//apple:macos.bzl", "macos_unit_test")
+load("@rules_swift//swift:swift.bzl", "swift_library", "swift_test")
+load("//tools/swift:defs.bzl", "STRICT_SWIFT")
+
+# Visor's LaunchAgents (libraries/visor_launch_agent): the app's own agent
+# (its plist, the bundle's, checked against the code: the program the app
+# itself, started again after a crash alone), what a launch of the app does
+# and the lock that keeps it to one instance; the hand-back from the server
+# agent with launchd and the server played by fakes; the server agent's
+# job as settled; and the watchers, the app's relaunch's (AppRelaunchWatch)
+# and the server agent's restart's, run for real with stand-ins for launchd
+# and the server (their rollback, and a build that stays up). On Linux, in
+# //tests:linux, as agent-proxy's are.
+swift_test(
+    name = "visor_launch_agent_tests",
+    copts = STRICT_SWIFT,
+    srcs = glob(["*.swift"]),
+    module_name = "VisorLaunchAgentTests",
+    data = [
+        "//applications/visor_mac:LaunchAgents/com.LoganShire.Visor.app.plist",
+        "//applications/visor_mac:LaunchAgents/com.LoganShire.Visor.server.plist",
+    ],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//libraries/visor_launch_agent",
+        "//libraries/visor_server",
+    ],
+)
+
+# The update watchers' scripts read by macOS's own /bin/sh, bash 3.2 (`-n`:
+# read, never run), which Linux's shells can't stand in for: NCH's lease
+# test of 0.72.1, whose watcher died of a syntax error bash 5 reads as
+# meant. An .xctest bundle that CI's test job runs on a Mac
+# (tools/ci/build_mac_tests.sh).
+swift_library(
+    name = "visor_launch_agent_mac_tests_lib",
+    testonly = True,
+    copts = STRICT_SWIFT,
+    srcs = glob(["mac/*.swift"]),
+    module_name = "VisorLaunchAgentMacTests",
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = [
+        "//libraries/visor_launch_agent",
+        "//libraries/visor_server",
+    ],
+)
+
+macos_unit_test(
+    name = "visor_launch_agent_mac_tests",
+    minimum_os_version = "15.0",
+    deps = [":visor_launch_agent_mac_tests_lib"],
+)

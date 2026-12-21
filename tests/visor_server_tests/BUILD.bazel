@@ -6,8 +6,6 @@ swift_library(
     name = "visor_server_tests_lib",
     testonly = True,
     copts = STRICT_SWIFT,
-    # The agents' host, which AgentHostTests runs: in the bundle's Resources.
-    data = ["//applications/visor_agent_host:visor-agent-host"],
     # The Apple system's own tests, and what they share with the rest: the
     # others run on Linux (visor_server_linux_tests). By hand, on a Mac.
     srcs = ["ServerTestCase.swift", "ServerTests.swift"] + glob(["apple/*.swift"]),
@@ -31,7 +29,7 @@ swift_library(
 
 # An .xctest bundle of the Apple system's tests: built anywhere (on Linux too,
 # with rules_applecross), run by hand on a Mac (`bazel test`) or by Shireworks
-# (`tools/ci/shireworks.sh xctest`). Not CI's: the rest run on Linux.
+# (`tools/shireworks/shireworks.sh xctest`). Not CI's: the rest run on Linux.
 macos_unit_test(
     name = "visor_server_tests",
     minimum_os_version = "15.0",
@@ -48,8 +46,17 @@ swift_test(
     # VisorSystem's and VisorAgent's `package` members are its to use.
     package_name = "visor",
     target_compatible_with = ["@platforms//os:linux"],
+    # fake-claude, as an old agent whose turn the update waits for
+    # (HostPathUpdateTests).
+    data = [
+        "//tests/fake_claude:fake-claude",
+        "//tests/visor_e2e_tests:fixtures/thinking_text_tool.jsonl",
+    ],
+    env = {
+        "FAKE_CLAUDE": "$(rlocationpath //tests/fake_claude:fake-claude)",
+        "FAKE_CLAUDE_TURN": "$(rlocationpath //tests/visor_e2e_tests:fixtures/thinking_text_tool.jsonl)",
+    },
     deps = [
-        "//:foundation",
         "//libraries/claude_transcript",
         "//libraries/message_cache",
         "//libraries/visor_agent",
@@ -59,6 +66,22 @@ swift_test(
         "//libraries/visor_server_cli",
         "//libraries/visor_server_linux",
         "//libraries/visor_server_posix",
+        # A wrapper's MCP socket, played (MCPHeadersTests).
+        "//libraries/visor_server_posix:visor_posix_c",
         "//libraries/visor_system",
+        # Visor.app's way to its own server, at its socket file
+        # (SocketFileClientTests).
+        "//libraries/visor_services",
+        "//libraries/visor_socket_file",
+        # A runner's agent driven over gRPC (DrivenAgentTests), and the
+        # native runner claiming with a runner token (RunnerTokenTests).
+        "//libraries/visor_driver",
+        "//libraries/visor_native_runner",
+        "@swiftpkg_agent_protocol//:AgentProtocol",
+        "@swiftpkg_grpc_swift_2//:GRPCCore",
+        "@swiftpkg_grpc_swift_nio_transport//:GRPCNIOTransportHTTP2",
+        # A sessions' store from a later build, made by hand
+        # (SessionStoreTests).
+        "@swiftpkg_swift_sql//:SwiftSQL",
     ],
 )

@@ -1,8 +1,10 @@
 // A driven session's process (VisorDriver): what the session sends goes
 // down the wrapper's stream, held while no wrapper is connected; what the
-// wrapper says comes up as a harness's events, a turn's end last.
+// wrapper says comes up as a harness's events, a turn's end last. A wrapper
+// that said protocol 2 takes a hand-back, whose end is no failure.
 
 import AgentProtocol
+import ClaudeTranscript
 @testable import VisorAgent
 @testable import VisorDriver
 import VisorProtocol
@@ -30,6 +32,10 @@ import Testing
         case .activity(let label): "activity \(label ?? "-")"
         case .model(let model): "model \(model)"
         case .failure(let text): "failure \(text)"
+        case .turnBegan: "began"
+        case .delta: "words"
+        case .context(let used, let limit): "context \(used) of \(limit.map(String.init) ?? "-")"
+        case .compacted(let before): "compacted from \(before)"
         default: "other"
         }
     }
@@ -46,9 +52,112 @@ import Testing
             .with { $0.entries = .with { $0.entries = [.with { $0.id = "r1"; $0.role = .assistant; $0.text = "Hello" }] } },
             .with { $0.state = .init() },
         ]
-        let said = await events(of: process, after: messages, count: 8)
-        #expect(said == ["tool Bash", "activity Bash: ls", "model claude-opus", "busy true", "rows assistant:Hello",
+        // A turn the wrapper says is running has begun: no longer sending.
+        let said = await events(of: process, after: messages, count: 9)
+        #expect(said == ["tool Bash", "activity Bash: ls", "model claude-opus", "busy true", "began", "rows assistant:Hello",
                               "tool done", "activity -", "busy false"])
+    }
+
+    /// Words begun are a streamed piece, told once until they stop; a
+    /// tool's label, come after its call began, is the same call told again.
+    @Test func testRespondingIsAPieceOfWordsAndALabelTheSameCallAgain() async {
+        let process = DrivenProcess()
+        func state(_ change: (inout AgentProtocol_V1_EphemeralState) -> Void) -> AgentProtocol_V1_WrapperMessage {
+            var state = AgentProtocol_V1_EphemeralState()
+            state.busy = true
+            change(&state)
+            return .with { $0.state = state }
+        }
+        let messages: [AgentProtocol_V1_WrapperMessage] = [
+            state { $0.thinking = true },
+            state { $0.responding = true },
+            state { $0.responding = true },
+            state { $0.tools = [.with { $0.id = "t1"; $0.name = "Bash"; $0.label = "Bash" }] },
+            // The call's row, with its input: its line from here on is
+            // made from it, as the host path makes it.
+            .with { $0.entries = .with { $0.entries = [.with {
+                $0.id = "t1"; $0.role = .assistant; $0.activities = ["Bash: ls"]
+                $0.toolUse = .with { $0.id = "t1"; $0.name = "Bash"; $0.inputJson = #"{"command":"ls"}"# }
+            }] } },
+            state { $0.tools = [.with { $0.id = "t1"; $0.name = "Bash"; $0.label = "Bash: ls" }] },
+            state { $0.responding = true },
+        ]
+        let said = await events(of: process, after: messages, count: 9)
+        #expect(said == ["thinking true", "busy true", "began", "thinking false", "words", "tool Bash", "rows assistant:Bash: ls", "tool Bash",
+                         "words"])
+    }
+
+    /// A wrapper whose connection dropped mid-turn: the session's turn
+    /// ended with it, and the next connection's state (the same tool still
+    /// running) is told whole again, not only what changed.
+    @Test func testAReconnectedWrappersRunningToolIsToldAgain() async {
+        let process = DrivenProcess()
+        var working = AgentProtocol_V1_EphemeralState()
+        working.busy = true
+        working.thinking = true
+        working.tools = [.with { $0.id = "t1"; $0.name = "mcp__nimbus__exec"; $0.label = "mcp__nimbus__exec" }]
+        let first = process.attach { _ in }
+        process.take(.with { $0.state = working })
+        process.detach(first)
+        _ = process.attach { _ in }
+        process.take(.with { $0.state = working })
+        var said: [String] = []
+        var iterator = process.events.makeAsyncIterator()
+        while said.count < 9, let event = await iterator.next() { said.append(Self.describe(event)) }
+        #expect(said == ["thinking true", "tool mcp__nimbus__exec", "busy true", "began", "busy false",
+                         "thinking true", "tool mcp__nimbus__exec", "busy true", "began"], "\(said)")
+    }
+
+    /// A task list's call (TodoWrite) is its list once its row brings its
+    /// input, never a tool waited on, as on the host path.
+    @Test func testATaskListsCallIsItsList() async {
+        let process = DrivenProcess()
+        var working = AgentProtocol_V1_EphemeralState()
+        working.busy = true
+        working.tools = [.with { $0.id = "w1"; $0.name = "TodoWrite"; $0.label = "TodoWrite" }]
+        let row: AgentProtocol_V1_WrapperMessage = .with { $0.entries = .with { $0.entries = [.with {
+            $0.id = "w1"; $0.role = .assistant; $0.activities = ["TodoWrite"]
+            $0.toolUse = .with {
+                $0.id = "w1"; $0.name = "TodoWrite"
+                $0.inputJson = #"{"todos":[{"content":"Build","status":"in_progress","activeForm":"Building"},{"content":"Test","status":"pending"}]}"#
+            }
+        }] } }
+        process.take(.with { $0.state = working })
+        process.take(row)
+        working.tools[0].label = "TodoWrite: Build"
+        process.take(.with { $0.state = working })
+        var tasks: [TaskItem]?
+        var iterator = process.events.makeAsyncIterator()
+        var said: [String] = []
+        while said.count < 4, let event = await iterator.next() {
+            if case .toolStarted(_, _, _, let list) = event { tasks = list }
+            said.append(Self.describe(event))
+        }
+        #expect(said == ["busy true", "began", "rows assistant:TodoWrite", "tool TodoWrite"], "not before its list came: \(said)")
+        #expect(tasks == [TaskItem(title: "Building", state: .active), TaskItem(title: "Test", state: .pending)])
+    }
+
+    /// A compaction (agent_protocol 0.8.0): its size after, when Claude
+    /// gave it, is the context at once; without it, compacted from its size
+    /// before, until the next reply's usage.
+    @Test func testACompactionIsTheContextsSizeAfterOrCompactedFromBefore() async {
+        let process = DrivenProcess()
+        func state(_ change: (inout AgentProtocol_V1_EphemeralState) -> Void) -> AgentProtocol_V1_WrapperMessage {
+            var state = AgentProtocol_V1_EphemeralState()
+            state.contextLimit = 1_000_000
+            change(&state)
+            return .with { $0.state = state }
+        }
+        let messages: [AgentProtocol_V1_WrapperMessage] = [
+            state { $0.contextUsed = 918_000 },
+            state { $0.contextCompacted = 918_000 },
+            state { $0.contextUsed = 15_784 },
+            state { $0.contextUsed = 700_000 },
+            state { $0.contextUsed = 15_000 },
+        ]
+        let said = await events(of: process, after: messages, count: 5)
+        #expect(said == ["context 918000 of 1000000", "compacted from 918000", "context 15784 of 1000000",
+                         "context 700000 of 1000000", "context 15000 of 1000000"])
     }
 
     @Test func testWhatIsSentWaitsForAWrapperThenGoesDown() throws {
@@ -66,8 +175,200 @@ import Testing
         #expect(down.count == 3, "held again once the wrapper is gone")
     }
 
+    /// A prompt with nothing to show of its input (an MCP tool that takes
+    /// none, pilot 2's Shireworks `status`) names its tool, not a blank line.
+    @Test func testAPromptWithNoInputNamesItsTool() {
+        let status = DrivenProcess.prompt(.with { $0.id = "p1"; $0.tool = "mcp__shireworks__status"; $0.inputJson = "{}" })
+        #expect(status.summary == "shireworks › status")
+        let other = DrivenProcess.prompt(.with { $0.id = "p2"; $0.tool = "Tidy"; $0.inputJson = "{}" })
+        #expect(other.summary == "Tidy")
+        let given = DrivenProcess.prompt(.with { $0.id = "p3"; $0.tool = "mcp__shireworks__lease"; $0.summary = "mac"; $0.inputJson = "{}" })
+        #expect(given.summary == "mac", "the wrapper's own line, when it has one")
+    }
+
+    /// The wrapper's permission prompts (agent_protocol#10): each shown
+    /// once as the session's pending approval, however often it is asked;
+    /// the person's answer down to the wrapper, once, and again to a wrapper
+    /// that asks again (its answer lost with a connection); withdrawn, or
+    /// gone with the connection, no longer shown.
+    @Test func testAWrappersApprovalsAreTheSessionsAndItsAnswersGoBack() async {
+        let process = DrivenProcess()
+        var down: [AgentProtocol_V1_DriverMessage] = []
+        let connection = process.attach { down.append($0) }
+        let bash = AgentProtocol_V1_WrapperMessage.with { $0.approval = .with {
+            $0.id = "p1"; $0.tool = "Bash"; $0.summary = "ls -la"; $0.inputJson = #"{"command":"ls -la"}"#; $0.toolUseID = "tu1"
+        } }
+        let question = AgentProtocol_V1_WrapperMessage.with { $0.approval = .with {
+            $0.id = "p2"; $0.tool = "AskUserQuestion"
+            $0.inputJson = #"{"questions":[{"question":"Which one?","header":"Pick","options":[{"label":"A","description":"a"},{"label":"B"}],"multiSelect":false}]}"#
+        } }
+        let shown = await prompts(of: process, after: [bash, bash, question, .with { $0.approvalWithdrawn = "p9" }], count: 2)
+        #expect(shown.map(\.id) == ["p1", "p2"], "each once, a withdrawal of nothing nothing")
+        #expect(shown.first == ApprovalRequest(id: "p1", tool: "Bash", summary: "ls -la"))
+        #expect((shown.last?.questions?.first?.question) == "Which one?")
+        #expect((shown.last?.questions?.first?.options.map(\.label)) == ["A", "B"])
+        #expect((shown.last?.summary) == "Which one?")
+
+        #expect(process.decide("p1", allow: true, answers: nil))
+        #expect(!process.decide("p1", allow: true, answers: nil), "answered once")
+        #expect(!process.decide("nobody", allow: false, answers: nil))
+        #expect((down.last?.approval) == .with { $0.requestID = "p1"; $0.allow = true })
+        #expect(process.decide("p2", allow: true, answers: ["Which one?": "B"]))
+        let answered = parseJSON(down.last?.approval.updatedInputJson ?? "")
+        #expect((answered?["answers"]["Which one?"].string) == "B")
+        #expect((answered?["questions"][0]["question"].string) == "Which one?", "the input as asked, with its answers")
+
+        // Asked again (a reconnect lost the answer): answered again, not shown.
+        process.take(bash)
+        #expect((down.last?.approval) == .with { $0.requestID = "p1"; $0.allow = true })
+        #expect(down.count == 3)
+
+        let edit = AgentProtocol_V1_WrapperMessage.with { $0.approval = .with { $0.id = "p3"; $0.tool = "Edit"; $0.summary = "/a" } }
+        _ = await prompts(of: process, after: [edit], count: 1)
+        #expect(process.decide("p3", allow: false, answers: nil))
+        #expect((down.last?.approval) == .with { $0.requestID = "p3"; $0.reason = "The user denied this from Visor." })
+
+        // Withdrawn by the agent, or gone with its connection: no longer shown.
+        let write = AgentProtocol_V1_WrapperMessage.with { $0.approval = .with { $0.id = "p4"; $0.tool = "Write" } }
+        let read = AgentProtocol_V1_WrapperMessage.with { $0.approval = .with { $0.id = "p5"; $0.tool = "Read" } }
+        let events = await withdrawals(of: process, after: [write, .with { $0.approvalWithdrawn = "p4" }, read]) { process.detach(connection) }
+        #expect(events == ["asked p4", "withdrawn p4", "asked p5", "withdrawn p5"])
+        #expect(!process.decide("p5", allow: true, answers: nil), "gone with its connection: asked again on the next")
+    }
+
+    /// The prompts `process` showed for `messages`, the first `count`.
+    private func prompts(of process: DrivenProcess, after messages: [AgentProtocol_V1_WrapperMessage], count: Int) async -> [ApprovalRequest] {
+        for message in messages { process.take(message) }
+        var shown: [ApprovalRequest] = []
+        var iterator = process.events.makeAsyncIterator()
+        while shown.count < count, let event = await iterator.next() {
+            if case .question(let request) = event { shown.append(request) }
+        }
+        return shown
+    }
+
+    /// What `process` said of its prompts, asked and withdrawn, for
+    /// `messages` and then `then`.
+    private func withdrawals(of process: DrivenProcess, after messages: [AgentProtocol_V1_WrapperMessage],
+                             then: () -> Void) async -> [String] {
+        for message in messages { process.take(message) }
+        then()
+        var said: [String] = []
+        var iterator = process.events.makeAsyncIterator()
+        while said.count < 4, let event = await iterator.next() {
+            switch event {
+            case .question(let request): said.append("asked \(request.id)")
+            case .withdrawn(let id): said.append("withdrawn \(id)")
+            default: break
+            }
+        }
+        return said
+    }
+
+    @Test func testAProtocolTwoWrapperTakesAHandBackWhoseEndIsNoFailure() async {
+        let process = DrivenProcess()
+        #expect(!process.takesHandBack, "no hello yet")
+        process.wrapperProtocol = 1
+        #expect(!process.takesHandBack, "an older wrapper is told to stop")
+        process.wrapperProtocol = 2
+        #expect(process.takesHandBack)
+        process.handBack()
+        var down: [AgentProtocol_V1_DriverMessage] = []
+        _ = process.attach { down.append($0) }
+        #expect(down.count == 1 && { if case .handBack = down[0].message { true } else { false } }(), "held for its wrapper, then sent")
+        let said = await events(of: process, after: [.with { $0.state = .with { $0.busy = true } }, .with { $0.ended = "the harness ended" },
+                                                     .with { $0.state = .with { $0.busy = true } }], count: 5)
+        #expect(said == ["busy true", "began", "busy false", "busy true", "began"], "its end told as idle, never as a failure")
+    }
+
     @Test func testAWrappersRowBecomesVisorsRow() {
         let row = DrivenProcess.row(.with { $0.id = "u1"; $0.role = .user; $0.text = "Hi"; $0.activities = ["a"] })
         #expect(row == TranscriptEntry(id: "u1", role: .user, text: "Hi", activities: ["a"]))
+    }
+
+    /// A wrapper's rows with their detail (agent_protocol 0.10.0) make the
+    /// rows the host path makes of the same turn in Claude's file
+    /// (TranscriptAssembler): a message's blocks back together as one row,
+    /// a new one when words follow calls, each result a row of its own,
+    /// whichever way they come, and once however often they come.
+    @Test func testAWrappersDetailedRowsAreTheHostPathsRows() {
+        func record(_ uuid: String, _ kind: ClaudeRecord.Kind) -> ClaudeRecord { ClaudeRecord(uuid: uuid, kind: kind, timestamp: nil) }
+        func assistant(_ message: String, _ blocks: [ClaudeBlock]) -> ClaudeRecord.Kind {
+            .assistant(messageID: message, blocks: blocks, stopReason: nil, model: nil, usage: nil)
+        }
+        // The host's: Claude's file, a line a block.
+        let file = [
+            record("a1", assistant("msg_1", [.thinking])),
+            record("a2", assistant("msg_1", [.text("Let me look.")])),
+            record("a3", assistant("msg_1", [.toolUse(id: "toolu_1", name: "Bash", inputJSON: #"{"command":"ls\nwc -l","description":"List"}"#)])),
+            record("a4", assistant("msg_1", [.text("And then:")])),
+            record("a5", assistant("msg_1", [.toolUse(id: "toolu_2", name: "Grep", inputJSON: #"{"pattern":"TODO"}"#)])),
+            record("u1", .toolResult(toolUseID: "toolu_2", text: String(repeating: "r", count: 500), images: [], isError: false)),
+            record("a6", assistant("msg_2", [.text("Done.")])),
+        ]
+        let host = TranscriptAssembler.rows(in: file)
+        // The wrapper's: agent-wrapper 0.10.0's rows of the same turn.
+        let entries: [AgentProtocol_V1_TranscriptEntry] = [
+            .with { $0.id = "msg_1-1"; $0.role = .assistant; $0.messageID = "msg_1"; $0.text = "Let me look."; $0.thinking = "Hmm." },
+            .with {
+                $0.id = "toolu_1"; $0.role = .assistant; $0.messageID = "msg_1"; $0.activities = ["Bash: ls"]
+                $0.toolUse = .with { $0.id = "toolu_1"; $0.name = "Bash"; $0.inputJson = #"{"command":"ls\nwc -l","description":"List"}"# }
+            },
+            .with { $0.id = "msg_1-3"; $0.role = .assistant; $0.messageID = "msg_1"; $0.text = "And then:" },
+            .with {
+                $0.id = "toolu_2"; $0.role = .assistant; $0.messageID = "msg_1"; $0.activities = ["Grep: TODO"]
+                $0.toolUse = .with { $0.id = "toolu_2"; $0.name = "Grep"; $0.inputJson = #"{"pattern":"TODO"}"# }
+            },
+            .with {
+                $0.id = "u1"; $0.role = .tool; $0.toolName = "tool_result"; $0.text = String(repeating: "r", count: 400)
+                $0.toolResult = .with { $0.toolUseID = "toolu_2"; $0.text = String(repeating: "r", count: 500); $0.size = 500 }
+            },
+            .with { $0.id = "msg_2-0"; $0.role = .assistant; $0.messageID = "msg_2"; $0.text = "Done." },
+        ]
+        // As they come, a row a message; and again, as after a reconnection.
+        var rows = DrivenRows()
+        var shown: [TranscriptEntry] = []
+        for entry in entries + entries {
+            for row in rows.rows(for: [entry], harness: "claude") {
+                if let index = shown.firstIndex(where: { $0.id == row.id }) { shown[index] = row } else { shown.append(row) }
+            }
+        }
+        #expect(shown == host, "the host's rows: \(host)")
+        #expect(shown.map(\.id) == ["msg_1", "msg_1#1", "tool-file-u1", "msg_2"])
+        #expect(shown.first?.activities == ["Bash: ls"], "a call's line as the host path makes it, from its input")
+        // All at once, as a connection's first rows: the same.
+        var again = DrivenRows()
+        #expect(again.rows(for: entries, harness: "claude") == host)
+    }
+
+    /// `/goal <condition>` as the wrapper passes it on (the message alone):
+    /// its card under it, as the agent's log once gave it; `/goal clear`,
+    /// `pause` and the like, and any other message, the message alone.
+    @Test func testAGoalsCommandHasItsCard() {
+        var rows = DrivenRows()
+        let set = rows.rows(for: [.with { $0.id = "u1"; $0.role = .user; $0.text = "/goal  All tests pass " }], harness: "claude")
+        #expect(set == [TranscriptEntry(id: "u1", role: .user, text: "/goal  All tests pass "),
+                        TranscriptEntry(id: "goal-u1", role: .tool, text: "All tests pass", toolName: "goal")])
+        for text in ["/goal clear", "/goal pause", "/goal resume", "/goal", "/goalkeeper", "Set a goal"] {
+            #expect(rows.rows(for: [.with { $0.id = "u2"; $0.role = .user; $0.text = text }], harness: "claude").count == 1, "\(text)")
+        }
+    }
+
+    /// Codex's calls by their lines, as Visor reads them from its rollout;
+    /// a wrapper's rows without detail as they were.
+    @Test func testCodexsCallsByTheirLinesAndAnOlderWrappersRowsAsTheyWere() {
+        var rows = DrivenRows()
+        let codex = rows.rows(for: [
+            .with { $0.id = "msg_1"; $0.role = .assistant; $0.messageID = "msg_1"; $0.text = "I'll list them."; $0.thinking = "Listing" },
+            .with {
+                $0.id = "c1"; $0.role = .assistant; $0.messageID = "msg_1"; $0.activities = ["Edit: A.swift, README.md"]
+                $0.toolUse = .with { $0.id = "c1"; $0.name = "Edit"; $0.inputJson = #"{"file_path":"/work/A.swift"}"# }
+            },
+        ], harness: "codex")
+        #expect(codex == [TranscriptEntry(id: "msg_1", role: .assistant, text: "I'll list them.", activities: ["Edit: A.swift, README.md"])])
+        let older = rows.rows(for: [.with { $0.id = "msg_9-0"; $0.role = .assistant; $0.text = "Hi" },
+                                    .with { $0.id = "toolu_9"; $0.role = .assistant; $0.activities = ["Bash: ls"] }], harness: "claude")
+        #expect(older == [TranscriptEntry(id: "msg_9-0", role: .assistant, text: "Hi"),
+                          TranscriptEntry(id: "toolu_9", role: .assistant, text: "", activities: ["Bash: ls"])])
     }
 }

@@ -16,8 +16,8 @@ struct StoredSession: Codable {
     var shape: Int?
     /// The session was mid-turn when the app went away.
     var interrupted: Bool?
-    /// The agent's pid at the time of writing, so a later launch can find
-    /// one of ours that outlived us.
+    /// The pid of an agent an earlier build ran on the old host path, so
+    /// the update can end it (VisorServer+HostPathUpdate); nil once it has.
     var agentPID: Int32?
     /// The prompts the chat had shown, by the agent's own uuids: how a
     /// later reading of the session file tells a fork from progress.
@@ -26,11 +26,14 @@ struct StoredSession: Codable {
     var notice: String?
     /// The files beside each queued message (`info.queued`).
     var queuedImages: [[String]]?
+    /// Where each queued message came from (`info.queued`): nil in a file
+    /// from before it was kept, when each is told by its words.
+    var queuedOrigins: [TurnOrigin]?
     /// The agent's running total as it last reported it.
     var reportedUsage: SessionUsage?
-    /// The agent's host, when the agent was left running under one for the
-    /// next launch to pick up.
-    var host: StoredHost?
+    /// Set when an earlier build left the agent running under its host
+    /// (visor-agent-host, the old host path), until the update has ended it.
+    var host: HostPathAgent?
     /// Where the conversation stood in the agent's file (SessionRecord).
     var head: String?
     var leaf: String?
@@ -49,14 +52,24 @@ struct StoredSession: Codable {
     /// server as its driver: its process is the wrapper's stream, never a
     /// harness started here.
     var driven: Bool?
+    /// A driven session's move: the agent that carries it on, its
+    /// conversation and folder here (SessionRecord.move).
+    var move: AgentJobMove?
+    /// A container session whose agent ended because its container stopped
+    /// or couldn't take it (SessionRecord.heldByContainer): started again
+    /// with the container. Nil for any other.
+    var heldByContainer: Bool?
+    /// Its pending wake-ups (wake_me): kept across a restart.
+    var wakeUps: [WakeUp]?
     static let currentShape = 2
 
     init(info: SessionInfo, entries: [TranscriptEntry], resumeID: String?, shape: Int?,
          interrupted: Bool? = nil, agentPID: Int32? = nil, shownPrompts: [String]? = nil, notice: String? = nil,
-         queuedImages: [[String]]? = nil, reportedUsage: SessionUsage? = nil, host: StoredHost? = nil,
+         queuedImages: [[String]]? = nil, queuedOrigins: [TurnOrigin]? = nil, reportedUsage: SessionUsage? = nil, host: HostPathAgent? = nil,
          head: String? = nil, leaf: String? = nil, otherBranch: String? = nil, branchKept: Bool? = nil,
          fork: PendingFork? = nil, watchedSubagents: [String]? = nil, closedSubagents: [String]? = nil, mcpSwitched: [String: Bool]? = nil,
-         mailbox: Mailbox? = nil, driven: Bool? = nil) {
+         mailbox: Mailbox? = nil, driven: Bool? = nil, move: AgentJobMove? = nil, heldByContainer: Bool? = nil,
+         wakeUps: [WakeUp]? = nil) {
         self.info = info
         self.entries = entries
         self.resumeID = resumeID
@@ -66,6 +79,7 @@ struct StoredSession: Codable {
         self.shownPrompts = shownPrompts
         self.notice = notice
         self.queuedImages = queuedImages
+        self.queuedOrigins = queuedOrigins
         self.reportedUsage = reportedUsage
         self.host = host
         self.head = head
@@ -78,6 +92,9 @@ struct StoredSession: Codable {
         self.mcpSwitched = mcpSwitched
         self.mailbox = mailbox
         self.driven = driven
+        self.move = move
+        self.heldByContainer = heldByContainer
+        self.wakeUps = wakeUps
     }
 
     /// Every field but the session itself is optional, so a file written
@@ -93,8 +110,9 @@ struct StoredSession: Codable {
         shownPrompts = try c.decodeIfPresent([String].self, forKey: .shownPrompts)
         notice = try c.decodeIfPresent(String.self, forKey: .notice)
         queuedImages = try c.decodeIfPresent([[String]].self, forKey: .queuedImages)
+        queuedOrigins = (try? c.decodeIfPresent([TurnOrigin].self, forKey: .queuedOrigins)) ?? nil
         reportedUsage = try c.decodeIfPresent(SessionUsage.self, forKey: .reportedUsage)
-        host = try c.decodeIfPresent(StoredHost.self, forKey: .host)
+        host = try c.decodeIfPresent(HostPathAgent.self, forKey: .host)
         head = try c.decodeIfPresent(String.self, forKey: .head)
         leaf = try c.decodeIfPresent(String.self, forKey: .leaf)
         otherBranch = try c.decodeIfPresent(String.self, forKey: .otherBranch)
@@ -104,5 +122,24 @@ struct StoredSession: Codable {
         closedSubagents = try c.decodeIfPresent([String].self, forKey: .closedSubagents)
         mcpSwitched = try c.decodeIfPresent([String: Bool].self, forKey: .mcpSwitched)
         mailbox = try c.decodeIfPresent(Mailbox.self, forKey: .mailbox)
+        // Read back too: without it, every session moved to a runner came
+        // back from a restart as this computer's, and the next message
+        // started a native agent in its runner's folder (visor#424).
+        driven = try c.decodeIfPresent(Bool.self, forKey: .driven)
+        move = try c.decodeIfPresent(AgentJobMove.self, forKey: .move)
+        heldByContainer = try c.decodeIfPresent(Bool.self, forKey: .heldByContainer)
+        wakeUps = try? c.decodeIfPresent([WakeUp].self, forKey: .wakeUps)
     }
+}
+
+/// An agent an earlier build left running under its host (visor-agent-host),
+/// as its session was written down: where the host listened, and what it
+/// was at. Only read, until the update has ended the agent (nothing
+/// connects to a host any more), and written back as it was until then.
+struct HostPathAgent: Codable, Equatable {
+    var socket: String?
+    var line: UInt64?
+    var carried: [String: String]?
+    var ownToken: Bool?
+    var jwt: Bool?
 }
