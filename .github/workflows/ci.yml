@@ -29,7 +29,8 @@ defaults:
     shell: bash --noprofile --norc -eo pipefail {0}
 jobs:
   agent-image:
-    if: inputs.run == 'agent-image'
+    # Main's alone: the image every Sessions container pulls is never pushed from a branch's code.
+    if: inputs.run == 'agent-image' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, ci]
     timeout-minutes: 90
     permissions:
