@@ -120,6 +120,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.answer({"type": "peers", "id": "stub-server", "host": "Stub", "addresses": ["https://stub.visor.test"], "peers": []})
         if path == "/stub/stats":
             return self.answer(STATS)
+        if path in ("/api/container", "/api/container/admin"):
+            # As a server without the container engine answers (Linux's:
+            # VisorServer+Container): off, and why.
+            which = "admin" if path.endswith("/admin") else "Sessions"
+            return self.answer({"type": "container", "state": "off", "enabled": False, "canRun": False, "processes": 0,
+                                "errors": [f"The {which} container runs in Visor's background server on a Mac; this server has none."]})
         if path == "/api/sessions":
             # Polled: held while the list is at the revision the client has.
             STATS["sessionsLists"] += 1

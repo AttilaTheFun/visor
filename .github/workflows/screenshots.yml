@@ -1,37 +1,68 @@
 name: Screenshots
 # The site's pictures (site/): the Mac client and the phone app on the
-# screenshot fixture, in the dark look, kept as this run's artifact to be
-# copied into site/images. Run by hand only (the release Mac's runner starts
-# it for a version's dossier), never on a push or a pull request, so a
-# change to the Mac's screenshot tool is tried by running this on its
-# branch. On one of GitHub's own Macs (`xcode-27`, a desktop session that
-# may picture its screen), everything Mac there, the build too
-# (tools/ci/hosted_screenshots.sh), in place of the macOS VM Shireworks
-# leased for it (Logan, 15 Nov 2026: a public repository's CI on GitHub's
-# runners alone).
+# screenshot fixture, in the dark look, kept as this run's artifacts to be
+# copied into site/images. Run by hand only, never on a push or a pull
+# request, so a change to the screenshot tools is tried by running this on
+# its branch. On Nimbus' `ci` runner (no job on GitHub's runners: Logan, 20
+# Dec 2026), tools/ci/hosted_screenshots.sh one half at a time:
+# - the Mac's in juicebox, the Mac in the ci image (local/ci), the build
+#   too, with Nimbus' Bazel cache;
+# - the iPhone's in a macOS VM leased from Nimbus (.github/actions/mac_vm),
+#   until juicebox's iOS simulator lets XCUITest read the app (it can't yet:
+#   kAXErrorServerNotFound, Juicebox's to fix).
 on:
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
 jobs:
   pictures:
-    runs-on: xcode-27
-    timeout-minutes: 90
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # The macOS VM's lease and Nimbus' cache, by the job's OIDC token.
+      id-token: write
+    env:
+      # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
+      VISOR_GIT_AUTH: "1"
     steps:
       - uses: actions/checkout@v5
-      - uses: ./.github/actions/bazel_cache
         with:
-          group: apple
-      - run: tools/ci/hosted_screenshots.sh shots
+          # Nothing of the job's token goes into the macOS VM with the folder (the mac_vm action).
+          persist-credentials: false
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - uses: ./.github/actions/nimbus_bazel
+        with:
+          cache-write: "false"
+      # In juicebox, which sees the checkout: the pictures come out to .ci/shots.
+      - name: The Mac's pictures (juicebox)
+        run: |
+          juicebox-ci up
+          juicebox-ci run -- tools/ci/hosted_screenshots.sh .ci/shots --only mac
+      - if: always()
+        run: juicebox-ci down || true
+      - name: The iPhone's pictures (a macOS VM)
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/mac_vm
+        with:
+          out: .ci/shots
+          run: |
+            # The runner's .bazelrc.user imports Nimbus' settings by the runner's own path: none of it here.
+            rm -f .bazelrc.user
+            tools/ci/hosted_screenshots.sh .ci/shots --only iphone
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: mac-screenshots
-          path: shots/mac-*.png
+          path: .ci/shots/mac-*.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: iphone-screenshots
-          path: shots/site-*.png
+          path: .ci/shots/site-*.png
           if-no-files-found: ignore
