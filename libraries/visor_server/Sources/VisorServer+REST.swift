@@ -38,10 +38,28 @@ extension VisorServer {
         }
         // Into the Sessions container (VisorServer+ContainerRunner): answered
         // once its agent has started there, or the session is back here.
+        // `{"container": "admin", "hours": n}`: into the admin container
+        // (VisorServer+AdminPlacements), by whoever the call's credential
+        // says; else the Sessions container.
         if request.method == "POST", parts.count == 3, parts[0] == "sessions", parts[2] == "moveToContainer", authorized(request) {
             let call = RESTCall(request: request, parts: parts, query: Self.query(request.path), body: Envelope.decodeBody(request.body))
+            let asked = parseJSON(request.body)
+            if asked?["container"].string == "admin" {
+                let hours = asked?["hours"].int
+                Task { respond(await restMoveIntoAdmin(call, hours: hours)) }
+                return
+            }
             Task { respond(await restMoveToContainer(call)) }
             return
+        }
+        if request.method == "POST", parts.count == 3, parts[0] == "sessions", parts[2] == "moveOutOfAdmin", authorized(request) {
+            let call = RESTCall(request: request, parts: parts, query: Self.query(request.path), body: Envelope.decodeBody(request.body))
+            return respond(restMoveOutOfAdmin(call))
+        }
+        // Who its native agent commits as (VisorServer+GitIdentity).
+        if request.method == "POST", parts.count == 3, parts[0] == "sessions", parts[2] == "git-identity", authorized(request) {
+            let call = RESTCall(request: request, parts: parts, query: Self.query(request.path), body: Envelope.decodeBody(request.body))
+            return respond(restSetGitIdentity(call))
         }
         if request.method == "POST", parts.count == 3, parts[0] == "sessions", parts[2] == "moveBack", authorized(request) {
             // Answered once the session is back: its runner's agent may hand
@@ -68,6 +86,11 @@ extension VisorServer {
             let call = RESTCall(request: request, parts: parts, query: Self.query(request.path), body: Envelope.decodeBody(request.body))
             Task { respond(await restStartSessionInContainer(call)) }
             return
+        }
+        // Admin sessions: the sessions in the admin container and the trail
+        // (VisorServer+AdminPlacements).
+        if parts.first == "admin-sessions", authorized(request) {
+            return routeAdminSessions(request, parts: parts, respond: respond)
         }
         // The Sessions container (VisorServer+Container).
         if parts.first == "container", authorized(request) {
@@ -198,6 +221,7 @@ extension VisorServer {
         case ("GET", 1, "mcp"): restMCP(call)
         case ("PUT", 1, "mcp"): restSetMCP(call)
         case (_, 1, "settings"): restSettings(call)
+        case (_, 2...3, "agent-proxy") where parts[1] == "entries": restAgentProxyEntries(call)
         case ("GET", 1, "session-table"): restSessionTable(call)
         case ("POST", 1, "quit"): restQuit(call)
         case ("POST", 1, "sessions"): restStartSession(call)
@@ -310,7 +334,9 @@ extension VisorServer {
     /// this side of the protocol speaks JSON and nothing else.
     private func restReadFile(_ call: RESTCall) -> HTTPResponse {
         guard let path = call.query["path"], !path.isEmpty else { return HTTPResponse(400, "{\"error\":\"path required\"}") }
-        guard let data = AgentImages.read(path: path) else { return HTTPResponse(404, "{\"error\":\"no file there\"}") }
+        // A container session's transcript names the guest's path: read at
+        // the host's.
+        guard let data = AgentImages.read(path: containerPathOnHost(path)) else { return HTTPResponse(404, "{\"error\":\"no file there\"}") }
         var e = Envelope(type: "file")
         e.path = path
         e.text = data
@@ -428,7 +454,7 @@ extension VisorServer {
 
     private func restSessionAction(_ call: RESTCall) -> HTTPResponse {
         let action = call.parts[2]
-        guard ["send", "stop", "unqueue", "archive", "unarchive", "restartAgent", "stopAgent", "startAgent", "keepBranch", "continueBranch", "permissions", "notifications", "pin", "unpin", "settings",
+        guard ["send", "stop", "unqueue", "archive", "unarchive", "restartAgent", "stopAgent", "startAgent", "keepBranch", "continueBranch", "permissions", "notifications", "notificationKind", "pin", "unpin", "settings",
                "approve", "rename", "acknowledge", "signIn", "fork", "side", "endSide", "toSubagent", "closeSubagent", "mcp"].contains(action) else {
             return HTTPResponse(404, "{\"error\":\"unknown action\"}")
         }

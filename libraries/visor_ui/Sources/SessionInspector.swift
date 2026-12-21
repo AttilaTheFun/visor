@@ -58,6 +58,8 @@ struct SessionInspector: View {
                     LabeledContent("State", value: AgentStateButtons.stateTitle(session))
                     // The agent and what it runs, as its host says.
                     if let memory = session.memory { LabeledContent("Memory", value: MigrationSheet.size(Int(clamping: memory))) }
+                    // Which agent-wrapper runs it, for a session under one.
+                    if let wrapper = session.wrapperVersion { LabeledContent("Wrapper", value: "agent-wrapper " + wrapper) }
                     // To carry the conversation on in the agent's own
                     // interface: end this session, and run this in a
                     // terminal on the computer.
@@ -69,12 +71,23 @@ struct SessionInspector: View {
                 // The session's own, kept by its computer: every device
                 // follows it. Off mutes a noisy session; its row, its
                 // preview and the widget still update.
+                // Each kind on its own while they're on, from a server that
+                // keeps them (0.82 and later).
                 Section {
                     Toggle("Notifications", isOn: Binding(get: { session.notifications },
                                                           set: { host.setNotifications(session.id, on: $0) }))
                         .accessibilityIdentifier("details-notifications")
+                    if session.notifications, session.switchesNotificationKinds {
+                        ForEach(PushKind.allCases, id: \.self) { kind in
+                            Toggle(kind.title, isOn: Binding(get: { !(session.notificationsOff ?? []).contains(kind.rawValue) },
+                                                             set: { host.setNotifications(session.id, kind: kind, on: $0) }))
+                                .accessibilityIdentifier("details-notify-" + kind.rawValue)
+                        }
+                    }
                 } footer: {
-                    Text("Off: nothing this session does is pushed or notified, on any device. Approvals still wait for you in the app.")
+                    Text(session.notifications
+                         ? "On every device. Custom ones are what the agent sends you itself. None shows while you have this session open."
+                         : "Off: nothing this session does is pushed or notified, on any device. Approvals still wait for you in the app.")
                 }
                 SessionUsageSection(session: session, account: host.catalog(for: session.agent)?.account)
                 SessionMailSection(host: host, session: session)

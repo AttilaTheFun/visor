@@ -7,17 +7,18 @@
 
 Blue Visor (the blue icon) is the same client as red Visor —
 libraries/visor_client, visor_services and visor_ui, the same SwiftUI
-source — carried by Isomer to the web, Android, Linux and Windows. It was
+source — carried by Isomer to the web, Android and Linux. It was
 its own repository, visor_isomer, until 0.37, and had iPhone apps of its own
 (com.LoganShire.VisorIsomer: WasmKit, and compiled against Isomer's
 frameworks) until 4 Nov 2026. One release ships red and blue.
 
 ## The parts
 
-- **Where `import SwiftUI` comes from.** `//:swift_ui`, `//:foundation`,
-  `//:pasteboard` and `//:camera` choose per configuration: Apple's (and
+- **Where `import SwiftUI` comes from.** `//:swift_ui`, `//:pasteboard`
+  and `//:camera` choose per configuration (Foundation needs no dependency
+  since isomer 0.71: the platform's, or Isomer's Swift SDK's): Apple's (and
   visor's own pasteboard and camera) where SwiftUI is Apple's; Isomer's on
-  the web, Android, Linux and Windows, and in a feature compiled against
+  the web, Android and Linux, and in a feature compiled against
   Isomer's frameworks (`@isomer//apple/compiled:feature_on`). Blue's
   targets change platform, or enter that configuration, themselves: nothing
   is set on the command line.
@@ -35,14 +36,13 @@ frameworks) until 4 Nov 2026. One release ships red and blue.
   bridges over WebSocket, fetch and localStorage. Served at
   https://attilathefun.github.io/visor/app/: a release carries the site
   (`tools/isomer/package_site.sh`, attached to its draft) and
-  .github/workflows/pages.yml puts it up beside the site when the release
-  is published.
+  release.yml's `site` job puts it up beside the site when the release is
+  published.
 - **applications/visor_android**: VisorServices.kt implements the bridges
   over an SSL socket (a small RFC 6455 client of its own), HttpURLConnection
   and SharedPreferences.
-- **applications/visor_client_linux**, **applications/visor_client_windows**:
-  visor_services' native implementations compiled for that platform's
-  Foundation. Built on those hosts; unverified from a Mac.
+- **applications/visor_client_linux**: visor_services' native
+  implementations compiled for Linux's Foundation.
 - **artwork/visor_isomer_icon**: blue's icon (Android's launcher icon), from
   red's Icon Composer document.
 

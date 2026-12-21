@@ -1,0 +1,14 @@
+load("@rules_swift//swift:swift.bzl", "swift_library")
+load("//tools/swift:defs.bzl", "STRICT_SWIFT")
+
+# Voice input's speech models (docs/voice-input.md): their pins, the check a
+# download passes before it's used (SHA-256 in plain Swift, so it builds
+# wherever the client does), and the store of them on this device. Shared by the app and the release job
+# that attaches them (//tools/speech_models), so both read the same pins.
+swift_library(
+    name = "visor_speech_models",
+    srcs = glob(["Sources/*.swift"]),
+    copts = STRICT_SWIFT,
+    module_name = "VisorSpeechModels",
+    visibility = ["//visibility:public"],
+)

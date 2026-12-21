@@ -11,30 +11,24 @@ import VisorSystem
 extension VisorServer {
     func makeProcess(_ info: SessionInfo, resume: String?) -> AgentProcess {
         // The one harness for this agent makes and manages its process;
-        // the server never branches on the agent itself.
+        // the server never branches on the agent itself. One Visor no
+        // longer offers starts nothing.
+        guard info.agent.startable else { return UnavailableAgentProcess(resumeID: resume) }
         let harness = harnesses.harness(for: info.agent) ?? ClaudeHarness(kind: info.agent, tool: "claude", models: [])
         // The folder may have been renamed since this conversation began.
         // Put its history where the folder looks now, so both the agent
         // and a terminal can resume it from there.
         if let resume { harness.adoptHistory(id: resume, cwd: info.cwd) }
         // A contained session's agent always auto-approves (VisorServer+Permissions).
+        // No CLI of the server's own: its agent starts under agent-wrapper
+        // (IdleProcess until then), and only there; a server without a
+        // driver or agent-wrapper says so at the start, never falling back.
         let process = harness.makeProcess(cwd: info.cwd, skipPermissions: withPermissions(info).skipPermissions, resume: resume)
         // No model chosen is the default the session shows (this computer's
         // agent's own), said explicitly: the same agent signed in another
         // way may take another model for its default.
         process.model = info.model ?? harness.catalog().defaultModel
         process.effort = info.effort
-        // Visor's own, and this computer's agents/<kind>.env: its paths and
-        // git sign-in. Nothing else: Visor proxies nothing for its agents
-        // (Logan, 14 Nov 2026), so they reach GitHub as `claude` would.
-        // Its token: a JWT for its session alone, in a file re-minted
-        // hourly (VISOR_TOKEN_FILE, which its MCP bridge reads on each
-        // call), and as it stands now in VISOR_TOKEN, for a host too old to
-        // read the file. Never the admin token (ToolPath.environment).
-        let token = info.archived ? agentToken(for: info.id) : writeSessionToken(of: info.id)
-        let own = ["VISOR_PORT": String(port), "VISOR_TOKEN": token,
-                   "VISOR_TOKEN_FILE": Self.sessionTokenFile(of: info.id).path, "VISOR_SESSION": info.id]
-        process.approvalEnvironment = AgentEnvironmentFile.read(info.agent).merging(own) { _, ours in ours }
         return process
     }
 
@@ -75,12 +69,14 @@ extension VisorServer {
     func archive(_ record: SessionRecord) {
         Self.log("session archived: \(record.info.title)")
         record.process.stop()
-        if record.driven { containerRunner.release(session: record.info.id) }
+        if record.driven {
+            containerRunner.release(session: record.info.id)
+            nativeWrappers.release(session: record.info.id)
+        }
         record.refreshResume()
         record.setArchived(true)
         // Off the top of the list it has left (VisorServer+SessionPins).
         if record.info.pinned { setPinned(false, record) }
-        removeSessionTokenFile(of: record.info.id)
         record.restartWhenIdle = false
         // Archived means no process and nothing owed: it must not come back
         // running on the next launch.
@@ -92,7 +88,6 @@ extension VisorServer {
 
     func unarchive(_ record: SessionRecord) {
         record.setArchived(false)
-        if !record.driven { writeSessionToken(of: record.info.id) }
         saveArchiveNow()
         broadcastSessions()
     }
@@ -104,8 +99,10 @@ extension VisorServer {
         let ids = pendingResumes
         pendingResumes = []
         for id in ids {
-            guard let record = session(id), !record.info.archived else { continue }
-            deliver(Self.resumeNudge, to: record, origin: .system)
+            guard let record = session(id), !record.info.archived, record.info.agent.startable else { continue }
+            let nudge = record.owedNudge ?? Self.resumeNudge
+            record.nudged()
+            deliver(nudge, to: record, origin: .system)
         }
         // What was waiting when the app went away goes now; behind a nudge
         // it waits for that turn to end, as any queued message does.
@@ -183,6 +180,8 @@ extension VisorServer {
     /// A driven session's runner agent is let go, and the session stays
     /// driven (stopDriven).
     func stopAgent(_ record: SessionRecord) {
+        // The person's Stop: not started again with its container.
+        record.heldByContainer = false
         if record.driven { return stopDriven(record) }
         Self.log("stopping the agent of \(record.info.title) (\(record.info.id))")
         setAgentState(record, .stopping)
@@ -210,8 +209,12 @@ extension VisorServer {
     /// tool is not found) is stopped, and the session says why.
     func launchAgent(_ record: SessionRecord) {
         // Put away meanwhile (archived while it was stopping): no agent.
-        // Nor for a driven session: its agent is its runner's to start.
-        guard !record.info.archived, !record.driven else { return }
+        // Under agent-wrapper, when native agents dial in
+        // (VisorServer+NativeDialIn). Nor for a driven session otherwise:
+        // its agent is its runner's to start.
+        guard !record.info.archived else { return }
+        if startsNativeAgent(record) { return }
+        guard !record.driven else { return }
         setAgentState(record, .starting)
         if !record.isBound { bind(record) }
         do {
@@ -267,11 +270,15 @@ extension VisorServer {
         deliverQueued(record)
     }
 
-    /// The next queued message goes over, on its own. With more behind it,
-    /// its turn is stopped at once — the agent has the message, and answers
-    /// the last one — and the next goes when the agent falls idle; the last
-    /// is answered. A message that starts no turn (Codex's /goal) is
-    /// followed at once by the next.
+    /// What waits goes over as the next turn: the messages in front joined
+    /// into one, oldest first (SessionRecord.takeQueuedTurn), so the agent
+    /// answers them together; a slash command on its own, and what follows
+    /// it when the agent is idle again. A turn is never stopped to reach the
+    /// next: a stop is Claude Code's Esc, which ends every tool still
+    /// running, background subagents' too (a session lost five subagents
+    /// to a second message waiting); stopping is the person's (Stop, Send
+    /// Now), never the cost of a queue. A message that starts no turn
+    /// (Codex's /goal) is followed at once by the next.
     ///
     /// Only to a session that can take a message now: one that is working,
     /// or held while the agent before it goes, keeps its queue (deliver
@@ -279,17 +286,43 @@ extension VisorServer {
     /// that froze the Mac). A loop, not recursion, and it stops the moment
     /// a message was not taken.
     func deliverQueued(_ record: SessionRecord) {
-        while !record.waits, !record.info.busy, !record.info.archived, let next = record.takeNextQueued() {
+        while !record.waits, !record.info.busy, !record.info.archived, let next = record.takeQueuedTurn() {
             let waiting = record.info.queued.count
             broadcastSessions()
             deliver(next.text, to: record, images: next.images, origin: next.origin)
             // Put back rather than taken: nothing more now.
             if record.info.queued.count > waiting { return }
             guard !record.info.queued.isEmpty else { return }
-            if record.info.busy {
-                record.process.interrupt()
-                return
+        }
+    }
+
+    /// `paths` as the session's agent can read them: as they are, or, for a
+    /// session in a container (which sees only the folders it shares),
+    /// copies in its Sessions folder under `.visor/images/`, kept by the
+    /// picture's own folder and name (the same picture is one copy), named
+    /// by the guest's path. Its row's picture is the copy, which this
+    /// computer reads at the host's path of it (containerPathOnHost). A path
+    /// not copied stays as it was.
+    func readable(_ paths: [String], by record: SessionRecord) -> [String] {
+        guard let placed = container(of: record), let box = engine(for: placed), let sessions = box.sessionsShare else { return paths }
+        let shared = URL(fileURLWithPath: sessions.host, isDirectory: true).appendingPathComponent(".visor/images", isDirectory: true)
+        return paths.map { path in
+            let expanded = (path as NSString).expandingTildeInPath
+            // Already where it can see it.
+            if let inGuest = box.shares.guest(forHost: expanded) { return inGuest }
+            let source = URL(fileURLWithPath: expanded)
+            let copy = shared.appendingPathComponent(source.deletingLastPathComponent().lastPathComponent, isDirectory: true)
+                .appendingPathComponent(source.lastPathComponent)
+            if !FileManager.default.fileExists(atPath: copy.path) {
+                do {
+                    try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try FileManager.default.copyItem(at: source, to: copy)
+                } catch {
+                    Self.log("\(record.info.title) (\(record.info.id)): \(path) couldn't be put where its agent can read it: \(error)")
+                    return path
+                }
             }
+            return sessions.guest(forHost: copy.path) ?? copy.path
         }
     }
 
@@ -303,9 +336,11 @@ extension VisorServer {
         // `/btw`, `/fork` and `/branch` are Visor's: a side question goes
         // at once, working or not, and a fork or branch is a new session.
         if images.isEmpty, performSubSessionCommand(text, on: record) { return }
-        // `/login` signs Claude Code in again, beside the agent: no turn,
+        // `/login` signs Claude Code in again (or Codex, in the Sessions
+        // container), beside the agent: no turn,
         // and nothing for the agent, working or not.
-        if record.info.agent == .claude, images.isEmpty, let arguments = Self.signInArguments(text) {
+        if record.info.agent == .claude || (record.info.agent == .codex && container(of: record) == .sessions), images.isEmpty,
+           let arguments = Self.signInArguments(text) {
             startSignIn(record, arguments: arguments)
             broadcast(record.ephemeralEnvelope, session: record)
             return
@@ -325,10 +360,24 @@ extension VisorServer {
             if clearsGoal, record.info.busy, !record.waits { record.process.interrupt() }
             return
         }
+        // The agent this message starts, under agent-wrapper when native
+        // agents dial in (VisorServer+NativeDialIn): what follows goes to
+        // its process, which holds it until the wrapper dials.
+        _ = startsNativeAgent(record)
         record.appendUser(text, images: images, origin: origin)
         // A command the agent's process takes itself is no turn of its own:
-        // the session works only once the agent says a turn began.
-        let turn = record.process.startsTurn(text)
+        // the session works only once the agent says a turn began. A Codex
+        // command to a driven Codex (its wrapper runs it: `/goal`, say) is
+        // one too, and no log of Codex's writes it, so its row (and a
+        // goal's card) is written here.
+        let codexCommand = record.driven && record.info.agent == .codex && images.isEmpty && CodexCommand(text) != nil
+        let turn = !codexCommand && record.process.startsTurn(text)
+        if codexCommand {
+            let id = "command-" + UUID().uuidString.lowercased()
+            var rows = [TranscriptEntry(id: id, role: .user, text: text.trimmingCharacters(in: .whitespacesAndNewlines))]
+            if let card = TranscriptEntry.goalCard(for: text, after: id) { rows.append(card) }
+            handle(.rows(rows), from: record)
+        }
         if turn { record.info.turnOrigin = origin }
         // Written down before the turn runs: if the app is killed while the
         // agent is working, the message the user sent is still here when it
@@ -341,7 +390,10 @@ extension VisorServer {
         if !record.isBound { bind(record) }
         var forAgent = text
         if !images.isEmpty {
-            let list = images.map { "- " + $0 }.joined(separator: "\n")
+            // Where its agent can read them: a session in the Sessions
+            // container sees this computer's files only on the volumes it
+            // shares, so its pictures are copied there first.
+            let list = readable(images, by: record).map { "- " + $0 }.joined(separator: "\n")
             // Pictures by that name; with a video among them, files — the
             // agent reads a video by the tools it has, not as a picture.
             let pictures = images.allSatisfy { AgentImages.pixelSize(path: $0) != nil }
@@ -387,6 +439,7 @@ extension VisorServer {
             self.saveArchive()
         }
         record.onInfoChanged = { [weak self] in self?.broadcastSessionsSoon() }
+        givePagingLog(to: record)
         record.listen { [weak self, weak record] event in
             guard let self, let record else { return }
             self.handle(event, from: record)
@@ -410,6 +463,14 @@ extension VisorServer {
             tellTurn(record)
             return
         }
+        // Visor's own tools (its messages, notify, wake_me) are never held
+        // for approval: a session that asks before acting can still reach
+        // the person and the other sessions, even with nobody to answer.
+        if case .question(let request) = event, request.questions == nil, Self.isVisorOwnTool(request.tool),
+           record.process.decide(request.id, allow: true, answers: nil) {
+            Self.log("\(record.info.title): \(request.tool) allowed without asking (Visor's own tool)")
+            return
+        }
         // Nothing to say is nothing sent.
         broadcast(record.apply(event), session: record)
         tellTurn(record)
@@ -417,7 +478,7 @@ extension VisorServer {
         // Nil once the agent has gone.
         if case .memory(nil) = event { noteAgentWent(record) }
         switch event {
-        case .context, .session, .background, .goal, .question, .withdrawn, .manual:
+        case .context, .compacted, .session, .background, .goal, .question, .withdrawn, .manual:
             // These land in the session list, not an envelope (a question
             // as the session's waiting, besides its own envelope).
             broadcastSessions()
@@ -434,9 +495,6 @@ extension VisorServer {
         case .busy(let busy):
             // The turn's status lines, whole, whenever they change.
             if !busy { broadcast(.status(session: record.info.id, items: []), session: record) }
-            if !busy, let waiting = approvalWaiters.removeValue(forKey: record.info.id), !waiting.isEmpty {
-                for waiter in waiting.values { waiter.close() }
-            }
             // The agent's own id appears with the first turn; the
             // transcript is written down whenever a turn ends.
             record.refreshResume()
@@ -473,5 +531,19 @@ extension VisorServer {
         // one REST made (Foundation's upper-case UUID) so; found as is, it
         // was another session (pilot 3, 18 Nov: moved, it was two).
         return sessions.first { $0.info.id == id } ?? sessions.first { $0.info.id.caseInsensitiveCompare(id) == .orderedSame }
+    }
+
+    /// Visor's own MCP tools, which a session's agent may use without
+    /// asking: talking to the other sessions and the person, and being
+    /// woken. Not the admin container's moves, nor any server Visor passes
+    /// on (`mcp__visor__<server>__<tool>`).
+    nonisolated static let visorOwnTools: Set<String> = ["list_sessions", "send_message", "read_messages", "message_status",
+                                                         "read_inbox", "read_outbox", "notify", "wake_me", "wake_ups", "release_admin"]
+
+    /// Whether `tool`, as the agent names it, is one of Visor's own:
+    /// `mcp__visor__<name>` (Claude's), or the name alone.
+    nonisolated static func isVisorOwnTool(_ tool: String) -> Bool {
+        let name = tool.hasPrefix("mcp__visor__") ? String(tool.dropFirst("mcp__visor__".count)) : tool
+        return visorOwnTools.contains(name)
     }
 }

@@ -3,7 +3,7 @@
 // the menu-bar app, so that I can always tell when it's running, and its
 // windows are the clients." docs/DEVELOPMENT.md, The server in the app).
 // The app is started at login, and again after a crash, by its own launchd
-// agent (AppAgentJob, MacAppInstance: Start at Login); Quit Visor stops the
+// agent (AppAgentJob, MacAppInstance: Open at Login); Quit Visor stops the
 // server with it; an update relaunches it (AppRelauncher: its watch and
 // rollback). The server agent of the builds before (`Visor --server`) is
 // no longer a place it runs, and the `ServerAsAgent` default isn't read.
@@ -31,6 +31,7 @@
 // started here and touched by nothing else.
 
 import AppKit
+import DiskVolumes
 import Foundation
 import Observation
 import VisorClient
@@ -39,6 +40,8 @@ import VisorProtocol
 import VisorServer
 import VisorServerApple
 import VisorServerPOSIX
+import VisorServices
+import VisorUpdateInstall
 
 @MainActor
 @Observable
@@ -53,6 +56,10 @@ final class LocalServer {
         /// Another server answers and stays (a server agent this copy of
         /// the app may not remove): the app is its client alone.
         case elsewhere
+        /// Visor's data is on the Visor volume, which isn't mounted: no
+        /// server, and nothing written in the home folder in its place,
+        /// until the volume is there (then Visor opens again).
+        case waitingForVolume
     }
 
     private(set) var mode: Mode = .inApp
@@ -62,7 +69,7 @@ final class LocalServer {
     /// What the hand-back says, for the menu and Settings, while it runs or
     /// when another server stays.
     private(set) var note: String?
-    /// Whether the app's own launchd agent is wanted: Start at Login, which
+    /// Whether the app's own launchd agent is wanted: Open at Login, which
     /// also starts Visor again after a crash (AppAgentJob).
     private(set) var startsAtLogin = AppAgentService.wanted
     /// How the server stands, as it last said (`GET /api/settings`); nil
@@ -92,7 +99,7 @@ final class LocalServer {
         !VisorFixture.active && ServerAgentService.isRegisteredOrLegacy(bundleID: MacPlaces.own)
     }
 
-    /// Why Start at Login can't be changed from this copy of the app (a
+    /// Why Open at Login can't be changed from this copy of the app (a
     /// build to run here, a copy outside /Applications), or nil.
     static var startsAtLoginProblem: String? { LaunchAgentJob.installProblem(LaunchAgentJob.ownExecutable) }
 
@@ -102,7 +109,13 @@ final class LocalServer {
     /// At the app's launch, before its window: the server made in the app,
     /// or, with the server agent there or another server answering, the
     /// hand-back first.
-    func begin(agentMayBeThere: Bool) {
+    func begin(agentMayBeThere: Bool, volumeMissing: Bool = false) {
+        if volumeMissing {
+            note = Self.waitingForVolumeNote
+            mode = .waitingForVolume
+            waitForVolume()
+            return
+        }
         if let problem = MacAppInstance.noServer {
             // Not known to be the only Visor, or not the one in
             // /Applications: it serves nothing.
@@ -120,13 +133,65 @@ final class LocalServer {
         Task { await handBack() }
     }
 
+    /// What the menu and Settings say while Visor waits for its volume.
+    static let waitingForVolumeNote = "Waiting for the Visor volume, which holds Visor's data. Visor carries on once it's mounted."
+
+    /// How often a missing Visor volume is looked for.
+    static let volumeLookInterval: Duration = .seconds(5)
+
+    /// Waits for the Visor volume, then opens Visor again, now with its data:
+    /// started by its launchd agent, it ends with 1 for launchd to start it
+    /// again; else a shell waits for this process to end and opens the app,
+    /// and the app quits. Nothing of it is written anywhere.
+    private func waitForVolume() {
+        guard watching == nil else { return }
+        watching = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.volumeLookInterval)
+                guard VisorFolders.locate().onVolume else { continue }
+                ServerPlatform.current.log("the Visor volume is mounted: Visor opens again with its data")
+                if MacAppInstance.fromAgent { exit(1) }
+                let reopen = Process()
+                reopen.executableURL = URL(fileURLWithPath: "/bin/sh")
+                reopen.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open \"$0\"",
+                                    Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)]
+                try? reopen.run()
+                NSApplication.shared.terminate(nil)
+                return
+            }
+        }
+    }
+
     /// Once launched (AppDelegate): the server in the app listens, with the
     /// Sessions container's engine and agent-proxy beside it, and the app
     /// follows it from then on.
     func launched() {
-        if let server { Self.run(server) }
+        // Waiting for the Visor volume: nothing to follow or hand off yet.
+        guard mode != .waitingForVolume else { return }
+        if let server {
+            Self.run(server)
+            retireServerAgent()
+        }
         watch()
         handOffOnceWatched()
+    }
+
+    /// With the server in the app, the server agent (`Visor --server`,
+    /// before 0.72.1) is never wanted: unregistered and booted out
+    /// whenever it's found registered or running, not only by a launch's
+    /// hand-back (which runs only when it's there as the app starts), so
+    /// nothing a watcher of an older build registers stays to fight the
+    /// app over the port and the sockets. Every step is logged.
+    private func retireServerAgent() {
+        guard !VisorFixture.active else { return }
+        let log: @Sendable (String) -> Void = { ServerPlatform.current.log($0) }
+        let job = Self.job
+        Task {
+            guard await ServerAgentService.installed(bundleID: MacPlaces.own) else { return }
+            log("the server agent (\(job.label)) is registered or running while the app serves: unregistering it")
+            await ServerAgentService.settle(wanted: false, job: job, bundleID: MacPlaces.own, executable: LaunchAgentJob.ownExecutable,
+                                            why: "the server runs in the app (\(VisorMacApp.bundleVersion))", log: log)
+        }
     }
 
     /// Whether a server answers already, at the socket files or on the
@@ -172,20 +237,6 @@ final class LocalServer {
             unreachable = VisorAgentServer.problem(error)
         }
         join()
-        askForPasswordIfNeeded()
-    }
-
-    /// Whether Settings has been opened for a password this launch.
-    @ObservationIgnored private var askedForPassword = false
-
-    /// Settings opened over the window, once, when the server answers with
-    /// no password: there is no serving without one. Once the window can
-    /// open it (SceneOpeners); not on the screenshot fixture, whose
-    /// computer is canned.
-    func askForPasswordIfNeeded() {
-        guard !askedForPassword, needsPassword, AppDelegate.canOpenSettings, !VisorFixture.active else { return }
-        askedForPassword = true
-        AppDelegate.openSettings()
     }
 
     /// What a change of the server's own settings left it as.
@@ -240,8 +291,8 @@ final class LocalServer {
                 case .never: return
                 case .now: break
                 }
-                // As an update waits (VisorUpdates): no session cut mid-turn.
-                if await busy() { continue }
+                // As an update waits (VisorUpdates): no turn a relaunch would cut.
+                if await !turnsAtRisk().isEmpty { continue }
                 log("the update's watch has ended: Visor hands itself to launchd (a restart through its agent)")
                 tries += 1
                 guard let problem = await restartServer() else { return }
@@ -315,7 +366,7 @@ final class LocalServer {
         }
     }
 
-    /// Start at Login turned on or off: the app's agent registered or not.
+    /// Open at Login turned on or off: the app's agent registered or not.
     /// Unregistering from a process launchd didn't start ends nothing, so
     /// it's done at once; otherwise the app restarts (its agents' hosts
     /// left running), and the relaunch's watcher registers the agent, which
@@ -324,7 +375,7 @@ final class LocalServer {
     /// nil.
     func setStartsAtLogin(_ on: Bool) async -> String? {
         guard on != startsAtLogin else { return nil }
-        if let problem = Self.startsAtLoginProblem { return "Start at Login is for Visor in /Applications: \(problem)" }
+        if let problem = Self.startsAtLoginProblem { return "Open at Login is for Visor in /Applications: \(problem)" }
         UserDefaults.standard.set(on, forKey: AppAgentJob.defaultsKey)
         startsAtLogin = on
         if !on, !MacAppInstance.fromAgent {
@@ -336,21 +387,41 @@ final class LocalServer {
 
     // MARK: Updates
 
-    /// Whether any session is mid-turn, as the server says.
-    func busy() async -> Bool {
-        ((try? await client.sessions()) ?? []).contains { $0.busy }
+    /// The sessions whose turn a relaunch would cut now, as the server says
+    /// (ServerControls.turnsAtRisk: mid-turn in a container, or on the old
+    /// host path); a server before 0.80, which doesn't say, every session
+    /// mid-turn.
+    func turnsAtRisk() async -> [String] {
+        let controls: ServerControls
+        do {
+            controls = try await client.controls()
+        } catch {
+            // Down or not answering: nothing is mid-turn there, so nothing is
+            // waited for. Said, so an install at this moment has its reason
+            // in the log.
+            ServerPlatform.current.log("update: the server didn't say which turns a relaunch would cut "
+                + "(\(VisorAgentServer.problem(error))): none waited for")
+            return []
+        }
+        if controls.version.hasPrefix("0.7") {
+            return ((try? await client.sessions()) ?? []).filter(\.busy).map(\.title)
+        }
+        return controls.turnsAtRisk
     }
 
     /// The verified build at `path` installed by the server
     /// (`/api/restart {path}`): the app relaunches into it (AppRelauncher,
-    /// watched and rolled back). What went wrong, or nil.
-    func install(_ path: String) async -> String? {
-        guard mode == .inApp else { return "This Mac's server isn't Visor's own yet: the update waits until it is" }
+    /// watched and rolled back): how the ask went.
+    func install(_ path: String) async -> UpdateRelaunch.Attempt {
+        guard mode == .inApp else { return .failed("This Mac's server isn't Visor's own yet: the update waits until it is") }
         do {
             try await client.restartServer(installing: path)
-            return nil
+            return .started
         } catch {
-            return VisorAgentServer.problem(error)
+            // 409: an earlier relaunch (a Restart Server's) is still being
+            // watched, which the update waits out (UpdateRelaunch).
+            let problem = VisorAgentServer.problem(error)
+            return VisorHost.http?.status(of: error) == 409 ? .watched(problem) : .failed(problem)
         }
     }
 }

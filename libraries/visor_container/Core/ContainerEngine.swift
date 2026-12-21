@@ -32,8 +32,11 @@ import VisorProtocol
 public actor ContainerEngine {
     public nonisolated let context: Context
 
-    /// Its name in the guest (the hostname) and to Containerization.
+    /// The Sessions container's name in the guest (the hostname), to
+    /// Containerization and in its relay's header; the admin container's
+    /// is `adminName`. An engine's own is its context's.
     public static let name = "visor-sessions"
+    public static let adminName = "visor-admin"
     /// Where Visor's Linux programs are in the guest.
     public static let toolsInGuest = "/opt/visor/bin"
     /// relay-client in the guest.
@@ -156,6 +159,9 @@ public actor ContainerEngine {
     /// effect at its next start.
     public func configurationChanged() async {
         let configuration = context.configuration()
+        // Its Claude's MCP servers written again where they changed (an
+        // entry of agent-proxy's edited): read by each agent at its start.
+        if machine != nil { configuration.claudeMCP?.write(log: context.log) }
         if (!configuration.enabled || !context.host.canRunContainer), machine != nil || starting != nil {
             held = "it was turned off in Settings"
             await stop(reason: "turned off in Settings")

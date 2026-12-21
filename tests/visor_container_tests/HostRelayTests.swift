@@ -113,6 +113,26 @@ import VisorServer
         #expect(parsed?.admittedLease(relayToken: "relay-secret") == "visor-sessions")
     }
 
+    /// The admin container's relay names its own lease: which VM a stream
+    /// came from is which socket it arrived on.
+    @Test func anotherContainersRelayNamesItsOwnLease() throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fake = try #require(FakeRelay())
+        fake.start()
+        defer { fake.stop() }
+        let socket = folder.appendingPathComponent("relay-a.sock").path
+        let relay = HostRelay(socketPath: socket, port: fake.port, lease: "visor-admin", token: { "admin-secret" })
+        try relay.start()
+        defer { relay.stop() }
+        #expect(exchange(socket, "x") == "header ok\nx")
+        #expect(fake.raw.withLock { $0 } == [HostRelay.header(lease: "visor-admin", token: "admin-secret")])
+        #expect(fake.headers.withLock { $0.map { $0.leaseID } } == ["visor-admin"])
+        let parsed = try? ProxyProtocolHeader.parse(HostRelay.header(lease: "visor-admin", token: "admin-secret")).header
+        #expect(parsed?.admittedLease(tokenFor: { $0 == "visor-admin" ? "admin-secret" : "relay-secret" }) == "visor-admin")
+        #expect(parsed?.admittedLease(tokenFor: { _ in "relay-secret" }) == nil, "not with the Sessions container's token")
+    }
+
     @Test func eachConnectionIsHeadedThenSplicedToTheRelayPort() throws {
         let folder = try folder()
         defer { try? FileManager.default.removeItem(at: folder) }

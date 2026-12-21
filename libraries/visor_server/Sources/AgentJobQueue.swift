@@ -17,7 +17,7 @@ package protocol AgentJobQueue: AnyObject {
     /// refused, so the runner ends it), but the session stays moved: its
     /// agents are still its own, and a resume job carries it on again.
     func stopJobs(of session: String)
-    /// The moves sessions.json keeps for driven sessions, at the driver's
+    /// The moves the sessions' store keeps for driven sessions, at the driver's
     /// start: each one the queue doesn't know is known again (its agent is
     /// its session's), and, for those in `expected`, a claim is held for its
     /// runner to renew, or its job is queued again once that claim lapses.
@@ -30,7 +30,7 @@ package protocol AgentJobQueue: AnyObject {
 }
 
 /// A session moved to a runner, as its resume job carries it; kept on the
-/// session's record (sessions.json) while it is driven, so a restart knows
+/// session's record (the sessions' store) while it is driven, so a restart knows
 /// which agent carries it on even without the dispatcher's jobs.json.
 package struct AgentJobMove: Codable, Equatable, Sendable {
     /// The agent its job is for (a UUID, as runners hold an agent's id to
@@ -61,6 +61,14 @@ package struct AgentJobMove: Codable, Equatable, Sendable {
     /// as it was when the job was queued): the job's skip_permissions.
     /// False, it asks, and its prompts come here (DrivenProcess).
     package var skipPermissions: Bool = false
+    /// The session's own setting on this computer before it moved, which
+    /// Move Back gives it again (a container skips prompts whatever it
+    /// was). Nil from a move made before 0.93: Visor's default, skipped.
+    package var skippedHere: Bool?
+    /// A native session's wrapper (NativeWrappers.runsOn): its process id
+    /// on this computer, kept so the next launch knows whether it still
+    /// runs. 0 for none, and for every runner's agent.
+    package var wrapperPID: Int32 = 0
 
     /// What a later agent of the session resumes: the runner's own
     /// conversation once known, else the one moved.
@@ -83,7 +91,7 @@ package struct AgentJobMove: Codable, Equatable, Sendable {
         self.skipPermissions = skipPermissions
     }
 
-    /// What sessions.json kept: the session, its conversation and folder
+    /// What the sessions' store kept: the session, its conversation and folder
     /// here, and its runner's kind; the rest as far as it was known.
     package init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -99,6 +107,8 @@ package struct AgentJobMove: Codable, Equatable, Sendable {
         workingDirectory = try c.decodeIfPresent(String.self, forKey: .workingDirectory) ?? ""
         conversation = try c.decodeIfPresent(String.self, forKey: .conversation) ?? ""
         skipPermissions = try c.decodeIfPresent(Bool.self, forKey: .skipPermissions) ?? false
+        wrapperPID = try c.decodeIfPresent(Int32.self, forKey: .wrapperPID) ?? 0
+        skippedHere = try c.decodeIfPresent(Bool.self, forKey: .skippedHere)
     }
 }
 

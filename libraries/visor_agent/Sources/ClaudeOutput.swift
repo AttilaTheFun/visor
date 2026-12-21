@@ -21,8 +21,11 @@ enum ClaudeOutput: Sendable, Equatable {
     /// A new assistant message is starting to stream.
     case messageStarted(id: String?)
     case text(String)
-    /// A block of the message began: thinking, or something else.
-    case blockStarted(thinking: Bool)
+    /// A block of the message began: thinking, or something else; a
+    /// tool's call (`tool`), by its id and name alone: its input, and so
+    /// its label, come with the whole message (`assistant`); words
+    /// (`words`), the reply's, which are being written from here.
+    case blockStarted(thinking: Bool, tool: Tool? = nil, words: Bool = false)
     /// A whole assistant message: its model, the tokens its request
     /// carried, the tools it calls.
     case assistant(model: String?, tokens: Int, tools: [Tool])
@@ -30,8 +33,7 @@ enum ClaudeOutput: Sendable, Equatable {
     /// The turn ended; with what went wrong, if it failed, and the run's
     /// usage so far.
     case result(failure: String?, spent: SessionUsage?)
-    /// The account's windows and budgets: a subscription's rate limits,
-    /// or the openrouter CLI's key and credits.
+    /// The account's windows: a subscription's rate limits.
     case limits([UsageLimit])
     /// What runs in the background, whole, whenever it changes: a command
     /// run in the background, a monitor, an agent — each by its id, kind
@@ -43,6 +45,10 @@ enum ClaudeOutput: Sendable, Equatable {
     /// A subagent said something (a message of its own, by the Agent call
     /// it works for): not the session's thread, its status or its context.
     case subagentWork(toolUseID: String)
+    /// A compaction finished (`compact_boundary`): the context it began
+    /// from, and what it holds now when the line says (`post_tokens`), in
+    /// tokens.
+    case compacted(before: Int, after: Int?)
 
     static func parse(_ line: String) -> [ClaudeOutput] {
         guard let object = JSON.object(line), let type = object["type"] as? String else { return [] }
@@ -66,7 +72,11 @@ enum ClaudeOutput: Sendable, Equatable {
                 outputs.append(.began(session: object["session_id"] as? String, model: object["model"] as? String,
                                       keySource: object["apiKeySource"] as? String, mode: object["permissionMode"] as? String))
             }
-            if object["subtype"] as? String == "usage_limits" { outputs.append(.limits(Self.keyLimits(object))) }
+            // {"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual"|"auto","pre_tokens":N,"post_tokens"?:M,…}}
+            if object["subtype"] as? String == "compact_boundary" {
+                let metadata = object["compact_metadata"] as? [String: Any] ?? [:]
+                outputs.append(.compacted(before: metadata["pre_tokens"] as? Int ?? 0, after: metadata["post_tokens"] as? Int))
+            }
             if object["subtype"] as? String == "background_tasks_changed", let tasks = object["tasks"] as? [[String: Any]] {
                 outputs.append(.background(tasks.compactMap { task in
                     guard let id = task["task_id"] as? String else { return nil }
@@ -87,7 +97,12 @@ enum ClaudeOutput: Sendable, Equatable {
                       delta["type"] as? String == "text_delta", let text = delta["text"] as? String {
                 return [.text(text)]
             } else if kind == "content_block_start", let block = event["content_block"] as? [String: Any] {
-                return [.blockStarted(thinking: block["type"] as? String == "thinking")]
+                let type = block["type"] as? String
+                if type == "tool_use" || type == "server_tool_use", let id = block["id"] as? String, !id.isEmpty {
+                    let name = block["name"] as? String ?? "tool"
+                    return [.blockStarted(thinking: false, tool: Tool(id: id, name: name, label: ClaudeToolLine.begun(name: name), tasks: nil))]
+                }
+                return [.blockStarted(thinking: type == "thinking", words: type == "text")]
             }
             return []
         case "assistant":
@@ -184,37 +199,31 @@ extension ClaudeOutput {
         let words = key.split(separator: "_").joined(separator: " ")
         return words.prefix(1).uppercased() + words.dropFirst()
     }
+}
 
-    /// The openrouter CLI's key and credits (its `usage_limits` line,
-    /// OpenRouter's own figures, in dollars): the key's limit if it has
-    /// one, and what is left of the credits bought.
-    static func keyLimits(_ line: [String: Any]) -> [UsageLimit] {
-        var limits: [UsageLimit] = []
-        if let key = line["key"] as? [String: Any], let limit = key["limit"] as? Double, limit > 0 {
-            let left = key["limit_remaining"] as? Double ?? max(0, limit - (key["usage"] as? Double ?? 0))
-            limits.append(UsageLimit(name: "Key limit", used: min(1, max(0, (limit - left) / limit)),
-                                     resets: (key["limit_reset"] as? String).flatMap { nextReset($0, after: Date()) },
-                                     left: left, total: limit, unit: .dollars))
-        }
-        if let credits = line["credits"] as? [String: Any], let total = credits["total_credits"] as? Double, total > 0 {
-            let spent = credits["total_usage"] as? Double ?? 0
-            limits.append(UsageLimit(name: "Credits", used: min(1, max(0, spent / total)), left: max(0, total - spent), total: total, unit: .dollars))
-        }
-        return limits
+extension ClaudeOutput {
+    /// The model a message says it ran on, if it ran on one: Claude Code
+    /// marks the messages it writes itself (a goal set, an interruption)
+    /// "<synthetic>", which is no model.
+    static func ranModel(_ model: String?) -> String? {
+        guard let model, !model.isEmpty, !model.hasPrefix("<") else { return nil }
+        return model
     }
 
-    /// When an OpenRouter key's limit next starts over: at midnight UTC,
-    /// the week's on a Monday, the month's on the first.
-    static func nextReset(_ period: String, after now: Date) -> Double? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC") ?? calendar.timeZone
-        let next: Date?
-        switch period {
-        case "daily": next = calendar.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0, second: 0), matchingPolicy: .nextTime)
-        case "weekly": next = calendar.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0, second: 0, weekday: 2), matchingPolicy: .nextTime)
-        case "monthly": next = calendar.nextDate(after: now, matching: DateComponents(day: 1, hour: 0, minute: 0, second: 0), matchingPolicy: .nextTime)
-        default: next = nil
-        }
-        return next?.timeIntervalSince1970
+    /// A Claude model's context window, as Claude Code's own `/context`
+    /// reports it: the Claude 5 family runs at a million tokens, the 3 and
+    /// 4 families (Haiku 4.5 among them) at two hundred thousand.
+    static func contextWindow(for model: String?) -> Int {
+        guard let model else { return 1_000_000 }
+        if model.contains("haiku") || model.contains("-3") || model.contains("-4") { return 200_000 }
+        return 1_000_000
+    }
+
+    /// A compaction's end as the session takes it: the context's size
+    /// at once when Claude says it, else compacted until the next request
+    /// measures it.
+    static func compaction(before: Int, after: Int?) -> AgentEvent {
+        if let after, after > 0 { return .context(used: after, limit: nil) }
+        return .compacted(before: before)
     }
 }

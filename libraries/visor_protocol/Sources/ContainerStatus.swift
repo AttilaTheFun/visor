@@ -40,10 +40,34 @@ public struct ContainerStatus: Equatable, Sendable {
     /// Sessions Container): its presence alone, never the credential. Nil
     /// from a server that doesn't say (before 0.69).
     public var claudeCredential: Bool?
+    /// Its Claude accounts, by name (from 0.73): which is active, and how
+    /// each stands; never a token. Nil from a server that doesn't say.
+    public var claudeAccounts: [ClaudeAccountStatus]?
+    /// Whether agent-proxy goes on with the next account when one is at its
+    /// limit (the setting: it counts with two or more). Nil before 0.73.
+    public var claudeFailover: Bool?
+    /// Whether the container is signed in to Claude by itself (its own
+    /// sign-in, from `/login` in a session there): its credentials file on
+    /// Sessions, and `claude auth status` in it. Nil while it isn't running,
+    /// or from a server that doesn't say (before 0.91).
+    public var claudeSignedIn: Bool?
+    /// The agents a session started in it can run ("claude", "codex"). Nil
+    /// from a server that doesn't say: Claude Code alone.
+    public var agents: [String]?
+    /// The agents whose sessions can move in and back ("claude", and "codex"
+    /// from 0.92). Nil from a server that doesn't say: Claude Code's alone.
+    public var moves: [String]?
+    /// Whether Codex is signed in there, as the last refresh found it
+    /// (`/login` in a Codex session there). Nil before it's looked at, or
+    /// from a server that doesn't say.
+    public var codexSignedIn: Bool?
+    /// Why the last refresh of Codex's sign-in failed, when it did.
+    public var codexSignInProblem: String?
 
     public init(state: ContainerState, enabled: Bool = false, canRun: Bool = false, cpus: Int? = nil, memoryGiB: Int? = nil,
                 idleMinutes: Int? = nil, image: String? = nil, since: Double? = nil, processes: Int = 0, relayPort: Int? = nil,
-                egress: String? = nil, errors: [String] = [], held: String? = nil, claudeCredential: Bool? = nil) {
+                egress: String? = nil, errors: [String] = [], held: String? = nil, claudeCredential: Bool? = nil,
+                claudeAccounts: [ClaudeAccountStatus]? = nil, claudeFailover: Bool? = nil, claudeSignedIn: Bool? = nil) {
         self.state = state
         self.enabled = enabled
         self.canRun = canRun
@@ -58,9 +82,18 @@ public struct ContainerStatus: Equatable, Sendable {
         self.errors = errors
         self.held = held
         self.claudeCredential = claudeCredential
+        self.claudeAccounts = claudeAccounts
+        self.claudeFailover = claudeFailover
+        self.claudeSignedIn = claudeSignedIn
     }
 
     /// Whether a session may be started in it now, or would start it: on
     /// and runnable, and not refused for its egress.
     public var takesSessions: Bool { enabled && canRun && state != .off && state != .noEgress }
+
+    /// Whether a session started in it can run `agent` (a raw AgentKind).
+    public func runs(_ agent: String) -> Bool { (agents ?? ["claude"]).contains(agent) }
+
+    /// Whether a session of `agent` (a raw AgentKind) can move in and back.
+    public func canMove(_ agent: String) -> Bool { (moves ?? ["claude"]).contains(agent) }
 }

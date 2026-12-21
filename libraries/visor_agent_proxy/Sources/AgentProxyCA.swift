@@ -15,6 +15,15 @@
 // interceptor shows its leaves (docs/containers.md, "Claude's credential").
 // Two, not one widened: a container that trusts GitHub's takes no leaf of it
 // for any other name, and the same holds for Anthropic's.
+//
+// A third, the entries' (`Scope.entries`, docs/agent-proxy-host-rules.md):
+// agent-proxy's https entries are opened with its leaves, so an entry's
+// header goes on inside their TLS. Entries change live, and a certificate's
+// name constraint can't: so its constraint excludes every IP address alone,
+// and what it signs for is the relay's to say. It's asked for a leaf only for
+// a host that has an entry for that container at that moment (EntryTunnel),
+// never for an address, GitHub's or Anthropic's; its key stays in the host's
+// keychain, as the others' do, and never enters a guest.
 
 import Crypto
 import Foundation
@@ -26,10 +35,11 @@ import X509
 /// (swift-crypto 4's P256 key is Sendable).
 public struct AgentProxyCA: Sendable {
     /// What an authority is for: its name, the one subtree its constraint
-    /// permits, the hosts it makes leaves for, and its two Keychain items.
+    /// permits (none: any name, never an address), the hosts it makes leaves
+    /// for (the entries': those the relay names), and its two Keychain items.
     public struct Scope: Equatable, Sendable {
         public let name: String
-        public let domain: String
+        public let domain: String?
         public let hosts: [String]
         public let certificateAccount: String
         public let keyAccount: String
@@ -43,6 +53,10 @@ public struct AgentProxyCA: Sendable {
         public static let anthropic = Scope(name: "Visor agent-proxy Anthropic", domain: "api.anthropic.com", hosts: ["api.anthropic.com"],
                                             certificateAccount: "agent-proxy/anthropic-ca.pem",
                                             keyAccount: "agent-proxy/anthropic-ca-key.pem")
+        /// The entries' https hosts: no one subtree, its leaves for the
+        /// hosts the relay asks for (`leaf(forEntry:)`).
+        public static let entries = Scope(name: "Visor agent-proxy entries", domain: nil, hosts: [],
+                                          certificateAccount: "agent-proxy/entries-ca.pem", keyAccount: "agent-proxy/entries-ca-key.pem")
     }
 
     /// The hosts GitHub's makes leaves for.
@@ -111,7 +125,7 @@ public struct AgentProxyCA: Sendable {
             extensions: try Certificate.Extensions {
                 Critical(BasicConstraints.isCertificateAuthority(maxPathLength: 0))
                 Critical(KeyUsage(keyCertSign: true, cRLSign: true))
-                Critical(NameConstraints(permittedDNSDomains: [scope.domain],
+                Critical(NameConstraints(permittedDNSDomains: scope.domain.map { [$0] } ?? [],
                                          excludedIPRanges: [ASN1OctetString(contentBytes: [0, 0, 0, 0, 0, 0, 0, 0]),
                                                             ASN1OctetString(contentBytes: ArraySlice(repeating: 0, count: 32))]))
                 SubjectKeyIdentifier(hash: .init(key.publicKey))
@@ -127,6 +141,42 @@ public struct AgentProxyCA: Sendable {
             throw scope == .github ? AgentProxyCAError.notGitHub(host) : AgentProxyCAError.notItsHost(host)
         }
         return try sign(host, now: now)
+    }
+
+    /// The entries' authority's leaf for `host`, an https entry's host (the
+    /// relay has checked it has one): never an address, nor a host GitHub's
+    /// or Anthropic's authority is for, nor from another authority.
+    public func leaf(forEntry host: String, now: Date = Date()) throws -> (certificate: Certificate, key: P256.Signing.PrivateKey) {
+        let host = host.lowercased()
+        guard scope == .entries, Self.isEntryHost(host) else { throw AgentProxyCAError.notItsHost(host) }
+        return try sign(host, now: now)
+    }
+
+    /// Whether the entries' authority may sign for `host`: a name (letters,
+    /// digits, - and .), never one read as an IPv4 address (`isIPv4Literal`:
+    /// `2130706433`, `0x7f.0.0.1`), nor GitHub's or Anthropic's.
+    static func isEntryHost(_ host: String) -> Bool {
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard !host.isEmpty, host.count <= 253, labels.allSatisfy({ !$0.isEmpty && $0.count <= 63 }), !isIPv4Literal(host),
+              host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == ".") }) else { return false }
+        for scope in [Scope.github, Scope.anthropic] {
+            if let domain = scope.domain, host == domain || host.hasSuffix("." + domain) { return false }
+        }
+        return !GitHubHosts.all.contains(host) && !host.hasSuffix(".githubusercontent.com")
+    }
+
+    /// Whether `host` is read as an IPv4 address, as URL parsers and
+    /// resolvers read one: its last label (a trailing dot aside) a number,
+    /// decimal, octal or 0x-hexadecimal (`2130706433`, `0x7f.0.0.1`,
+    /// `017.0.0.1`, `127.1`). A host whose last label is a number is an
+    /// address or no host at all; one with numbers elsewhere
+    /// (`123.example.com`) is a name.
+    static func isIPv4Literal(_ host: String) -> Bool {
+        let trimmed = host.hasSuffix(".") ? String(host.dropLast()) : host
+        guard let last = trimmed.split(separator: ".", omittingEmptySubsequences: false).last, !last.isEmpty else { return false }
+        let lower = last.lowercased()
+        if lower.hasPrefix("0x") { return lower.dropFirst(2).allSatisfy(\.isHexDigit) }
+        return lower.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
     /// A leaf for any name, unchecked: the tests' way to show a client refuses

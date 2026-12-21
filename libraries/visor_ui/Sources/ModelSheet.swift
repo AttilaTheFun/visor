@@ -68,7 +68,7 @@ struct ModelSheet: View {
                     Text("Approval")
                 }
                 if let catalog, catalog.models.contains(where: { !$0.listed }) {
-                    // A long catalog (OpenRouter): what the session runs,
+                    // A long catalog (with unlisted models): what it runs,
                     // apart; then suggestions; then everything.
                     Section("Current Model") {
                         if let currentModel {
@@ -139,6 +139,15 @@ struct ModelSheet: View {
                         Text(session.agent == .claude
                              ? "Claude restarts with the new setting once its current turn ends; the conversation continues."
                              : "Codex uses the new setting from its next turn.")
+                    }
+                }
+                if let before = session.contextCompacted, session.contextUsed == nil {
+                    Section {
+                        Text(UsageWords.compacted(from: before))
+                    } header: {
+                        Text("Context")
+                    } footer: {
+                        Text("Its size comes with \(session.agent.title)'s next reply.")
                     }
                 }
                 if let used = session.contextUsed {

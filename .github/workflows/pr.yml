@@ -1,0 +1,98 @@
+# Visor's pre-merge job (Logan, 2026-12-12: one pre-merge, one post-merge and one release job per repository, each
+# doing every platform in one runner; "fewer bigger jobs"). One job, `pr`, the required check, for each pull request
+# from a branch of this repository, on Nimbus' `ci` runner (local/ci: Linux, juicebox's macOS), its Bazel cache read
+# and written (pull requests' own partition, reading main's: Nimbus' ci.cacheWrite). No job runs on GitHub's runners
+# (Logan, 20 Dec 2026): a fork's pull request reaches no Nimbus runner, so it has no build until a branch of this
+# repository carries it.
+# In order: the rules; then, unless it changes documentation alone, every platform built (Linux's client and the
+# command-line server, blue Visor's Android APK; the Apple apps, test bundles and libraries in juicebox), the
+# server's tests, the client's screens walked headless, the protos' Swift checked. The Apple step doesn't fail the
+# job until juicebox has its clean record (AttilaTheFun/juicebox docs/ci-burn-down.md: shadow, compare, gate).
+name: pr
+on:
+  pull_request:
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+jobs:
+  pr:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      # Nimbus' cache write (pull requests' partition), asked with the job's OIDC token.
+      id-token: write
+    env:
+      # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
+      VISOR_GIT_AUTH: "1"
+      BASE: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      # Whether it changes anything but documentation (docs/, .notes/, Markdown).
+      - id: changes
+        run: |
+          files="$(git diff --name-only "$BASE" HEAD)"
+          echo "$files"
+          if printf '%s\n' "$files" | awk '!/^([Dd]ocs\/|\.notes\/)|\.md$/ { code = 1 } END { exit !code }'; then code=true; else code=false; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      # The rules of AGENTS.md that must hold (tools/check_rules.py), its commits without attribution lines among them.
+      - name: Rules
+        run: python3 tools/check_rules.py --commits "$BASE..HEAD"
+      - uses: ./.github/actions/nimbus_bazel
+        if: steps.changes.outputs.code == 'true'
+        with:
+          cache-write: "true"
+      # Linux's client and blue Visor's Android APK (tools/ci/container_build.sh builds where it runs).
+      - name: Linux and Android
+        if: steps.changes.outputs.code == 'true'
+        run: tools/ci/container_build.sh
+      - name: The server's tests
+        if: steps.changes.outputs.code == 'true'
+        run: bazel test --test_output=errors //tests/visor_server_tests:visor_server_linux_tests
+      # The client's screens, walked headless through Isomer's driver (FEATURE_MAP.md; the client in fixture mode).
+      - name: The client's screens, headless
+        if: steps.changes.outputs.code == 'true'
+        run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
+      # SwiftPM's copy of the client link's Swift is what the protos make (tools/proto/generate).
+      - name: The protos' Swift
+        if: steps.changes.outputs.code == 'true'
+        run: bazel run //tools/proto:generate -- --check
+      - name: Bazel stopped
+        if: steps.changes.outputs.code == 'true'
+        run: bazel shutdown || true
+      - uses: actions/setup-node@v4
+        if: steps.changes.outputs.code == 'true'
+        with:
+          node-version: 22
+      # The command-line server with SwiftPM, and the client's host services on their own (a file that uses
+      # Foundation without importing it fails here, as in Visor on Isomer); the probe (Node 22's global crypto).
+      - name: The command-line server on Linux
+        if: steps.changes.outputs.code == 'true'
+        run: |
+          swift build --product visor-server
+          tools/probes/command_line_server.sh
+          swift build --target VisorServices
+          swift build --target VisorClientGRPCServer
+          swift build --target VisorClientGRPCClient
+      # The Apple apps, the Mac's test bundles, and the libraries and servers for the Mac, in juicebox's macOS
+      # (its Xcode 27.2): not failing the job until juicebox has its clean record for them.
+      - name: Apple (juicebox; not failing the job until it has its record)
+        if: steps.changes.outputs.code == 'true'
+        continue-on-error: true
+        run: |
+          juicebox-ci up
+          juicebox-ci run -- tools/ci/container_build.sh
+      - if: always()
+        run: juicebox-ci down || true

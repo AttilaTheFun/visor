@@ -34,6 +34,10 @@ public final class VisorStore {
     /// Mac's File › Export… exports.
     public private(set) var viewedServer: String?
     public private(set) var viewedSession: String?
+    /// Words dictated from outside the composer (the Mac's voice shortcut),
+    /// for the session they're for: its screen adds them to its draft and
+    /// clears this.
+    public var dictated: DictatedText?
     /// File › Export… (the session on screen) and File › Import… asked for
     /// from the Mac's menu bar, a scene away from the view, for the view to
     /// open; cleared once it has.
@@ -308,7 +312,7 @@ public final class VisorStore {
         // Requests must not ride connections that died while the app was
         // away: the host starts over with new ones.
         if fresh { VisorHost.http?.reset() }
-        servers.forEach { $0.resume() }
+        servers.forEach { $0.resume(afterBackground: afterBackground) }
     }
 
     /// The app left the front for the background: each server's retry

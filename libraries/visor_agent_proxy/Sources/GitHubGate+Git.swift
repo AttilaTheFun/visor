@@ -112,7 +112,8 @@ extension GitHubGate {
             }
             branches.append(branch)
         }
-        // The default branch is GitHub's to say: the proxy reads it.
-        return rules.protectDefaultBranch ? .check(.push(repository: repository, branches: branches)) : .allow(repository: repository)
+        // Checked against GitHub: the default branch, which is GitHub's to
+        // say, and the credential (GateChecker's push).
+        return .check(.push(repository: repository, branches: branches))
     }
 }

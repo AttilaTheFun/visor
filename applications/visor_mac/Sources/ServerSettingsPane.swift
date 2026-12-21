@@ -1,7 +1,9 @@
-// Settings: this Mac's server's own, as Visor Server had them (the
-// connection code and its QR code, the password, the admin token, the
-// network paths and TLS, agents, the Sessions container, devices, push),
-// read and changed over the server's API at its socket file
+// Settings: one split-view window (docs/menu-bar-app.md, section 3), its
+// panes in the sidebar: General (Hide Dock Icon, Open at Login: this app's
+// own), then this Mac's server's: Server (the password, the admin token, the
+// network paths and TLS), Pairing (the connection codes and the QR code),
+// Containers, Proxy & MCP Servers, and Notifications (devices, push). The
+// server's are read and changed over its API at its socket file
 // (`/api/settings`, LocalServer), whichever process runs it. A change is
 // sent as it is made; what the server answers is what shows.
 
@@ -20,7 +22,9 @@ struct ServerSettingsPane: View {
     var local: LocalServer
     @State private var draft = ""
     @State private var message: String?
-    /// Why Start at Login wasn't changed.
+    /// Hide Dock Icon, as kept (AppDelegate).
+    @State private var hidesDockIcon = AppDelegate.hidesDockIcon
+    /// Why Open at Login wasn't changed.
     @State private var loginProblem: String?
     /// Whether this Mac's sshd answers on port 22 (Remote Login), as last
     /// checked; nil before the check.
@@ -42,42 +46,25 @@ struct ServerSettingsPane: View {
     /// The fields filled from the server once, when it first answers.
     @State private var filled = false
 
-    var body: some View {
-        Group {
-            if let controls = local.controls {
-                form(controls)
-            } else {
-                Form {
-                    Section {
-                        Text(local.mode == .handingBack ? "This Mac's server is starting."
-                                                        : "This Mac's server isn't answering\(local.unreachable.map { ": \($0)" } ?? ".")")
-                        if let message { Text(message).font(.caption).foregroundColor(.red) }
-                    }
-                }
-                .formStyle(.grouped)
-                .frame(width: 520)
-                .padding()
-            }
-        }
-        .task { await local.refresh() }
-    }
+    /// The pane shown (SettingsNavigation: the menu's Set Up Containers… picks Containers).
+    private var navigation: SettingsNavigation { .shared }
 
-    private func form(_ controls: ServerControls) -> some View {
-        Form {
-            connectSection(controls)
-            passwordSection(controls)
-            adminTokenSection(controls)
-            pathsSection(controls)
-            agentsSection(controls)
-            ContainerSettingsSection(settings: controls.settings, limits: controls.containerLimits, client: local.client, send: send)
-            devicesSection(controls)
-            pushSection(controls)
-            whereItRunsSection
+    var body: some View {
+        NavigationSplitView {
+            List(SettingsNavigation.Pane.allCases, selection: Binding(get: { navigation.pane }, set: { if let pane = $0 { navigation.pane = pane } })) { pane in
+                Label(pane.title, systemImage: pane.symbol).tag(pane)
+            }
+            .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 240)
+            // A Settings window's sidebar stays: no button to hide it.
+            .toolbar(removing: .sidebarToggle)
+        } detail: {
+            detail
+                .navigationTitle(navigation.pane.title)
         }
-        .formStyle(.grouped)
-        .frame(width: 520, height: 760)
+        .frame(minWidth: 760, idealWidth: 820, minHeight: 560, idealHeight: 680)
+        .task { await local.refresh() }
         .task { remoteLogin = await Self.sshdAnswers() }
-        .onAppear { fill(controls) }
+        .task(id: local.controls == nil) { if let controls = local.controls { fill(controls) } }
         // Leaving a field applies it, as Return does; so does closing the
         // window with one still being edited.
         .onChange(of: editing) { left, _ in if let left { apply(left) } }
@@ -85,6 +72,50 @@ struct ServerSettingsPane: View {
             apply(.publicAddress)
             apply(.tlsPath)
         }
+    }
+
+    /// The chosen pane's sections. General is this app's own, and shows
+    /// whether or not the server answers; the rest are the server's.
+    @ViewBuilder
+    private var detail: some View {
+        Form {
+            // An update waiting for sessions to finish their turns: said
+            // first, with whom it waits for.
+            if let wait = UpdateWait.shared.said {
+                Section("Update") { Text(wait).accessibilityIdentifier("update-wait") }
+            }
+            if navigation.pane == .general {
+                generalSection
+                VoiceShortcutSection()
+                HomeLeftoversSection()
+            } else if let controls = local.controls {
+                switch navigation.pane {
+                case .general: EmptyView()
+                case .server:
+                    passwordSection(controls)
+                    adminTokenSection(controls)
+                    pathsSection(controls)
+                case .pairing:
+                    connectSection(controls)
+                case .containers:
+                    ContainerSettingsSection(settings: controls.settings, limits: controls.containerLimits, client: local.client, send: send)
+                    ContainerSettingsSection(settings: controls.settings, admin: true, limits: controls.containerLimits, client: local.client,
+                                             send: send)
+                case .proxy:
+                    AgentProxySettingsSection(client: local.client)
+                case .notifications:
+                    devicesSection(controls)
+                    pushSection(controls)
+                }
+            } else {
+                Section {
+                    Text(local.mode == .handingBack ? "This Mac's server is starting."
+                                                    : "This Mac's server isn't answering\(local.unreachable.map { ": \($0)" } ?? ".")")
+                    if let message { Text(message).font(.caption).foregroundColor(.red) }
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 
     /// The fields as the server has them, the first time it answers.
@@ -127,7 +158,7 @@ struct ServerSettingsPane: View {
                 Text("The code holds this Mac's address and password: share it only with your own devices. Each copy leads with that kind of path (the others follow it); a device that has this Mac shows the same codes in its settings, to hand it on.")
                     .font(.caption).foregroundColor(.secondary)
             } else {
-                Text(controls.password.isEmpty ? "Set a password below to get a connection code." : "Open the server to the network, or set an address, below, to get a connection code.")
+                Text(controls.password.isEmpty ? "Set a password in Server to get a connection code." : "Open the server to the network, or set an address, in Server, to get a connection code.")
                     .font(.caption).foregroundColor(.secondary)
             }
         } header: {
@@ -167,8 +198,14 @@ struct ServerSettingsPane: View {
         Section {
             Button("Create Admin Token…") { Task { await ServerTokenAlerts.create(local) } }
                 .disabled(controls.hasAdminToken)
+            // Reset, and the signing keys dropped in an emergency, from here alone on a Mac (ServerTokenAlerts).
+            HStack {
+                Button("Reset Admin Token…") { Task { await ServerTokenAlerts.reset(local) } }
+                Button("Rotate Signing Keys") { Task { await ServerTokenAlerts.rotateKeys(local, emergency: false) } }
+                Button("Emergency Key Rotation…") { Task { await ServerTokenAlerts.rotateKeys(local, emergency: true) } }
+            }
             Text(controls.hasAdminToken
-                 ? "There is an admin token. Rotate it with the current one (visor-server admin-token rotate), or reset it from the menu."
+                 ? "There is an admin token. Rotate it with the current one (visor-server admin-token rotate), or reset it here."
                  : "A token for the admin side over REST (Authorization: Bearer), beside the password: for deploys, restarts and backups. "
                     + "Shown once; only its hash is kept.")
                 .font(.caption).foregroundColor(.secondary)
@@ -231,22 +268,6 @@ struct ServerSettingsPane: View {
         }
     }
 
-    private func agentsSection(_ controls: ServerControls) -> some View {
-        Section {
-            // Set in the server's environment, the environment's word stands.
-            let given = controls.detachingSet
-            Toggle("Run agents apart from the server", isOn: Binding(get: { given ?? controls.settings.detachAgents },
-                                                                      set: { send(ServerControlsChange(detachAgents: $0)) }))
-                .disabled(given != nil)
-            Text(given != nil
-                 ? "Set by VISOR_DETACH_AGENT_HOST in the server's environment."
-                 : "Each session's agent runs under a host of its own, so restarting or updating the server leaves it working, and one that runs away cannot take the server down. Off, agents are the server's own children: a restart stops them. Applies to agents started from now on.")
-                .font(.caption).foregroundColor(.secondary)
-        } header: {
-            Text("Agents")
-        }
-    }
-
     private func devicesSection(_ controls: ServerControls) -> some View {
         Section {
             Toggle("Let devices keep messages on disk", isOn: Binding(get: { controls.settings.clientsKeepMessages },
@@ -293,16 +314,24 @@ struct ServerSettingsPane: View {
         }
     }
 
-    private var whereItRunsSection: some View {
+    private var generalSection: some View {
         Section {
             if let note = local.note { Text(note).font(.caption) }
             Text(local.mode == .elsewhere
                  ? "Another server answers on this Mac, and Visor is its client: Visor runs no server of its own while it does."
+                 : local.mode == .waitingForVolume
+                 ? "This Mac's server runs in Visor itself, once the Visor volume holding its data is mounted."
                  : "This Mac's server runs in Visor itself: the eye in the menu bar is it. Quitting Visor stops it, its agents ended; an update restarts it, its agents left running.")
+            Toggle("Hide Dock Icon", isOn: Binding(get: { hidesDockIcon }, set: { hides in
+                hidesDockIcon = hides
+                AppDelegate.setHidesDockIcon(hides)
+            }))
+            Text("With every window closed, Visor is in the menu bar alone. Off, its Dock icon stays while it runs.")
+                .font(.caption).foregroundColor(.secondary)
             if let problem = LocalServer.startsAtLoginProblem {
-                Text("Start at Login is for Visor in /Applications: \(problem).").font(.caption).foregroundColor(.secondary)
+                Text("Open at Login is for Visor in /Applications: \(problem).").font(.caption).foregroundColor(.secondary)
             } else {
-                Toggle("Start at Login", isOn: Binding(get: { local.startsAtLogin }, set: { on in
+                Toggle("Open at Login", isOn: Binding(get: { local.startsAtLogin }, set: { on in
                     Task { loginProblem = await local.setStartsAtLogin(on) }
                 }))
                 Text("Visor opens when you log in, and opens again if it crashes (a launchd agent, in Login Items). Changing it restarts Visor.")
@@ -310,7 +339,7 @@ struct ServerSettingsPane: View {
                 if let loginProblem { Text(loginProblem).font(.caption).foregroundColor(.red) }
             }
         } header: {
-            Text("Where it runs")
+            Text("General")
         }
     }
 

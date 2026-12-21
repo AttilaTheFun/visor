@@ -27,41 +27,62 @@ extension VisorServer {
             note: Self.containerResourcesNote)
     }
 
-    /// `change`'s CPUs, memory and idle minutes set in `container`; why
-    /// not when one can't be, and `container` left as it was.
+    /// `change`'s CPUs, memory and idle minutes set in `container`;
+    /// why not when one can't be, and `container` left as it was.
     func applyContainerResources(_ change: ServerControlsChange, to container: inout ContainerSettings) -> String? {
+        applyContainerResources(cpus: change.containerCPUs, memoryGiB: change.containerMemoryGiB, idleMinutes: change.containerIdleMinutes,
+                                keys: "container", named: "the Sessions container", to: &container)
+    }
+
+    /// The admin container's, as the Sessions container's.
+    func applyAdminContainerResources(_ change: ServerControlsChange, to container: inout ContainerSettings) -> String? {
+        applyContainerResources(cpus: change.adminContainerCPUs, memoryGiB: change.adminContainerMemoryGiB,
+                                idleMinutes: change.adminContainerIdleMinutes, keys: "adminContainer", named: "the admin container",
+                                to: &container)
+    }
+
+    /// The amounts given set in `container` (`keys` prefixes their names in
+    /// a refusal, `named` says which container in the log).
+    private func applyContainerResources(cpus: ServerControlsChange.Amount?, memoryGiB: ServerControlsChange.Amount?,
+                                         idleMinutes: ServerControlsChange.Amount?, keys: String, named: String,
+                                         to container: inout ContainerSettings) -> String? {
         let host = hostResources()
         var next = container
-        switch change.containerCPUs {
+        switch cpus {
         case nil: break
         case .byDefault: next.cpus = nil
         case .to(let cpus):
-            if let problem = ContainerSettings.refusal(cpus: cpus, cores: host.cores) { return problem }
+            if let problem = ContainerSettings.refusal(cpus: cpus, cores: host.cores, named: named.capitalizedFirst) { return problem }
             next.cpus = cpus
-        case .unreadable(let value): return "containerCPUs is a whole number, or null for the default, not \(value.encoded())."
+        case .unreadable(let value): return "\(keys)CPUs is a whole number, or null for the default, not \(value.encoded())."
         }
-        switch change.containerMemoryGiB {
+        switch memoryGiB {
         case nil: break
         case .byDefault: next.memoryGiB = nil
         case .to(let gib):
-            if let problem = ContainerSettings.refusal(memoryGiB: gib, physicalBytes: host.memoryBytes) { return problem }
+            if let problem = ContainerSettings.refusal(memoryGiB: gib, physicalBytes: host.memoryBytes, named: named.capitalizedFirst) { return problem }
             next.memoryGiB = gib
-        case .unreadable(let value): return "containerMemoryGiB is a whole number of GiB, or null for the default, not \(value.encoded())."
+        case .unreadable(let value): return "\(keys)MemoryGiB is a whole number of GiB, or null for the default, not \(value.encoded())."
         }
-        switch change.containerIdleMinutes {
+        switch idleMinutes {
         case nil: break
         case .byDefault: next.idleMinutes = ContainerSettings.defaultIdleMinutes
         case .to(let minutes):
-            if let problem = ContainerSettings.refusal(idleMinutes: minutes) { return problem }
+            if let problem = ContainerSettings.refusal(idleMinutes: minutes, named: named.capitalizedFirst) { return problem }
             next.idleMinutes = minutes
-        case .unreadable(let value): return "containerIdleMinutes is a whole number, or null for the default, not \(value.encoded())."
+        case .unreadable(let value): return "\(keys)IdleMinutes is a whole number, or null for the default, not \(value.encoded())."
         }
         if next.cpus != container.cpus || next.memoryGiB != container.memoryGiB {
             let cpus = next.cpus.map { "\($0)" } ?? "the default"
             let memory = next.memoryGiB.map { "\($0) GiB" } ?? "the default"
-            Self.log("the Sessions container's CPUs are \(cpus), its memory \(memory): taken at its next start")
+            Self.log("\(named)'s CPUs are \(cpus), its memory \(memory): taken at its next start")
         }
         container = next
         return nil
     }
+}
+
+private extension String {
+    /// Its first letter a capital, to start a sentence.
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }

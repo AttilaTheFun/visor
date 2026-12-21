@@ -23,6 +23,14 @@ extension VisorServer {
         guard record.driven else { return false }
         // In the Sessions container: Visor starts its next agent itself.
         if isInContainer(record) { return resumeInContainer(record, why: why) }
+        // A native session's agent under agent-wrapper: Visor starts it here
+        // (or, set otherwise now, on the host path: launched as a host's).
+        if isDialIn(record) {
+            if resumeNative(record, why: why) { return true }
+            launchAgent(record)
+            release(record)
+            return true
+        }
         guard let jobs else {
             return refuseDriven(record, "Its agent runs on a runner, and this server takes no jobs for runners: nothing was started.")
         }
@@ -68,8 +76,10 @@ extension VisorServer {
         // Told to stop if its wrapper is connected; a stop held for one that
         // isn't goes with this process, not to the next agent's wrapper.
         record.process.stop()
-        // In the Sessions container: ended there if it doesn't by itself.
+        // In the Sessions container: ended there if it doesn't by itself;
+        // under agent-wrapper here, sent TERM, then KILL.
         containerRunner.release(session: record.info.id)
+        nativeWrappers.release(session: record.info.id)
         if let drivenProcess { record.replaceProcess(drivenProcess(record.info)) }
         if record.info.busy {
             broadcast(record.apply(.activity(nil)), session: record)
@@ -129,7 +139,15 @@ extension VisorServer {
         guard let record = self.session(session), record.driven, !conversation.isEmpty,
               record.move?.agent.lowercased() == agent.lowercased(), record.move?.conversation != conversation else { return }
         record.move?.conversation = conversation
+        // A fork's copy, made by its wrapper (agent-wrapper's fork_session):
+        // the session is a conversation of its own now.
+        record.forkMade(as: conversation)
+        // A dial-in's resume command, now that it has a conversation.
+        record.refreshResume()
         saveArchive()
+        broadcastSessions()
+        // Its file, by the conversation it now carries on, to page back in.
+        indexForPaging(record)
     }
 
     /// A moved session's job given out again without its runner's agent

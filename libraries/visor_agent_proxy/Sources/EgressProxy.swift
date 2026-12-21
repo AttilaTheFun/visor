@@ -57,6 +57,9 @@ public final class EgressProxy: Sendable {
     let connect: @Sendable (Destination) -> Int32
     let log: @Sendable (String) -> Void
     private let interceptor: (any GitHubIntercepting)?
+    /// agent-proxy's entries' http hosts (EntryTunnel): their requests read
+    /// and given the entry's headers; none: no entries.
+    private let entries: EntryTunnel?
     /// Where each connection is logged (none: the lines of `log` alone).
     let egress: EgressLog?
 
@@ -69,10 +72,12 @@ public final class EgressProxy: Sendable {
     /// policy's, for a test. `interceptor`: what opens GitHub's hosts
     /// (phase 2's; none: they are tunnels too). `egress`: the egress log.
     public init(policy: EgressPolicy = EgressPolicy(), connect: (@Sendable (Destination) -> Int32)? = nil,
-                interceptor: (any GitHubIntercepting)? = nil, egress: EgressLog? = nil, log: @escaping @Sendable (String) -> Void) {
+                interceptor: (any GitHubIntercepting)? = nil, entries: EntryTunnel? = nil, egress: EgressLog? = nil,
+                log: @escaping @Sendable (String) -> Void) {
         agent_proxy_ignore_broken_pipes()
         self.connect = connect ?? { policy.connect($0) }
         self.interceptor = interceptor
+        self.entries = entries
         self.egress = egress
         self.log = log
     }
@@ -89,6 +94,19 @@ public final class EgressProxy: Sendable {
     /// the interceptor where there is one, any other a tunnel off this
     /// computer.
     func tunnel(_ client: Int32, _ request: HTTPRequest, to destination: Destination, caller: Caller) {
+        // An entry's host: its requests read (an https one's inside the entries' authority's TLS), each given the entry's headers.
+        if let entries, entries.takes(destination, caller: caller) {
+            log("\(caller.session) CONNECT \(destination.host):\(destination.port) an entry's")
+            record(caller, destination, .opened)
+            HTTPRequest.send(client, Data("HTTP/1.1 200 Connection Established\r\n\r\n".utf8))
+            guard request.body.isEmpty else {
+                close(client)
+                return
+            }
+            agent_proxy_set_receive_timeout(client, 0)
+            entries.adopt(client, destination: destination, caller: caller)
+            return
+        }
         if let interceptor, interceptor.intercepts(destination) {
             log("\(caller.session) CONNECT \(destination.host):\(destination.port) opened")
             record(caller, destination, .opened)
@@ -102,7 +120,8 @@ public final class EgressProxy: Sendable {
             interceptor.adopt(client, host: destination.host.lowercased(), caller: caller)
             return
         }
-        let server = connect(destination)
+        // An entry's host with nothing to put on (no auth): let through, as listed.
+        let server = entries?.lists(destination, caller: caller) == true ? entries?.dial(destination) ?? -1 : connect(destination)
         guard server >= 0 else {
             let refused = errno == EACCES
             log("\(caller.session) CONNECT \(destination.host):\(destination.port) \(refused ? "refused: not the internet's" : Self.unreachable())")
@@ -138,7 +157,10 @@ public final class EgressProxy: Sendable {
             close(client)
             return
         }
-        let server = connect(destination)
+        // An entry's http host: its headers on this request, reached as listed. (An https entry's never go on in the clear.)
+        let entry = entries?.lookup(destination.host.lowercased(), Int(destination.port), caller).flatMap { $0.tls ? nil : $0 }
+        let listed = entry != nil || entries?.lists(destination, caller: caller) == true
+        let server = listed ? entries?.dial(destination) ?? -1 : connect(destination)
         guard server >= 0 else {
             let refused = errno == EACCES
             log("\(caller.session) \(request.method) \(destination.host):\(destination.port) \(refused ? "refused: not the internet's" : Self.unreachable())")
@@ -150,10 +172,18 @@ public final class EgressProxy: Sendable {
         }
         log("\(caller.session) \(request.method) \(destination.host):\(destination.port) forwarded")
         record(caller, destination, .forwarded)
-        let dropped: Set<String> = ["proxy-authorization", "proxy-connection", "connection", "keep-alive"]
-        var head = "\(request.method) \(path) HTTP/1.1\r\n"
+        var dropped: Set<String> = ["proxy-authorization", "proxy-connection", "connection", "keep-alive"]
+        // An entry's: its headers on, and its own Host (never the guest's, which could steer the credential elsewhere).
+        if let entry { dropped.formUnion(entry.removed.union([EntryHeaders.mark, "host"])) }
+        // An entry's: `//host/…` would read as another authority, so one slash alone.
+        let target = entry == nil ? path : "/" + path.drop(while: { $0 == "/" })
+        var head = "\(request.method) \(target) HTTP/1.1\r\n"
         for header in request.headers where !dropped.contains(header.name.lowercased()) {
             head += "\(header.name): \(header.value)\r\n"
+        }
+        if let entry {
+            head += "Host: \(destination.port == 80 ? destination.host : "\(destination.host):\(destination.port)")\r\n"
+            for header in entry.set { head += "\(header.name): \(header.value)\r\n" }
         }
         head += "Connection: close\r\n\r\n"
         // Not half-closed after: a server may take that as the client gone
@@ -180,10 +210,11 @@ public final class EgressProxy: Sendable {
         privateFailure ? "unreachable: \(localNetworkHint)" : "unreachable"
     }
 
-    /// The Local Network permission, said plainly: agent-proxy is Shireworks
-    /// (its bundle id), so the app's permission is the one it needs.
-    public static let localNetworkHint = "Local Network permission: grant Shireworks it once "
-        + "(System Settings › Privacy & Security › Local Network), for agent-proxy's egress to the LAN egressAllow lists"
+    /// The Local Network permission, said plainly: agent-proxy is Visor
+    /// itself (`Visor --agent-proxy`, its bundle id), so the app's
+    /// permission is the one it needs.
+    public static let localNetworkHint = "Local Network permission: turn it on for Visor "
+        + "(System Settings › Privacy & Security › Local Network), for agent-proxy to reach this computer's networks and its tailnet"
 
     /// A `CONNECT`'s target: `host:port`, or `[v6]:port`.
     static func destination(_ target: String) -> Destination? {

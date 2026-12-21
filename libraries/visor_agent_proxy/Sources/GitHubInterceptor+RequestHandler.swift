@@ -59,11 +59,18 @@ extension GitHubInterceptor {
         private var repository = ""
         /// What the gate made of the request in hand, for the egress log.
         private var decision: GateDecision?
+        /// Whether this is the admin container's stream (AdminGitHub): its
+        /// requests go on with the owner's token, past the gate.
+        let admin: Bool
+        /// The admin container's request in hand, if it's a write: given to
+        /// the admin trail once GitHub has answered it.
+        private var pendingWrite: AdminGitHubWrite?
 
         init(interceptor: GitHubInterceptor, host: String, caller: EgressProxy.Caller) {
             self.interceptor = interceptor
             self.host = host
             self.caller = caller
+            admin = GitHubInterceptor.isAdmin(caller)
         }
 
         func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -76,7 +83,8 @@ extension GitHubInterceptor {
                 waitingBytes = 0
                 ended = false
                 decision = nil
-                reading = Self.reading(given, host: host)
+                pendingWrite = nil
+                reading = Self.reading(given, host: host, admin: admin)
                 phase = .reading
                 if case .nothing = reading { decide(context) }
             case .body(let buffer):
@@ -131,9 +139,16 @@ extension GitHubInterceptor {
             context.close(promise: nil)
         }
 
-        /// What the gate reads of a request's body before deciding.
-        static func reading(_ head: HTTPRequestHead, host: String) -> Reading {
+        /// What the gate reads of a request's body before deciding. The
+        /// admin container's: only what its write's line needs (a push's
+        /// commands, a GraphQL document); the rest streams on unread.
+        static func reading(_ head: HTTPRequestHead, host: String, admin: Bool = false) -> Reading {
             let path = head.uri.split(separator: "?", maxSplits: 1).first.map(String.init) ?? head.uri
+            if admin {
+                if host == "github.com", head.method == .POST, path.hasSuffix("/git-receive-pack") { return .pushCommands }
+                if host == "api.github.com", head.method == .POST, path == "/graphql" { return .whole }
+                return .nothing
+            }
             if host == "github.com" {
                 if head.method == .POST, path.hasSuffix("/git-receive-pack") { return .pushCommands }
                 if head.method == .POST, path.hasSuffix("/info/lfs/objects/batch") { return .whole }
@@ -154,14 +169,22 @@ extension GitHubInterceptor {
             setReading(context, false)
             let request = GateRequest(method: head.method.rawValue, host: host, target: head.uri,
                                       body: body.map { Data($0.readableBytesView) })
-            let decision = head.headers["content-encoding"].contains(where: { !$0.isEmpty && $0 != "identity" }) && reading != .nothing
-                ? GateDecision.refuse("a compressed body isn't read by the agent proxy") : interceptor.gate.decide(request)
+            let compressed = head.headers["content-encoding"].contains(where: { !$0.isEmpty && $0 != "identity" }) && reading != .nothing
+            let decision = compressed ? GateDecision.refuse("a compressed body isn't read by the agent proxy")
+                : admin ? nil : interceptor.gate.decide(request)
             self.decision = decision
+            if admin, !compressed {
+                pendingWrite = AdminGitHubWrite.of(method: head.method.rawValue, host: host, uri: head.uri, body: request.body)
+            }
             let handler = NIOLoopBound(self, eventLoop: context.eventLoop)
             let bound = NIOLoopBound(context, eventLoop: context.eventLoop)
             let interceptor = self.interceptor
             let caller = self.caller
-            context.eventLoop.makeFutureWithTask { await interceptor.settle(decision, request: request, caller: caller) }
+            context.eventLoop.makeFutureWithTask {
+                // The admin container's: the owner's token, past the gate's rules.
+                guard let decision else { return await interceptor.settleAdmin(request) }
+                return await interceptor.settle(decision, request: request, caller: caller)
+            }
                 .whenComplete { result in
                     let context = bound.value
                     // Answered meanwhile (too much came, or the client went): nothing more to do.
@@ -188,6 +211,8 @@ extension GitHubInterceptor {
         func answer(_ context: ChannelHandlerContext, refusal reason: String, failed: Bool = false, tooLarge: Bool = false) {
             guard let head else { return }
             phase = .answered
+            // Refused here: GitHub never had it, so no write to the trail.
+            pendingWrite = nil
             interceptor.log("\(caller.session) \(head.method.rawValue) \(host)\(Self.template(head.uri)) \(failed ? "failed" : "refused"): \(reason)")
             interceptor.record(caller, host: host, method: head.method.rawValue, uri: head.uri, decision: decision, failed ? .unreachable : .refused)
             let (response, bytes) = GitHubInterceptor.refusal(reason, failed: failed, tooLarge: tooLarge, method: head.method, host: host,
@@ -307,7 +332,14 @@ extension GitHubInterceptor {
 
         /// The response has ended: the next request may come.
         func responded(status: HTTPResponseStatus) {
-            if status == .unauthorized, !token.isEmpty {
+            if var write = pendingWrite {
+                // The admin container's write, as GitHub answered it: to the
+                // admin trail, its line no header, body or token.
+                pendingWrite = nil
+                write.status = Int(status.code)
+                interceptor.admin?.wrote(write)
+            }
+            if status == .unauthorized, !token.isEmpty, !admin {
                 // GitHub turned the token down: the next request asks again.
                 let tokens = interceptor.tokens
                 let session = caller.session

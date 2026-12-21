@@ -189,26 +189,28 @@ unsigned long long visor_physical_memory(void) {
 #endif
 
 pid_t visor_spawn_detached(const char *path, char *const argv[], char *const envp[], int log) {
-    int highest = visor_highest_descriptor();
     int nothing = open("/dev/null", O_RDONLY | O_CLOEXEC);
     if (nothing < 0) return -1;
+    pid_t pid = visor_spawn_session(path, argv, envp, 0, nothing, log);
+    int error = errno;
+    close(nothing);
+    errno = error;
+    return pid;
+}
+
+pid_t visor_spawn_session(const char *path, char *const argv[], char *const envp[], const char *directory, int input, int log) {
+    int highest = visor_highest_descriptor();
     // Whether the program started: the child writes errno here if it could
     // not, and the pipe closes without a word once the program runs
     // (close-on-exec). Nobody else waits for a daemon, so a program that
     // is not there would otherwise go unnoticed.
     int told[2];
-    if (pipe(told) != 0) {
-        int error = errno;
-        close(nothing);
-        errno = error;
-        return -1;
-    }
+    if (pipe(told) != 0) return -1;
     (void)fcntl(told[0], F_SETFD, FD_CLOEXEC);
     (void)fcntl(told[1], F_SETFD, FD_CLOEXEC);
     pid_t pid = fork();
     if (pid != 0) {
         int error = errno;
-        close(nothing);
         close(told[1]);
         if (pid < 0) {
             close(told[0]);
@@ -229,10 +231,23 @@ pid_t visor_spawn_detached(const char *path, char *const argv[], char *const env
 
     // The child.
     if (setsid() < 0) visor_child_failed(told[1], 126);
-    if (dup2(nothing, 0) < 0 || dup2(log, 1) < 0 || dup2(log, 2) < 0) visor_child_failed(told[1], 126);
+    if (dup2(input, 0) < 0 || dup2(log, 1) < 0 || dup2(log, 2) < 0) visor_child_failed(told[1], 126);
     visor_start_clean(highest, told[1]);
+    if (directory && chdir(directory) != 0) visor_child_failed(told[1], 126);
     execve(path, argv, envp);
     visor_child_failed(told[1], 127);
+}
+
+int visor_reap(pid_t pid, int *status) {
+    int raw = 0;
+    pid_t ended;
+    do {
+        ended = waitpid(pid, &raw, WNOHANG);
+    } while (ended < 0 && errno == EINTR);
+    if (ended < 0) return -1;
+    if (ended == 0) return 0;
+    *status = WIFSIGNALED(raw) ? 128 + WTERMSIG(raw) : WEXITSTATUS(raw);
+    return 1;
 }
 
 int visor_listen(unsigned short port, int everywhere) {

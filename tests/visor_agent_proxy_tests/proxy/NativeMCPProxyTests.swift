@@ -57,6 +57,53 @@ final class NativeMCPProxyTests: XCTestCase {
         return (status, bodyText)
     }
 
+    /// An upstream that doesn't answer (a restart under way): a 502 that says why, logged with the endpoint, never
+    /// "doesn't answer" alone; and once it answers again, the next call goes on, on a connection of its own.
+    func testAnUpstreamThatDoesntAnswerSaysWhyAndTheNextCallReachesItOnceItsBack() throws {
+        let closed = try XCTUnwrap(closedLoopbackPort())
+        let port = closed.port
+        let said = Locked<[String]>([])
+        let proxy = try proxy([NativeMCPProxy.Endpoint(name: "nimbus", url: "http://127.0.0.1:\(port)/nimbus", secretHeaders: [])],
+                              log: { line in said.withLock { $0.append(line) } })
+        defer { proxy.stop() }
+        let refused = try ask(proxy.port, "/mcp/nimbus", token: "one-token", body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+        XCTAssertEqual(refused.status, "502")
+        XCTAssertTrue(refused.body.contains("doesn't answer: Connection refused"), refused.body)
+        XCTAssertTrue(said.withLock { $0.contains { $0.contains("/mcp/nimbus") && $0.contains("Connection refused") } }, "\(said.withLock { $0 })")
+
+        closed.release()
+        let back = try XCTUnwrap(FakeEndpoint(port: port), "the upstream back on its port")
+        defer { back.stop() }
+        let answered = try ask(proxy.port, "/mcp/nimbus", token: "one-token", body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+        XCTAssertEqual(answered.status, "200", answered.body)
+    }
+
+    /// A connection tried again after a moment: an upstream that comes up within it is reached on the second try.
+    func testAConnectionIsTriedOnceMoreAfterAMoment() throws {
+        let closed = try XCTUnwrap(closedLoopbackPort())
+        let port = closed.port
+        let late = Locked<FakeEndpoint?>(nil)
+        Thread.detachNewThread {
+            Thread.sleep(forTimeInterval: 0.2)
+            closed.release()
+            late.withLock { $0 = FakeEndpoint(port: port) }
+        }
+        let connected = NativeMCPProxy.connectUpstream("127.0.0.1", port, pause: 0.8)
+        defer { late.withLock { $0?.stop() } }
+        let socket = try XCTUnwrap(connected.socket, "reached on the second try: \(connected.why)")
+        close(socket)
+        XCTAssertNotNil(late.withLock { $0 })
+    }
+
+    func testAFailuresWordsSayWhichStepFailed() {
+        XCTAssertTrue(NativeMCPProxy.connectFailure(errno: 0, resolve: EAI_NONAME, privateFailure: false).hasPrefix("its name didn't resolve ("))
+        XCTAssertEqual(NativeMCPProxy.connectFailure(errno: ECONNREFUSED, resolve: 0, privateFailure: false), String(cString: strerror(ECONNREFUSED)))
+        let local = NativeMCPProxy.connectFailure(errno: EHOSTUNREACH, resolve: 0, privateFailure: true)
+        XCTAssertTrue(local.contains("Local Network permission: turn it on for Visor"), local)
+        let waited = NativeMCPProxy.connectFailure(errno: ETIMEDOUT, resolve: 0, privateFailure: true)
+        XCTAssertTrue(waited.contains("if this computer reaches it otherwise, check the Local Network permission"), waited)
+    }
+
     func testACallWithTheSessionsTokenGoesOnWithTheSecretHeaders() throws {
         let endpoint = try XCTUnwrap(FakeEndpoint())
         defer { endpoint.stop() }
@@ -126,6 +173,28 @@ final class NativeMCPProxyTests: XCTestCase {
             request.components(separatedBy: "\r\n").filter { $0.hasPrefix("API_KEY:") || $0.hasPrefix("X-Fleet:") || $0.hasPrefix("CLIENT_ID:") }.sorted()
         }
         XCTAssertEqual(added(seen), added(native), "the same headers on, the container's call or the native one")
+    }
+
+    /// A container agent's own token as a bearer alone, as Codex sends it (its MCP's bearer_token_env_var): taken as
+    /// with X-Visor-Proxy, its bearer taken off before its call goes on. The sessions' token as a bearer never is:
+    /// a native call's Authorization goes on to its upstream.
+    func testAContainerAgentsTokenAsABearerIsTaken() throws {
+        let endpoint = try XCTUnwrap(FakeEndpoint())
+        defer { endpoint.stop() }
+        let proxy = try proxy([NativeMCPProxy.Endpoint(name: "nimbus", url: "http://127.0.0.1:\(endpoint.port)/mcp")],
+                              agentSession: { $0 == "agent.own.token" ? "s-codex" : nil })
+        defer { proxy.stop() }
+        let answered = try ask(proxy.port, "/mcp/nimbus", token: nil, body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+                               extra: ["Authorization: Bearer agent.own.token"])
+        XCTAssertEqual(answered.status, "200")
+        let seen = try XCTUnwrap(endpoint.requests.withLock { $0.first })
+        XCTAssertTrue(seen.contains("CLIENT_ID: s-codex\r\n"), seen)
+        XCTAssertFalse(seen.contains("agent.own.token") || seen.lowercased().contains("authorization"), "its bearer stops here: \(seen)")
+        XCTAssertEqual(try ask(proxy.port, "/mcp/nimbus", token: nil, extra: ["Authorization: Bearer one-token"]).status, "401",
+                       "the sessions' token as a bearer isn't taken")
+        XCTAssertEqual(try ask(proxy.port, "/mcp/nimbus", token: nil, extra: ["Authorization: Basic agent.own.token"]).status, "401")
+        XCTAssertEqual(try ask(proxy.port, "/mcp/nimbus", token: nil, extra: ["Authorization: Bearer someone.elses.token"]).status, "401")
+        XCTAssertEqual(endpoint.requests.withLock { $0.count }, 1)
     }
 
     /// A container agent's token reaches the servers containers are given alone (Logan, 25 Nov 2026: Nimbus's; gh is
@@ -375,5 +444,130 @@ final class NativeMCPProxyTests: XCTestCase {
         let endpoint = try JSONDecoder().decode(NativeMCPProxy.Endpoint.self, from: Data(kept.utf8))
         XCTAssertEqual(endpoint.withheldTools, [])
         XCTAssertEqual(endpoint.secretHeaders, ["API_KEY"])
+    }
+    // MARK: The admin container (AdminMCP)
+
+    /// A proxy whose Nimbus upstream's own Authorization is `Bearer ordinary`, with the admin container's calls as
+    /// `admin` says: `admin.token` is an admin container agent's, `sessions.token` the Sessions container's.
+    private func adminProxy(_ endpoint: FakeEndpoint, key: String?, called: Locked<[AdminMCPCall]>) throws -> NativeMCPProxy {
+        let admin = AdminMCP(isAdmin: { $0 == "admin.agent.token" }, key: { key }, called: { call in called.withLock { $0.append(call) } })
+        for _ in 0..<20 {
+            if let proxy = NativeMCPProxy(port: UInt16.random(in: 20000...45000),
+                                          endpoints: { [NativeMCPProxy.Endpoint(name: "nimbus", url: "http://127.0.0.1:\(endpoint.port)/mcp",
+                                                                                secretHeaders: ["Authorization"])] },
+                                          admits: { $0 == "one-token" }, secret: { _, header in header == "Authorization" ? "Bearer ordinary" : nil },
+                                          agentSession: { ["admin.agent.token": "s-admin", "sessions.agent.token": "s-sessions"][$0] },
+                                          admin: admin) {
+                proxy.start()
+                return proxy
+            }
+        }
+        throw XCTSkip("no free port")
+    }
+
+    /// An admin container agent's call to Nimbus goes on with the admin key in place of the ordinary credential (the
+    /// caller's own Authorization never), its tools to the trail by name with the status, never their arguments; a
+    /// Sessions container agent's, and a native session's, go on with the ordinary credential, and aren't the trail's.
+    func testAnAdminContainerAgentsNimbusCallCarriesTheAdminKey() throws {
+        let endpoint = try XCTUnwrap(FakeEndpoint())
+        defer { endpoint.stop() }
+        let called = Locked<[AdminMCPCall]>([])
+        let proxy = try adminProxy(endpoint, key: "admin-key", called: called)
+        defer { proxy.stop() }
+        let call = #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"secret_set","arguments":{"name":"ci/x","value":"hunter2"}}}"#
+        XCTAssertEqual(try ask(proxy.port, "/mcp/nimbus", token: "admin.agent.token", body: call,
+                               extra: ["Authorization: Bearer admin.agent.token"]).status, "200")
+        XCTAssertEqual(try ask(proxy.port, "/mcp/nimbus", token: "sessions.agent.token", body: call).status, "200")
+        XCTAssertEqual(try ask(proxy.port, "/mcp/nimbus", token: "one-token", body: call).status, "200")
+        let listing = #"{"jsonrpc":"2.0","id":4,"method":"tools/list"}"#
+        XCTAssertEqual(try ask(proxy.port, "/mcp/nimbus", token: "admin.agent.token", body: listing).status, "200")
+        let sent = endpoint.requests.withLock { $0 }.map { request in
+            request.split(separator: "\r\n").filter { $0.lowercased().hasPrefix("authorization:") }.map(String.init)
+        }
+        XCTAssertEqual(sent, [["Authorization: Bearer admin-key"], ["Authorization: Bearer ordinary"], ["Authorization: Bearer ordinary"],
+                              ["Authorization: Bearer admin-key"]], "the admin key on the admin agent's calls alone, never its token")
+        XCTAssertEqual(called.withLock { $0 }, [AdminMCPCall(session: "s-admin", endpoint: "nimbus", tools: ["secret_set"], status: 200)],
+                       "a tool call alone, the admin agent's, never the listing")
+        let line = called.withLock { $0 }.map(\.summary).joined()
+        XCTAssertEqual(line, "nimbus: secret_set → 200")
+        for value in ["hunter2", "ci/x", "admin-key", "Bearer"] { XCTAssertFalse(line.contains(value), value) }
+    }
+
+    /// With no admin key kept, an admin container agent's call goes on with the ordinary credential, and isn't the
+    /// trail's (it made no admin call).
+    func testWithoutTheAdminKeyAnAdminAgentGoesOnAsAnyAgent() throws {
+        let endpoint = try XCTUnwrap(FakeEndpoint())
+        defer { endpoint.stop() }
+        let called = Locked<[AdminMCPCall]>([])
+        let proxy = try adminProxy(endpoint, key: nil, called: called)
+        defer { proxy.stop() }
+        let call = #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"health"}}"#
+        XCTAssertEqual(try ask(proxy.port, "/mcp/nimbus", token: "admin.agent.token", body: call).status, "200")
+        XCTAssertTrue(endpoint.requests.withLock { $0 }.first?.contains("Authorization: Bearer ordinary") == true)
+        XCTAssertTrue(called.withLock { $0 }.isEmpty)
+    }
+
+    /// A call's tools, as the trail names them: each tools/call's name, in a batch too; none for other methods.
+    func testAnAdminCallsToolsAreReadByNameAlone() {
+        let batch = #"[{"method":"tools/call","params":{"name":"keys_list"}},{"method":"ping"},"#
+            + #"{"method":"tools/call","params":{"name":"settings set; rm"}}]"#
+        XCTAssertEqual(AdminMCPCall.tools(in: Data(batch.utf8)), ["keys_list", "settingssetrm"])
+        XCTAssertEqual(AdminMCPCall.tools(in: Data(#"{"method":"initialize"}"#.utf8)), [])
+        XCTAssertEqual(AdminMCPCall.tools(in: Data("not json".utf8)), ["(unreadable)"])
+        XCTAssertEqual(NativeMCPProxy.status(of: Data("HTTP/1.1 403 Forbidden\r\n".utf8)), 403)
+    }
+    /// Where container agents reach an upstream's own URLs (containerHost, a dial-in's): told it in X-Forwarded-Host and
+    /// X-Forwarded-Proto on their calls alone; a caller's own X-Forwarded-* never go on, a guest's or a native session's.
+    func testAContainerAgentsCallSaysWhereTheGuestReachesTheServer() throws {
+        let endpoint = try XCTUnwrap(FakeEndpoint())
+        defer { endpoint.stop() }
+        var proxy: NativeMCPProxy?
+        for _ in 0..<20 where proxy == nil {
+            proxy = NativeMCPProxy(port: UInt16.random(in: 20000...45000),
+                                   endpoints: { [NativeMCPProxy.Endpoint(name: "nimbus", url: "http://127.0.0.1:\(endpoint.port)/mcp",
+                                                                         containerHost: "nimbus.agent.internal:7480")] },
+                                   admits: { $0 == "one-token" }, secret: { _, _ in nil },
+                                   agentSession: { $0 == "agent.own.token" ? "s-container" : nil })
+        }
+        let running = try XCTUnwrap(proxy, "no free port")
+        running.start()
+        defer { running.stop() }
+        let spoofed = ["X-Forwarded-Host: evil.example", "X-Forwarded-Proto: https", "Forwarded: host=evil.example"]
+        XCTAssertEqual(try ask(running.port, "/mcp/nimbus", token: "agent.own.token", extra: spoofed).status, "200")
+        XCTAssertEqual(try ask(running.port, "/mcp/nimbus", token: "one-token", extra: spoofed).status, "200")
+        let sent = endpoint.requests.withLock { $0 }.map { request in
+            request.split(separator: "\r\n").map(String.init).filter { $0.lowercased().hasPrefix("x-forwarded-") || $0.lowercased().hasPrefix("forwarded:") }
+        }
+        XCTAssertEqual(sent, [["X-Forwarded-Host: nimbus.agent.internal:7480", "X-Forwarded-Proto: http"], []],
+                       "the container agent's call says the dial-in's host; neither carries the caller's own")
+    }
+
+    /// agent-proxy's MCP entries by the caller's container: one for the admin container alone is never reached by a
+    /// native session (no such server) or a Sessions container agent (refused), and is by an admin container agent,
+    /// its container as the server says from its token.
+    func testAnAdminOnlyEntryIsTheAdminContainersAlone() throws {
+        let endpoint = try XCTUnwrap(FakeEndpoint())
+        defer { endpoint.stop() }
+        let shared = NativeMCPProxy.Endpoint(name: "shared", url: "http://127.0.0.1:\(endpoint.port)/mcp")
+        let adminOnly = NativeMCPProxy.Endpoint(name: "adminonly", url: "http://127.0.0.1:\(endpoint.port)/mcp",
+                                                headers: ["Authorization": "Bearer admin-key"])
+        var proxy: NativeMCPProxy?
+        for _ in 0..<20 where proxy == nil {
+            proxy = NativeMCPProxy(port: UInt16.random(in: 20000...45000), endpoints: { [] }, admits: { $0 == "one-token" }, secret: { _, _ in nil },
+                                   agentSession: { ["sessions.agent.token": "s-1", "admin.agent.token": "s-2"][$0] },
+                                   agentServers: { $0 == .admin ? ["shared", "adminonly"] : ["shared"] },
+                                   entryEndpoints: { $0 == .admin ? [shared, adminOnly] : [shared] },
+                                   admin: AdminMCP(isAdmin: { $0 == "admin.agent.token" }, key: { nil }, called: { _ in }))
+        }
+        let running = try XCTUnwrap(proxy, "no free port")
+        running.start()
+        defer { running.stop() }
+        XCTAssertEqual(try ask(running.port, "/mcp/adminonly", token: "sessions.agent.token").status, "403", "the Sessions container's agent")
+        XCTAssertEqual(try ask(running.port, "/mcp/adminonly", token: "one-token").status, "404", "a native session: no such server")
+        XCTAssertTrue(endpoint.requests.withLock { $0.isEmpty }, "neither reached it")
+        XCTAssertEqual(try ask(running.port, "/mcp/adminonly", token: "admin.agent.token").status, "200", "the admin container's agent")
+        XCTAssertEqual(try ask(running.port, "/mcp/shared", token: "sessions.agent.token").status, "200")
+        XCTAssertEqual(try ask(running.port, "/mcp/shared", token: "one-token").status, "200")
+        XCTAssertTrue(endpoint.requests.withLock { $0.first }?.contains("Bearer admin-key") == true)
     }
 }

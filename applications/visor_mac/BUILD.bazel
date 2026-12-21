@@ -68,7 +68,7 @@ shared_sign_in_infoplist(name = "shared_sign_in_plist")
 # window is Visor's client, with the Mac's Visor server in its own process
 # (0.72.1: Sources/LocalServer.swift), started at login and again after a
 # crash by the app's own launchd agent (Sources/MacAppInstance.swift). It
-# took over from Visor Server (applications/visor_menubar) and the Mac's own
+# took over from Visor Server (the menu bar app, retired in 0.80) and the Mac's own
 # client app in 0.46, and keeps what it has in places of its own
 # (Sources/MacPlaces.swift). The same executable is the server agent with
 # `--server` (Sources/MacServerAgent.swift: the server headless, until
@@ -81,13 +81,14 @@ swift_library(
     copts = STRICT_SWIFT,
     srcs = glob(["Sources/*.swift"]) + [
         "//applications/visor_ios:host_srcs",
-        "//applications/visor_menubar:shared_srcs",
     ],
     module_name = "VisorMac",
     deps = [
-        "//:foundation",
         "@swiftpkg_shireworks_kit//:ShireworksKit",
+        # The owner's shared GitHub sign-in, for the admin container (OwnerGitHub).
+        "@swiftpkg_shireworks_kit//:GitHubAuth",
         "//libraries/message_cache",
+        "//libraries/visor_agent_proxy",
         "//libraries/visor_agent_proxy:visor_agent_proxy_host",
         "//libraries/visor_client",
         # The Sessions container's readiness in Settings, on Apple's
@@ -106,8 +107,10 @@ swift_library(
         "//libraries/visor_server_posix",
         "//libraries/visor_services",
         "//libraries/visor_socket_file",
+        "//libraries/visor_speech_models",
         "//libraries/visor_system",
         "//libraries/visor_ui",
+        "//libraries/visor_voice",
         "//libraries/visor_update_install",
     ],
 )
@@ -121,10 +124,9 @@ config_setting(
 
 macos_application(
     name = "visor_mac",
-    # The agents' host beside the app's own program, as in Visor Server:
-    # each session's agent runs under one.
-    # And agent_protocol's agent-wrapper, which the native runner runs each
-    # of its agents under.
+    # agent_protocol's agent-wrapper, which every session's agent runs
+    # under; and visor-agent-host beside it (only `mcp-headers` now), whose
+    # folder the server finds agent-wrapper in.
     # And the launchd plists, registered with SMAppService from the bundle,
     # so none is written outside it: the app's own agent's (AppAgentJob),
     # and the server agent's (ServerAgentJob, kept a release for the

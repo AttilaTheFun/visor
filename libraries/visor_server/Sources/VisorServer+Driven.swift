@@ -19,9 +19,11 @@ extension VisorServer {
                 record.process = process
             }
             record.driven = true
+            // The wrapper it runs under now (a new one may be newer).
+            record.info.wrapperVersion = info.wrapperVersion
             // A session moved to a runner: where it works there now, which
             // a later agent of the session works in too (resumeDriven).
-            if info.cwd != "~", !info.cwd.isEmpty {
+            if info.cwd != "~", !info.cwd.isEmpty, !isDialIn(record) {
                 if record.info.cwd != info.cwd { record.info.cwd = info.cwd }
                 record.move?.workingDirectory = info.cwd
             }
@@ -60,17 +62,27 @@ extension VisorServer {
         var expected: Set<String> = []
         for record in sessions where record.driven {
             record.replaceProcess(drivenProcess(record.info))
+            // Its turns from before its wrapper's rows, to page back to.
+            indexForPaging(record)
+            // A native session's wrapper, which outlived the server: it dials
+            // back, and is taken back by its agent's id.
+            if isDialIn(record) {
+                takeUpDialIn(record)
+                continue
+            }
             // In the Sessions container, which went with the server: its
             // agent is started again once the engine is given (Visor starts
             // it; no runner claims it).
             if isInContainer(record) {
-                if !record.info.archived, record.info.agentState != .stopped {
+                // Stopped with its container (a Stop, or a quit before a
+                // move): carried on too, unlike one the person stopped.
+                if !record.info.archived, record.info.agentState != .stopped || record.heldByContainer {
                     containerRunner.waiting.insert(record.info.id)
                     record.info.agentState = .starting
                 }
                 continue
             }
-            if record.move == nil, let kept = jobs?.kept(session: record.info.id) {
+            if record.move == nil, let kept = jobs?.kept(session: record.info.id), !PlacedContainer.isReserved(kept.runsOn) {
                 record.move = kept
                 Self.log("driven session \(record.info.title) (\(record.info.id)): its move taken from the dispatcher's jobs (agent \(kept.agent))")
             }
@@ -82,12 +94,17 @@ extension VisorServer {
                 continue
             }
             moves.append(move)
+            // A runner's agent went on working, its background with it.
+            record.lostBackground = []
             if !record.info.archived, record.info.agentState != .stopped { expected.insert(move.agent) }
         }
         jobs?.adopt(moves, expected: expected)
         if !moves.isEmpty || sessions.contains(where: \.driven) { saveArchiveNow() }
-        // The engine given already (a test's, or a server that had it first).
-        if sessionsContainer != nil { resumeContainerSessions() }
+        // The admin requests as they stand (an approval ended meanwhile
+        // expired), then an engine given already (a test's, or a server
+        // that had it first).
+        takeUpAdmin()
+        if sessionsContainer != nil || adminContainer != nil { resumeContainerSessions() }
     }
 
     /// A job for a runner, from a client (an envelope as for a session: its
@@ -115,8 +132,12 @@ extension VisorServer {
     /// resumes; the session keeps its id. Refused for a session that is
     /// mid-turn, has no conversation, or has work not yet pushed.
     package func moveToRunner(_ id: String, runsOn: String) async -> Result<Void, AgentJobRefusal> {
+        guard !PlacedContainer.isReserved(runsOn) else { return .failure(AgentJobRefusal(PlacedContainer.reservedRefusal(runsOn))) }
         guard let jobs, let drivenProcess else { return .failure(AgentJobRefusal("No runners take jobs here.")) }
         guard let record = session(id) else { return .failure(AgentJobRefusal("No such session.")) }
+        // Its agent under agent-wrapper here goes first: it moves from the
+        // host path, as a host's agent does.
+        if isDialIn(record) { await leaveDialInWhenEnded(record) }
         guard !record.driven else { return .failure(AgentJobRefusal("“\(record.info.title)” runs under a runner already.")) }
         guard record.info.agent == .claude else { return .failure(AgentJobRefusal("Runners carry on Claude Code sessions for now.")) }
         guard !record.info.busy else { return .failure(AgentJobRefusal("“\(record.info.title)” is working: move it once its turn has ended.")) }
@@ -147,6 +168,7 @@ extension VisorServer {
         // (Job.skip_permissions): a session that asks, or is set to ask
         // later (its next agent's job), has its runner's agent ask through
         // the driver (DrivenProcess).
+        move.skippedHere = record.info.skipPermissions
         if runsOn == "container" { record.setPermissions(skip: true) }
         move.skipPermissions = record.info.skipPermissions
         if case .failure(let refusal) = jobs.queueResume(move) {
@@ -182,7 +204,13 @@ extension VisorServer {
     package func moveBack(_ id: String, resume: String, cwd: String, why: String, loud: Bool = true,
                           handBack: Bool = true) -> Result<Void, AgentJobRefusal> {
         guard let record = session(id) else { return .failure(AgentJobRefusal("No such session.")) }
-        guard record.driven else { return .failure(AgentJobRefusal("“\(record.info.title)” runs on this computer already.")) }
+        // In the admin container: moved out (its agent there let go at once,
+        // its conversation taken by the server), never handed back by
+        // starting its admin agent again.
+        if container(of: record) == .admin {
+            return moveOutOfAdmin(id, by: "Move Back", why: why).map { _ in () }
+        }
+        guard record.driven, !isDialIn(record) else { return .failure(AgentJobRefusal("“\(record.info.title)” runs on this computer already.")) }
         guard !resume.isEmpty else {
             return .failure(AgentJobRefusal("Which conversation “\(record.info.title)” carries on isn't known here: give it as `resume`."))
         }
@@ -194,9 +222,22 @@ extension VisorServer {
         // In the Sessions container, its wrapper is always Visor's own
         // (protocol 2): one not running is started to hand the session
         // back, as its turns there are in the container's Claude folder.
-        let inContainer = isInContainer(record)
-        if handBack, inContainer, !containerRunner.runningSessions.contains(record.info.id), sessionsContainer != nil {
-            resumeInContainer(record, why: "starting, to hand it back, the agent in the Sessions container of")
+        let placed = container(of: record)
+        let inContainer = placed != nil
+        // Its folder as this computer has it: a session that began in the
+        // container (or was given the guest's path) works at
+        // /Volumes/Sessions/… there, which on one Visor volume is
+        // /Volumes/Visor/Sessions/… here; its native agent couldn't start
+        // in the guest's path.
+        let cwd = inContainer ? containerPathOnHost(cwd.isEmpty ? record.info.cwd : cwd) : cwd
+        // Codex's: its agent there ended, its thread copied back by the
+        // server (VisorServer+ContainerCodex), then on here.
+        if record.info.agent == .codex, placed == .sessions {
+            Task { await bringCodexBack(record, resume: resume, cwd: cwd, why: why, loud: loud) }
+            return .success(())
+        }
+        if handBack, let placed, !containerRunner.runningSessions.contains(record.info.id), engine(for: placed) != nil {
+            resumeInContainer(record, why: "starting, to hand it back, the agent in \(placed.named) of")
         }
         if handBack, let process = record.process as? HandingBackProcess, process.takesHandBack || inContainer,
            !(record.move?.agent ?? "").isEmpty {
@@ -219,6 +260,8 @@ extension VisorServer {
     func bringBack(_ record: SessionRecord, resume: String, cwd: String, why: String, loud: Bool, handedBack: Bool = false,
                    notReturned: String? = nil) {
         let id = record.info.id
+        // Its own setting here, as it was before it moved.
+        let skippedHere = record.move?.skippedHere ?? true
         jobs?.forget(session: id)
         if !handedBack { record.process.stop() }
         // In the Sessions container: its agent ended there if it doesn't by
@@ -227,9 +270,9 @@ extension VisorServer {
         record.driven = false
         record.move = nil
         if !cwd.isEmpty { record.info.cwd = cwd }
-        // Prompts skipped only in a container: here they are asked again,
-        // before its agent starts (Claude takes the mode at launch).
-        record.setPermissions(skip: false)
+        // Its own setting here again (a container skips prompts whatever it
+        // was), before its agent starts (Claude takes the mode at launch).
+        record.setPermissions(skip: skippedHere)
         record.replaceProcess(makeProcess(record.info, resume: resume))
         // Its file read again, where its agent here writes now. The one it
         // followed before it moved is in the folder it began in; a

@@ -10,8 +10,8 @@ Visor is Visor.app, on iOS and macOS (Logan, 24 Nov 2026: there's no
 separate "client" app). On the Mac, Visor's server runs in Visor.app's own
 process, the menu bar app (0.72.1; Logan, 25 Nov 2026: "The background
 process IS the menu-bar app, so that I can always tell when it's running,
-and its windows are the clients."), which runs coding agents (Claude Code, Codex,
-OpenRouter models) as sessions, natively or in the containers it manages,
+and its windows are the clients."), which runs coding agents (Claude Code,
+Codex) as sessions, natively or in the containers it manages,
 whose files are only on the Visor, Sessions and Sources volumes (Visor
 Disk Utility creates them and checks they're as they should be:
 docs/containers.md). Visor on the iPhone, iPad and Mac (and on Android
@@ -27,7 +27,6 @@ The repos (github.com/AttilaTheFun):
 | --- | --- |
 | `visor` | This repo: server, protocol, client, UI, caches, Apple apps. Bazel module `visor`. |
 | `agent_ui` | SwiftPM package: AgentUI (the chat: transcript, composer, footer), NavigationUI, InboxUI, MessagesUI. Pinned by version in third_party/swift_packages/Package.swift (a revision only on a branch, before its release). |
-| `open_router_cli` | SwiftPM: OpenRouterKit (client, streaming, ORAgent loop, coding tools, sessions, config, Claude's stream-json) and the `openrouter` CLI, which Visor drives. |
 
 Third-party: swift-nio-ssh 0.9 (SSH for the client and the server,
 through libraries/visor_ssh; it parses OpenSSH key lines but writes none,
@@ -53,7 +52,7 @@ fails when the copy differs from what the protos make.
 1. Xcode 27 with the iOS 27 runtime; `xcode-select` to it. Bazelisk
    (`brew install bazelisk`); Bazel version from `.bazelversion`.
 2. Clone this repo; Bazel and SwiftPM fetch agent_ui and the third-party
-   packages themselves. Clone open_router_cli beside it to build the CLI.
+   packages themselves.
 3. A network path from your devices to the Mac. The server has one
    listener, port 7433 (the WebSocket at `/`, the REST side under
    `/api`), and Settings → Network paths switches each path on, showing
@@ -70,18 +69,10 @@ fails when the copy differs from what the protos make.
    trusts nothing about the path.
 4. Agents, each configured on its own — Visor holds no keys: `claude`
    (Claude Code CLI, logged in), `codex` (`codex login`; Visor drives
-   `codex app-server`), `openrouter` (build open_router_cli with
-   `swift build -c release`, copy `.build/release/openrouter` to
-   `~/.local/bin`, `openrouter auth login <key>`; it speaks Claude's
-   stream-json so `ClaudeProcess(tool: "openrouter")` drives it), Node
-   22+ for the probes.
-5. Build and install the server: `tools/deploy_server.sh` needs a running
-   server; the first time, `bazel build //applications/visor_menubar`,
-   unzip the bundle from `bazel cquery --output=files`, sign it
-   (`tools/sign_mac_app.sh`), copy it to `/Applications/Visor Server.app`,
-   open it: Settings opens on its
-   own and a password MUST be saved before it serves (a generated one is
-   offered). Then the clients: `tools/deploy_clients.sh [iPhone UDID]`.
+   `codex app-server`), Node 22+ for the probes.
+5. Install Visor.app, which runs the server (0.72.1 and later), from a
+   release (Applications installs it): Settings opens on its own and a
+   password MUST be saved before it serves (a generated one is offered). Then the clients: `tools/deploy_clients.sh [iPhone UDID]`.
    Clients add a Mac with its connection code: the menu bar's "Copy
    Connection Code", or the QR code in its Settings scanned with a
    phone's camera (opens `visor://connect?code=…`).
@@ -107,12 +98,12 @@ fails when the copy differs from what the protos make.
 6. Xcode: `bazel run //:xcodeproj` generates Visor.xcodeproj
    (rules_xcodeproj); it is not committed.
 7. Keeping the server up: Visor.app registers its own launchd agent,
-   which starts the app at login and again after a crash (Start at Login,
+   which starts the app at login and again after a crash (Open at Login,
    on by default: section 3, The server in the app).
 
 ## 3. Architecture, as built
 
-**Server** (`libraries/visor_server`, `applications/visor_menubar`). One
+**Server** (`libraries/visor_server`, run by Visor.app). One
 type per file: `VisorServer.swift` is the class and its state, and what it
 does is in `VisorServer+<Topic>.swift` (Access, Persistence, Listening,
 REST, Messages, Agents, Broadcast, Lifecycle, Links, Commands, Push);
@@ -121,31 +112,24 @@ REST, Messages, Agents, Broadcast, Lifecycle, Links, Commands, Push);
 (`restHello`, `performSend`), named in the dispatch table of `route` or
 `perform`.
 `VisorServer` (@MainActor) holds `SessionRecord`s. Each record owns an
-`AgentProcess` — driven on the main actor; what the agent says is read
-and parsed off it (`PipedChild.swift`, `AsyncStream+Lines.swift`) and reaches the record as one
+`AgentProcess` — driven on the main actor: for a Claude or Codex session
+the driver's `DrivenProcess`, its agent run under agent_protocol's
+agent-wrapper, which dials the server's driver (an `IdleProcess` until
+the agent starts). What the agent says reaches the record as one
 `AsyncStream` of `AgentEvent`s, in the order said. An agent is ended with
 `stop()` (asked, then made to, not waited for) or `await end(within:)`;
 one is never started on a session while the one before is still going
 (`SessionRecord.held`), and quitting waits for all of them
 (`applicationShouldTerminate` → `endAll`). Processes are made by an
-`AgentHarness` (`AgentHarnesses.standard`:
-`ClaudeHarness` → `ClaudeProcess` (`claude -p --input-format stream-json
---output-format stream-json --include-partial-messages`, one process per
-session, `--resume`), `CodexHarness` → `CodexAppServerProcess` (`codex
-app-server`, JSON-RPC over stdio, thread/start|resume, turn/start,
-turn/interrupt), `OpenRouterHarness` → `ClaudeProcess(tool: "openrouter")`
-(the openrouter CLI speaks the same stream-json; its sessions are
-`~/.openrouter/sessions/<id>.json`, read by `SessionCatalog` for
-resumable/transcript). Its catalog is every tool-calling model in the
-CLI's `~/.openrouter/models.json` (priced subtitles, `group` = maker);
-`listed` marks the suggestions — `OpenRouterHarness.coding`, a hand-kept copy
-of the top ten at openrouter.ai/collections/programming (update it from
-the page; the API's `category=programming` order does not match it) — the default (the CLI's config, else gpt-5-nano) is not a suggestion.
-The model sheet, for a catalog with unlisted models, shows Current Model
-(what the session runs), then Suggested, then an All Models sheet
-grouped by maker with search. The server runs `openrouter models
---refresh` at launch when the file is a day old; Visor never calls
-OpenRouter itself). Harnesses are injectable
+`AgentHarness` (`AgentHarnesses.standard`: `ClaudeHarness`,
+`CodexHarness`), each started under agent-wrapper. A server with no
+driver or no agent-wrapper starts no agent, and says so. A session kept under an agent Visor no longer offers
+(`AgentKind.unavailable`: OpenRouter's, removed in 0.73, or any name
+this build does not know) still loads with its transcript, but its
+process is an `UnavailableAgentProcess`, which starts nothing and says
+why. The model sheet, for a catalog with unlisted models, shows Current
+Model (what the session runs), then Suggested, then an All Models sheet
+grouped by maker with search. Harnesses are injectable
 (`VisorServer.harnesses`) so a different adapter layer can be swapped in.
 
 The **record** is the transcript in memory (`entries`: a window of the
@@ -154,14 +138,13 @@ whole, changes 50 at a time) plus the ephemeral state. Every change bumps `revis
 each row is stamped with the revision it last changed or moved at, and a
 removed row is remembered (a tombstone) with the revision it went at.
 Every agent's transcript is its own log, followed as it is written:
-Claude Code's session JSONL, Codex's rollout
-(`~/.codex/sessions/<y>/<m>/<d>/rollout-*-<thread>.jsonl`) and the openrouter
-CLI's `~/.openrouter/sessions/<id>.jsonl` are each read into lines of Claude's
-shape (`AgentLog.swift` and the parsers beside it) and go through the one indexer, cache and assembler.
+Claude Code's session JSONL and Codex's rollout
+(`~/.codex/sessions/<y>/<m>/<d>/rollout-*-<thread>.jsonl`) are each read
+into lines of Claude's shape (`AgentLog.swift` and the parsers beside it) and go through the one indexer, cache and assembler.
 Rows the agent processes report are not taken. What the user sends is no row
 until the log writes it (the server remembers the words as sent; the
 composer shows them, sending, until then), so rows are never renamed;
-Codex's and OpenRouter's records get the row when it is handed over. Clients
+Codex's records get the row when it is handed over. Clients
 sync over HTTP long-poll
 `GET /api/sessions/<id>/transcript?since=<revision>&generation=<generation>`
 (held ≤25 s, released on change) and are answered with a delta: the rows
@@ -176,8 +159,86 @@ snapshot on subscribe: the turn's state, status items, activity, busy,
 approval, queue, notice; then `turn`, `status`, `activity`, `busy`, …
 envelopes). The reply's words are not streamed to clients: the turn's
 state says `responding`, and the reply comes with its row.
-The archive `~/Library/Application Support/Visor/sessions.json` keeps the
-session list and a suffix of rows; the queue is NOT archived (ephemeral).
+The sessions' store, `server.sqlite` in the server's data folder
+(`/Volumes/Visor/Data` on a Mac with the Visor volume, else
+`~/Library/Application Support/Visor`; `~/.local/share/visor` on Linux),
+keeps the session list and a suffix of rows; the queue is NOT archived
+(ephemeral).
+
+**The sessions' store** (`SessionStore`, from 0.74; swift_sql, WAL). One
+row a session in `sessions`: `id`, `position` (its place in the server's
+list), `title`, `archived`, `pinned` (SessionInfo's `pinned`: the
+session's pin is its row's alone, never in its JSON, and is written at
+once), `updated`, and `stored`, the session as `StoredSession` encodes it
+(JSON, keys sorted); `notes` holds what the store notes of itself (its
+imports). The pins 0.73 kept in messages.sqlite
+(a `pins` table, #560) are moved into the rows once, at the start after
+sessions.json's import (`movePinsFromCache`), and noted, but only once the
+cache's file was read: a cache in memory, or a read that failed, moves
+and notes nothing, and the next start tries again. The cache's table is
+left as it is, and never written again. The schema grows a step
+at a time (`SessionStore.migrations`, `PRAGMA user_version`), never
+dropped as the message cache's is, and a file at a later version than a
+build knows is not opened: the server says so and saves nothing. A save
+(`saveArchive`, 30 s after a change; `saveArchiveNow` at once) writes, in
+one transaction, the rows of the sessions whose JSON changed since they
+were written, the places and pins of those that moved or were pinned, and
+deletes the rows of those gone; it never rewrites the store. Before 0.74
+the store was `sessions.json`, written whole (`sessions.previous.json` its
+copy of the day before): the first start of 0.74 imports it
+(VisorServer+SessionImport) when the store has never imported one and is
+empty, every session in one transaction with the count read back. It
+leaves `sessions.json` where it is, read-only, so an older build always
+finds it, with a copy beside it, `sessions.json.imported-<day>`, and
+renames `sessions.previous.json` and `archive.json` to
+`<name>.imported-<day>`; nothing is deleted. A sessions.json that doesn't
+decode is left as it is, nothing is imported and nothing saved, and the
+next start tries again. **sessions.json is kept, read-only, for one
+release; removed in 0.75.** **Going back to 0.73 or before** (Logan did, 27
+Nov): the older build reads sessions.json where it always has, so it lists
+the sessions as they were at the import (not what changed since, nor the
+sessions made on 0.74, which stay in server.sqlite; the transcripts are the
+agents' own files either way), with 0.73's pins from messages.sqlite's
+`pins` table, left as it was. An update that doesn't stay up and is rolled
+back lands the same way. Read-only doesn't stop it saving: 0.73 writes
+sessions.json atomically, a new file renamed over the old, so it writes its
+own (SessionsJSONMigrationTests does the same), and the
+next start of 0.74 or later sees the file isn't the one it imported (the
+store notes its SHA-256) and imports it again, merged: the store first
+copied aside whole (`server.sqlite.before-import-<yyyymmdd-hhmmss>`, VACUUM
+INTO); then a session the file and the store both have takes from the
+file only what the older build changed, three ways against the file the
+store last imported (`importedAs`, the copy beside sessions.json; an older
+build writes back what it read for every session it didn't touch): key by
+key, and within `info` key by key, the file's where it isn't that base's,
+else the store's, its place and pin kept (VisorServer+SessionReimport);
+a session's queue (info's `queued` with `queuedImages` and
+`queuedOrigins`, lined up) is one key, taken or kept whole. The copy of
+each imported file is written before the store notes the import: when it
+can't be, an older build's file isn't imported until a start that can
+write it, and a first import's copy is written at a later start.
+With no base to go by (its copy gone, or a session it hasn't), the store's
+whole, said in the log. Each session the file has that the store hasn't is
+added after the rest (but one ended on 0.74 since that the older build
+only read and wrote back, beside what every load sets by itself, which
+stays ended), and the sessions it hasn't (made on 0.74 since, with their
+history) are kept as they are, so going back and forth loses nothing. A
+session ended on the older build comes back, to be ended again. Where both
+builds changed the same key of a session, its transcript rows and its
+mail are joined by id (the store's, then what only the file has); any
+other such key is the file's, logged and said in lastError with the copy
+of the store taken before. Once imported, a later import that fails (a
+file that won't decode, a copy or a merge that fails) is logged and said
+in lastError, and the store is loaded as it is; only a first import
+stops the store being read. A store with sessions and no note of an
+import (made by a start that didn't find sessions.json, its volume not
+mounted, and moved beside it since) takes the file in all the same: the
+store's sessions kept, the file's others added, the store copied aside
+first. The copy beside sessions.json is
+`sessions.json.imported-<day>-2` then. From 0.75 sessions.json is no
+longer left for an older build. To read the store by hand: `sqlite3
+/Volumes/Visor/Data/server.sqlite "select position, id, title, archived
+from sessions order by position"`.
 
 **Claude's transcript comes from the file.** For tool "claude" the process
 emits deltas (taken only as `responding`), status and busy only; rows come from Claude Code's own
@@ -185,7 +246,7 @@ emits deltas (taken only as `responding`), status and busy only; rows come from 
 (an actor) into the **message cache**; the record reads its events in order.
 The file is a tree (uuid/parentUuid); `ClaudeBranch.current` keeps to
 the branch the session was on — its head, the prompt its latest turn
-began with, kept in sessions.json — and follows whatever carries on from
+began with, kept in the sessions' store — and follows whatever carries on from
 it; without a head, the branch holding the newest message (never a line
 that is not a message: Claude Code hangs attachments and snapshots off
 older messages). Prompts off it are abandoned. When the file's newest
@@ -209,7 +270,7 @@ API over a `MessageStorage` — `SQLiteStorage` on every host (swift_sql's
 systems, its amalgamation with FTS5 elsewhere, WebAssembly included), or
 `MemoryStorage` for tests and the fixture. `MessageCache.directory` is
 where a host keeps the file (else Application Support). The SwiftPM build
-(Linux and Windows servers) takes the same package.
+(the Linux server) takes the same package.
 Tables: sources (path, identity=inode and the reading's version — a new
 version reads every file again once, bytes,
 nextSeq), syncs (revision, generation), nodes (the source tree), messages
@@ -242,9 +303,8 @@ reply, a message being sent — memory only on the server, over the
 socket. `TurnStatus` (server) builds `[StatusItem]` (kind thinking |
 shell | monitor | subagent | tool | tasks; running/done; TodoWrite → a
 tasks item with `[TaskItem]`) from `AgentEvent.thinking/.toolStarted/
-.toolFinished`, which all three processes emit (Claude: tool_use id ↔
-tool_result tool_use_id; Codex: item/started|completed by id; OpenRouter:
-call id). What the agent has in the background between turns — a command
+.toolFinished`, which both processes emit (Claude: tool_use id ↔
+tool_result tool_use_id; Codex: item/started|completed by id). What the agent has in the background between turns — a command
 run in the background, a monitor, an agent of its own — is different:
 Claude Code reports the whole list whenever it changes
 (`system/background_tasks_changed` → `AgentEvent.background`), the
@@ -519,8 +579,8 @@ admin token" and "Agents' tokens", with what they don't protect against);
 no header names a user. The socket's `login` takes
 `token` or `password`. Each is compared whole (`SecretToken.same`), and
 wrong ones are counted per peer address (`PasswordThrottle`, from the
-stream's `remoteAddress`: `HTTPRequest.peer`, `ClientConnection.peer`;
-none on Windows yet): five in a minute lock the address out for five
+stream's `remoteAddress`: `HTTPRequest.peer`, `ClientConnection.peer`):
+five in a minute lock the address out for five
 minutes (429, `Retry-After`); an IPv6 address by its /64, but a
 tailnet's (fd7a:115c:a1e0::/48, one /64 for all its nodes) whole. From
 loopback, `X-Forwarded-For`'s right-most entry is the address instead
@@ -535,7 +595,7 @@ on a path that is off, `NetworkAddress.Kind` by interface or range),
 plain or TLS (`tlsIdentityPath`,
 Apple only; elsewhere `ListeningError.tlsUnavailable`); and a second on
 the socket file `VisorServer.socketPath` while `sshEnabled`
-(`ListeningOptions.unixPath`; Apple and POSIX, not Windows:
+(`ListeningOptions.unixPath`; Apple and POSIX, else
 `ListeningError.unixUnavailable`), whose connections are trusted —
 `HTTPRequest.trusted`, `ClientConnection.trusted`: no bearer, no
 password at login. The client over SSH tries the file first
@@ -599,7 +659,7 @@ and its windows are the clients."). Visor's server runs in Visor.app's own
 process: the menu bar app (LSUIElement, with a Dock icon only while one of
 its windows is open), whose window, menu and Settings are the server's
 clients at its socket file, as before (LocalServer, MacServer): the
-sessions and their agents' hosts, the native runner, the driver on 7434,
+sessions and their agents (each under agent-wrapper), the native runner, the driver on 7434,
 REST and WebSocket on 7433, the socket file, pushes, MCP, agent-proxy
 folded in (MacAgentProxy.foldIn: its separate launchd job is removed), and
 the Sessions container's engine, whose VM is in this process
@@ -614,12 +674,12 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   SMAppService.agent: BundleProgram and ProgramArguments the app's own
   executable with no argument (the app itself, menu bar and all), RunAtLoad,
   `KeepAlive {SuccessfulExit: false}`, LimitLoadToSessionType Aqua,
-  ProcessType Interactive, AbandonProcessGroup (the agents' hosts and the
-  update's watcher outlive it), and `VISOR_APP_AGENT=1` in its environment,
+  ProcessType Interactive, AbandonProcessGroup (the update's watcher
+  outlives it; the agents' wrappers, each a session of its own, do anyway), and `VISOR_APP_AGENT=1` in its environment,
   so the app knows launchd started it (and takes it out of its own
   environment at once). launchd starts Visor at login, and again after a
   crash (a signal, or an exit that isn't 0); never after Quit Visor, which
-  exits 0. **Start at Login** (the menu, and Settings › Where it runs: the
+  exits 0. **Open at Login** (Settings › General: the
   `StartsAtLogin` default, on unless turned off) registers or unregisters
   it; only for an app in /Applications. There's no SMAppService.mainApp
   login item.
@@ -661,19 +721,20 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   login (`disableRelaunchOnLogin`: launchd's is the one start), and its
   window is never restored from the launch before (`restorationBehavior
   (.disabled)`), so a login keeps to the menu bar.
-- **The window at launch** (Logan, 25 Nov 2026; AppAgentJob.showsWindow):
-  launchd's own launches, at login and after a crash (and so the start of
-  an update's new build), keep to the menu bar (the window scene's
-  `.suppressed`). A person's open shows it, and so does launchd's process
-  a person's open was handed to: the opener writes a marker beside the
-  lock (`<bundle id>.present`, the time) before it asks launchd, and
-  launchd's process reads it and takes it away; one older than three
-  minutes says nothing. An update's relaunch gives back the window it
-  found: with a window open as the app went, the watcher writes the same
-  marker just before each start (AppRelauncher, AppRelaunchWatch's
-  `present`); with none, the new build keeps to the menu bar. Opening
-  Visor again while it runs shows the window, as before
-  (applicationShouldHandleReopen).
+- **The window at launch** (14 Dec 2026, docs/menu-bar-app.md;
+  AppAgentJob.showsWindow): no launch shows it, whether launchd's at login
+  or after a crash, or a person's from the Finder or Spotlight (handed to
+  launchd or not); the window scene is `.suppressed`, and there's no setup
+  at launch. An update's relaunch gives back the window it found: with a
+  window open as the app went, the watcher writes a marker beside the lock
+  (`<bundle id>.present`, the time) just before each start (AppRelauncher,
+  AppRelaunchWatch's `present`), which the process started reads and takes
+  away; one older than three minutes says nothing. With none, the new build
+  keeps to the menu bar. Open Visor in the menu, opening Visor again while
+  it runs (applicationShouldHandleReopen, a second instance), a
+  notification or a `visor://` link shows it. **Hide Dock Icon** (Settings ›
+  General, the `HideDockIcon` default, on unless turned off): on, the Dock
+  icon shows only while a window is open; off, throughout.
 - **Failing closed** (NCH's check of #537): an instance lock that can't
   be had at all (its file can't be opened or locked) has that copy run as
   a client alone, with no server of its own, saying why in the menu,
@@ -681,26 +742,26 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   left by an update's watch whose process id now names another process
   (its start time, from the system, isn't when the lock says the watcher
   started: RelaunchWatchHolder) holds the hand-back up for nothing.
-- **Quitting** (Quit Visor in the menu; ⌘Q in the window only closes it):
+- **Quitting** (Quit Visor in the menu, or ⌘Q):
   the server ends its agents (`/api/quit`), then the app exits 0, which the
   agent leaves stopped until the next login or the next time Visor is
   opened.
-- **A crash** restarts the app through launchd: the agents' hosts outlive
-  it and are picked up; the Sessions container's VM, in the process, goes
+- **A crash** restarts the app through launchd: the agents' wrappers outlive
+  it and redial its driver; the Sessions container's VM, in the process, goes
   with it and its placed sessions' agents start again on their latest
   conversations (docs/containers.md, A server's start).
 - **Updates and rollback** (AppRelauncher, its watcher's script
   AppRelaunchWatch, tested on Linux): `POST /api/restart {path}` (Visor's
   own updates through Shireworks Kit, VisorUpdates, the only update path)
-  checks the bundle and starts a detached watcher; the server lets its
-  hosts go and the app exits 0. The watcher, once it has gone, moves the
+  checks the bundle and starts a detached watcher; the server leaves
+  its agents' wrappers running and the app exits 0. The watcher, once it has gone, moves the
   running bundle aside (`Previous/<token>/`), copies the new one in, and
   starts it through launchd: `<new executable> app-agent start` registers
   the agent afresh from the bundle in place (its launch constraint is the
   bundle it was registered from: launchd won't start the job from another
   until it is) and waits until launchd runs the app. Exiting 0 first, and
   the watcher starting it, means launchd and the watcher never race: KeepAlive
-  never answers an exit of 0. With Start at Login off it unregisters the
+  never answers an exit of 0. With Open at Login off it unregisters the
   agent and ends 1, and the watcher opens the app itself (`open -a …
   --without-agent`, in the background: `open -g`), as it does if launchd
   doesn't start it and its copy hasn't come up meanwhile. The app that goes
@@ -791,11 +852,12 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   a crash and rolled back; the app opened meanwhile runs where it is,
   handing itself to launchd only after: One instance, above), unregisters
   the agent and boots it out of
-  launchd (TERM: it steps aside, leaving the agents' hosts running; not
+  launchd (TERM: it steps aside, leaving the agents' wrappers running; not
   `/api/quit` first, which ends them), removes 0.64's plist, and waits up to
   40 seconds for the socket file and the port to be free; a server still
   answering is then asked to quit (`/api/quit`, as the app's client), the
-  last resort. Then the server starts in the app and picks the hosts up.
+  last resort. Then the server starts in the app, and the wrappers redial
+  its driver.
   Each step is logged (`hand-back: …`). A copy outside /Applications, which
   may not remove the agent, and an app that finds a server still answering
   after all that, are its clients and serve nothing themselves. The
@@ -894,10 +956,10 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   clients of 0.64, whose command is `nc -U ~/.visor/server.sock`. A client
   of 0.65 asks `sh -c` for the volume's socket first, then `~/.visor`'s
   (VisorAgentServer.attachCommand), and `/api/hello` doesn't name the path.
-  The link stays through 0.66, whose socket file may move again, to the
-  app group's container (below). **Remove in 0.67:** the links
-  (VisorServer.linkLegacySockets, `legacySocketLinks`, and the legacy
-  socket in MacServerAgent.otherServerGone).
+  The link stayed through 0.66, whose socket file may move again, to the
+  app group's container (below). From 0.89 the server makes no links, and
+  removes those an earlier one left (VisorServer.removeLegacySocketLinks:
+  a link alone, and `~/.visor` once empty).
 - **Visor on the Mac (0.66's groundwork; the design of 24 Nov 2026).**
   docs/sandboxed.md is Logan's model: Visor.app bundles its notarized
   server, which runs native and container sessions itself, container
@@ -915,7 +977,7 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
     `groupSockets`). VisorPlaces (libraries/visor_disk_volumes) puts them
     in `~/Library/Group Containers/group.com.LoganShire.Visor/r/`:
     `server.sock`, the Sessions container's `relay.sock` and `driver.sock`,
-    and the agents' hosts' `h-<8 hex>.sock`, every path under the 104 bytes
+    every path under the 104 bytes
     a socket's may have (PlacesTests); with no container, or a home too
     long for them, they stay where they were. The volume's
     `run/server.sock` and `~/.visor/server.sock` are links to it for a
@@ -943,13 +1005,6 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
     since 24 Nov 2026); sandboxed Visor can't read or delete them.
     The server's own items keep #502's move. Without the group (signed ad
     hoc) the client's stay where they are.
-  - **The agent hosts' spawner** (AgentHostSpawner): AgentChildren and
-    HostedChild start a host through one, given an AgentHostSpawnRequest
-    (libraries/agent_host_wire: the session, folder, harness, command,
-    environment, JWT or token file, socket; JSON, documented there).
-    The one there is is the server's own (ProcessAgentHostSpawner, as
-    before): the server runs native sessions itself, and no other takes
-    its place.
 - **No Uninstall… (Logan, 24 Nov 2026):** "as long as everything is self
   contained they can just delete the volumes in Disk Utility". Visor Disk
   Utility's Uninstall… (libraries/visor_uninstall) and `Visor server-agent
@@ -1011,30 +1066,21 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   privacy grants (Files and Folders) follow the app's signature, to be
   checked on a signed build.
 
-**Agents apart from the server.** Unless turned off — Visor Server's
-"Run agents apart from the server" (`ServerSettings.detachAgents`, on by
-default), or `VISOR_DETACH_AGENT_HOST=0` in a server's environment, which
-overrides the setting — every chat agent runs under a host of its own,
-`visor-agent-host`. An agent that is to be detached and cannot be (no host
-program, one that does not run) is not started some other way: it fails,
-saying how to turn detaching off, and the menu says so too. Windows has no
-host, so its agents are the server's own children unless the variable
-says 1. The host is libraries/visor_agent_host (in the bundle at
-`Contents/Helpers`, signed with the app by tools/sign_mac_app.sh). The
-server starts the host as its child — so the agent keeps the app's
-privacy grants (a launchd job would not: a job reading ~/Downloads is
-refused) — and the host calls `setsid`, so it outlives the server. The
-agent's adapter drives a `HostedChild` as it would a `PipedChild`: lines
-in, lines out, an exit. `relaunch` lets the hosts go (`leaveAgents`) and
-writes each socket and the next line not yet heard into sessions.json
-(`StoredSession.host`); the next launch picks each up (`pickUp`, while the
-session is held) and is sent what it missed, Codex's turn in flight
-carried by the adapter (`HostableProcess.carried`). A host that is gone
-leaves the session as a restart used to: resumed with the nudge. A quit
-ends the agents. A host with no server for a day ends its agent; one
-whose agent has gone waits ten minutes for a server to tell. The host's
-memory guard holds the agent's tree to `AgentChildren.memoryLimit` (half
-the computer's memory) by stopping its largest process, with a notice;
+**Agents under agent-wrapper.** Every native Claude or Codex agent runs
+under agent_protocol's agent-wrapper, which the server starts as its
+child, the leader of a session of its own (setsid): so the agent keeps the
+app's privacy grants (a launchd job would not: a job reading ~/Downloads
+is refused) and outlives the server. The wrapper dials the server's
+driver (its socket file, `driver.sock`, or `d.sock` where the binary
+places sockets; or loopback port 7434), and the session is driven (the
+driver's `DrivenProcess`; an `IdleProcess` until its agent starts). A
+server with no driver or no agent-wrapper starts no agent, and says so:
+there is no fallback. A relaunch or an update (`leaveAgents`) leaves the
+wrappers running, and they redial the next launch's driver; a quit ends
+them (told to stop, then TERM, then KILL); a server killed outright
+leaves them to redial. Each wrapper's job carries the memory guard's
+limit (`AgentChildren.memoryLimit`, half the computer's memory): past it,
+the largest process in the agent's tree is stopped, with a notice;
 the session's `memory` is shown in the inspector. A session's agent
 has a state (`SessionInfo.agentState`, kept with the session), and its
 menu and inspector offer what that state allows (AgentStateButtons):
@@ -1044,11 +1090,19 @@ session's agent and starts a new one at once (`AgentProcess.start`), a
 turn it was working on carried on by a nudge. Stop (`stopAgent`) ends
 it and keeps it ended, through a launch too, what is sent meanwhile
 waiting in the queue (`SessionRecord.waits`) until Start (`startAgent`).
-Hosts log to `hosts/hosts.log` in the data folder.
+Sessions an earlier release left on the old host path (a stored `host`
+or `agentPID`) are moved onto agent-wrapper at the first start of this
+one (VisorServer+HostPathUpdate): an idle one's old agent is ended once
+(if it is still the agent it was) and the session started under
+agent-wrapper on its conversation; a busy one's is left to finish its
+turn (at most 30 minutes), then ended and started the same way, a cut
+turn carried on with the resume nudge. Until then what is said to it
+waits. Old session token files (`hosts/<session>/token`) and host sockets
+are removed at every start.
 
 **Sessions on runners across a restart** (visor#424). A session moved to
 a runner (`moveToRunner`) is `driven`, and keeps its move on its record in
-sessions.json (`SessionRecord.move`: the agent id its job is for, its
+the sessions' store (`SessionRecord.move`: the agent id its job is for, its
 conversation and folder here, its folder and conversation on the runner
 once its wrapper and Started say). Only `moveBack` makes it this
 computer's again, with a dated notice and a push; a wrapper of protocol 2
@@ -1099,7 +1153,7 @@ directory, relaunching, the path in — is a protocol (`LoopbackListening`,
 `ServerLifecycle`, `ServerExposure`), gathered in a `ServerPlatform` the
 binary sets as `ServerPlatform.current` before anything else. Those the
 code below the server shares (`libraries/visor_system`: the tools,
-processes, host, pictures, file watching, agents' hosts and the log) are
+processes, host, pictures, file watching and the log) are
 its `SystemPlatform`, which setting `ServerPlatform.current` installs as
 `SystemPlatform.current`; that library, and `libraries/visor_agent` (the
 agents' processes, harnesses and transcripts) between it and the server, hold to the same rule. HTTP and the WebSocket
@@ -1114,27 +1168,25 @@ same way. The platforms:
   signals, loopback sockets and daemons, with the calls whose shape
   differs between macOS and Linux in C (`c/visor_posix.c`), so the Swift
   is the same on both;
-- Linux's, Windows's and a headless Mac's (libraries/visor_server_linux,
-  …_windows, …_mac), each a `CommandLineSystem` for `visor-server`
+- Linux's and a headless Mac's (libraries/visor_server_linux, …_mac),
+  each a `CommandLineSystem` for `visor-server`
   (libraries/visor_server_cli: run, start, stop, status, password, code):
-  POSIX and FoundationNetworking;
-  Winsock and the Win32 process calls. Neither sends pushes yet
+  POSIX and FoundationNetworking. Linux's sends no pushes yet
   (`pushSigning` is nil), pictures are measured from their headers
-  (`HeaderImageMeasuring`), files are polled (`PollingFileWatching`), the
-  password is in a file only its user reads (`FileSecrets`), and Windows
-  keeps the message cache in memory (no SQLite there). The Mac's
-  (`//applications/visor_server_mac:visor-server`, no menu bar app) is
-  POSIX with the Mac's own fetching, push signing, picture measuring and
-  file watching, its data in `$VISOR_DATA_DIR` or
-  `~/Library/Application Support/visor-server`; it does not take the SSH
-  socket file from a server already answering there.
+  (`HeaderImageMeasuring`), files are polled (`PollingFileWatching`), and
+  the password is in a file only its user reads (`FileSecrets`). (The Mac's
+  command-line server, `applications/visor_server_mac`, was retired in
+  0.80 with the menu bar app: on a Mac, Visor.app runs the server.) Its
+  driver is on by default (VisorDriver+Environment: port 7434, or the next
+  free one; `VISOR_AGENT_PROTOCOL_PORT=0` for none), so its native
+  sessions' agents run under agent-wrapper.
 
 The command-line server keeps its sessions, secrets, pid file
 (`<pid> <port>`) and background log in `$XDG_DATA_HOME/visor`
-(`~/.local/share/visor`) or `%LOCALAPPDATA%\Visor`; `stop` asks the server
+(`~/.local/share/visor`); `stop` asks the server
 through `POST /api/quit`, so it ends its agents first on every system.
 `visor-server network on` opens it to the network, `visor-server ssh
-on|off` serves the socket file for SSH clients (Linux; not Windows),
+on|off` serves the socket file for SSH clients,
 `visor-server address <url>` names a front of your own, `visor-server
 standalone on` keeps it to itself (see the protocol's network of
 computers), `visor-server front <url>…` gives a server in a container its
@@ -1144,9 +1196,7 @@ off` asks clients to keep its sessions' messages in memory only; `run` and
 `start` take the same as options (`--password`, `--auth`, `--lan`, `--vpn`,
 `--ssh`, `--address`, `--standalone`, `--front`, `--keep-messages`), for a
 server set up wholly by its command line; it serves no TLS
-(a proxy does). The Windows server
-is built and tried in CI (a throwaway session over its WebSocket); it has
-not been run against real agents.
+(a proxy does).
 
 **Containers.** Sessions in containers of their own (New Session ›
 Runs › In a Container, Move into / out of a Container, the server's
@@ -1219,6 +1269,20 @@ container agents.
   says so, `--ios_multi_cpus=sim_arm64` (Linux's own default, x86_64, an
   Apple-silicon simulator refuses), and a device build says arm64: the
   flag accumulates, so `apple_on_linux` names neither.
+- Build on Linux with Xcode's own tools (`--config=applejuice`): the
+  iPhone app built by Xcode 27.2's own clang, swiftc, ld, actool and the
+  rest, run in macOS's userland on juicebox's runtime (rules_applejuice, a
+  dev dependency in MODULE.bazel). It exists for rules_applejuice's release
+  check: the IPA from `bazel run @applejuice//:up` and then
+  `bazel build --config=applejuice --config=alpha --config=ci_device -c opt
+  //applications/visor_ios` equals a plain Mac build's (Xcode's own
+  toolchain, no --config) apart from the signatures and the Icon Composer
+  icon's rasters, which Xcode draws on the GPU (rules_applejuice's
+  docs/known-differences.md). It is not how Visor builds: every other build,
+  CI's and a release's included, is as above. It needs root mode for now
+  (rules_applejuice's README: the container's flags), Xcode 27.2's .xip
+  where `apple-xcode.invalid` is rewritten to (as for the SDK archive), and
+  never `apple_on_linux` in the same build.
 - The app icon (`artwork/app-icon/Visor.icon`, the Icon Composer document
   every Apple app compiles, and blue's `artwork/visor_isomer_icon/
   VisorIsomer.icon`): on Linux, rules_applecross's actool takes its
@@ -1252,6 +1316,23 @@ container agents.
   (tools/ci/mac_tests_run.sh) on one of GitHub's own Macs (`xcode-27`),
   which a public repository has for free. A test whose server listens takes
   `ServerTestCase.freePort()`.
+- Test end to end, on Linux (in `//tests:linux`): `bazel test
+  //tests/visor_e2e_tests` runs a real server, its client at the socket
+  file, the real agent-wrapper and `fake-claude`, with no model and no
+  tokens. `fake-claude` (tests/fake_claude) plays a recorded Claude Code
+  run as `claude`. One session takes a turn natively, then on a runner
+  under the wrapper, then natively again after it's handed back. Each turn
+  checks the turn states (thinking, responding, the tool, idle) and the
+  reply's row, in a session folder with a space. A second starts a server
+  on a data folder as 0.73 left it (sessions.json, no server.sqlite): its
+  sessions are imported and listed, and one resumes its conversation. Turn
+  states end to end (TurnStateEndToEndTests): a turn under the wrapper
+  tells the same states as on the host, each as long; Agent Simulator's
+  turns (a turn Claude begins itself, 22 tool calls, some ending at once)
+  show every tool for at least its hold on both paths; and a server
+  restarted under a running tool shows it running again, then idle. About
+  a minute and a half once built. tests/fake_claude/README.md has the recording format, and how to
+  record a real run into a fixture.
 - Test the client's screens, on Linux: `bazel test --config=headless
   //tests/feature_map_tests/...` — FEATURE_MAP.md walked through Isomer's
   driver (Swift Testing, `HeadlessApp`) against the client built headless
@@ -1294,29 +1375,11 @@ container agents.
   platform (isomer#228 and #231); FEATURE_MAP.md's "Not wired yet" has
   what still fails on the iPhone.
 - Try a server build against real agents without touching the installed
-  one: `bazel run //tools/staging_server -- [port] [password]` (7533,
-  `staging`) runs a `VisorServer` of its own — its own ports, a scratch
-  folder for what it keeps, the password in memory, loopback only, nothing
-  put in front of it — and the probes take its port:
-  `VISOR_PORT=7533 VISOR_ADMIN_TOKEN=staging node tools/probes/order.mjs`
-  (a staging server's password stands for its admin token: both are REST
-  credentials; the probes stop, saying so, when `VISOR_ADMIN_TOKEN` is
-  unset).
-  Ctrl-C ends it, its agents first. Its agents get Visor's MCP server
-  from the source tree (`VISOR_MCP_SCRIPT`, which the menu bar app has no
-  use for: its copy is in its bundle). Do this before deploying a change to
-  the agent processes: a deploy that cannot start agents cannot resume
-  the session that deployed it.
-- Deploy the server from inside a session: `tools/deploy_server.sh`, with
-  the server's admin token in `$VISOR_ADMIN_TOKEN` (Visor Server ›
-  Settings › Create Admin Token…, or `visor-server admin-token`; it stops,
-  saying so, without one). A session's own `$VISOR_TOKEN` (and the file
-  `$VISOR_TOKEN_FILE` names) is that session's token, for its own actions
-  over Visor's socket only: the REST side refuses it. The
-  current turn is cut; the new server resumes the session with the nudge;
-  carry on from there. Verify with `shasum` of the installed binary vs
-  the staged one and exactly one `claude -p` per session. Never `pkill`
-  the menu bar app (endAll kills every agent).
+  one: the Linux `visor-server` in a Nimbus container lease, on its own
+  port (`visor-server run --port 7533`), and the probes take its port:
+  `VISOR_PORT=7533 VISOR_ADMIN_TOKEN=… node tools/probes/order.mjs`. (The
+  Mac's staging server, `tools/staging_server`, was retired in 0.80:
+  builds run in leased machines, not on the Mac itself.)
 - Before an update that might lose sessions (a server swapped, a
   container made again), back them up: `curl -X POST
   http://127.0.0.1:7433/api/backups -H "Authorization: Bearer
@@ -1516,12 +1579,20 @@ container agents.
     which verifies it (releases: docs/RELEASE_PROCESS.md in
     AttilaTheFun/reviews).
   - Until the Mac Studio (Logan, 5 Nov 2026: Visor is iOS, macOS and
-    Android for now), the web client is only built. The command-line
-    server on Windows and blue Visor's iPhone snapshots have no CI job
+    Android for now), the web client is only built. Blue Visor's iPhone
+    snapshots have no CI job
     (their Shireworks leases went with Shireworks' runners, 17 Nov 2026).
-  - Other workflows: `Site` (pages.yml) and `Proof diff backfill` run on
-    `ubuntu-24.04`; `Screenshots` (by hand) pictures the site's images on
-    an `xcode-27` Mac (tools/ci/hosted_screenshots.sh).
+  - The site (site/ and blue Visor's web client, .github/actions/site) goes
+    up from main.yml's `site` job when a commit changes it, and from
+    release.yml's when a release is published (or by hand: `run: site`),
+    on Nimbus' `ci` runner.
+  - Other workflows, by hand, on Nimbus' `ci` runner (no job runs on
+    GitHub's runners since 20 Dec 2026): `Screenshots` pictures the site's
+    images (tools/ci/hosted_screenshots.sh), the Mac's in juicebox and the
+    iPhone's in a leased macOS VM; `CI` builds Visor's agent image
+    (buildah) or the e2e container tool (in juicebox). A fork's pull request
+    reaches no Nimbus runner, so it has no build until a branch here carries
+    it.
   - main is strict: a pull request merges once its CI is green on main's
     head. One that touches a path CODEOWNERS gives Logan is his to merge;
     any other its agent squash-merges.
@@ -1535,13 +1606,12 @@ container agents.
 
 ## 5. Probes and diagnostics (tools/probes, Node 22+)
 
-- `node tools/probes/order.mjs [M1] [M2]` (`AGENT=openrouter` for the
-  CLI) — starts a throwaway Claude session, sends two messages, logs socket events (deltas, busy, status
+- `node tools/probes/order.mjs [M1] [M2]` — starts a throwaway Claude session, sends two messages, logs socket events (deltas, busy, status
   items) and every long-poll answer (revision, generation, row order), then
   the final record and the ephemeral snapshot, and ends the session. The
   expected tail: `user | assistant ONE | user | assistant TWO`, streams
   empty. Try a trailing space on a message: that used to freeze the record.
-- `node tools/probes/lifecycle.mjs` (`AGENT=codex|openrouter`, `MCP=1` to
+- `node tools/probes/lifecycle.mjs` (`AGENT=codex`, `MCP=1` to
   also have the agent call Visor's MCP `list_sessions` and, in a second
   session with manual permissions, ask for a tool call's approval and be
   given it) — a throwaway session interrupted mid-turn, carried on, then
@@ -1551,9 +1621,9 @@ container agents.
   another (a staging server), with `VISOR_ADMIN_TOKEN`: the server's admin
   token (taken by its REST side and its socket's login), or a staging
   server's password. Without it they stop, saying so. From inside a Visor
-  session, `VISOR_TOKEN` (and `VISOR_TOKEN_FILE`) is the session's own
-  token, for its own actions only: neither the REST side nor the socket's
-  login takes it (docs/protocol.md, "Agents' tokens").
+  session, the session's own token is its wrapper's (never in the agent's
+  environment), for its own actions only: neither the REST side nor the
+  socket's login takes it (docs/protocol.md, "Agents' tokens").
 - `node tools/probes/ephemeral.mjs <visor session id>` — the snapshot a
   subscribing client gets (busy, activity, status count, held streams).
   Stale streams here = a bug.
@@ -1675,8 +1745,8 @@ accessibility identifier or its label). Two builds can be driven:
   in a release: such an app obeys whoever its launch names. Every client
   takes the launch settings (`VisorLaunchSettings.keys`: `fixture`,
   `fixture.screen`, `fixture.appearance`, `fixture.orientation`,
-  `fixture.go`, `account`, `probe.open`; none secret): the iPhone, Mac,
-  Linux and Windows apps from their environment as `visor.<key>` alone
+  `fixture.go`, `account`, `probe.open`; none secret): the iPhone, Mac
+  and Linux apps from their environment as `visor.<key>` alone
   (`visor.fixture=snapshot`; on a simulator
   `SIMCTL_CHILD_visor.fixture=snapshot`, set with `env`: a shell takes no
   dotted name as an assignment), never a bare `fixture` or `account`,
@@ -1955,14 +2025,12 @@ to step anyway; a phone away on another network is where it showed.
 Bugs seen and not yet fixed are in docs/KNOWN_ISSUES.md.
 
 - Slash commands are offered for Claude only (its `system/commands_changed`
-  lists them with descriptions); Codex and the openrouter CLI list none.
+  lists them with descriptions); Codex lists none.
   `/remote-control` is not one: headless Claude answers that it "isn't
   available in this environment".
 - The web client's cache is in memory (an IndexedDB `MessageStorage`
   would persist it).
 - Codex plan updates are not mapped to the tasks checklist.
-- The openrouter CLI runs its tools without asking (no manual mode); its
-  `--permission-mode` is accepted, said to do nothing, and ignored.
 - The first "earlier" page after a resume can be short (in-memory rows
   before the window), then 50 a page.
 - After an Xcode update, Bazel fails in rules_swift's `system_sdk`
@@ -1998,11 +2066,9 @@ From the code-quality pass of October 2026, found and left:
 - `VisorServer` and `SessionRecord` are `ObservableObject`s. The server is
   Apple-only and could use Observation; the client cannot until every
   SwiftUI it is built with has it.
-- The openrouter CLI, signalled, leaves the command it was running; a
-  reply interrupted mid-stream is not kept in its session.
 - SSH addresses work on Apple hosts only: the web has no SSH, and
   Android's host does not provide a `VisorSSHService` yet; the
-  Linux and Windows clients, when there are some, can give one over
+  Linux client, when there is one, can give one over
   swift-nio-ssh. The address still needs Visor Server running on the
   computer; a computer with only SSH could be served by starting the
   command-line server there over an exec channel, which is not done.

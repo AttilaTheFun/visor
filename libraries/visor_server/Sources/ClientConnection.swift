@@ -26,9 +26,6 @@ final class ClientConnection {
     var headers: [String: String] = [:]
     /// Who it is, where a front named them (FrontTrust): their id.
     var user: String?
-    /// An agent's one request (the Visor MCP server's, the permission
-    /// shim's), not a client: the log leaves it out.
-    var agent = false
     /// When it connected, for how long it stayed.
     let since = Date()
     var onMessage: ((Envelope) -> Void)?

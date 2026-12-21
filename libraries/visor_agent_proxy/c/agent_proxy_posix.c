@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
@@ -353,12 +354,57 @@ int agent_proxy_interface_addresses(char *out, size_t size) {
 }
 
 // Whether this thread's last connection failed reaching a private address
-// with EHOSTUNREACH or EPERM: on macOS, what a process without the Local
-// Network permission is told (agent_proxy_last_failure_private).
+// with EHOSTUNREACH, EPERM or ETIMEDOUT: on macOS, what a process without
+// the Local Network permission meets (agent_proxy_last_failure_private).
 static __thread int agent_proxy_private_failure = 0;
 
 int agent_proxy_last_failure_private(void) {
     return agent_proxy_private_failure;
+}
+
+// This thread's last connection's name resolution, when it failed:
+// getaddrinfo's status (agent_proxy_last_resolve_failure).
+static __thread int agent_proxy_resolve_status = 0;
+
+int agent_proxy_last_resolve_failure(void) {
+    return agent_proxy_resolve_status;
+}
+
+const char *agent_proxy_resolve_error(int status) {
+    return gai_strerror(status);
+}
+
+// How long a connection may take to be made: an address that never answers
+// (a computer gone from the network) is given up on here, not after the
+// system's minute and more, holding a caller's place all the while.
+#define AGENT_PROXY_CONNECT_SECONDS 10
+
+// connect(), given up after AGENT_PROXY_CONNECT_SECONDS (ETIMEDOUT): 0, or
+// -1 with errno set. The socket is left blocking either way.
+static int agent_proxy_connect_within(int connection, const struct sockaddr *to, socklen_t length) {
+    int flags = fcntl(connection, F_GETFL, 0);
+    if (flags < 0 || fcntl(connection, F_SETFL, flags | O_NONBLOCK) != 0) return connect(connection, to, length);
+    int status = connect(connection, to, length);
+    if (status != 0 && errno == EINPROGRESS) {
+        struct pollfd waiting = {connection, POLLOUT, 0};
+        int ready;
+        do { ready = poll(&waiting, 1, AGENT_PROXY_CONNECT_SECONDS * 1000); } while (ready < 0 && errno == EINTR);
+        if (ready == 0) {
+            errno = ETIMEDOUT;
+            status = -1;
+        } else if (ready < 0) {
+            status = -1;
+        } else {
+            int error = 0;
+            socklen_t size = sizeof error;
+            if (getsockopt(connection, SOL_SOCKET, SO_ERROR, &error, &size) != 0) error = errno;
+            if (error != 0) { errno = error; status = -1; } else { status = 0; }
+        }
+    }
+    int saved = errno;
+    (void)fcntl(connection, F_SETFL, flags);
+    errno = saved;
+    return status;
 }
 
 static int agent_proxy_is_private(const struct sockaddr *to) {
@@ -375,6 +421,7 @@ static int agent_proxy_is_private(const struct sockaddr *to) {
 static int agent_proxy_connect_tcp_checked(const char *host, unsigned short port, int checked, const char *allowed, int private_allowed,
                                            const char *pin) {
     agent_proxy_private_failure = 0;
+    agent_proxy_resolve_status = 0;
     struct addrinfo hints, *found = 0;
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC;
@@ -382,16 +429,23 @@ static int agent_proxy_connect_tcp_checked(const char *host, unsigned short port
     char service[8];
     snprintf(service, sizeof service, "%u", (unsigned)port);
     int status = getaddrinfo(host, service, &hints, &found);
-    if (status != 0) { errno = EHOSTUNREACH; return -1; }
+    if (status != 0) {
+        agent_proxy_resolve_status = status;
+        errno = EHOSTUNREACH;
+        return -1;
+    }
     int connection = -1, error = checked ? EACCES : ECONNREFUSED;
     for (struct addrinfo *each = found; each; each = each->ai_next) {
         if (checked && !agent_proxy_allowed(each->ai_addr, allowed, private_allowed, pin)) continue;
         connection = socket(each->ai_family, each->ai_socktype, each->ai_protocol);
         if (connection < 0) { error = errno; continue; }
         (void)fcntl(connection, F_SETFD, FD_CLOEXEC);
-        if (connect(connection, each->ai_addr, each->ai_addrlen) == 0) break;
+        if (agent_proxy_connect_within(connection, each->ai_addr, each->ai_addrlen) == 0) break;
         error = errno;
-        if ((error == EHOSTUNREACH || error == EPERM) && agent_proxy_is_private(each->ai_addr)) agent_proxy_private_failure = 1;
+        // Refused at once, or (as macOS does too, seen 1 Dec 2026) left
+        // waiting with no answer until the connect's limit.
+        if ((error == EHOSTUNREACH || error == EPERM || error == ETIMEDOUT) && agent_proxy_is_private(each->ai_addr))
+            agent_proxy_private_failure = 1;
         close(connection);
         connection = -1;
     }

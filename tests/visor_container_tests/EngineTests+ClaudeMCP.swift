@@ -11,6 +11,8 @@ import Foundation
 import Testing
 import VisorAgentProxy
 import VisorContainerCore
+import VisorProtocol
+import VisorServer
 
 extension EngineTests {
     @Test func thePassThroughsServersArePutInItsClaudesFileAtItsBoot() async throws {
@@ -62,6 +64,13 @@ extension EngineTests {
     @Test func itsClaudeIsGivenNimbusAloneAndOnlyWhereItsServed() throws {
         #expect(ContainerClaudeMCP.served == ["nimbus", "nimbus-devices"])
         #expect(ContainerClaudeMCP.served == NativeMCPProxy.containerServers, "the pass-through refuses them any other")
+        #expect(VisorServer.containerCodexServed == NativeMCPProxy.containerServers, "Codex's the same as Claude's")
+        // Codex's in its job (AGENT_JOB's mcpServers), never its token.
+        var session = ContainerSession(id: "a", dispatcherURL: "http://d", harness: "codex")
+        session.mcpServers = ["nimbus": ["type": "http", "url": "http://mcp.agent.internal/mcp/nimbus", "bearerTokenEnvVar": "VISOR_MCP_TOKEN"]]
+        let job = try #require(parseJSON(session.jobJSON(driverURL: "http://v")))
+        #expect(job["mcpServers"]["nimbus"]["url"].string == "http://mcp.agent.internal/mcp/nimbus")
+        #expect(job["mcpServers"]["nimbus"]["bearerTokenEnvVar"].string == "VISOR_MCP_TOKEN")
         let others = ["gh": "http://mcp.agent.internal/mcp/gh", "oss": "http://mcp.agent.internal/mcp/oss",
                       "shireworks": "http://mcp.agent.internal/mcp/shireworks"]
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("claude-mcp-\(UUID().uuidString)", isDirectory: true)
@@ -104,5 +113,25 @@ extension EngineTests {
         one.write { said.append($0) }
         #expect(try String(contentsOf: one.file, encoding: .utf8) == "{not json", "a file that isn't JSON is left alone")
         #expect(said.first?.contains("isn't a JSON object") == true, "\(said)")
+    }
+
+    /// agent-proxy's MCP entries: each by its name, at the pass-through, with
+    /// Visor's headersHelper (the pass-through puts on the credential and the
+    /// session from the agent's own token); whatever its name (no list of
+    /// servers), in place of an upstream's of that name; taken out once it's
+    /// no longer given.
+    @Test func theMCPEntriesAreWrittenAtThePassThrough() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("claude-entries-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let given = ContainerClaudeMCP(folder: folder.path, servers: ["nimbus": "http://mcp.agent.internal/mcp/nimbus"],
+                                       entries: ["nimbus": "http://mcp.agent.internal/mcp/nimbus", "docs": "http://mcp.agent.internal/mcp/docs"])
+        given.write { _ in }
+        let config = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: given.file)) as? [String: Any])
+        let servers = try #require(config["mcpServers"] as? [String: [String: Any]])
+        #expect(servers.keys.sorted() == ["docs", "nimbus"])
+        #expect(servers["docs"]?["headersHelper"] as? String == ContainerClaudeMCP.headersHelper, "an entry of any name, Visor's")
+        ContainerClaudeMCP(folder: folder.path, servers: [:], entries: ["docs": "http://mcp.agent.internal/mcp/docs"]).write { _ in }
+        let after = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: given.file)) as? [String: Any])
+        #expect((after["mcpServers"] as? [String: Any])?.keys.sorted() == ["docs"], "one no longer given taken out")
     }
 }

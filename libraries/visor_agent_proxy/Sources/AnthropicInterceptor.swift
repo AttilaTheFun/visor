@@ -13,6 +13,17 @@
 // sign in. Each request is a line of the egress log (route `anthropic`): its
 // method, its path's class and whether it went on; never a body, a header or
 // the token.
+//
+// From 0.73 there may be several credentials, each named
+// (ClaudeCredentialPool): each request goes with the preferred one not at
+// its limit, and one refused for a subscription's limit (ClaudeLimit) is
+// sent once more with the next (RequestHandler), the refused one passed over
+// until its limit resets.
+//
+// A request that brings a credential of its own (an `Authorization` bearer
+// that isn't the placeholder: a container's own sign-in, from `/login` in a
+// session there, and `claude auth login` itself) goes on as it came, with no credential of agent-proxy's: it is the container's to make,
+// refresh and spend (ownCredential).
 
 import Foundation
 import NIOCore
@@ -38,8 +49,8 @@ public final class AnthropicInterceptor: GitHubIntercepting, Sendable {
         static let anthropic = Upstream(address: { ($0, 443) }, tls: .makeClientConfiguration())
     }
 
-    /// The credential as kept now; nil or empty for none.
-    let token: @Sendable () -> String?
+    /// The credentials, chosen from for each request.
+    let pool: ClaudeCredentialPool
     let upstream: Upstream
     let log: @Sendable (String) -> Void
     /// Where each request is logged (none: the lines of `log` alone).
@@ -51,22 +62,28 @@ public final class AnthropicInterceptor: GitHubIntercepting, Sendable {
     /// good for a week and made again after a day.
     private let leafContext = Locked<(context: NIOSSLContext, made: Date)?>(nil)
 
-    init(ca: AgentProxyCA, token: @escaping @Sendable () -> String?, upstream: Upstream = .anthropic, egress: EgressLog? = nil,
+    init(ca: AgentProxyCA, pool: ClaudeCredentialPool, upstream: Upstream = .anthropic, egress: EgressLog? = nil,
          log: @escaping @Sendable (String) -> Void) throws {
         self.ca = ca
-        self.token = token
+        self.pool = pool
         self.upstream = upstream
         self.egress = egress
         self.log = log
         upstreamContext = try NIOSSLContext(configuration: upstream.tls)
     }
 
+    /// One credential alone (`token`, as kept now), never failing over.
+    convenience init(ca: AgentProxyCA, token: @escaping @Sendable () -> String?, upstream: Upstream = .anthropic, egress: EgressLog? = nil,
+                     log: @escaping @Sendable (String) -> Void) throws {
+        try self.init(ca: ca, pool: ClaudeCredentialPool(token: token, log: log), upstream: upstream, egress: egress, log: log)
+    }
+
     /// The interceptor, or nil (the reason logged): its authority, kept in
     /// `secrets` and made the first time, its certificate written to
-    /// `caCertificate` (mode 644) for the containers to trust; `token`, the
-    /// credential as kept now. Without the authority there is none, and
+    /// `caCertificate` (mode 644) for the containers to trust; `pool`, the
+    /// credentials as kept now. Without the authority there is none, and
     /// api.anthropic.com is a plain tunnel.
-    public static func make(secrets: any AgentProxySecrets, caCertificate: String, token: @escaping @Sendable () -> String?,
+    public static func make(secrets: any AgentProxySecrets, caCertificate: String, pool: ClaudeCredentialPool,
                             egress: EgressLog?, log: @escaping @Sendable (String) -> Void) -> AnthropicInterceptor? {
         let ca: AgentProxyCA
         do {
@@ -81,9 +98,9 @@ public final class AnthropicInterceptor: GitHubIntercepting, Sendable {
             log("anthropic: its authority's certificate couldn't be written to \(caCertificate): \(error)")
         }
         do {
-            let interceptor = try AnthropicInterceptor(ca: ca, token: token, egress: egress, log: log)
+            let interceptor = try AnthropicInterceptor(ca: ca, pool: pool, egress: egress, log: log)
             log("anthropic: api.anthropic.com is opened with the authority in \(caCertificate)"
-                + (token()?.isEmpty == false ? ", with the Claude credential" : "; no Claude credential yet: each request is refused"))
+                + (pool.hasAny ? ", with the Claude credential" : "; no Claude credential yet: each request is refused"))
             return interceptor
         } catch {
             log("anthropic: no TLS for api.anthropic.com (\(error)): it is plain egress")
@@ -146,10 +163,28 @@ public final class AnthropicInterceptor: GitHubIntercepting, Sendable {
         return made
     }
 
-    /// The credential kept now, trimmed; nil for none.
-    var credential: String? {
-        guard let token = token()?.trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty else { return nil }
-        return token
+    /// The credentials' placeholder agents in the container are given
+    /// (ClaudeCredential.placeholder): no credential of their own.
+    static let placeholder = "visor-agent-proxy"
+
+    /// Whether a request brings a credential of its own: an `Authorization`
+    /// bearer that isn't the placeholder (as a container's own sign-in
+    /// sends). An agent with the placeholder, or an `x-api-key` beside it,
+    /// has none.
+    static func ownCredential(_ given: HTTPHeaders) -> Bool {
+        given["authorization"].contains { value in
+            let words = value.split(separator: " ", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            return words.count == 2 && words[0].lowercased() == "bearer" && !words[1].isEmpty && words[1] != placeholder
+        }
+    }
+
+    /// A request's headers as they go on with its own credential: only the
+    /// proxy's headers taken off, and the host set.
+    static func passedOn(_ given: HTTPHeaders) -> HTTPHeaders {
+        var headers = given
+        for name in ["proxy-authorization", "proxy-connection"] { headers.remove(name: name) }
+        headers.replaceOrAdd(name: "host", value: host)
+        return headers
     }
 
     /// A request's headers as they go on: the agent's own credentials and

@@ -1,5 +1,5 @@
 // The command-line server: `visor-server` and what follows it. A Visor
-// server for a computer without the menu bar app — Linux, Windows — run in
+// server for a computer without the menu bar app — Linux — run in
 // a terminal, where it says what it is doing as it does it, or in the
 // background, where it says it to a log file.
 
@@ -98,6 +98,10 @@ public struct ServerCommand {
                    github-app/installation, mcp/token, or
                    mcp/<upstream>/<header>;
                    `agent-proxy secret-remove <name>` removes it. Linux's.
+                   `agent-proxy entries`, `agent-proxy entry-set <name>
+                   --url=… [--header=… --token=…] [--mcp]` and `agent-proxy
+                   entry-remove <name>`: the proxy's entries, asked of the
+                   running server, live in its proxy (no restart).
 
         Options for run and start:
           --port <n>   The port, for the socket and the REST side alike (7433).
@@ -112,8 +116,8 @@ public struct ServerCommand {
                        is none: admin REST takes the password and the socket.
           --sessions-dir <folder>
                        A folder of its own for each session, new or moved
-                       here: <folder>/Claude/<id> (Codex/, OpenRouter/),
-                       whatever folder a client asks for. (--sources-dir is
+                       here: <folder>/Claude/<id> (or Codex/), whatever
+                       folder a client asks for. (--sources-dir is
                        taken and not used since 0.61: a moved session brings
                        no repositories.)
           --proxy <url> --proxy-token-file <file> --mcp <name>,…
@@ -135,7 +139,7 @@ public struct ServerCommand {
           --keep-messages on|off
         In its environment:
           VISOR_RUNTIME_DIR=<folder>
-                       Its sockets (the SSH socket, each agent host's) there,
+                       Its sockets (the SSH socket, the driver's) there,
                        not in the home: a home that can't hold a socket, such
                        as a folder shared into a container.
           VISOR_IN_CONTAINER=1
@@ -144,12 +148,12 @@ public struct ServerCommand {
                        clients mark them with a container rather than the
                        system. (Docker's and Podman's containers are found
                        without it.)
-          VISOR_DETACH_AGENT_HOST=0|1
-                       1 (the default): each session's agent runs under
-                       visor-agent-host, beside this program, apart from the
-                       server, so a restart leaves it working; an agent that
-                       cannot be is not started. 0: agents are the server's
-                       own children. (Windows has no host: 0 unless set.)
+          VISOR_AGENT_WRAPPER=<path>
+                       agent-wrapper, which each session's agent runs under
+                       (beside this program unless given): it dials the
+                       driver (VISOR_AGENT_PROTOCOL_PORT) as a container's
+                       does, apart from the server, so a restart leaves it
+                       working.
         """
 
     /// Runs the command; what it returns is the process's exit status.
@@ -182,6 +186,21 @@ public struct ServerCommand {
             case "keep-messages": try keepMessages(rest.first)
             case "admin-token": try await adminToken(rest)
             case "keys": try await keys(rest)
+            case "agent-proxy" where rest.first.map(EntryCommand.verbs.contains) == true:
+                // The entries, asked of the running server over its trusted
+                // socket (the admin token from VISOR_ADMIN_TOKEN when it's
+                // set), so a change is live in its proxy.
+                let bearer = ProcessInfo.processInfo.environment["VISOR_ADMIN_TOKEN"].flatMap { $0.isEmpty ? nil : $0 }
+                let system = system
+                return await EntryCommand.main(rest) { method, path, body in
+                    do {
+                        return try await LocalServerCall(method: method, path: path, bearer: bearer, body: body).send(through: system)
+                    } catch let error as CommandLineError {
+                        switch error {
+                        case .failed(let why), .usage(let why): throw EntryCommand.Refusal(why)
+                        }
+                    }
+                }
             case "agent-proxy":
                 guard let agentProxy else { throw CommandLineError.usage("this visor-server has no agent-proxy") }
                 return agentProxy(rest, ServerPlatform.current.secrets)

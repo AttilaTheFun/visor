@@ -13,11 +13,8 @@
 //   their egress (by `egressAllow`), the GitHub gate (with the auth token),
 //   DNS (split by `dns`), the dial-ins and the egress log. None: no relay
 //   listener (nothing of Visor's relays containers to it yet).
-// - `gh`: gh_mcp, answered in-process at the pass-through's `/mcp/gh`
-//   (libraries/visor_gh_mcp; Logan, 2026-11-21: "fold gh_mcp into Visor's
-//   agent-proxy at /mcp/gh"), the session known by its CLIENT_ID behind the
-//   sessions' token. None: none. An upstream named `gh` in `mcp` wins: the
-//   cut-over from gh_mcp's LaunchAgent (7470) is this set and that removed.
+// - `gh` (gh_mcp in-process, 0.66 to 0.77) is retired, and passed over if
+//   a settings.json still has it (ServerSettings+GitHubMCP).
 //
 // Its secrets are the server's (the keychain on a Mac, the secrets file
 // elsewhere), each `agent-proxy/<name>` (`secretKey`), never in these
@@ -70,13 +67,21 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
         public var headers: [String: String]
         public var secretHeaders: [String]
         public var withheldTools: [String]
+        /// The host (and port) container agents reach this server's own
+        /// URLs at, through a dial-in (`nimbus.agent.internal:7480`, Nimbus' REST port, where its grant URLs point): sent
+        /// as X-Forwarded-Host, with X-Forwarded-Proto `http`, on their calls
+        /// alone, so the URLs it gives them (a grant's, a download's) work
+        /// inside the guest. Nil: none sent.
+        public var containerHost: String?
 
-        public init(name: String, url: String, headers: [String: String] = [:], secretHeaders: [String] = [], withheldTools: [String] = []) {
+        public init(name: String, url: String, headers: [String: String] = [:], secretHeaders: [String] = [], withheldTools: [String] = [],
+                    containerHost: String? = nil) {
             self.name = name
             self.url = url
             self.headers = headers
             self.secretHeaders = secretHeaders
             self.withheldTools = withheldTools
+            self.containerHost = containerHost
         }
 
         public init(from decoder: Decoder) throws {
@@ -86,73 +91,27 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
             headers = try c.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
             secretHeaders = try c.decodeIfPresent([String].self, forKey: .secretHeaders) ?? []
             withheldTools = try c.decodeIfPresent([String].self, forKey: .withheldTools) ?? []
-        }
-    }
-
-    /// gh_mcp in agent-proxy: what its tools may touch (`repositories`,
-    /// `AttilaTheFun/*` unless said), whom a session acts as on GitHub
-    /// (`agent`, logan-shire-agent unless said, or the session's own in
-    /// `sessionAgents`, by session id: logan-shire-claude, -codex or
-    /// -agent, or claude, codex or agent as agent-token names them), the
-    /// command that gives an agent's installation token (`agentToken`,
-    /// `~/.local/bin/agent-token`, run as `<it> token <agent> --owner
-    /// <owner>`), where each call is logged (`auditLog`; none: the
-    /// server's logs folder's `Visor-gh.log`, beside the egress log), and
-    /// the tools no session is given (`withheldTools`, gh_mcp's names, as an
-    /// upstream's).
-    ///
-    /// A session is known by its CLIENT_ID, which is trusted only as far as
-    /// the sessions' token is: whoever holds that token may send any
-    /// CLIENT_ID, and so act as any app `sessionAgents` names. Give no
-    /// session there an app with more on GitHub than `agent`'s. (Binding a
-    /// call to its session's own JWT, so a CLIENT_ID can't be another's, is
-    /// for later.)
-    public struct GH: Codable, Equatable, Sendable {
-        public static let defaultRepositories = ["AttilaTheFun/*"]
-        public static let defaultAgent = "logan-shire-agent"
-        public static let defaultAgentToken = "~/.local/bin/agent-token"
-
-        public var repositories: [String]?
-        public var agentToken: String?
-        public var agent: String?
-        public var sessionAgents: [String: String]
-        public var auditLog: String?
-        /// Its tools kept from the sessions (refused, and left out of `tools/list`), as an upstream's `withheldTools`.
-        public var withheldTools: [String]
-
-        public init(repositories: [String]? = nil, agentToken: String? = nil, agent: String? = nil, sessionAgents: [String: String] = [:],
-                    auditLog: String? = nil, withheldTools: [String] = []) {
-            self.repositories = repositories
-            self.agentToken = agentToken
-            self.agent = agent
-            self.sessionAgents = sessionAgents
-            self.auditLog = auditLog
-            self.withheldTools = withheldTools
-        }
-
-        public init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            repositories = try c.decodeIfPresent([String].self, forKey: .repositories)
-            agentToken = try c.decodeIfPresent(String.self, forKey: .agentToken)
-            agent = try c.decodeIfPresent(String.self, forKey: .agent)
-            sessionAgents = try c.decodeIfPresent([String: String].self, forKey: .sessionAgents) ?? [:]
-            auditLog = try c.decodeIfPresent(String.self, forKey: .auditLog)
-            withheldTools = try c.decodeIfPresent([String].self, forKey: .withheldTools) ?? []
+            containerHost = try c.decodeIfPresent(String.self, forKey: .containerHost)
         }
     }
 
     /// A server's port containers reach as `<name>.agent.internal:<port>`,
-    /// joined to `hostPort` on this computer's loopback (the same port
-    /// unless said).
+    /// joined to `hostPort` (the same port unless said) on this computer's
+    /// loopback, or on `address` where one is given: a host this computer
+    /// reaches (another Mac's tailnet name, say), named here alone, so
+    /// guests reach that one host and port and nothing else of its network.
     public struct DialIn: Codable, Equatable, Sendable {
         public var name: String
         public var port: Int
         public var hostPort: Int
+        /// The host it's joined to; nil: this computer's loopback.
+        public var address: String?
 
-        public init(name: String, port: Int, hostPort: Int? = nil) {
+        public init(name: String, port: Int, hostPort: Int? = nil, address: String? = nil) {
             self.name = name
             self.port = port
             self.hostPort = hostPort ?? port
+            self.address = address
         }
 
         public init(from decoder: Decoder) throws {
@@ -160,6 +119,7 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
             name = try c.decode(String.self, forKey: .name)
             port = try c.decode(Int.self, forKey: .port)
             hostPort = try c.decodeIfPresent(Int.self, forKey: .hostPort) ?? port
+            address = try c.decodeIfPresent(String.self, forKey: .address)
         }
     }
 
@@ -207,12 +167,14 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
     /// A gate.json in place of the gate's standard rules; none:
     /// `agent-proxy/gate.json` in the data folder where there is one.
     public var gateRules: String?
-    /// gh_mcp, in-process at the pass-through's `/mcp/gh`; none: none.
-    public var gh: GH?
+    /// The proxy's entries (AgentProxySettings+Entries): each a host its
+    /// requests get an auth header for, and an MCP server agents are told
+    /// of where it's marked so. Read again at each request the relay takes.
+    public var entries: [Entry]
 
     public init(mcp: MCP? = nil, relayPort: Int? = nil, egressAllow: [String] = [], dns: DNS? = nil, dialIns: [DialIn] = [],
                 maxConnections: Int? = nil, maxConnectionsPerLease: Int? = nil, egressLog: String? = nil, caCertificate: String? = nil,
-                gateRules: String? = nil, gh: GH? = nil) {
+                gateRules: String? = nil, entries: [Entry] = []) {
         self.mcp = mcp
         self.relayPort = relayPort
         self.egressAllow = egressAllow
@@ -223,7 +185,7 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
         self.egressLog = egressLog
         self.caCertificate = caCertificate
         self.gateRules = gateRules
-        self.gh = gh
+        self.entries = entries
     }
 
     public init(from decoder: Decoder) throws {
@@ -238,7 +200,7 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
         egressLog = try c.decodeIfPresent(String.self, forKey: .egressLog)
         caCertificate = try c.decodeIfPresent(String.self, forKey: .caCertificate)
         gateRules = try c.decodeIfPresent(String.self, forKey: .gateRules)
-        gh = try c.decodeIfPresent(GH.self, forKey: .gh)
+        entries = try c.decodeIfPresent([Entry].self, forKey: .entries) ?? []
     }
 
     // MARK: Its secrets
@@ -263,11 +225,36 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
     /// The native sessions' token, which a call shows in `X-Visor-Proxy`.
     public static let mcpTokenName = "mcp/token"
     /// The relay's token, which each relayed stream's header carries:
-    /// agent-proxy's to make.
+    /// agent-proxy's to make. The Sessions container's; another
+    /// container's lease has its own (`relayTokenName(lease:)`).
     public static let relayTokenName = "relay-token"
+
+    /// The Sessions container's lease (HostRelay names its streams so).
+    public static let sessionsLease = "visor-sessions"
+    /// The admin container's lease (docs: the admin containers' design):
+    /// its streams carry a token of its own, never the sessions' one.
+    public static let adminLease = "visor-admin"
+    /// The leases agent-proxy makes a relay token for.
+    public static let relayLeases = [sessionsLease, adminLease]
+
+    /// The relay token a lease's streams carry: the sessions' one is
+    /// `relay-token`, as it always was; any other is `relay-token/<lease>`.
+    public static func relayTokenName(lease: String) -> String {
+        lease == sessionsLease ? relayTokenName : relayTokenName + "/" + lease
+    }
 
     /// Where `name` is kept with the server's secrets.
     public static func secretKey(_ name: String) -> String { secretPrefix + name }
+
+    /// The admin container's Nimbus key (docs/containers.md, "Nimbus as the
+    /// admin"): an admin-scope API key of Nimbus's, its value the key alone,
+    /// sent as `Authorization: Bearer <key>` on the admin container's agents'
+    /// calls to `/mcp/nimbus` alone. Kept, as every `admin/` secret, in the
+    /// data-protection keychain where the build can (never the login
+    /// keychain another process of the user's may ask for).
+    public static let adminNimbusKeyName = "admin/nimbus/authorization"
+    /// The secrets for the admin container alone: `admin/…`.
+    public static func isAdminSecret(_ key: String) -> Bool { key.hasPrefix(secretPrefix + "admin/") }
 
     /// An upstream's secret header's name (`mcp/<upstream>/<header>`), the
     /// header lower-cased: HTTP's names have no case.
@@ -281,8 +268,15 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
     /// 64 each).
     public static func importableName(_ given: String) -> String? {
         let name = given.hasPrefix(secretPrefix) ? String(given.dropFirst(secretPrefix.count)) : given
-        if [githubTokenName, claudeTokenName, githubAppKeyName, githubAppIDName, githubAppInstallationName, mcpTokenName].contains(name) { return name }
+        if [githubTokenName, claudeTokenName, githubAppKeyName, githubAppIDName, githubAppInstallationName, mcpTokenName,
+            adminNimbusKeyName].contains(name) { return name }
         let parts = name.split(separator: "/", omittingEmptySubsequences: false)
+        // An entry's token (AgentProxySettings+Entries): `entries/<name>`.
+        if parts.count == 2, parts[0] == "entries" {
+            let part = parts[1]
+            let valid = !part.isEmpty && part.count <= 64 && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }
+            return valid ? name : nil
+        }
         guard parts.count == 3, parts[0] == "mcp" else { return nil }
         let valid = parts.dropFirst().allSatisfy { part in
             !part.isEmpty && part.count <= 64 && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }

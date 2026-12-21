@@ -49,6 +49,8 @@ extension VisorAgentServer {
             reply = try await call("POST", base + "/unqueue", e)
         case .permissions(let skip): reply = try await call("POST", base + "/permissions", .permissions(session: session, skipPermissions: skip))
         case .notifications(let on): reply = try await call("POST", base + "/notifications", .notifications(session: session, on: on))
+        case .notificationKind(let kind, let on):
+            reply = try await call("POST", base + "/notificationKind", .notificationKind(session: session, kind: kind, on: on))
         case .pin: reply = try await call("POST", base + "/pin")
         case .unpin: reply = try await call("POST", base + "/unpin")
         case .settings(let model, let effort): reply = try await call("POST", base + "/settings", .settings(session: session, model: model, effort: effort))
@@ -75,6 +77,11 @@ extension VisorAgentServer {
             reply = try await call("POST", base + "/moveToRunner", e)
         case .moveToContainer: reply = try await call("POST", base + "/moveToContainer")
         case .moveBack: reply = try await call("POST", base + "/moveBack")
+        case .moveIntoAdmin(let hours):
+            var body: [String: JSONValue] = ["container": .string("admin")]
+            if let hours { body["hours"] = .number(Double(hours)) }
+            reply = try await adminMove(base + "/moveToContainer", body: JSONValue.object(body).encoded())
+        case .moveOutOfAdmin: reply = try await adminMove(base + "/moveOutOfAdmin", body: "")
         }
         return reply.sessions ?? []
     }

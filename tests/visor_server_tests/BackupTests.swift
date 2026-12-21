@@ -54,7 +54,7 @@ extension ServerTests {
         try Data((lines.joined(separator: "\n") + "\n" + #"{"type":"user","#).utf8).write(to: file)
         var info = SessionInfo(id: id, agent: .claude, cwd: cwd.path, title: "App", created: 0)
         info.model = "opus"
-        let record = SessionRecord(info: info, process: ClaudeProcess(cwd: cwd.path, skipPermissions: true, resume: conversation))
+        let record = SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: cwd.path, skipPermissions: true, resume: conversation))
         server.sessions.append(record)
         return (record, file)
     }
@@ -110,7 +110,7 @@ extension ServerTests {
 
     @Test func testASessionWithNoConversationIsSaidNotBackedUp() async throws {
         server.sessions = [SessionRecord(info: SessionInfo(id: "new", agent: .claude, cwd: "/tmp", title: "New", created: 0),
-                                         process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil))]
+                                         process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil))]
         let made = await server.backUp(nil, to: nil)
         let backup = try #require(made.backup)
         #expect((backup.sessions.first?.kept) == false)

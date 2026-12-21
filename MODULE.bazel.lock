@@ -22,7 +22,8 @@
     "https://bcr.bazel.build/modules/apple_support/1.21.0/MODULE.bazel": "ac1824ed5edf17dee2fdd4927ada30c9f8c3b520be1b5fd02a5da15bc10bff3e",
     "https://bcr.bazel.build/modules/apple_support/1.24.2/MODULE.bazel": "0e62471818affb9f0b26f128831d5c40b074d32e6dda5a0d3852847215a41ca4",
     "https://bcr.bazel.build/modules/apple_support/2.11.0/MODULE.bazel": "0f1e56d2d03842cef48348321fa90768e239138956d605a8d2615cdcd2fc0732",
-    "https://bcr.bazel.build/modules/apple_support/2.11.0/source.json": "2f0c765c28dbb7f6485ad3fb7c0a365ea5a041948b5fe2fc600ab655f514c990",
+    "https://bcr.bazel.build/modules/apple_support/2.13.0/MODULE.bazel": "1a4b0d46ffbb88a2a2edd4757cfe67e7cd89a17a795ffce9ed5ebe92c984cc01",
+    "https://bcr.bazel.build/modules/apple_support/2.13.0/source.json": "7545db720888e1395149101a9647ef8f9a8218c09637c2c17d904ef2fbfba478",
     "https://bcr.bazel.build/modules/apple_support/2.2.0/MODULE.bazel": "5e32bc42e413a4544df7afee7fa4c7aff73e670a44e56e8e45ce1954332034ad",
     "https://bcr.bazel.build/modules/apple_support/2.5.2/MODULE.bazel": "bb1b7081e390a8d3885f642cb0073dfcf8e7a36525e079fa8f5835af7079c0fe",
     "https://bcr.bazel.build/modules/apple_support/2.8.0/MODULE.bazel": "c45f5176057092afba0be6c48a9ea02101666802f8be536947e099e94757f8ed",
@@ -62,7 +63,8 @@
     "https://bcr.bazel.build/modules/bazel_features/1.50.0/MODULE.bazel": "2083ef9c7a469f520890483ccf8e0189d6e71e2117e7752e15e6554433d5ae3e",
     "https://bcr.bazel.build/modules/bazel_features/1.51.0/MODULE.bazel": "8e1310d09db6ee2e4f19f9994e360aca941ddc32083edc8d9bdc19c83c94cee4",
     "https://bcr.bazel.build/modules/bazel_features/1.54.0/MODULE.bazel": "d66f1b55fb577dc6aa0775efdbac1a4561f9968d4fded09c6dbc8f1d4c95cfca",
-    "https://bcr.bazel.build/modules/bazel_features/1.54.0/source.json": "1d8a9713d12e82707ed7937a014d2015c5eba91ba35d193c511df04165fbb4c2",
+    "https://bcr.bazel.build/modules/bazel_features/1.55.0/MODULE.bazel": "6cd2e9a25e1f28957c87c94ebf7a5a730d2312582d97c24ec1e1e9a5e6aca596",
+    "https://bcr.bazel.build/modules/bazel_features/1.55.0/source.json": "0bc67827e4a293029523788d7c0099a14fd6e55ec44f539731dad00edf9c5ddc",
     "https://bcr.bazel.build/modules/bazel_features/1.9.0/MODULE.bazel": "885151d58d90d8d9c811eb75e3288c11f850e1d6b481a8c9f766adee4712358b",
     "https://bcr.bazel.build/modules/bazel_features/1.9.1/MODULE.bazel": "8f679097876a9b609ad1f60249c49d68bfab783dd9be012faf9d82547b14815a",
     "https://bcr.bazel.build/modules/bazel_lib/3.0.0-rc.0/MODULE.bazel": "d6e00979a98ac14ada5e31c8794708b41434d461e7e7ca39b59b765e6d233b18",
@@ -224,7 +226,9 @@
     "https://bcr.bazel.build/modules/rules_cc/0.2.20/MODULE.bazel": "f5c07bce5ddcb99be21a0812ff5aadb439e688b7449c6542152363b2fd859c1a",
     "https://bcr.bazel.build/modules/rules_cc/0.2.25/MODULE.bazel": "4a3d4f3606d3b3190be495dbc497acca552807d1d5540661ef0d1658472882e3",
     "https://bcr.bazel.build/modules/rules_cc/0.2.26/MODULE.bazel": "a9f7b7f4a52747910965bddb1f58fc1fef50604ed1980ebdd16ea6f446d92249",
-    "https://bcr.bazel.build/modules/rules_cc/0.2.26/source.json": "bf9ff315da6055c1e374d627012cc51947a05b3560674af7d69fbedbb4fde6ef",
+    "https://bcr.bazel.build/modules/rules_cc/0.2.28/MODULE.bazel": "4b8e2e7400997a38717b943cb5aadc0137c2986cc079502a269d2e600ff0e557",
+    "https://bcr.bazel.build/modules/rules_cc/0.2.29/MODULE.bazel": "181fc347b772916b7e93a5e9bdf1a5e6d76040d24d3a56a117009771b63dd589",
+    "https://bcr.bazel.build/modules/rules_cc/0.2.29/source.json": "a32d68ea48bb89bd3159b2a56cb5688e098e0f72ba37c838c011556780b3d943",
     "https://bcr.bazel.build/modules/rules_cc/0.2.4/MODULE.bazel": "1ff1223dfd24f3ecf8f028446d4a27608aa43c3f41e346d22838a4223980b8cc",
     "https://bcr.bazel.build/modules/rules_cc/0.2.8/MODULE.bazel": "f1df20f0bf22c28192a794f29b501ee2018fa37a3862a1a2132ae2940a23a642",
     "https://bcr.bazel.build/modules/rules_cc/0.2.9/MODULE.bazel": "34263f1dca62ea664265438cef714d7db124c03e1ed55ebb4f1dc860164308d1",
@@ -327,9 +331,11 @@
     "https://bcr.bazel.build/modules/rules_swift/1.16.0/MODULE.bazel": "4a09f199545a60d09895e8281362b1ff3bb08bbde69c6fc87aff5b92fcc916ca",
     "https://bcr.bazel.build/modules/rules_swift/3.1.2/MODULE.bazel": "72c8f5cf9d26427cee6c76c8e3853eb46ce6b0412a081b2b6db6e8ad56267400",
     "https://bcr.bazel.build/modules/rules_swift/3.5.0/MODULE.bazel": "e71b6024213df1cb5ed2f327b273f6f4a406611db1e2444f09a37a837eee941d",
-    "https://bcr.bazel.build/modules/rules_swift/3.6.0/MODULE.bazel": "277f4239428c80cef0106eceed62e20d7617dfbf837bea0fddb23f82793e5ffc",
     "https://bcr.bazel.build/modules/rules_swift/4.1.1/MODULE.bazel": "74bc181e75147cadab7c5040ef59813168f50cf68f48b1c669cb928de4dc4148",
+    "https://bcr.bazel.build/modules/rules_swift/4.2.1/MODULE.bazel": "550a2b9ee70c816dd4e106a85df3cab92c5ca85de8f606001075c68c832700e6",
     "https://bcr.bazel.build/modules/rules_swift/4.2.2/MODULE.bazel": "dce65c0c22c5880dc0060b525dbbb7c44ede24e317e27509064512aa92fe237e",
+    "https://bcr.bazel.build/modules/rules_swift_package_manager/1.26.0/MODULE.bazel": "6ff37bb16ca8e92d82fc345dd79809d1326c7489d462d5fe896f56a879c0654f",
+    "https://bcr.bazel.build/modules/rules_swift_package_manager/1.26.0/source.json": "68b24205ea8c536827ef38d1404cd47f6618ad0f04641d479335d05554300816",
     "https://bcr.bazel.build/modules/rules_xcodeproj/4.1.0/MODULE.bazel": "f468dc2118027278a20270aaff22564551f534698f3bf5eb4591d19fc3de907b",
     "https://bcr.bazel.build/modules/rules_xcodeproj/4.1.0/source.json": "0a5c6109184298559eba57ff7ef75f3478120a0305f2ac15684e9e8754fc8490",
     "https://bcr.bazel.build/modules/stardoc/0.5.1/MODULE.bazel": "1a05d92974d0c122f5ccf09291442580317cdd859f07a8655f1db9a60374f9f8",
@@ -396,6 +402,7 @@
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/apple_support/1.21.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/apple_support/1.24.2/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/apple_support/2.11.0/MODULE.bazel": "not found",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/apple_support/2.13.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/apple_support/2.2.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/apple_support/2.5.2/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/apple_support/2.8.0/MODULE.bazel": "not found",
@@ -434,6 +441,7 @@
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/bazel_features/1.50.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/bazel_features/1.51.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/bazel_features/1.54.0/MODULE.bazel": "not found",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/bazel_features/1.55.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/bazel_features/1.9.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/bazel_features/1.9.1/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/bazel_lib/3.0.0-rc.0/MODULE.bazel": "not found",
@@ -486,12 +494,16 @@
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/googletest/1.14.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/googletest/1.15.2/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/googletest/1.17.0/MODULE.bazel": "not found",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/hermetic_android_toolchains/0.5.0.isomer.2/MODULE.bazel": "7779a3259e2fa3da1fde597eb066e9b10e69a96166a432b70cb5d96ff66202cd",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/hermetic_android_toolchains/0.5.0.isomer.2/source.json": "907f561e60e0e967e2421457cf359ebfd6f8cb18a79df7e3fe79a5056706a8bb",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer/0.58.1/MODULE.bazel": "d71a54a64276bba373e65b0eec20a13962c60fcb5635e1593ef633aad9c27f5c",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer/0.58.1/source.json": "4641792622c42d96ed7c3df57e2a3cefaccb47cd02b6954425b11a939565ec99",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android_maven/0.58.1/MODULE.bazel": "2242fc0a0f78426b81adc07d202a041cebcc79ad327fe5f50175e9ca1c2325db",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android_maven/0.58.1/source.json": "548355a653990c6dee0c3d54e0339b6444808deb4bc4b1495d1bad8e58d0f53a",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/hermetic_android_toolchains/0.5.0.isomer.3/MODULE.bazel": "602a0734774fec1fdc03ff87eefe36b1d3e769bbf8560a029cf9be98cabbc8ae",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/hermetic_android_toolchains/0.5.0.isomer.3/source.json": "b04b60abceb5ab1764b92c0be506597003ea6e6fefeeb84b37ebd5395325878a",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer/0.72.1/MODULE.bazel": "b49f27a661a1b4961ca85dcaa8685117d1c625213a4c7c95cd4de4eb5cd6f5c0",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer/0.72.1/source.json": "4cce9f85e937970b0f4cc60d51666886659076cba7385b84b74a04733e379d00",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android/0.72.1/MODULE.bazel": "894a412f38a73fbd9e11d071c6926a4091d9b84d1cbda6540797f67d6aef2ced",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android/0.72.1/source.json": "faa0bf42c186c760cb392236821cef8ec2ea01fc9e7d85702779d0c92c95661a",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android_maven/0.72.1/MODULE.bazel": "abd9aa1b3405e4ce7157807524b3073d045e2910388f9a924d213da230d34e39",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android_maven/0.72.1/source.json": "622826b320ec54ae42ea91e3b90d7d65fa9bde5bda2e8d2e66620d4f580cc83f",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_frameworks/0.72.1/MODULE.bazel": "a486dea141659669523713907d103d273fbb03c7d23cb7f93cb6905d2fe67462",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_frameworks/0.72.1/source.json": "afa626bc458d8a3d7054abbd340d64654ddd2458ca593d4811d4e4146ccabc8a",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/jq.bzl/0.1.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/jq.bzl/0.4.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/jsoncpp/1.9.5/MODULE.bazel": "not found",
@@ -555,6 +567,8 @@
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_applecross/0.0.3.1f03f48/MODULE.bazel": "94dc4100eba1e63d80bde8096a8cb7e0dd2c21fd139d4e82a9e51be95cd7a248",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_applecross/0.0.3.d44bc87/MODULE.bazel": "80de5bdf589998aa9df2fd93407bfc5e65553fcb450ab5e658a93df568b95668",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_applecross/0.0.3.d44bc87/source.json": "86ab8c3db03ea2c2f026030a6760ba367d2fd0fb0c0cf7947ffc5c8c4402cf2a",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_applejuice/0.1.0/MODULE.bazel": "e29db8191397cbcec9d0e47741f99d7c15010ec430537d0b169eaaf9ca589125",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_applejuice/0.1.0/source.json": "3a00ed652d8a554c5b265ca4a2087b03e5249c34cea1b39394fd9bd32d819f51",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.0.1/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.0.10/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.0.13/MODULE.bazel": "not found",
@@ -578,6 +592,8 @@
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.2.20/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.2.25/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.2.26/MODULE.bazel": "not found",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.2.28/MODULE.bazel": "not found",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.2.29/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.2.4/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.2.8/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_cc/0.2.9/MODULE.bazel": "not found",
@@ -668,13 +684,12 @@
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/1.16.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/3.1.2/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/3.5.0/MODULE.bazel": "not found",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/3.6.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.1.1/MODULE.bazel": "not found",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.2.1/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.2.2/MODULE.bazel": "not found",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.3.0.isomer.1/MODULE.bazel": "5f2d238c68210b00f26d77480f0b7d1d16c64b5741ed6723024283622fdce220",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.3.0.isomer.1/source.json": "c4ee977665dd193ad4d227d1f787a2f68b9866953bb4a11fd2a370ea74a180fc",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift_package_manager/1.25.0.isomer.1/MODULE.bazel": "134f32424542cf0bdcbc7f2df122b49970aa7a0857c32c01506137c206a76879",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift_package_manager/1.25.0.isomer.1/source.json": "22413374e03022d2d8448402a72c5b128a3c3a45adbf761300a3dac57e4e290d",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.4.0.isomer.4/MODULE.bazel": "befb4e9f0817784aac0091ea32a59cc913d6254a118aabd3a7f9fd7b9b1241b5",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift/4.4.0.isomer.4/source.json": "562a58cafff7bfc8df5e92599db7f7107d37724c16735e574d5584ee18a06431",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_swift_package_manager/1.26.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/rules_xcodeproj/4.1.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/stardoc/0.5.1/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/stardoc/0.5.3/MODULE.bazel": "not found",
@@ -713,7 +728,7 @@
     "//tools/shared_sign_in:extension.bzl%shared_sign_in": {
       "general": {
         "bzlTransitiveDigest": "aitzCIiMBEZj+mGDwULk91fqo3ADCL5Ko1OihUibW+o=",
-        "usagesDigest": "9DO6ykwk3ygVX60bkpodD5jgl+1zTiMc/O6+UYyGsLM=",
+        "usagesDigest": "KkeYb9/VGvn594USAB0729IWOYO7Ifb9Kfnpl5j7+ZA=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_shared_sign_in": {
@@ -726,7 +741,7 @@
     "//tools/signing:extension.bzl%signing": {
       "general": {
         "bzlTransitiveDigest": "dSr3GkO2vhyxmc87InZ9I0svVrbdp7988KIWluLAdAk=",
-        "usagesDigest": "jG6B5EiAYdu26rrzXOztaWioUs/GMWqvvvgCFieh6cU=",
+        "usagesDigest": "gehdCVIblIf9Ci71l7lgtOf2kKpWxiiVeqvKVfquAqc=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_signing": {
@@ -739,7 +754,7 @@
     "//tools/team_id:extension.bzl%team_id": {
       "general": {
         "bzlTransitiveDigest": "8gO49ZyRE2NqYoHs0v+qdskHp0qnYcjjhVhJM2iPeOo=",
-        "usagesDigest": "zNGRaXXhF7QlNMmSvLqZ6ZFaDhZSCHCJJ1t4TcfkE98=",
+        "usagesDigest": "+La/KEcIYYEeYfZ+sM9qMmNlyggdjNUlwfuV0x0kdCs=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_team_id": {
@@ -765,7 +780,7 @@
     "@@isomer+//tools/android:extensions.bzl%android_tools": {
       "os:linux,arch:aarch64": {
         "bzlTransitiveDigest": "fQQ4tcvpXIll2SShkelhgy80kaCU2XOZbujRrEXigtI=",
-        "usagesDigest": "2zw/kaN7mYyBXuV/hp9RbA8SPxq3RaI5JDo3kLDmTpE=",
+        "usagesDigest": "K7mrTwdSCkGe5kmZErJPaHi4dpTLOD4MWIxRXPdFTXo=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,bazel_tools bazel_tools"
         ],
@@ -909,7 +924,7 @@
     "@@isomer+//tools/wasm:extensions.bzl%wasm_tools": {
       "general": {
         "bzlTransitiveDigest": "4sWkWFiytNpozmcCtTYcMkDIhtiS5kjbFGlOVWEzFp8=",
-        "usagesDigest": "un9OMFDiQNZT91WUbTutyQ4UpGPZqJZ8kVJd37hDz6c=",
+        "usagesDigest": "5X6anLzOD2/oMoW4sz5rTRcZ7QhmMtcbB+yBs2kr2U8=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,bazel_tools bazel_tools"
         ],
@@ -1014,7 +1029,7 @@
     "@@rules_android+//rules/android_sdk_repository:rule.bzl%android_sdk_repository_extension": {
       "general": {
         "bzlTransitiveDigest": "qHbR00gVzVzkxX+PRtv4UGcUFMtBz7TK9CNYUWH8nIE=",
-        "usagesDigest": "6OS2U6ovSK9km2rp2cTsRhbJNIIrZo+OoD3LxAJzMNY=",
+        "usagesDigest": "gTPfOA25srAbQC5Ev9tE58TR8yOd883aw30yXH7+1R0=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "androidsdk": {
@@ -1027,7 +1042,7 @@
     "@@rules_applecross+//toolchain:extensions.bzl%apple_cross_toolchain": {
       "general": {
         "bzlTransitiveDigest": "/aQIaIwGSFxycivfABOiWaQS16wqlmslW3pN7kuonoA=",
-        "usagesDigest": "2yd3p+qVclo7hPPOAStKyRpsRYfwE3UEQ4Cu8KfvJmc=",
+        "usagesDigest": "LkpqWTUgthMDnFvQe9mw7QNnD3inx2WDqcv7/QrpYVQ=",
         "recordedInputs": [
           "REPO_MAPPING:rules_applecross+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_applecross+,rules_swift rules_swift+",
@@ -1131,13 +1146,14 @@
     },
     "@@rules_swift_package_manager+//:extensions.bzl%swift_deps": {
       "general": {
-        "bzlTransitiveDigest": "B2aTY3dA0RubUZkTqFdg+fxS3ocQQeeog6AzCPaqDXY=",
-        "usagesDigest": "bAEDsgvL7svvYDtZd1pahXDGVezRlTI1Z7KLnKDW518=",
+        "bzlTransitiveDigest": "huPflLSRYPVgR28MX4fGHlmRjBA+4D7SYjdX1fFSzrk=",
+        "usagesDigest": "iuTQHWPBiWkr9NgoTIN59q7vwRC4gKv5H4LnV55F8qA=",
         "recordedInputs": [
+          "REPO_MAPPING:isomer+,isomer_swift_package_patches isomer++isomer_swift_package_patches+isomer_swift_package_patches",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved 1cfe8d7c2f108d23b15f157b06fc19ab468b6f224b159e3c3c3de5047e29da27"
+          "FILE:@@//third_party/swift_packages/Package.resolved af71d53296fd3cafa5fd4de0f7918ad5cb6d2c7615cfa3216034be33e0301a00"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
@@ -1197,7 +1213,7 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_isomer",
-              "commit": "d5b51bb748045c93f14e7c4f36b5443ecc748feb",
+              "commit": "cb49199947c48539ce06326044376113307b64cb",
               "remote": "https://github.com/AttilaTheFun/isomer.git",
               "env": {},
               "env_inherit": [],
@@ -1206,35 +1222,49 @@
               "make_files_read_only": false,
               "recursive_init_submodules": true,
               "patch_args": [
-                "-p0"
+                "-p1"
               ],
-              "patch_cmds": [],
+              "patch_cmds": [
+                "sed -i.orig '/\\.product(name: \"SwiftProtobuf\", package: \"swift-protobuf\"),/d' Package.swift && rm Package.swift.orig"
+              ],
               "patch_cmds_win": [],
               "patch_tool": "",
-              "patches": [],
+              "patches": [
+                "@@isomer++isomer_swift_package_patches+isomer_swift_package_patches//:isomer.patch"
+              ],
               "publicly_expose_all_targets": false,
               "replace_scm_with_registry": false,
               "target_deps": {
                 "IsomerSwiftUI": [
-                  "@isomer//shared/wire:tree_messages"
+                  "@isomer//shared/wire:tree_messages",
+                  "@isomer//:package_swift_protobuf"
                 ],
                 "IsomerWire": [
-                  "@isomer//shared/wire:wire_messages"
+                  "@isomer//shared/wire:wire_messages",
+                  "@isomer//:package_swift_protobuf"
+                ],
+                "IsomerServing": [
+                  "@isomer//:package_swift_protobuf"
+                ],
+                "iso": [
+                  "@isomer//:package_swift_protobuf"
                 ]
               },
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_agent_ui": {
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_agent_ui",
-              "commit": "6e1d85c43eeb44743cb54493ab8fc4f8f601f15d",
-              "version": "0.53.0",
+              "commit": "ac9fa0a5abed92be7f90b8474c49828cb73393ad",
               "remote": "https://github.com/AttilaTheFun/agent_ui.git",
+              "version": "0.57.3",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
@@ -1252,43 +1282,39 @@
               "replace_scm_with_registry": false,
               "target_deps": {
                 "AgentUI": [
-                  "@isomer//:swift_ui",
-                  "@isomer//:foundation"
+                  "@isomer//:swift_ui"
                 ],
                 "InboxUI": [
-                  "@isomer//:swift_ui",
-                  "@isomer//:foundation"
+                  "@isomer//:swift_ui"
                 ],
                 "MessagesCore": [
-                  "@isomer//:swift_ui",
-                  "@isomer//:foundation"
+                  "@isomer//:swift_ui"
                 ],
                 "MessagesUI": [
-                  "@isomer//:swift_ui",
-                  "@isomer//:foundation"
+                  "@isomer//:swift_ui"
                 ],
                 "MarkdownViews": [
-                  "@isomer//:swift_ui",
-                  "@isomer//:foundation"
+                  "@isomer//:swift_ui"
                 ],
                 "NavigationUI": [
-                  "@isomer//:swift_ui",
-                  "@isomer//:foundation"
+                  "@isomer//:swift_ui"
                 ]
               },
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_agent_protocol": {
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_agent_protocol",
-              "commit": "d741c1b28f6b034bf7da37841f83923aaa58264d",
+              "commit": "1f677a6fec2f8fd52da8ed21263f294633c1bee5",
               "remote": "https://github.com/AttilaTheFun/agent_protocol.git",
-              "version": "0.6.0",
+              "version": "0.20.0",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
@@ -1298,7 +1324,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_grpc_swift_2": {
@@ -1317,7 +1345,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_grpc_swift_nio_transport": {
@@ -1336,7 +1366,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_grpc_swift_protobuf": {
@@ -1355,7 +1387,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_protobuf": {
@@ -1374,7 +1408,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_nio_ssh": {
@@ -1393,7 +1429,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_certificates": {
@@ -1412,7 +1450,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_nio_ssl": {
@@ -1431,7 +1471,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_sql": {
@@ -1450,16 +1492,18 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_shireworks_kit": {
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_shireworks_kit",
-              "commit": "ad0a314212859541e9d1c2bb5ff1424309bccc42",
+              "commit": "7c1cfe4211db2af78af1b372bea671b780cf6605",
               "remote": "https://github.com/AttilaTheFun/shireworks_kit.git",
-              "version": "0.3.0",
+              "version": "0.3.1",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
@@ -1469,7 +1513,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_containerization": {
@@ -1488,16 +1534,18 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_build_tools": {
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_build_tools",
-              "commit": "72437d4fd0d4e0bb487b0494d483b9d143f9ec16",
+              "commit": "cc86d4f98ed848fdd326ffc2a076aadf4a36b43f",
               "remote": "https://github.com/AttilaTheFun/build_tools.git",
-              "version": "0.8.0",
+              "version": "0.11.3",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
@@ -1507,7 +1555,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_async_http_client": {
@@ -1526,7 +1576,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_kscrash": {
@@ -1545,7 +1597,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_algorithms": {
@@ -1564,7 +1618,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_argument_parser": {
@@ -1583,7 +1639,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_asn1": {
@@ -1602,7 +1660,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_async_algorithms": {
@@ -1621,7 +1681,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_atomics": {
@@ -1640,7 +1702,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_collections": {
@@ -1659,7 +1723,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_configuration": {
@@ -1678,7 +1744,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_crypto": {
@@ -1709,7 +1777,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_distributed_tracing": {
@@ -1728,7 +1798,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_http_structured_headers": {
@@ -1747,7 +1819,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_http_types": {
@@ -1766,7 +1840,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_log": {
@@ -1785,7 +1861,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_nio": {
@@ -1816,7 +1894,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_nio_extras": {
@@ -1835,7 +1915,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_nio_http2": {
@@ -1854,7 +1936,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_nio_transport_services": {
@@ -1873,7 +1957,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_numerics": {
@@ -1892,7 +1978,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_service_context": {
@@ -1911,7 +1999,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_service_lifecycle": {
@@ -1930,7 +2020,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_subprocess": {
@@ -1949,7 +2041,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_syntax": {
@@ -1967,7 +2061,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_swift_system": {
@@ -1986,7 +2082,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           },
           "swiftpkg_zstd": {
@@ -2018,7 +2116,9 @@
               "module_aliases": {},
               "dep_module_aliases": "",
               "bazel_target_mods": "",
-              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json"
+              "package_repos": "@@rules_swift_package_manager++swift_deps+swift_deps_package_repos//:package_repos.json",
+              "system_sdk_deps": false,
+              "binary_target_deps": false
             }
           }
         },
@@ -2043,6 +2143,26 @@
           "explicitRootModuleDirectDevDeps": [],
           "useAllRepos": "NO",
           "reproducible": false
+        }
+      }
+    },
+    "@@toolchains_llvm+//toolchain/extensions:distributions.bzl%llvm_distributions": {
+      "general": {
+        "bzlTransitiveDigest": "RfYsFLwRh0rVY8ReiYgbOEyr84zuBs7mbcHq3dPY3jI=",
+        "usagesDigest": "SpzySxlrOW6f2CQobJdEjFJjMM7e9Gt1jpvpK52eaMA=",
+        "recordedInputs": [],
+        "generatedRepoSpecs": {
+          "llvm_distributions_data": {
+            "repoRuleId": "@@toolchains_llvm+//toolchain/internal:distributions_repo.bzl%llvm_distributions_repo",
+            "attributes": {
+              "srcs": [
+                "@@toolchains_llvm+//toolchain/distributions:pre_github.jsonc",
+                "@@toolchains_llvm+//toolchain/distributions:github_legacy.jsonc",
+                "@@toolchains_llvm+//toolchain/distributions:github.jsonc",
+                "@@toolchains_llvm+//toolchain/distributions:extra.jsonc"
+              ]
+            }
+          }
         }
       }
     },

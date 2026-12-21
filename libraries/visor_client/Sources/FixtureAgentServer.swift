@@ -28,8 +28,10 @@ final class FixtureAgentServer: AgentServer {
     func openChannel(onEvent: @escaping @MainActor (AgentServerEvent) -> Void) {
         self.onEvent = onEvent
         let welcome = Self.welcome
+        // As a server of this build lists them (its notifications' kinds).
+        let sessions = kept(welcome.sessions ?? [])
         Task {
-            onEvent(.welcome(name: welcome.host ?? "", sessions: welcome.sessions ?? [], catalogs: welcome.catalogs ?? []))
+            onEvent(.welcome(name: welcome.host ?? "", sessions: sessions, catalogs: welcome.catalogs ?? []))
         }
     }
 
@@ -134,6 +136,8 @@ final class FixtureAgentServer: AgentServer {
     /// setting the fixture keeps, as a server keeps it, so its switch in
     /// Session details stays where it was put.
     private var muted: Set<String> = []
+    /// The kinds of notification switched off, by session.
+    private var kindsOff: [String: Set<String>] = [:]
     /// The sessions pinned here, and those unpinned here: kept, as a
     /// server keeps them, so a pin or an unpin stays (the fixture's own
     /// pins until then).
@@ -150,6 +154,7 @@ final class FixtureAgentServer: AgentServer {
         sessions.map { info in
             var info = info
             info.notifications = !muted.contains(info.id)
+            info.notificationsOff = PushKind.allCases.map(\.rawValue).filter { kindsOff[info.id, default: []].contains($0) }
             if pinned.contains(info.id) { info.pinned = true } else if unpinned.contains(info.id) { info.pinned = false }
             if let place = placed[info.id] { info.placement = place }
             return info
@@ -158,24 +163,57 @@ final class FixtureAgentServer: AgentServer {
 
     /// The fixture's computer has a Sessions container, on, that takes
     /// sessions (so Migrate… and New Session offer it); on
-    /// `new-session-no-container`, one turned off, which takes none. Its
-    /// agents' Claude credential set here or not.
+    /// `new-session-no-container`, one turned off, which takes none. It's
+    /// signed in to Claude by itself, with the old shared token still kept
+    /// until it's removed.
     func sessionsContainer() async -> ContainerStatus? {
         VisorFixture.screen == "new-session-no-container"
             ? ContainerStatus(state: .off, enabled: false, canRun: true, cpus: 8, memoryGiB: 16, idleMinutes: 30,
-                              claudeCredential: claudeCredential)
+                              claudeCredential: !claudeAccounts.isEmpty, claudeAccounts: claudeAccountStatuses, claudeFailover: claudeFailover)
             : ContainerStatus(state: .stopped, enabled: true, canRun: true, cpus: 8, memoryGiB: 16, idleMinutes: 30,
-                              claudeCredential: claudeCredential)
+                              claudeCredential: !claudeAccounts.isEmpty, claudeAccounts: claudeAccountStatuses, claudeFailover: claudeFailover,
+                              claudeSignedIn: true)
     }
 
-    /// Whether the container's Claude credential is kept: none at first.
-    private var claudeCredential = false
+    /// The container's Claude accounts kept, by name (their tokens never
+    /// kept here): the old shared one at first; the one preferred; failover.
+    private var claudeAccounts: [String] = [ClaudeCredential.defaultName]
+    private var claudeActive: String?
+    private var claudeFailover = true
+
+    /// The accounts as a server says, the active one (or the first) in use.
+    private var claudeAccountStatuses: [ClaudeAccountStatus] {
+        let active = claudeActive.flatMap { claudeAccounts.contains($0) ? $0 : nil } ?? claudeAccounts.first
+        return claudeAccounts.map { ClaudeAccountStatus(name: $0, active: $0 == active, inUse: $0 == active) }
+    }
+
+    /// Kept (or removed) as `default`, as a server before 0.73 keeps it.
+    func setContainerClaudeCredential(_ token: String?) async throws -> ContainerStatus {
+        try await setContainerClaudeAccount(ClaudeCredential.defaultName, token: token)
+    }
 
     /// Kept (or removed), as a server keeps it: refused, in the server's
-    /// words, when it isn't a setup-token's; never kept or shown here.
-    func setContainerClaudeCredential(_ token: String?) async throws -> ContainerStatus {
-        if let token, let problem = ClaudeCredential.problem(token) { throw AgentServerError.message(problem) }
-        claudeCredential = token != nil
+    /// words, for a name that isn't one or a token that isn't a
+    /// setup-token's; never kept or shown here.
+    func setContainerClaudeAccount(_ name: String, token: String?) async throws -> ContainerStatus {
+        guard ClaudeCredential.isAccountName(name) else { throw AgentServerError.message(ClaudeCredential.nameProblem) }
+        if let token {
+            if let problem = ClaudeCredential.problem(token) { throw AgentServerError.message(problem) }
+            if !claudeAccounts.contains(name) { claudeAccounts.append(name) }
+        } else {
+            claudeAccounts.removeAll { $0 == name }
+            if claudeActive == name { claudeActive = nil }
+        }
+        return await sessionsContainer() ?? ContainerStatus(state: .off)
+    }
+
+    /// The account preferred, and failover, as a server keeps them.
+    func chooseContainerClaudeAccount(active: String?, failover: Bool?) async throws -> ContainerStatus {
+        if let active {
+            guard claudeAccounts.contains(active) else { throw AgentServerError.message("No Claude account is named \(active).") }
+            claudeActive = active
+        }
+        if let failover { claudeFailover = failover }
         return await sessionsContainer() ?? ContainerStatus(state: .off)
     }
 
@@ -187,13 +225,13 @@ final class FixtureAgentServer: AgentServer {
     /// of its own on Sessions (`VisorFixture.containerSession`). On
     /// `new-session-container-refused`, refused as a server refuses one
     /// whose container went without egress since it was last asked.
-    func startSessionInContainer(title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
+    func startSessionInContainer(agent: AgentKind, title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
         if VisorFixture.screen == "new-session-container-refused" {
             throw AgentServerError.message(VisorFixture.containerRefusal)
         }
         let id = VisorFixture.containerSession
-        var info = SessionInfo(id: id, agent: .claude, cwd: VisorFixture.containerSessionsFolder + "/Claude/" + id,
-                               title: title.isEmpty ? "Claude Code (container)" : title, skipPermissions: true,
+        var info = SessionInfo(id: id, agent: agent, cwd: VisorFixture.containerSessionsFolder + (agent == .codex ? "/Codex/" : "/Claude/") + id,
+                               title: title.isEmpty ? "\(agent.title) (container)" : title, skipPermissions: true,
                                model: model, effort: effort, created: VisorFixture.now)
         info.updated = VisorFixture.now
         info.placement = .container
@@ -232,6 +270,8 @@ final class FixtureAgentServer: AgentServer {
         }
         switch action {
         case .notifications(let on): if on { muted.remove(session) } else { muted.insert(session) }
+        case .notificationKind(let kind, let on):
+            if on { kindsOff[session, default: []].remove(kind.rawValue) } else { kindsOff[session, default: []].insert(kind.rawValue) }
         case .pin:
             unpinned.remove(session)
             pinned.insert(session)

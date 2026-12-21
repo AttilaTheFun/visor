@@ -23,7 +23,7 @@
 // The listing is asked for with `--numeric-owner`, so that an owner's name
 // (the archive's to say, and free to hold spaces) never stands where the
 // size is read: GNU tar lists `-rw-r--r-- 501/20 1234 2026-11-16 10:00 name`
-// and bsdtar (the Mac's, Windows's) `-rw-r--r--  0 501 20 1234 Nov 16 10:00
+// and bsdtar (the Mac's) `-rw-r--r--  0 501 20 1234 Nov 16 10:00
 // name`. Both print a name's control characters escaped, a line an entry.
 
 import Foundation

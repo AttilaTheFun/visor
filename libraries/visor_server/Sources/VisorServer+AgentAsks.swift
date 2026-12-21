@@ -1,5 +1,5 @@
-// What an agent asks of the other sessions, through the Visor MCP server
-// it runs (VisorMCPScript.swift): the sessions here and on the servers
+// What an agent asks of the other sessions, through Visor's MCP server
+// (relayed by its wrapper and the driver: VisorServer+DrivenAsks): the sessions here and on the servers
 // the clients report (VisorServer+Directory.swift), a message to one or
 // its latest rows, and what became of a message sent elsewhere. Asks of
 // this server's own sessions are answered at once
@@ -22,6 +22,8 @@ extension VisorServer {
     /// waits; a read, which needs what it finds, waits longer.
     static var relaySendWait: TimeInterval = 8
     static var relayReadWait: TimeInterval = 20
+    /// The asks of move_into_admin and move_out_of_admin.
+    static let adminMoveModes: Set<String> = ["moveIntoAdmin", "moveOutOfAdmin"]
 
     /// What an agent asked, answered: `mode` is the ask, `client` the
     /// asking session, `session` (and `server`) the one it is about,
@@ -46,6 +48,17 @@ extension VisorServer {
         case "send", "read": route(envelope, from: caller, reply: reply)
         case "inbox": reply(readInbox(envelope, caller: caller))
         case "outbox": reply(readOutbox(envelope, caller: caller))
+        case "releaseAdmin": reply(releaseAdmin(envelope, caller: caller))
+        case "notify": reply(notify(envelope, caller: caller))
+        case "wakeMe": reply(wakeMe(envelope, caller: caller))
+        case "wakeUps": reply(listWakeUps(envelope, caller: caller))
+        // Only by an agent its driver knows by its token (answerDrivenAgent):
+        // never on this path, where nothing says which agent asks.
+        case "moveIntoAdmin", "moveOutOfAdmin":
+            var refused = Envelope(type: "agent_result")
+            refused.id = envelope.id
+            refused.error = "Only an agent in Visor's admin container moves sessions into or out of it, and this session isn't there."
+            reply(refused)
         // A message sent elsewhere: the relay knows most of it; one sent
         // here, the outbox.
         case "status":

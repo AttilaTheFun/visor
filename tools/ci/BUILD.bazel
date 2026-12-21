@@ -25,6 +25,14 @@ alias(
     actual = "@swiftpkg_build_tools//:sign",
 )
 
+# build_tools' mac-vm: a step that needs macOS, from a CI job on a Nimbus
+# runner, run in a macOS VM leased in the job's name, its folder copied in
+# and back (.github/actions/mac_vm, release.yml).
+alias(
+    name = "mac_vm",
+    actual = "@swiftpkg_build_tools//:mac-vm",
+)
+
 alias(
     name = "rcodesign",
     actual = select({

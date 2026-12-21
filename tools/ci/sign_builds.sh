@@ -55,7 +55,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CI="$ROOT/tools/ci"
 fail() { echo "sign_builds: $*" >&2; exit 1; }
-usage="usage: tools/ci/sign_builds.sh --variant Alpha|Production --out <dir> [--ipa-kind development|production] [--dmg] [--android-pin <sha256>] <package>…"
+usage="usage: tools/ci/sign_builds.sh --variant Alpha|Production --out <dir> [--keys <folder>] [--ipa-kind development|production] [--dmg] [--android-pin <sha256>] <package>…"
 APP=Visor
 ANDROID_KEY=visor
 
@@ -84,7 +84,7 @@ release_asset_replaces() {
     esac
 }
 
-variant="" out="" ipa_kind="development" dmg="" android_pin=""
+variant="" out="" ipa_kind="development" dmg="" android_pin="" keys=""
 packages=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -93,6 +93,7 @@ while [ $# -gt 0 ]; do
         --ipa-kind) ipa_kind="${2:?}"; shift 2 ;;
         --dmg) dmg=1; shift ;;
         --android-pin) android_pin="${2:?}"; shift 2 ;;
+        --keys) keys="${2:?}"; shift 2 ;;
         -*) fail "unknown option $1; $usage" ;;
         *_unsigned.apk) shift ;;
         *) packages+=("$1"); shift ;;
@@ -115,6 +116,26 @@ for name in "${SECRETS[@]}"; do
     printf -v "secret_$name" '%s' "${!name:-}"
     unset "$name"
 done
+# Or from a folder of them, one file a secret by its name, as Nimbus' secret service writes them for a CI job on its
+# runner (`nimbus job secrets-fetch <name>…`, a tmpfs folder; docs/secrets.md in AttilaTheFun/nimbus): read into the
+# same variables, a .p12, the profiles' archive and the keystore base64 as GitHub's secrets held them. Visor's own
+# profiles are apple-profiles-6 (the shared archives are other apps'). A password-less .p12 has no password secret.
+if [ -n "$keys" ]; then
+    [ -d "$keys" ] || fail "--keys: no folder $keys"
+    # <secret's file> <variable> <1: base64 | 0: as it is>
+    for entry in apple-developer-id-p12:APPLE_DEVELOPER_ID_P12:1 apple-notary-key:APPLE_NOTARY_KEY:0 \
+                 apple-notary-key-id:APPLE_NOTARY_KEY_ID:0 apple-notary-issuer:APPLE_NOTARY_ISSUER:0 \
+                 apple-development-p12:APPLE_DEVELOPMENT_P12:1 apple-profiles-6:APPLE_PROFILES:1 \
+                 android-visor-keystore:ANDROID_SIGNING_KEYSTORE:1 android-visor-password:ANDROID_SIGNING_PASSWORD:0; do
+        IFS=: read -r file variable encoded <<< "$entry"
+        [ -f "$keys/$file" ] || continue
+        if [ "$encoded" = 1 ]; then
+            printf -v "secret_$variable" '%s' "$(base64 -w0 < "$keys/$file")"
+        else
+            printf -v "secret_$variable" '%s' "$(cat "$keys/$file")"
+        fi
+    done
+fi
 
 [ -n "$out" ] && [ ${#packages[@]} -gt 0 ] || fail "$usage"
 case "$variant" in Alpha | Production) ;; *) fail "--variant is Alpha or Production" ;; esac
@@ -169,7 +190,10 @@ version="" visor_zips=() other_zips=()
 for package in ${ipas[@]+"${ipas[@]}"} ${zips[@]+"${zips[@]}"}; do
     description="$(release_asset_describe "$package")" || fail "$(basename "$package") was not read"
     built="$(sed -n 5p <<< "$description")"
-    [ "$built" = "$variant" ] || fail "$(basename "$package") is a build of variant \"$built\", not $variant"
+    # An Alpha may be signed as Production too: the same build, its BuildVariant set at signing (apple_sign.sh
+    # --variant), so a draft holds both and publishing it builds nothing (Manager, 12 Dec 2026).
+    [ "$built" = "$variant" ] || { [ "$built" = Alpha ] && [ "$variant" = Production ]; } \
+        || fail "$(basename "$package") is a build of variant \"$built\", not $variant"
     stamped="$(sed -n 3p <<< "$description")"
     [ -n "$version" ] || version="$stamped"
     [ "$stamped" = "$version" ] || fail "$(basename "$package") is version \"$stamped\", not $version: stamp every Info.plist alike"
@@ -191,7 +215,7 @@ if [ ${#ipas[@]} -gt 0 ]; then
         fail "the iPhone app can't be signed: $name isn't set in the job's environment"
     fi
     with_secrets APPLE_DEVELOPMENT_P12 APPLE_DEVELOPMENT_PASSWORD "${PROFILES[@]}" -- \
-        "$CI/apple_sign.sh" --key-from-env --ipa-kind "$ipa_kind" --out "$work/signed-ios" "${ipas[@]}"
+        "$CI/apple_sign.sh" --key-from-env --variant "$variant" --ipa-kind "$ipa_kind" --out "$work/signed-ios" "${ipas[@]}"
     for package in "${ipas[@]}"; do
         release_asset_file "$work/signed-ios/$(basename "$package")" "$out" "$APP"
     done
@@ -205,12 +229,12 @@ if [ ${#zips[@]} -gt 0 ]; then
     if [ ${#visor_zips[@]} -gt 0 ]; then
         with_secrets APPLE_DEVELOPER_ID_P12 APPLE_DEVELOPER_ID_PASSWORD APPLE_NOTARY_KEY \
             APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER "${PROFILES[@]}" -- \
-            "$CI/apple_sign.sh" --key-from-env ${dmg:+--dmg} --out "$work/signed-mac" "${visor_zips[@]}"
+            "$CI/apple_sign.sh" --key-from-env --variant "$variant" ${dmg:+--dmg} --out "$work/signed-mac" "${visor_zips[@]}"
     fi
     if [ ${#other_zips[@]} -gt 0 ]; then
         with_secrets APPLE_DEVELOPER_ID_P12 APPLE_DEVELOPER_ID_PASSWORD APPLE_NOTARY_KEY \
             APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER "${PROFILES[@]}" -- \
-            "$CI/apple_sign.sh" --key-from-env --out "$work/signed-mac" "${other_zips[@]}"
+            "$CI/apple_sign.sh" --key-from-env --variant "$variant" --out "$work/signed-mac" "${other_zips[@]}"
     fi
     for package in ${visor_zips[@]+"${visor_zips[@]}"}; do
         signed="$work/signed-mac/$(basename "$package")"
@@ -225,7 +249,8 @@ if [ ${#zips[@]} -gt 0 ]; then
 fi
 
 if [ ${#apks[@]} -gt 0 ]; then
-    if name="$(missing ANDROID_SIGNING_KEYSTORE ANDROID_SIGNING_PASSWORD)"; then
+    # Its password may be empty: a password-less keystore (Visor's in Nimbus' store) has none.
+    if name="$(missing ANDROID_SIGNING_KEYSTORE)"; then
         fail "the Android app can't be signed: $name isn't set in the job's environment"
     fi
     [ -n "$android_pin" ] || fail "an .apk takes --android-pin"

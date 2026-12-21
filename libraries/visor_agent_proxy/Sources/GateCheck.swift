@@ -52,6 +52,14 @@ public enum GateCheck: Equatable, Sendable {
         }
     }
 
+    /// Whether it asks which credential it goes on with (the App's, by its
+    /// bot, or the auth token): a push, which only the App's token is sure
+    /// to keep from the workflows (GateChecker's push).
+    var asksCredential: Bool {
+        if case .push = self { return true }
+        return false
+    }
+
     /// A node a mutation names: its id, and what it may be.
     public struct GraphQLNode: Equatable, Sendable {
         public var id: String

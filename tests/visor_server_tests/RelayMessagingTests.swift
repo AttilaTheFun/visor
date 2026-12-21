@@ -45,7 +45,7 @@ extension ServerTests {
     private func record(_ id: String, _ title: String, busy: Bool = false) -> SessionRecord {
         var info = SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: title, created: 0)
         info.busy = busy
-        return SessionRecord(info: info, process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil),
+        return SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil),
                              entries: [TranscriptEntry(id: "u1", role: .user, text: "Ship it")])
     }
 

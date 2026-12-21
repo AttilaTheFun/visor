@@ -95,12 +95,23 @@ mkdir -p "$out/screens" "$out/logs" ${ANDROID_AVD_HOME:+"$ANDROID_AVD_HOME"}
 # The test, built while the emulator boots (Bazel's own server; the run
 # below waits for it). It links swift.org's Foundation, whose networking
 # wants libcurl's and libxml2's development libraries, which Ubuntu's
-# runner lacks.
+# runner lacks. Only what's missing is installed, and nothing installed is
+# upgraded: an image whose apt lists are newer than its packages would
+# otherwise upgrade them over http, which CI's egress refuses (release run
+# 50375518644, 18 Dec 2026).
 (
     if [ "$(uname -s)" = Linux ] && [ -n "${GITHUB_ACTIONS:-}" ]; then
-        sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends libcurl4-openssl-dev libxml2-dev \
-            || { sudo apt-get update -qq && sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-                libcurl4-openssl-dev libxml2-dev; }
+        missing=""
+        for package in libcurl4-openssl-dev libxml2-dev; do
+            dpkg -s "$package" >/dev/null 2>&1 || missing="$missing $package"
+        done
+        if [ -n "$missing" ]; then
+            install() { sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends --no-upgrade $missing; }
+            install || { sudo apt-get update -qq && install; } || {
+                echo "proof_android.sh: couldn't install$missing, which the test's build needs (Foundation's networking)" >&2
+                exit 1
+            }
+        fi
     fi
     cd "$ROOT" && "$BAZEL" build "$TEST"
 ) > "$out/logs/test-build.log" 2>&1 &

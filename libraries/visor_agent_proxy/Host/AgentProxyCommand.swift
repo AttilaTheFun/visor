@@ -19,6 +19,8 @@
 //   github-app/installation    attached instead (the installation optional)
 //   mcp/token                  the sessions' token (X-Visor-Proxy)
 //   mcp/<upstream>/<header>    an upstream's secret header
+//   admin/nimbus/authorization the admin container's Nimbus key (its value the
+//                              key alone; on a Mac, the data-protection keychain alone)
 //
 // each also with its `agent-proxy/` before it (as Shireworks named them).
 // agent-proxy takes a new one within a minute, without a restart.
@@ -37,7 +39,7 @@ public enum AgentProxyCommand {
                agent-proxy secret-remove <name>
 
           <name>   github-token, claude/oauth-token, github-app/key, github-app/id,
-                   github-app/installation, mcp/token, or mcp/<upstream>/<header>
+                   github-app/installation, mcp/token, mcp/<upstream>/<header>, or admin/nimbus/authorization
         """
 
     /// The most a secret may be.
@@ -73,7 +75,7 @@ public enum AgentProxyCommand {
         }
         guard let name = AgentProxySettings.importableName(arguments[1]) else {
             throw Failure(message: "\(arguments[1]) isn't one of agent-proxy's secrets: github-token, claude/oauth-token, github-app/key, "
-                          + "github-app/id, github-app/installation, mcp/token, or mcp/<upstream>/<header>", status: 2)
+                          + "github-app/id, github-app/installation, mcp/token, mcp/<upstream>/<header>, or admin/nimbus/authorization", status: 2)
         }
         let key = AgentProxySettings.secretKey(name)
         if arguments[0] == "secret-remove" {

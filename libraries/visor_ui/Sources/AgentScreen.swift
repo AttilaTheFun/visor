@@ -96,6 +96,7 @@ struct AgentScreen: View {
     /// waiting for, when it is not simply the next message.
     private var placeholder: String {
         if transcript.signIn != nil { return "Paste the sign-in code…" }
+        if info?.agent.startable == false { return "This session's agent is no longer available" }
         if info?.agentState == .stopped { return "The agent is stopped: messages wait until it starts…" }
         return "Message \(info?.agent.title ?? "the agent")…"
     }
@@ -162,6 +163,8 @@ struct AgentScreen: View {
         // Kept by a view of its own that reads the draft: read here (an
         // onChange of it), each keystroke evaluated the whole screen again.
         .background(DraftKeeper(draft: $draft, server: host.record.id, session: sessionID))
+        // Words dictated for this session from outside the composer (the Mac's voice shortcut), after the draft.
+        .background(DictatedTaker(draft: $draft, server: host.record.id, session: sessionID))
         // Left: a little later its rows go from memory (the cache keeps
         // them) and its sync stops, unless it is shown again first.
         .onDisappear {
@@ -271,7 +274,10 @@ struct AgentScreen: View {
             focus: $composerFocused,
             branchFromHere: branchFromHere,
             // Once the reader stops: rows far above them are let go of.
-            viewport: { [host, sessionID] viewport in host.reading(sessionID, top: viewport.topID) }
+            viewport: { [host, sessionID] viewport in host.reading(sessionID, top: viewport.topID) },
+            // What came while the app was in the background, or in a
+            // catch-up's pages: one jump to the end, not eased in.
+            catchUp: transcript.caughtUp
         ) {
             if let approval = transcript.pendingApproval {
                 ApprovalControls(request: approval, host: host, sessionID: sessionID, answering: $answering)
@@ -616,5 +622,26 @@ private struct DraftKeeper: View {
     var body: some View {
         Color.clear.frame(width: 0, height: 0)
             .onChange(of: draft) { _, now in SavedDrafts.keep(now, server: server, session: session) }
+    }
+}
+
+/// Takes words dictated for this session from outside its composer
+/// (VisorStore.dictated, the Mac's voice shortcut) into its draft, after what's
+/// there: a view of its own, so the screen doesn't read the store's field.
+private struct DictatedTaker: View {
+    @Environment(VisorStore.self) private var store
+    @Binding var draft: String
+    let server: String
+    let session: String
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .onChange(of: store.dictated, initial: true) { _, dictated in
+                guard let dictated, dictated.server == server, dictated.session == session else { return }
+                store.dictated = nil
+                guard !dictated.text.isEmpty else { return }
+                draft = draft.isEmpty || draft.hasSuffix(" ") || draft.hasSuffix("\n") ? draft + dictated.text : draft + " " + dictated.text
+            }
     }
 }

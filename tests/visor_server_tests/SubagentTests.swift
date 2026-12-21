@@ -183,31 +183,7 @@ extension ServerTests {
         #expect(record.info.background.isEmpty)
     }
 
-    /// A turn a launch picked up already going may still be waiting on a
-    /// subagent it sent off: one its files leave unfinished runs until that
-    /// turn ends.
-    @Test func testASubagentOfATurnPickedUpRunsUntilTheTurnEnds() {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("visor-subagent-picked-up-" + UUID().uuidString)
-        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        VisorServer.storeRoot = root
-        VisorServer.secrets = MemorySecrets()
-        let server = VisorServer(port: 7995)
-        defer { server.stop() }
-        let harness = SubagentHarness(listsSubagentsInBackground: true)
-        server.harnesses = AgentHarnesses([harness])
-        harness.listed.withLock { $0 = [SubagentInfo(id: "fg", description: "Map it", type: "Explore", running: true, call: "toolu_fg")] }
-        let record = SessionRecord(info: SessionInfo(id: "P", agent: .claude, cwd: "/tmp", title: "P", created: 0), process: ListeningAgent())
-        record.watchedSubagents = ["fg"]
-        record.turnPickedUp = true
-        server.sessions = [record]
-        server.handle(.busy(true), from: record)
-        server.refreshSubagents(of: record)
-        #expect(record.info.subagents.map(\.running) == [true])
-        server.handle(.busy(false), from: record)
-        #expect(record.info.subagents.map(\.running) == [false])
-    }
-
-    /// A launch whose sessions' agents are gone (not left under a host)
+    /// A launch whose sessions' agents are gone
     /// lists none of their subagents as running.
     @Test func testALaunchListsNoSubagentOfAGoneAgentAsRunning() {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("visor-subagent-launch-" + UUID().uuidString)

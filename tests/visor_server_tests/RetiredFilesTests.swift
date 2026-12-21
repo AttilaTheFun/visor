@@ -33,13 +33,13 @@ extension ServerTests {
     }
 
     @Test func testTheLeftoversAreMovedAsideAndNothingElse() throws {
-        for name in ["runner.json", "runner-secrets.json", "runner-secrets.json.lock", "hosts.jsonl", "github-proxy-ca.pem"] {
+        for name in ["runner.json", "runner-secrets.json", "runner-secrets.json.lock", "hosts.jsonl", "github-proxy-ca.pem", "visor_mcp.js"] {
             try write(name, name)
         }
         try write("containers/home/.netrc", "netrc")
         try write("container-tools/tool", "tool")
         // What Visor reads, and names like the leftovers' that aren't them.
-        let kept = ["sessions.json", "settings.json", "jobs.json", "visor_mcp.js", "hosts/hosts.log", "hosts/s1/token",
+        let kept = ["sessions.json", "settings.json", "jobs.json", "hosts/hosts.log",
                     "runner.json.bak", "Runner.json", "containers.txt", "backups/b1/offer.json", "Sessions/x"]
         for name in kept { try write(name, name) }
 
@@ -50,7 +50,7 @@ extension ServerTests {
         let retired = "retired-2026-11-19/"
         let mode = (try files.attributesOfItem(atPath: root.appendingPathComponent(retired).path)[.posixPermissions] as? NSNumber)?.intValue
         #expect(mode == 0o700, "the folder this user's alone: it holds runner-secrets.json")
-        for name in ["runner.json", "runner-secrets.json", "runner-secrets.json.lock", "hosts.jsonl", "github-proxy-ca.pem"] {
+        for name in ["runner.json", "runner-secrets.json", "runner-secrets.json.lock", "hosts.jsonl", "github-proxy-ca.pem", "visor_mcp.js"] {
             #expect(text(name) == nil, "\(name) moved")
             #expect(text(retired + name) == name, "\(name) kept, as it was, in \(retired)")
         }

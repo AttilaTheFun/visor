@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/agent_protocol.git",
       "state" : {
-        "revision" : "d741c1b28f6b034bf7da37841f83923aaa58264d",
-        "version" : "0.6.0"
+        "revision" : "1f677a6fec2f8fd52da8ed21263f294633c1bee5",
+        "version" : "0.20.0"
       }
     },
     {
@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/agent_ui.git",
       "state" : {
-        "revision" : "6e1d85c43eeb44743cb54493ab8fc4f8f601f15d",
-        "version" : "0.53.0"
+        "revision" : "ac9fa0a5abed92be7f90b8474c49828cb73393ad",
+        "version" : "0.57.3"
       }
     },
     {
@@ -32,8 +32,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/build_tools.git",
       "state" : {
-        "revision" : "72437d4fd0d4e0bb487b0494d483b9d143f9ec16",
-        "version" : "0.8.0"
+        "revision" : "cc86d4f98ed848fdd326ffc2a076aadf4a36b43f",
+        "version" : "0.11.3"
       }
     },
     {
@@ -77,8 +77,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/isomer.git",
       "state" : {
-        "branch" : "v0.58.1",
-        "revision" : "d5b51bb748045c93f14e7c4f36b5443ecc748feb"
+        "branch" : "v0.72.1",
+        "revision" : "cb49199947c48539ce06326044376113307b64cb"
       }
     },
     {
@@ -95,8 +95,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/shireworks_kit.git",
       "state" : {
-        "revision" : "ad0a314212859541e9d1c2bb5ff1424309bccc42",
-        "version" : "0.3.0"
+        "revision" : "7c1cfe4211db2af78af1b372bea671b780cf6605",
+        "version" : "0.3.1"
       }
     },
     {

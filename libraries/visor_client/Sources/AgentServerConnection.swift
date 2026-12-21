@@ -152,6 +152,8 @@ public final class AgentServerConnection: Identifiable {
     /// connecting, and after a move): nil when it has none, or doesn't
     /// say. Migrate… offers it while it takes sessions.
     public internal(set) var container: ContainerStatus?
+    /// How its admin container stands (0.79 and later), as Migrate… offers it.
+    public internal(set) var adminContainer: ContainerStatus?
 
     /// The server's subfolders of `path` (the picker); the resolved path comes back too.
     public func folders(at path: String) async throws -> (path: String, folders: [String]) {
@@ -204,16 +206,16 @@ public final class AgentServerConnection: Identifiable {
     /// the same thing twice.
     var serverPushes = false
 
-    /// Tells the user (where the host can) what changed in a session while
-    /// they may not be looking: a turn finished, an agent waiting for
-    /// approval, a goal done. Only for a change the server announced:
-    /// the first list after connecting says what is, not what happened.
-    /// Nothing of a session whose notifications are off, and nothing of a
-    /// turn of mail ending (SessionInfo+Notifications), as its server's
-    /// pushes do.
+    /// Notifications this device makes itself, for a computer that sends
+    /// it no pushes, of what happened while the user may not be looking: a
+    /// turn finished, a goal achieved, an approval or a question waiting,
+    /// the agent's own notification. Only for a change the server
+    /// announced: the first list after connecting says what is, not what
+    /// happened. Each kind as the session tells it, and nothing when this
+    /// device wants none (SessionInfo+Notifications, VisorPreferences), as
+    /// its server's pushes do.
     func notifyChanges(from before: [SessionInfo], to after: [SessionInfo]) {
-        guard let notifications = VisorHost.notifications, !serverPushes else { return }
-        let preferences = VisorPreferences.shared
+        guard let notifications = VisorHost.notifications, !serverPushes, VisorPreferences.shared.notificationsOn else { return }
         for new in after {
             guard let old = before.first(where: { $0.id == new.id }), !new.archived, !new.ended else { continue }
             // What the session said as its turn began: the user's message.
@@ -223,19 +225,20 @@ public final class AgentServerConnection: Identifiable {
             // The server, the session and what it says: the id replaces an
             // older one, and says where to go when it is opened.
             let id = { (kind: String) in VisorNotificationID(computer: self.record.address, session: new.id, kind: kind).rawValue }
-            if new.pendingApproval != nil, old.pendingApproval == nil, let approval = new.pendingApproval, preferences.notifies(.waiting),
-               new.tellsApprovals {
+            if old.pendingApproval == nil, let approval = new.pendingApproval {
                 if let question = approval.questions?.first {
-                    notifications.notify(id: id("approval"), title: "\(title) asks", body: question.question)
-                } else {
-                    notifications.notify(id: id("approval"), title: "\(title) is waiting",
-                                         body: "Allow \(approval.tool)? " + approval.summary)
+                    if new.tells(.question) { notifications.notify(id: id("approval"), title: "\(title) asks", body: question.question) }
+                } else if new.tells(.permission) {
+                    notifications.notify(id: id("approval"), title: "\(title) is waiting", body: "Allow \(approval.tool)? " + approval.summary)
                 }
             }
+            if let notification = new.notification, notification.id != old.notification?.id, new.tells(.custom) {
+                notifications.notify(id: id("custom"), title: title, body: notification.text)
+            }
             if let goal = old.goal, new.goal == nil {
-                if preferences.notifies(.goal), new.tellsTurnEnd { notifications.notify(id: id("goal"), title: "\(title): goal done", body: goal) }
+                if new.tells(.goal) { notifications.notify(id: id("goal"), title: "\(title): goal achieved", body: goal) }
             } else if old.busy, !new.busy {
-                if preferences.notifies(.turn), new.tellsTurnEnd {
+                if new.tells(.turn) {
                     notifications.notify(id: id("turn"), title: "\(title) finished", body: Self.finishedBody(new.preview, prompt: prompt))
                 }
             }
@@ -724,7 +727,13 @@ public final class AgentServerConnection: Identifiable {
     ///
     /// Every server is tried at the same moment, each on its own; a try
     /// that fails is followed by the schedule from its start (2, 4, 8…).
-    public func resume() {
+    public func resume(afterBackground: Bool = false) {
+        // Back from the background: what each open thread's next sync
+        // brings is what it missed, told as history caught up on (one jump
+        // to its end, not each row eased in).
+        if afterBackground {
+            for sessionID in syncing.keys { transcripts[sessionID]?.expectCatchUp() }
+        }
         guard wantsConnection else {
             note("back in front: left alone (\(state.label))")
             return
@@ -939,9 +948,22 @@ public final class AgentServerConnection: Identifiable {
     /// is SQLite, so a session opens as it was last seen and syncs only
     /// what changed since; in memory on the web. An app that runs a server
     /// too sets it before connecting, apart from the server's own.
-    public static var cache: MessageCache = mended(.open(named: "messages")) {
-        didSet { mended(cache) }
+    /// The default is opened only when first read: a stored default would
+    /// be opened by the app's first write too (the Mac app's, on the Visor
+    /// volume), making a file in Application Support it never uses.
+    public static var cache: MessageCache {
+        get {
+            if let givenCache { return givenCache }
+            let opened = mended(.open(named: "messages"))
+            givenCache = opened
+            return opened
+        }
+        set {
+            givenCache = newValue
+            mended(newValue)
+        }
     }
+    private static var givenCache: MessageCache?
 
     /// The cache, with what an earlier build got wrong in its rows, and no
     /// delta can mend, mended once (`MessageCache.resyncAll`): every
@@ -1065,6 +1087,7 @@ public final class AgentServerConnection: Identifiable {
                                                                 generation: transcript.generation, after: catchUp?.after)
                     guard !Task.isCancelled else { return }
                     guard transcript.takes(envelope) else {
+                        transcript.upToDate()
                         // Nothing new, and not held as a server holds it
                         // (a front, a stand-in): a breath before asking
                         // again, rather than asking as fast as it answers.
@@ -1553,7 +1576,12 @@ public final class AgentServerConnection: Identifiable {
     /// How its Sessions container stands, asked again.
     func refreshContainer() async {
         container = await server.sessionsContainer()
+        adminContainer = await server.adminContainer()
     }
+
+    /// Whether Migrate… offers the computer's admin container: it has one,
+    /// on, that takes sessions now.
+    public var takesAdminSessions: Bool { adminContainer?.takesSessions == true }
 
     /// The Claude credential of the container's agents kept by the
     /// computer's agent-proxy (nil: Sign Out); the server's refusal thrown
@@ -1561,6 +1589,46 @@ public final class AgentServerConnection: Identifiable {
     /// status says only whether there is one.
     public func setContainerClaudeCredential(_ token: String?) async throws {
         container = try await server.setContainerClaudeCredential(token)
+    }
+
+    /// The Claude account `name` kept with `token`, or removed with nil.
+    public func setContainerClaudeAccount(_ name: String, token: String?) async throws {
+        container = try await server.setContainerClaudeAccount(name, token: token)
+    }
+
+    /// The old shared Claude token removed: every account agent-proxy keeps.
+    public func removeContainerClaudeAccounts() async throws {
+        guard let status = container else { return }
+        container = try await server.removeContainerClaudeAccounts(status)
+    }
+
+    /// The admin requests and their trail (0.79 and later).
+    public func adminSessions() async throws -> AdminSessions { try await server.adminSessions() }
+
+    /// The session moved into the computer's admin container, back by
+    /// itself after `hours` when given; the server refuses one that is
+    /// mid-turn, archived, not Claude Code's, or while the admin container
+    /// can't take it (said in its words).
+    public func moveIntoAdmin(_ sessionID: String, hours: Int?) {
+        perform { [weak self] in
+            let list = try await self?.server.act(.moveIntoAdmin(hours: hours), on: sessionID) ?? []
+            self?.take(list, replacing: false)
+            await self?.refreshContainer()
+        }
+    }
+
+    /// The session moved out of the admin container at once.
+    public func moveOutOfAdmin(_ sessionID: String) {
+        perform { [weak self] in
+            let list = try await self?.server.act(.moveOutOfAdmin, on: sessionID) ?? []
+            self?.take(list, replacing: false)
+            await self?.refreshContainer()
+        }
+    }
+
+    /// The account preferred, and whether agent-proxy fails over at a limit.
+    public func chooseContainerClaudeAccount(active: String? = nil, failover: Bool? = nil) async throws {
+        container = try await server.chooseContainerClaudeAccount(active: active, failover: failover)
     }
 
     /// The conversation went on elsewhere: keep to the branch shown (the
@@ -1587,6 +1655,12 @@ public final class AgentServerConnection: Identifiable {
     /// own setting, kept by its server, so every device follows.
     public func setNotifications(_ sessionID: String, on: Bool) {
         act(.notifications(on: on), on: sessionID)
+    }
+
+    /// Switches one kind of the session's notifications on or off, its
+    /// others as they were: kept by its server, as `setNotifications`.
+    public func setNotifications(_ sessionID: String, kind: PushKind, on: Bool) {
+        act(.notificationKind(kind, on: on), on: sessionID)
     }
 
     /// Whether its sessions can be pinned: a server before 0.73 keeps no

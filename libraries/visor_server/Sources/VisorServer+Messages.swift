@@ -13,25 +13,11 @@ extension VisorServer {
     static let containerSessionsRemoved = "Sessions in containers of their own were removed in Visor 0.50: sessions run on the computer."
 
     func handle(_ envelope: Envelope, from client: ClientConnection) {
-        // The permission shim: one request per connection, answered later.
-        if envelope.type == "approval_request" || envelope.type == "agent" { client.agent = true }
-        if envelope.type == "approval_request" {
-            guard let record = agentSession(envelope.session, presenting: envelope.token, for: .approvals), let id = envelope.id else {
-                client.sendLast(.error("Not an agent of this host"))
-                return
-            }
-            let questions = envelope.questions?.isEmpty == false ? envelope.questions : nil
-            let request = ApprovalRequest(id: id, tool: envelope.text ?? "tool", summary: envelope.prompt ?? "", questions: questions)
-            approvalWaiters[record.info.id, default: [:]][id] = client
-            record.setPendingApproval(request)
-            broadcast(.approval(session: record.info.id, request), session: record)
-            broadcastSessions()
-            return
-        }
-        // Sessions talking to each other, through the Visor MCP server each
-        // agent runs: one request per connection, answered at once.
-        if envelope.type == "agent" {
-            answerAgent(envelope) { reply in client.sendLast(reply) }
+        // An agent's own request over the socket (the old host path's MCP
+        // server and permission shim): agents ask through their wrappers
+        // and the driver now (VisorServer+DrivenAsks).
+        if envelope.type == "approval_request" || envelope.type == "agent" {
+            client.sendLast(.error("Agents ask through agent-wrapper now, not over the socket"))
             return
         }
         if !client.authenticated {
@@ -82,6 +68,7 @@ extension VisorServer {
         case "signIn": performSignIn(envelope)
         case "permissions": performPermissions(envelope)
         case "notifications": performNotifications(envelope)
+        case "notificationKind": performNotificationKind(envelope)
         case "pin": performPin(envelope, pinned: true)
         case "unpin": performPin(envelope, pinned: false)
         case "approve": performApprove(envelope)
@@ -122,6 +109,10 @@ extension VisorServer {
             return
         }
         guard let agent = envelope.agent else { return }
+        guard agent.startable else {
+            client?.send(.error("That agent is no longer available in Visor: start the session with Claude Code or Codex."))
+            return
+        }
         let id = envelope.id ?? UUID().uuidString
         let resumed = !(envelope.resume ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         var cwd = (envelope.cwd?.isEmpty == false ? envelope.cwd! : "~")
@@ -258,44 +249,16 @@ extension VisorServer {
 
     private func performApprove(_ envelope: Envelope) {
         guard let record = session(envelope.session), let id = envelope.id, let allow = envelope.allow else { return }
-        // A question the agent itself asked (Codex's): answered to it.
-        guard let waiter = approvalWaiters[record.info.id]?.removeValue(forKey: id) else {
-            guard let pending = record.info.pendingApproval, pending.id == id else { return }
-            // A driven agent's permission prompt (or its question): to its
-            // wrapper, through the driver; else a question the agent asked.
-            if !record.process.decide(id, allow: allow, answers: allow ? envelope.answers : nil) {
-                guard pending.questions != nil else { return }
-                record.process.answer(id, with: allow ? envelope.answers : nil)
-            }
-            record.setPendingApproval(nil)
-            broadcast(.approval(session: record.info.id, nil), session: record)
-            broadcastSessions()
-            return
+        guard let pending = record.info.pendingApproval, pending.id == id else { return }
+        // A driven agent's permission prompt (or its question): to its
+        // wrapper, through the driver; else a question the agent asked.
+        if !record.process.decide(id, allow: allow, answers: allow ? envelope.answers : nil) {
+            guard pending.questions != nil else { return }
+            record.process.answer(id, with: allow ? envelope.answers : nil)
         }
-        var answer = Envelope(type: "approval_result")
-        answer.id = id
-        answer.busy = allow
-        // A question's answers, for the agent's own tool input.
-        answer.answers = envelope.answers
-        waiter.sendLast(answer)
-        if record.info.pendingApproval?.id == id { record.setPendingApproval(nil) }
-        broadcast(.approval(session: record.info.id, record.info.pendingApproval), session: record)
+        record.setPendingApproval(nil)
+        broadcast(.approval(session: record.info.id, nil), session: record)
         broadcastSessions()
-    }
-
-    /// A permission prompt whose asker went before it was answered (the
-    /// agent gave up waiting, or stopped): withdrawn, so no one answers it
-    /// into nothing.
-    func withdrawApprovals(askedBy client: ClientConnection) {
-        for record in sessions {
-            let asked = (approvalWaiters[record.info.id] ?? [:]).filter { $0.value === client }.map(\.key)
-            guard !asked.isEmpty else { continue }
-            for id in asked { approvalWaiters[record.info.id]?.removeValue(forKey: id) }
-            guard let pending = record.info.pendingApproval, asked.contains(pending.id) else { continue }
-            record.setPendingApproval(nil)
-            broadcast(.approval(session: record.info.id, nil), session: record)
-            broadcastSessions()
-        }
     }
 
     private func performSettings(_ envelope: Envelope) {
@@ -303,8 +266,25 @@ extension VisorServer {
         let model = envelope.model ?? record.info.model
         let effort = envelope.effort ?? record.info.effort
         guard model != record.info.model || effort != record.info.effort else { return }
+        let modelChanged = model != record.info.model
+        let effortChanged = effort != record.info.effort
         record.setSettings(model: model, effort: effort)
         saveArchive()
+        // Under a wrapper that takes a model change live (protocol 3): sent
+        // down, and the harness that runs takes it, mid-turn or not, with
+        // no restart: Codex's model and effort, Claude's model. Claude's
+        // effort is a launch option, so a change of it still restarts.
+        if record.driven, let driven = record.process as? HandingBackProcess, driven.takesModelLive,
+           record.info.agent == .codex || (record.info.agent == .claude && !effortChanged) {
+            if modelChanged || effortChanged { driven.changeModel(model, effort: effort) }
+            if let move = record.move {
+                var kept = move
+                kept.model = model ?? ""
+                kept.effort = effort ?? ""
+                record.move = kept
+            }
+            return broadcastSessions()
+        }
         // Claude's flags are launch flags: restart (resumed) once idle.
         // A driven session's agent is restarted on its runner instead:
         // stopped, it would end its job there (resumeDriven).
@@ -395,12 +375,9 @@ extension VisorServer {
     private func performEnd(_ envelope: Envelope) {
         guard let record = session(envelope.session) else { return }
         record.process.stop()
+        if isDialIn(record) { nativeWrappers.release(session: record.info.id) }
         record.markEnded()
         sessions.removeAll { $0 === record }
-        if record.info.pinned { setPinned(false, record) }
-        forgetAgentToken(of: record.info.id)
-        // Its agent's shims waiting on approvals go with it.
-        for waiter in (approvalWaiters.removeValue(forKey: record.info.id) ?? [:]).values { waiter.close() }
         mcpProxy.forget(session: record.info.id)
         dropWaiters(for: record.info.id)
         jobs?.forget(session: record.info.id)

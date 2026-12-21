@@ -47,6 +47,8 @@ extension VisorServer {
         controls.listening = listening
         controls.lastError = lastError
         controls.updateNotice = updateNotice
+        controls.turnsAtRisk = turnsAtRisk
+        controls.passwordUnreadable = passwordUnreadable != nil
         controls.reachableAddress = reachableAddress
         controls.codes = connectionCodes
         controls.clientCount = clientCount
@@ -55,12 +57,19 @@ extension VisorServer {
         controls.settings = ServerControls.Settings(authentication: settings.authentication, lan: settings.lan, vpn: settings.vpn,
                                                     sshEnabled: settings.sshEnabled, proxyEnabled: settings.proxyEnabled,
                                                     publicAddress: settings.publicAddress, tlsIdentityPath: settings.tlsIdentityPath,
-                                                    detachAgents: settings.detachAgents, clientsKeepMessages: settings.clientsKeepMessages,
+                                                    detachAgents: true, clientsKeepMessages: settings.clientsKeepMessages,
                                                     containerEnabled: settings.container?.enabled ?? false,
                                                     containerImageDigest: settings.container?.imageDigest ?? "",
                                                     containerCPUs: settings.container?.cpus, containerMemoryGiB: settings.container?.memoryGiB,
                                                     containerIdleMinutes: settings.container?.idleMinutes ?? ContainerSettings.defaultIdleMinutes)
-        controls.detachingSet = Self.detachingSet()
+        let admin = settings.adminContainer ?? ContainerSettings()
+        controls.settings.adminContainerEnabled = admin.enabled
+        controls.settings.adminContainerCPUs = admin.cpus
+        controls.settings.adminContainerMemoryGiB = admin.memoryGiB
+        controls.settings.adminContainerIdleMinutes = admin.idleMinutes
+        // Constants for clients that still show "Run agents apart from the
+        // server": on, and not theirs to change.
+        controls.detachingSet = true
         let key = apnsKey
         controls.apnsKeyID = key.keyID
         controls.apnsTeamID = key.teamID
@@ -89,7 +98,6 @@ extension VisorServer {
         if let proxyEnabled = change.proxyEnabled { next.proxyEnabled = proxyEnabled }
         if let publicAddress = change.publicAddress { next.publicAddress = publicAddress }
         if let tlsIdentityPath = change.tlsIdentityPath { next.tlsIdentityPath = tlsIdentityPath }
-        if let detachAgents = change.detachAgents { next.detachAgents = detachAgents }
         if let clientsKeepMessages = change.clientsKeepMessages { next.clientsKeepMessages = clientsKeepMessages }
         if change.containerEnabled != nil || change.containerCPUs != nil || change.containerMemoryGiB != nil
             || change.containerIdleMinutes != nil {
@@ -98,6 +106,13 @@ extension VisorServer {
             if let problem = applyContainerResources(change, to: &container) { return problem }
             next.container = container
         }
+        if change.adminContainerEnabled != nil || change.adminContainerCPUs != nil || change.adminContainerMemoryGiB != nil
+            || change.adminContainerIdleMinutes != nil {
+            var admin = next.adminContainer ?? ContainerSettings()
+            if let enabled = change.adminContainerEnabled { admin.enabled = enabled }
+            if let problem = applyAdminContainerResources(change, to: &admin) { return problem }
+            next.adminContainer = admin
+        }
         if next != settings { settings = next }
         if let tlsPassword = change.tlsPassword, !tlsPassword.isEmpty { setTLSPassword(tlsPassword) }
         if let password, password != self.password {
@@ -105,5 +120,17 @@ extension VisorServer {
             Self.log("the password was changed")
         }
         return nil
+    }
+
+    /// The sessions whose turn a relaunch would cut now, by title
+    /// (ServerControls.turnsAtRisk): mid-turn in a container, or not driven
+    /// (a session still moving off the old host path). Dial-in and runners'
+    /// agents go on across a relaunch, and redial.
+    var turnsAtRisk: [String] {
+        sessions.filter { record in
+            guard record.info.busy, !record.info.archived else { return false }
+            if container(of: record) != nil { return true }
+            return !record.driven
+        }.map(\.displayName)
     }
 }

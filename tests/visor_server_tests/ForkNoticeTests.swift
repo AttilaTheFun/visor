@@ -58,7 +58,7 @@ extension ServerTests {
 
     private func record(shownPrompts: [String] = []) -> SessionRecord {
         let info = SessionInfo(id: "s", agent: .claude, cwd: cwd, title: "t", created: 0)
-        return SessionRecord(info: info, process: ClaudeProcess(cwd: cwd, skipPermissions: true, resume: id), shownPrompts: shownPrompts)
+        return SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: cwd, skipPermissions: true, resume: id), shownPrompts: shownPrompts)
     }
 
     private func texts(_ record: SessionRecord) -> [String] { record.entries.map(\.text) }
@@ -144,7 +144,7 @@ extension ServerTests {
         // The store stopped at the user's question; the file has the answer.
         let info = SessionInfo(id: "s", agent: .claude, cwd: cwd, title: "t", created: 0)
         let stale = [TranscriptEntry(id: "u1", role: .user, text: "Also BANANA")]
-        let primed = SessionRecord(info: info, process: ClaudeProcess(cwd: cwd, skipPermissions: true, resume: id), entries: stale)
+        let primed = SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: cwd, skipPermissions: true, resume: id), entries: stale)
         primed.primePreview()
         #expect(primed.info.preview == "OK-BANANA")
         // Timed by the file, not by creation.
@@ -155,7 +155,7 @@ extension ServerTests {
         // An earlier run saved the question; the file has the answer.
         var info = SessionInfo(id: "s", agent: .claude, cwd: cwd, title: "t", created: 0)
         info.preview = "Also BANANA"
-        let primed = SessionRecord(info: info, process: ClaudeProcess(cwd: cwd, skipPermissions: true, resume: id))
+        let primed = SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: cwd, skipPermissions: true, resume: id))
         primed.primePreview()
         #expect(primed.info.preview == "OK-BANANA")
     }
@@ -176,7 +176,7 @@ extension ServerTests {
             TranscriptEntry(id: "u1", role: .user, text: "Hello"),
             TranscriptEntry(id: "a1", role: .assistant, text: "Hi there"),
         ]
-        let primed = SessionRecord(info: info, process: ClaudeProcess(cwd: cwd, skipPermissions: true, resume: UUID().uuidString.lowercased()), entries: entries)
+        let primed = SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: cwd, skipPermissions: true, resume: UUID().uuidString.lowercased()), entries: entries)
         #expect(primed.info.preview == nil)
         primed.primePreview()
         #expect(primed.info.preview == "Hi there")

@@ -26,7 +26,8 @@ public final class NativeVisorSocketService: VisorSocketService {
 
     public init(dropsInBackground: Bool = NativeVisorSocketService.suspendedInBackground) {
         self.dropsInBackground = dropsInBackground
-        let configuration = URLSessionConfiguration.default
+        // Ephemeral: nothing of it written to disk.
+        let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 15
         session = URLSession(configuration: configuration)
     }

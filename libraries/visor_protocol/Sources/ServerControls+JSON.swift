@@ -2,13 +2,18 @@ extension ServerControls.Settings {
     /// The container's CPUs and memory are `null` while they're the
     /// defaults.
     public var json: JSONValue {
-        .object(["authentication": .string(authentication), "lan": .bool(lan), "vpn": .bool(vpn), "sshEnabled": .bool(sshEnabled),
+        var o: [String: JSONValue] = ["authentication": .string(authentication), "lan": .bool(lan), "vpn": .bool(vpn), "sshEnabled": .bool(sshEnabled),
                  "proxyEnabled": .bool(proxyEnabled), "publicAddress": .string(publicAddress), "tlsIdentityPath": .string(tlsIdentityPath),
                  "detachAgents": .bool(detachAgents), "clientsKeepMessages": .bool(clientsKeepMessages),
                  "containerEnabled": .bool(containerEnabled), "containerImageDigest": .string(containerImageDigest),
                  "containerCPUs": containerCPUs.map { JSONValue.number(Double($0)) } ?? .null,
                  "containerMemoryGiB": containerMemoryGiB.map { JSONValue.number(Double($0)) } ?? .null,
-                 "containerIdleMinutes": .number(Double(containerIdleMinutes))])
+                 "containerIdleMinutes": .number(Double(containerIdleMinutes))]
+        o["adminContainerEnabled"] = .bool(adminContainerEnabled)
+        o["adminContainerCPUs"] = adminContainerCPUs.map { JSONValue.number(Double($0)) } ?? .null
+        o["adminContainerMemoryGiB"] = adminContainerMemoryGiB.map { JSONValue.number(Double($0)) } ?? .null
+        o["adminContainerIdleMinutes"] = .number(Double(adminContainerIdleMinutes))
+        return .object(o)
     }
 
     public init(json: JSONValue) {
@@ -21,6 +26,10 @@ extension ServerControls.Settings {
                   containerEnabled: json["containerEnabled"].bool ?? false, containerImageDigest: json["containerImageDigest"].string ?? "",
                   containerCPUs: json["containerCPUs"].int, containerMemoryGiB: json["containerMemoryGiB"].int,
                   containerIdleMinutes: json["containerIdleMinutes"].int ?? defaults.containerIdleMinutes)
+        adminContainerEnabled = json["adminContainerEnabled"].bool ?? false
+        adminContainerCPUs = json["adminContainerCPUs"].int
+        adminContainerMemoryGiB = json["adminContainerMemoryGiB"].int
+        adminContainerIdleMinutes = json["adminContainerIdleMinutes"].int ?? defaults.adminContainerIdleMinutes
     }
 }
 
@@ -59,6 +68,8 @@ extension ServerControls {
         if let containerLimits { o["containerLimits"] = containerLimits.json }
         if let lastError { o["lastError"] = .string(lastError) }
         if let updateNotice { o["updateNotice"] = .string(updateNotice) }
+        if !turnsAtRisk.isEmpty { o["turnsAtRisk"] = .array(turnsAtRisk.map { .string($0) }) }
+        if passwordUnreadable { o["passwordUnreadable"] = .bool(true) }
         if let reachableAddress { o["reachableAddress"] = .string(reachableAddress) }
         if let codes { o["codes"] = codes.json }
         if let detachingSet { o["detachingSet"] = .bool(detachingSet) }
@@ -77,6 +88,8 @@ extension ServerControls {
         listening = json["listening"].bool ?? false
         lastError = json["lastError"].string
         updateNotice = json["updateNotice"].string
+        turnsAtRisk = (json["turnsAtRisk"].array ?? []).compactMap(\.string)
+        passwordUnreadable = json["passwordUnreadable"].bool ?? false
         reachableAddress = json["reachableAddress"].string
         codes = ConnectionCodes(json: json["codes"])
         clientCount = json["clientCount"].int ?? 0

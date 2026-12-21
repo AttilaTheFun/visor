@@ -4,7 +4,7 @@
 // name. Minted, listed and revoked over REST by the computer's owner
 // (`/api/runners/tokens`; VisorServer+RunnerTokens), never by an agent.
 // Kept with the server's secrets (`runnerTokens`: name to token and when
-// it was minted), never in sessions.json, jobs.json or the log; shown once,
+// it was minted), never in the sessions' store, jobs.json or the log; shown once,
 // when minted. This server's own runner (Visor's native runner, in this
 // process, on loopback) is given one at its start, held in memory alone.
 //
@@ -68,6 +68,7 @@ package final class RunnerTokens {
         if runner.isEmpty { return "A runner token is for a runner: send {\"runner\": \"<its name, as its claims say>\"}." }
         if runner != runner.trimmingCharacters(in: .whitespaces) { return "A runner's name doesn't start or end with a space." }
         if runner.count > 200 { return "A runner's name is at most 200 characters." }
+        if PlacedContainer.isReserved(runner) { return PlacedContainer.reservedRefusal(runner) }
         if runner.contains("/") || runner.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
             return "A runner's name has no slash or control characters."
         }

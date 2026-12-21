@@ -12,11 +12,15 @@ import VisorProtocol
 
 extension VisorServer {
     /// `fields` (an `agent` request's: `mode`, `session`, `server`, `text`,
-    /// …) asked as the agent of the driven session `session`: the reply's
-    /// text, or why there is none (`ok` false).
-    package func answerDrivenAgent(_ session: String, fields: [String: JSONValue]) async -> (ok: Bool, text: String) {
+    /// …) asked as the agent of the driven session `session`, `agent` (both
+    /// as its token said, to the driver): the reply's text, or why there is
+    /// none (`ok` false). Admin moves go by `agent` too (answerAdminMove).
+    package func answerDrivenAgent(_ session: String, agent: String? = nil, fields: [String: JSONValue]) async -> (ok: Bool, text: String) {
         guard let record = self.session(session), record.driven else {
             return (false, "This session's agent isn't one this server drives.")
+        }
+        if let mode = fields["mode"]?.string, Self.adminMoveModes.contains(mode) {
+            return await answerAdminMove(mode, fields: fields, session: record.info.id, agent: agent)
         }
         var message = fields
         message["type"] = .string("agent")

@@ -70,7 +70,7 @@ extension ServerTests {
 
     @Test func testTheProxyIsSetWithThePasswordAndItsTokenKeptApart() throws {
         server.sessions = [SessionRecord(info: SessionInfo(id: "S", agent: .claude, cwd: "/tmp", title: "S", created: 0),
-                                         process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])]
+                                         process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])]
         #expect(setProxy(#"{"url":"http://192.168.131.1:7439","token":"tok"}"#, bearer: server.agentToken(for: "S")).status == 401, "an agent could send the pushes anywhere")
         #expect(server.pushProxy == nil)
         #expect(setProxy(#"{"url":"ftp://proxy"}"#).status == 400)

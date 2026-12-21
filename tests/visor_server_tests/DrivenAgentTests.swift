@@ -498,7 +498,6 @@ extension ServerTests {
         #expect(call["result"]["isError"] == .bool(false), Comment(rawValue: text))
         #expect(text.contains("other-session"), Comment(rawValue: text))
         #expect(!text.contains(job.agent.uuid), "its own session isn't another: it asks as itself")
-        #expect(server.sessionAgentTokens[job.agent.uuid] == nil, "no session token minted for a runner's agent")
 
         let refusing = try #require(await wrapper.mcp("w4"))
         let unreadable = try #require(parseJSON(refusing.json))
@@ -556,7 +555,7 @@ extension ServerTests {
 
         // A native session, through Visor's MCP as it runs one here.
         let native = SessionRecord(info: SessionInfo(id: "native-session", agent: .claude, cwd: "/tmp", title: "Native", created: 0),
-                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                                   process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
         server.sessions.append(native)
         let said = NativeSaid()
         let bridge = MCPBridge(link: NativeLink(session: native.info.id, server: server), output: said, approvals: false, contained: false)

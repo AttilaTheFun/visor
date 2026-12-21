@@ -13,6 +13,19 @@ public enum ClaudeCredential {
     /// The placeholder the container's agents have for one.
     public static let placeholder = "visor-agent-proxy"
 
+    /// The name the credential kept before there were names goes by.
+    public static let defaultName = "default"
+
+    /// Whether `name` may name an account: 1 to 40 ASCII letters, digits,
+    /// `-`, `_` and `.`, not beginning with `.`.
+    public static func isAccountName(_ name: String) -> Bool {
+        (1...40).contains(name.count) && !name.hasPrefix(".")
+            && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }
+    }
+
+    /// What a name that isn't one is told.
+    public static let nameProblem = "An account's name is 1 to 40 letters, digits, “-”, “_” or “.”."
+
     /// Why `token` (trimmed) isn't one to keep, or nil: loosely, its shape
     /// alone, one line that begins as setup-token's do.
     public static func problem(_ token: String) -> String? {

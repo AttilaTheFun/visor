@@ -1,6 +1,6 @@
 load("@rules_swift//swift:swift.bzl", "swift_library")
 load("//tools/swift:defs.bzl", "STRICT_SWIFT")
-load("@isomer//tools/android:defs.bzl", "isomer_android_app")
+load("@isomer_android//:defs.bzl", "isomer_android_app")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -30,8 +30,8 @@ isomer_android_app(
     label = "Visor",
     icon = "//artwork/visor_isomer_icon:ic_launcher.png",
     package = "com.loganshire.visor",
-    version_code = 73000,
-    version_name = "0.73.0",
+    version_code = 98001,
+    version_name = "0.98.1",
     services_installer = "dev.isomer.runtime.VisorAndroidServices.install(intent)",
     # visor://connect?code=… links (a scanned QR code, a pasted code) open the app.
     url_scheme = "visor",
@@ -39,6 +39,9 @@ isomer_android_app(
     # a LAN address; the network carries the privacy): Android blocks
     # cleartext by default from API 28.
     uses_cleartext_traffic = True,
+    # Its libraries use AVFoundation (voice input, attachments' video), which
+    # isomer 0.72 gives them implicitly and asks the app to declare.
+    microphone = True,
     services_kt = "VisorServices.kt",
     swift_library = ":app_swift",
 )

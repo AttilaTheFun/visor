@@ -34,8 +34,8 @@ Visor's data folder (`runner.json`, `runner-secrets.json` and its
 `container-tools/`), none of which Visor reads, is moved aside into
 `<data>/retired-<date>/` (this user's alone, 0700: `runner-secrets.json`
 holds tokens) when the server starts, and logged; never deleted: Logan's
-to delete once he's sure nothing needs them. `visor_mcp.js` stays: Visor still writes and runs it where there
-is no agent host.
+to delete once he's sure nothing needs them. `visor_mcp.js` went the same way once every agent ran under
+agent-wrapper: it is moved aside into `retired-<date>/` with the rest.
 
 **19 Nov 2026: agent-proxy is Visor's** (docs/agent-proxy.md). Shireworks'
 agent-proxy moved into libraries/visor_agent_proxy: the native sessions'
@@ -170,11 +170,9 @@ Logan's answers to the plan's questions (12 Nov):
   - For agents in containers, MultiPass holds logan-shire-agent's key and
     adds the App's token to their GitHub traffic as it proxies it (its
     GitHub proxy and gate); Shireworks' agent-proxy takes that over.
-    Native agents get no proxy from Visor (14 Nov 2026): on the mini, this
-    computer's `agents/<kind>.env` gives them the App's identity, through
-    agent-token's `gh` shim and git credential helper, which mint the
-    App's token when called: the exception to the next point, until those
-    sessions move into the primary container.
+    Native agents get no proxy from Visor, and no GitHub MCP (gh_mcp is
+    retired, 3 Dec 2026): they use `gh` and `git` with the Mac's own
+    sign-in, as the person would.
   - No agent's container, and no runner, wrapper or agent process, ever
     holds that token or the key.
 - **agent_protocol** has its own repository, AttilaTheFun/agent_protocol
@@ -263,7 +261,7 @@ agent_protocol#9, #10 and #12.
   the dispatcher: agent jobs move to Nimbus CI, and runner tokens are
   removed once they run there. Visor mints a token for each
   runner name (`container@<computer>`, as the runner's claims say it),
-  kept with the server's secrets (`runnerTokens`; never in sessions.json,
+  kept with the server's secrets (`runnerTokens`; never in the sessions' store,
   jobs.json or the log) and shown once, when minted. The computer's owner
   mints, lists and revokes them over REST (the password, a `hello` token,
   the admin token, or the socket file; never an agent's token, which the
@@ -308,8 +306,8 @@ agent_protocol#9, #10 and #12.
   - **Visor's**: the agent's MCP server `visor`, which its wrapper starts
     (`--mcp-config`) and relays over its connection to this driver
     (`WrapperMessage.mcp`, agent_protocol#10). It is answered here by
-    Visor's own MCP bridge (libraries/visor_mcp_bridge, as
-    `visor-agent-host mcp` runs it for a session on this computer), as the
+    Visor's own MCP bridge (libraries/visor_mcp_bridge, through the
+    driver's DrivenMCP, as for every session on this computer), as the
     session the token says it is, with Visor's own tools only:
     `list_sessions`, `send_message`, `read_messages`, `message_status`,
     `read_inbox`, `read_outbox`. `approve` is the wrapper's own, never
@@ -660,7 +658,7 @@ Logan, 11 Nov. The runners Visor and Shireworks bring:
 ### What moves where
 
 The code that is today one server's, `SessionRecord`, the harnesses
-(`ClaudeProcess`, `CodexAppServerProcess`, OpenRouter), transcripts,
+(`ClaudeProcess`, `CodexAppServerProcess`), transcripts,
 approvals, subagents and model lists, moves into the **wrapped agent**. It
 becomes a library, `visor_agent`, that `visor-agent-host` runs for one session.
 

@@ -49,6 +49,8 @@ extension ServerTests {
         VisorServer.secrets = MemorySecrets()
         server = VisorServer(port: ServerTestCase.freePort())
         server.password = "pw"
+        // Each change as it is told: no tool call held (TurnPacerTests).
+        server.toolHeld = .zero
     }
 
     isolated deinit {
@@ -57,7 +59,7 @@ extension ServerTests {
 
     private func record(_ id: String) -> SessionRecord {
         let record = SessionRecord(info: SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: id, created: 0),
-                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                                   process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
         server.sessions.append(record)
         return record
     }
@@ -145,7 +147,7 @@ extension ServerTests {
         server.handle(.busy(true), from: session)
         server.handle(.toolStarted(id: "toolu_1", name: "Bash", label: "Bash: bazel test //nope", tasks: nil), from: session)
         #expect(now(session) == "waiting tool:Bash: bazel test //nope")
-        // What ClaudeProcess makes of the result: the call finished, and
+        // What a session makes of the result: the call finished, and
         // the model thinks again.
         server.handle(.toolFinished(id: "toolu_1"), from: session)
         server.handle(.thinking(true), from: session)
@@ -241,7 +243,12 @@ extension ServerTests {
         let sub = #"{"type":"stream_event","parent_tool_use_id":"toolu_agent","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"x"}}}"#
         #expect(ClaudeOutput.parse(sub) == [.subagentWork(toolUseID: "toolu_agent")], "a subagent's words are not the reply's")
         let started = #"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","id":"toolu_1","name":"Bash"}}}"#
-        #expect(ClaudeOutput.parse(started) == [.blockStarted(thinking: false)], "a tool's block ends the words before it")
+        #expect(ClaudeOutput.parse(started) == [.blockStarted(thinking: false, tool: .init(id: "toolu_1", name: "Bash", label: "Bash", tasks: nil))],
+                "a tool's block ends the words before it, and shows its call by its name")
+        let visorTool = #"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","id":"toolu_2","name":"mcp__visor__nimbus__exec"}}}"#
+        #expect(ClaudeOutput.parse(visorTool) == [.blockStarted(thinking: false, tool: .init(id: "toolu_2", name: "mcp__visor__nimbus__exec", label: "nimbus: exec", tasks: nil))])
+        let text = #"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text","text":""}}}"#
+        #expect(ClaudeOutput.parse(text) == [.blockStarted(thinking: false, words: true)], "words begun: responding from here")
     }
 }
 }

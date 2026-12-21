@@ -66,8 +66,22 @@ enum MacServer {
         VisorServer.keepsAdminToken = true
         let server = VisorServer.shared
         // Sessions moved in from another computer, and Super Compact's new
-        // sessions, on the Sessions volume when it's there.
-        server.arrivalRoot = DiskVolumes.locate(dataDirectory: MacPlaces.folders.data).sessions.readyPath
+        // sessions, in the Sessions folder when it's there (the Sessions
+        // volume, or the Visor volume's Sessions/).
+        let volumes = DiskVolumes.locate(dataDirectory: MacPlaces.folders.data)
+        let layout = VisorLayout.locate(volumes)
+        server.arrivalRoot = layout.readyHost(.sessions, in: volumes)
+        // Moved from separate volumes to one (a new Mac): this computer's
+        // sessions' folders under the old volumes' paths taken as the Visor
+        // volume's, before any agent starts.
+        if layout.kind == .oneVolume { server.takeFoldersOntoVolume { layout.host(forGuest: $0) } }
+        // On one Visor volume: each of its folders there, and left out of
+        // Time Machine (VolumeFolders), whatever made it.
+        if layout.kind == .oneVolume {
+            for problem in VolumeFolders.prepare(volume: URL(fileURLWithPath: volumes.visor.path, isDirectory: true)) {
+                ServerPlatform.current.log("volume: \(problem)")
+            }
+        }
         // Visor.app is this server's client at its socket file, from the
         // start (password or none, sshEnabled or not), and its menu's own
         // calls are taken from it alone: by the key the keychain keeps,
@@ -86,7 +100,7 @@ enum MacServer {
     }
 
     /// The server listening, with what runs beside it in its process: the
-    /// Sessions container's engine (docs/containers.md: its VM in this
+    /// Sessions container's engine and the admin container's (docs/containers.md: its VM in this
     /// process, so a crash or an update of the server takes it down, and
     /// the next start brings its placed sessions back) and agent-proxy,
     /// folded in (MacAgentProxy.foldIn: the separate launchd job removed).
@@ -100,9 +114,13 @@ enum MacServer {
         server.start()
         let container = MacSessionsContainer(settings: server.settings, placed: { await server.placedInContainer })
         server.sessionsContainer = container
+        // The admin container beside it: its own VM, for approved sessions.
+        let admin = MacSessionsContainer(settings: server.settings, admin: true, placed: { await server.placedInAdminContainer })
+        server.adminContainer = admin
         Task {
             await MacAgentProxy.foldIn(server)
             await container.engine.serverStarted()
+            await admin.engine.serverStarted()
         }
     }
 
@@ -125,7 +143,12 @@ enum MacServer {
     /// Whether the server kept has a password (or asks for none): it serves
     /// once it has. Read without making a server.
     static var hasPassword: Bool {
-        if !(ServerPlatform.current.secrets.get("password") ?? "").isEmpty { return true }
+        // Kept but unreadable for now (a locked keychain) is kept all the same.
+        switch ServerPlatform.current.secrets.lookup("password") {
+        case .found(let password) where !password.isEmpty: return true
+        case .unreadable: return true
+        default: break
+        }
         if !(ProcessInfo.processInfo.environment["VISOR_SETUP_PASSWORD"] ?? "").isEmpty { return true }
         return ServerSettings.kept(at: VisorServer.settingsURL).asksNothing
     }
@@ -142,7 +165,8 @@ enum MacServer {
         let harness = UserDefaults.standard.string(forKey: "AgentJobHarness") ?? "claude"
         let set = UserDefaults.standard.string(forKey: "AgentProtocolContainerURL") ?? ""
         let containerURL = set.isEmpty ? VisorDriver.containerURL(port: port) : set
-        return VisorDriver.Listening(host: "127.0.0.1", port: port, url: agentProtocolURL, containerURL: containerURL, harness: harness)
+        return VisorDriver.Listening(host: "127.0.0.1", port: port, url: agentProtocolURL, containerURL: containerURL, harness: harness,
+                                     socket: VisorDriver.Listening.defaultSocket)
     }
 
     /// The driver's port on loopback (the Sessions container's driver link goes to it).

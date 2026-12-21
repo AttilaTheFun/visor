@@ -9,13 +9,12 @@ import VisorServer
 extension ContainerEngine {
     /// `agent`'s agent-wrapper started in the container.
     public func startAgent(_ agent: ContainerAgent) async throws -> any ContainerAgentRun {
-        EngineAgentRun(execution: try await startWrapper(session: ContainerSession(agent: agent)))
+        EngineAgentRun(execution: try await startWrapper(session: ContainerSession(agent: agent, runner: context.name)))
     }
 
-    /// Sessions, then the checkouts' folder when one is set outside it.
+    /// Sessions, then the checkouts' folder when one is set outside it: as
+    /// the guest sees them.
     public nonisolated func sharedFolders(_ configuration: ContainerEngineConfiguration) -> [String] {
-        let sessions = context.sessions
-        guard let checkouts = configuration.checkouts, checkouts != sessions, !checkouts.hasPrefix(sessions + "/") else { return [sessions] }
-        return [sessions, checkouts]
+        sharedFolderPairs(configuration).map(\.guest)
     }
 }

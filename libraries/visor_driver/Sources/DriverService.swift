@@ -17,9 +17,11 @@
 // shown, its runner's claim held, its places held to a move's rules and
 // put under this computer's key for the folder the session comes back to;
 // ReturnedConversationIntake, VisorServer+HandBack).
-// Two hold the agents it drives (DrivenAgentDirectory): the container
+// Three hold the agents it drives (DrivenAgentDirectory): the container
 // runner, for the agents Visor starts itself in its Sessions container
-// (VisorServer+ContainerRunner), and the dispatcher's queue, for a runner's
+// (VisorServer+ContainerRunner), the native wrappers, for a native
+// session's agent under agent-wrapper (VisorServer+NativeDialIn), and the
+// dispatcher's queue, for a runner's
 // that claimed a job (deprecated). Each says whether a token is its agent's,
 // which session the agent carries on, and the conversation it was moved
 // with. The session id its wrapper says (its hello's, and each change) is
@@ -113,6 +115,7 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
         let (process, connection) = await MainActor.run { () -> (DrivenProcess, UUID) in
             let process = (server.session(hello.agent.uuid)?.process as? DrivenProcess) ?? DrivenProcess()
             process.wrapperProtocol = hello.protocol
+            process.harness = hello.spec.harness
             let record = server.takeDriven(Self.info(hello), process: process)
             record.runsInContainer = inContainer
             let connection = process.attach { sending.yield($0) }
@@ -132,7 +135,7 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
         } else {
             passThroughToken = nil
         }
-        let mcp = DrivenMCP(session: hello.agent.uuid, server: server, passesOn: !inContainer, passThroughToken: passThroughToken) {
+        let mcp = DrivenMCP(session: hello.agent.uuid, agent: agent, server: server, passesOn: !inContainer, passThroughToken: passThroughToken) {
             sending.yield($0)
         }
         VisorServer.log("driver: \(hello.agent.uuid) connected from \(hello.hostName.isEmpty ? "a wrapper" : hello.hostName)")
@@ -151,6 +154,7 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
         }
         do {
             while let message = try await messages.next() {
+                if DrivenProcess.tracing { VisorServer.log("driver: \(hello.agent.uuid) sent \(DrivenProcess.kind(of: message))") }
                 if case .mcp(let asked) = message.message {
                     await mcp.take(asked)
                 } else if case .sessionID(let conversation) = message.message {
@@ -218,10 +222,13 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
     private func send(conversationOf request: AgentProtocol_V1_ConversationRequest, from agents: any DrivenAgentDirectory,
                       to response: RPCWriter<AgentProtocol_V1_ConversationFile>) async throws {
         guard let move = await agents.conversation(of: request.agent.uuid) else {
-            VisorServer.log("driver: \(request.agent.uuid) asked for a conversation, but it wasn't moved here")
+            // Every resumed job asks; only a session moved here has files to send.
+            VisorServer.log("driver: \(request.agent.uuid) resumes where its conversation already is: nothing to send")
             return
         }
-        let files = ConversationFiles.of(resume: move.resume, cwd: move.cwd, for: request.workingDirectory, log: { VisorServer.log($0) })
+        let memory = await agents.takesMemory(request.agent.uuid)
+        let files = ConversationFiles.of(resume: move.resume, cwd: move.cwd, for: request.workingDirectory, memory: memory,
+                                         log: { VisorServer.log($0) })
         var sent = 0
         for file in files {
             guard let handle = try? FileHandle(forReadingFrom: file.url) else { continue }
@@ -323,11 +330,14 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
     }
 
     /// Who holds `agent`: the container runner, for one Visor started in
-    /// its Sessions container; else the dispatcher's queue.
+    /// its Sessions container; the native wrappers, for a native session's
+    /// under agent-wrapper; else the dispatcher's queue.
     private func directory(for agent: String, _ server: VisorServer) async -> any DrivenAgentDirectory {
         let jobs = self.jobs
         return await MainActor.run { () -> any DrivenAgentDirectory in
-            server.containerRunner.holds(agent) ? server.containerRunner : jobs
+            if server.containerRunner.holds(agent) { return server.containerRunner }
+            if server.nativeWrappers.holds(agent) { return server.nativeWrappers }
+            return jobs
         }
     }
 
@@ -347,7 +357,6 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
         // Visor's kinds: echo (a test's harness) shows as Claude Code's.
         let agent: AgentKind = switch hello.spec.harness {
         case "codex": .codex
-        case "openrouter": .openrouter
         default: .claude
         }
         let title = hello.spec.title.isEmpty ? agent.title : hello.spec.title
@@ -355,6 +364,8 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
                                title: title, skipPermissions: hello.spec.skipPermissions,
                                model: hello.spec.model.isEmpty ? nil : hello.spec.model, created: Date().timeIntervalSince1970)
         if !hello.spec.effort.isEmpty { info.effort = hello.spec.effort }
+        // Which wrapper runs it (agent_protocol 0.15.0): Session details.
+        if !hello.version.isEmpty { info.wrapperVersion = hello.version }
         return info
     }
 }

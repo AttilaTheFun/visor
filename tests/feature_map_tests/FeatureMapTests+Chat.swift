@@ -31,9 +31,10 @@ extension FeatureMapTests {
             FeatureMapNode.chat.expectShown(on: try app.tap("details-done"))
         }
 
-        /// The session's notifications switch: on unless switched off, and
-        /// kept where it was put (the fixture's computer keeps it, as a
-        /// computer keeps it for every device), on Session details still.
+        /// The session's notifications switch, and each kind's under it
+        /// while it's on: on unless switched off, and kept where they were
+        /// put (the fixture's computer keeps them, as a computer keeps them
+        /// for every device), on Session details still.
         @Test("Session details: set details-notifications off, and on again")
         func notifications() throws {
             let app = try VisorLaunch.fixture("inspector")
@@ -41,13 +42,23 @@ extension FeatureMapTests {
             let details = try app.screen { FeatureMapNode.details.isShown(on: $0) }
             FeatureMapNode.details.expectShown(on: details)
             #expect(details.element("details-notifications")?.value == "1", "on by default: \(details.summary)")
+            // Each kind, on, while they're on; one switched off stays off.
+            for kind in ["turn", "goal", "failed", "permission", "question", "custom"] {
+                #expect(details.element("details-notify-" + kind)?.value == "1", "\(kind) on: \(details.summary)")
+            }
+            try app.set("details-notify-turn", "0")
+            let turnOff = try app.screen { $0.element("details-notify-turn")?.value == "0" }
+            #expect(turnOff.element("details-notify-turn")?.value == "0", "a kind switched off: \(turnOff.summary)")
+            #expect(turnOff.element("details-notify-custom")?.value == "1", "the others as they were: \(turnOff.summary)")
             try app.set("details-notifications", "0")
             let off = try app.screen { $0.element("details-notifications")?.value == "0" }
             #expect(off.element("details-notifications")?.value == "0", "switched off: \(off.summary)")
+            #expect(off.element("details-notify-custom") == nil, "the kinds hidden while it's off: \(off.summary)")
             FeatureMapNode.details.expectShown(on: off)
             try app.set("details-notifications", "1")
             let on = try app.screen { $0.element("details-notifications")?.value == "1" }
             #expect(on.element("details-notifications")?.value == "1", "on again: \(on.summary)")
+            #expect(on.element("details-notify-turn")?.value == "0", "the kind switched off, still off: \(on.summary)")
         }
 
         @Test("Session chat → Model sheet: tap model")

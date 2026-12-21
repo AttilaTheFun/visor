@@ -5,9 +5,12 @@
 // virtualization), the Visor volume, and the assets on it — and the
 // container as the server's engine has it (`GET /api/container`: its state,
 // CPUs and memory, image, egress check and errors), with Start and Stop;
-// and whether its agents' Claude credential is set (agent-proxy's: its
-// presence alone), with Sign In to Claude… and Sign Out (docs/containers.md,
-// "Claude's credential").
+// and whether its Claude is signed in (its own sign-in, from `/login` in a
+// session there: docs/containers.md, "Claude's credential"), with Remove the
+// old shared Claude token while agent-proxy still keeps one.
+// The admin container has a section of its own, the same but for the Claude
+// row: its own switch, CPUs, memory and
+// status (`/api/container/admin`). Either may be on, or both.
 // The switch is off, and can't be turned on, unless this Mac can run it.
 // The readiness is read here, as files and this Mac's own facts: nothing is
 // fetched (the container engine does that when it first starts).
@@ -24,6 +27,8 @@ import VisorUI
 @MainActor
 struct ContainerSettingsSection: View {
     var settings: ServerControls.Settings
+    /// The admin container's section, rather than the Sessions container's.
+    var admin = false
     /// What the CPUs and memory may be set to on this Mac; nil from a
     /// server that doesn't say, which shows no pickers.
     var limits: ServerControls.ContainerLimits?
@@ -34,14 +39,20 @@ struct ContainerSettingsSection: View {
     @State private var status: ContainerStatus?
     @State private var problem: String?
     @State private var busy = false
-    @State private var signingIn = false
 
     var body: some View {
         Section {
             let readiness = readiness ?? Self.look(override: settings.containerImageDigest).readiness
-            Toggle("Run sessions in a container", isOn: Binding(get: { readiness.isEnabled(setting: settings.containerEnabled) },
-                                                                set: { send(ServerControlsChange(containerEnabled: $0)) }))
+            Toggle(admin ? "Run approved sessions in an admin container" : "Run sessions in a container",
+                   isOn: Binding(get: { readiness.isEnabled(setting: enabled) },
+                                 set: { send(admin ? .adminContainer(enabled: $0) : ServerControlsChange(containerEnabled: $0)) }))
                 .disabled(!readiness.canEnable)
+                .accessibilityIdentifier(admin ? "admin-container-enabled" : "container-enabled")
+            if admin {
+                Text("A VM of its own, beside the Sessions container or alone. Only sessions you approve will be placed in it; "
+                     + "until approvals arrive, none is.")
+                    .font(.caption).foregroundColor(.secondary)
+            }
             resourcesRows
             ForEach(readiness.checks) { check in
                 HStack(alignment: .firstTextBaseline) {
@@ -53,20 +64,21 @@ struct ContainerSettingsSection: View {
                     }
                 }
             }
-            claudeRow
+            if !admin { claudeRow }
+            if !admin { ContainerCodexSignInRow(status: status) }
             Text(imageLine)
                 .font(.caption).foregroundColor(.secondary)
                 .textSelection(.enabled)
             statusRow
         } header: {
-            Text("Sessions Container")
+            Text(admin ? "Admin Container" : "Sessions Container")
         }
         .task(id: settings.containerImageDigest) {
             let look = Self.look(override: settings.containerImageDigest)
             readiness = look.readiness
             image = look.image
         }
-        .task(id: settings.containerEnabled) {
+        .task(id: enabled) {
             // While Settings is open, as the server's engine has it.
             while !Task.isCancelled {
                 await refresh()
@@ -79,29 +91,36 @@ struct ContainerSettingsSection: View {
     /// each sent as it's picked; and when they're taken.
     @ViewBuilder private var resourcesRows: some View {
         if let limits {
-            Picker("CPUs", selection: Binding(get: { settings.containerCPUs }, set: { cpus in
-                send(ServerControlsChange(containerCPUs: cpus.map(ServerControlsChange.Amount.to) ?? .byDefault))
+            Picker("CPUs", selection: Binding(get: { cpus }, set: { cpus in
+                let amount = cpus.map(ServerControlsChange.Amount.to) ?? .byDefault
+                send(admin ? .adminContainer(cpus: amount) : ServerControlsChange(containerCPUs: amount))
             })) {
                 Text("Default (\(limits.defaultCPUs))").tag(Int?.none)
-                ForEach(Self.choices(limits.minimumCPUs, limits.maximumCPUs, set: settings.containerCPUs), id: \.self) { cpus in
+                ForEach(Self.choices(limits.minimumCPUs, limits.maximumCPUs, set: cpus), id: \.self) { cpus in
                     Text("\(cpus)").tag(Int?.some(cpus))
                 }
             }
-            .accessibilityIdentifier("container-cpus")
-            Picker("Memory", selection: Binding(get: { settings.containerMemoryGiB }, set: { gib in
-                send(ServerControlsChange(containerMemoryGiB: gib.map(ServerControlsChange.Amount.to) ?? .byDefault))
+            .accessibilityIdentifier(admin ? "admin-container-cpus" : "container-cpus")
+            Picker("Memory", selection: Binding(get: { memoryGiB }, set: { gib in
+                let amount = gib.map(ServerControlsChange.Amount.to) ?? .byDefault
+                send(admin ? .adminContainer(memoryGiB: amount) : ServerControlsChange(containerMemoryGiB: amount))
             })) {
                 Text("Default (half of what's free at its start, \(limits.minimumMemoryGiB)–\(limits.defaultMemoryCapGiB) GiB)")
                     .tag(Int?.none)
-                ForEach(Self.choices(limits.minimumMemoryGiB, limits.maximumMemoryGiB, set: settings.containerMemoryGiB),
+                ForEach(Self.choices(limits.minimumMemoryGiB, limits.maximumMemoryGiB, set: memoryGiB),
                         id: \.self) { gib in
                     Text("\(gib) GiB").tag(Int?.some(gib))
                 }
             }
-            .accessibilityIdentifier("container-memory")
+            .accessibilityIdentifier(admin ? "admin-container-memory" : "container-memory")
             Text(resourcesNote).font(.caption).foregroundColor(.secondary)
         }
     }
+
+    /// This section's container's switch, CPUs and memory as set.
+    private var enabled: Bool { admin ? settings.adminContainerEnabled : settings.containerEnabled }
+    private var cpus: Int? { admin ? settings.adminContainerCPUs : settings.containerCPUs }
+    private var memoryGiB: Int? { admin ? settings.adminContainerMemoryGiB : settings.containerMemoryGiB }
 
     /// What a picker offers: `least` to `most` (none where `most` is less),
     /// and what's set if the settings file holds another.
@@ -118,35 +137,29 @@ struct ContainerSettingsSection: View {
             + "Visor doesn't restart it for them."
         guard let status, status.state == .running || status.state == .noEgress, let cpus = status.cpus,
               let memory = status.memoryGiB else { return note }
-        let changed = (settings.containerCPUs ?? cpus) != cpus || (settings.containerMemoryGiB ?? memory) != memory
+        let changed = (self.cpus ?? cpus) != cpus || (memoryGiB ?? memory) != memory
         return changed ? note + " It runs with \(cpus) CPUs and \(memory) GiB until then." : note
     }
 
-    /// Whether the container's agents have a Claude credential (agent-proxy's),
-    /// with Sign In to Claude… and Sign Out.
+    /// Whether the container's Claude is signed in (its own sign-in, from
+    /// `/login` in a session there).
     @ViewBuilder private var claudeRow: some View {
-        if let set = status?.claudeCredential {
+        if let status {
             HStack(alignment: .firstTextBaseline) {
-                Image(systemName: set ? "checkmark.circle.fill" : "xmark.circle")
-                    .foregroundColor(set ? .green : .secondary)
+                Image(systemName: status.claudeSignedIn == true ? "checkmark.circle.fill" : "xmark.circle")
+                    .foregroundColor(status.claudeSignedIn == true ? .green : .secondary)
                 VStack(alignment: .leading) {
-                    Text("Claude sign-in")
-                    Text(set ? "Set: agent-proxy adds it to the container's requests to Claude; the container never sees it."
-                             : "Not set: the container's agents can't reach Claude.")
+                    Text("Claude sign-in: " + ContainerClaudeWords.state(status.claudeSignedIn))
+                        .accessibilityIdentifier("container-claude-state")
+                    Text(ContainerClaudeWords.footer(status.claudeSignedIn))
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
-                Button("Sign In to Claude…") { signingIn = true }
-                    .accessibilityIdentifier("container-sign-in")
-                if set {
-                    Button("Sign Out") { act { try await client.setContainerClaudeCredential(nil) } }
+                // The old shared token agent-proxy keeps, while it does.
+                if status.claudeCredential == true {
+                    Button(ContainerClaudeWords.removeOldToken) { act { try await client.removeContainerClaudeAccounts(status) } }
                         .disabled(busy)
-                        .accessibilityIdentifier("container-claude-sign-out")
-                }
-            }
-            .sheet(isPresented: $signingIn) {
-                ClaudeCredentialSheet(computer: "this Mac") { token in
-                    status = try await client.setContainerClaudeCredential(token)
+                        .accessibilityIdentifier("container-claude-remove-old")
                 }
             }
         }
@@ -167,10 +180,10 @@ struct ContainerSettingsSection: View {
                 }
                 Spacer()
                 if status.state == .running || status.state == .noEgress || status.state == .starting {
-                    Button("Stop") { act { try await client.stopContainer() } }.disabled(busy || status.state == .starting)
+                    Button("Stop") { act { try await client.stopContainer(admin: admin) } }.disabled(busy || status.state == .starting)
                 }
                 if status.state == .stopped || status.state == .noEgress {
-                    Button(status.state == .noEgress ? "Check Again" : "Start") { act { try await client.startContainer() } }.disabled(busy)
+                    Button(status.state == .noEgress ? "Check Again" : "Start") { act { try await client.startContainer(admin: admin) } }.disabled(busy)
                 }
             }
         }
@@ -179,7 +192,7 @@ struct ContainerSettingsSection: View {
 
     private func refresh() async {
         do {
-            status = try await client.containerStatus()
+            status = try await client.containerStatus(admin: admin)
             problem = nil
         } catch {
             problem = VisorAgentServer.problem(error)

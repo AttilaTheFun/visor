@@ -8,7 +8,7 @@ extension AgentCatalog {
     }
 
     init?(json: JSONValue) {
-        guard let agent = json["agent"].string.flatMap(AgentKind.init(wire:)) else { return nil }
+        guard let agent = json["agent"].string.flatMap(AgentKind.init(wire:)), agent.startable else { return nil }
         self.init(agent: agent, models: json["models"].array?.compactMap(AgentModel.init(json:)) ?? [],
                   defaultModel: json["defaultModel"].string, available: json["available"].bool ?? true,
                   note: json["note"].string, account: AgentAccount(json: json["account"]))

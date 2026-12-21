@@ -261,4 +261,30 @@ package actor SessionIndexer {
         let page = store.messages(in: sessionID, limit: limit, before: position)
         return (page.messages, page.more)
     }
+
+    /// Whether the file has the row `rowID`.
+    package func holds(_ rowID: String) -> Bool {
+        store.seq(of: rowID, in: sessionID) != nil
+    }
+
+    /// The rows before the latest prompt of the user's that `matches` (by
+    /// its words), oldest first, and whether there are more: a page back
+    /// from a row the file names otherwise (a driven session's message, by
+    /// the id the server gave it). Looked for among the file's last
+    /// `searched` rows; none when it isn't there.
+    package func earlier(beforePrompt matches: @Sendable (String) -> Bool, limit: Int,
+                         searched: Int = 4_000) -> (rows: [TranscriptEntry], more: Bool) {
+        var before: Int?
+        var looked = 0
+        while looked < searched {
+            let page = store.messages(in: sessionID, limit: 200, before: before)
+            if let prompt = page.messages.last(where: { $0.role == .user && matches($0.text) }) {
+                return earlier(before: prompt.id, limit: limit)
+            }
+            looked += page.messages.count
+            guard page.more, let first = page.messages.first, let seq = store.seq(of: first.id, in: sessionID) else { break }
+            before = seq
+        }
+        return ([], false)
+    }
 }

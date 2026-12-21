@@ -2,14 +2,14 @@
 
 Remote agent sessions. Visor is Visor.app, on iOS and macOS. On the Mac it
 bundles Visor's server, notarized with it, as a background process: it runs
-Claude Code, Codex and the openrouter CLI as sessions, natively or in the
-containers it manages, whose files are only on the Visor, Sessions and
-Sources volumes, and serves them to your devices over whatever reaches the
-Mac — a LAN, a VPN, a reverse proxy, a tunnel. Visor on the iPhone, iPad
+Claude Code and Codex as sessions, natively or in the containers it
+manages, whose files are only on the Visor, Sessions and Sources volumes,
+and serves them to your devices over whatever reaches the Mac — a LAN, a
+VPN, a reverse proxy, a tunnel. Visor on the iPhone, iPad
 and Mac adds a computer from its connection code, starts sessions, chats
 with them and watches their progress. Visor Disk Utility creates the three
 volumes and checks they're as they should be. (`visor-server` is the same
-server as a command for Linux and Windows.)
+server as a command for Linux.)
 
 ## Parts
 
@@ -23,20 +23,9 @@ server as a command for Linux and Windows.)
 - **applications/visor_disk_utility** — Visor Disk Utility: creates the
   Sessions, Sources and Visor volumes (case-sensitive APFS) and checks
   they're as they should be, and writes volumes.json for Visor.
-- **applications/visor_menubar** — the older host, Visor Server
-  (`com.LoganShire.VisorServer.macOS`), whose sources Visor.app shares.
-  A menu bar app (`LSUIElement`)
-  running `VisorServer`: one listener (port 7433) for the WebSocket at `/`
-  and the REST side under `/api`, on loopback alone or on every interface
-  when opened to the network, plain or over TLS with a PKCS#12 identity.
-  A password (required — Settings opens on first launch until one is
-  set) is what every client signs in with. The menu shows the address
-  clients take, the password, a copy of the connection code leading with
-  each kind of path (HTTP, HTTPS, SSH), the connected clients and the
-  sessions; Settings shows the connection code as a QR code, and takes
-  the network setting, the address a front of your own
-  gives, and the TLS identity. The server knows nothing of what reaches
-  it: a LAN, a VPN, a reverse proxy and a tunnel are all the same to it.
+- **Visor Server** (`applications/visor_menubar`), the older menu bar
+  host, was retired in 0.80; Visor.app runs the server, with the same
+  listener, password and connection codes.
 - **applications/visor_ios** — Visor on the iPhone and iPad, on host
   sources Visor.app on the Mac shares: an inset grouped sidebar with a section per
   computer (its connection state in the header, its sessions, its
@@ -76,31 +65,29 @@ server as a command for Linux and Windows.)
   connections, transcripts, the session cache.
 - **libraries/visor_ui** — the views, on AgentUI and NavigationUI.
 - **libraries/visor_server** — the server: sessions, agent processes
-  (Claude, Codex, the openrouter CLI from github.com/AttilaTheFun/
-  open_router_cli, which speaks Claude's stream-json protocol), the
-  archive, the HTTP and WebSocket listeners. Agents are configured
-  outside Visor (`claude`, `codex login`, `openrouter auth login`). It is
+  (Claude, Codex), the archive, the HTTP and WebSocket listeners. Agents
+  are configured outside Visor (`claude`, `codex login`). It is
   the same on every system and asks the system for nothing except
   through the `ServerPlatform` it is given: sockets, process signals,
   secrets, pushes, picture headers, file watching, tool paths.
 - **libraries/visor_system** — what the server and the agents' code below
   it share: the agents' tools and the commands run, processes by id,
-  this computer and its folders, pictures' sizes, a connection's bytes,
-  the agents' hosts. Its `SystemPlatform` is the part of the server's
+  this computer and its folders, pictures' sizes, a connection's bytes.
+  Its `SystemPlatform` is the part of the server's
   `ServerPlatform` it needs, installed with it.
 - **libraries/visor_agent** — the agents' code, between the two: so far
-  the process layer that starts Claude Code and Codex, talks to them and
-  stops them (their arguments, environment and MCP server, their output,
-  their children on pipes or under an agent host), and the harnesses, the
+  the process layer for Claude Code and Codex (their arguments,
+  environment and MCP server, their output; each runs under
+  agent_protocol's agent-wrapper, which dials the server's driver), and
+  the harnesses, the
   agents' logs read into transcripts, and the catalogs of their sessions
   and models.
 - **libraries/visor_server_apple**, **…_posix** — the Mac's platform (the
   Network framework, the keychain, CryptoKit, ImageIO) and what macOS and
   Linux share (signals and sockets, through a small C shim).
-- **libraries/visor_server_cli**, **…_linux**, **…_windows**,
-  **applications/visor_server_linux**, **…_windows** — `visor-server`,
-  the command-line server, and each system's platform for it (Linux:
-  POSIX; Windows: Winsock and the Win32 process calls).
+- **libraries/visor_server_cli**, **…_linux**,
+  **applications/visor_server_linux** — `visor-server`, the command-line
+  server, and Linux's platform for it (POSIX).
 
 ## Building
 
@@ -112,7 +99,7 @@ through rules_swift_package_manager from third_party/swift_packages.
     bazel test //tests/...
     bazel run //:xcodeproj     # generates Visor.xcodeproj for Xcode (not committed)
 
-The command-line server for Linux and Windows is SwiftPM's (Package.swift
+The command-line server for Linux is SwiftPM's (Package.swift
 at the root; Swift 6.2 or later):
 
     swift build -c release --product visor-server
@@ -122,25 +109,24 @@ at the root; Swift 6.2 or later):
 
 Needs Xcode 27 and Bazelisk. The bundle ids are constants at the top of
 each app's BUILD.bazel; your Apple team id goes in a `.bazelrc.user` you
-keep (`common --repo_env=VISOR_TEAM_ID=<team>`), for signing for a device. The agents are configured on their own — `claude`,
-`codex login`, and [`openrouter`](https://github.com/AttilaTheFun/open_router_cli)
-`auth login`. docs/DEVELOPMENT.md has the full setup, the architecture, and
+keep (`common --repo_env=VISOR_TEAM_ID=<team>`), for signing for a device. The agents are configured on their own — `claude`
+and `codex login`. docs/DEVELOPMENT.md has the full setup, the architecture, and
 the deploy loop.
 
 ## Contributing
 
 Pull requests into `main`. Read AGENTS.md for the rules the code keeps.
 
-`//:swift_ui` and `//:foundation` are label flags for where `import
-SwiftUI` and `import Foundation` come from: by default
-[Isomer](https://github.com/AttilaTheFun/isomer)'s labels, which are the
-system frameworks on Apple's platforms and Isomer's own on the web and
-Android.
+`//:swift_ui` is a label flag for where `import SwiftUI` comes from: by
+default [Isomer](https://github.com/AttilaTheFun/isomer)'s label, the
+system framework on Apple's platforms and Isomer's own on the web and
+Android. `import Foundation` needs no dependency: the platform's, or
+Isomer's Swift SDK's.
 
 Blue Visor, the same client on Isomer, is built here too: the web client
 (applications/visor_web, at https://attilathefun.github.io/visor/app/),
-Android (applications/visor_android), Linux and Windows
-(applications/visor_client_linux, …_windows). docs/isomer.md says how.
+Android (applications/visor_android) and Linux
+(applications/visor_client_linux). docs/isomer.md says how.
 
 ## Security
 
@@ -171,7 +157,7 @@ you install it.
 - **Revoking access.** Changing the password stops new logins. Clients
   that are already connected keep their session until you quit and
   reopen Visor Server.
-- **Agents.** Claude Code, Codex and `openrouter` run as your user with
+- **Agents.** Claude Code and Codex run as your user with
   your credentials, configured outside Visor. Visor holds no API keys.
 
 Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).

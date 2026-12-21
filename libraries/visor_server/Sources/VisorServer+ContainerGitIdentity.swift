@@ -50,13 +50,15 @@ struct ContainerGitIdentityWaiter {
 }
 
 extension VisorServer {
-    /// How the agent-proxy in this process is asked.
-    typealias ContainerGitIdentityAsk = @Sendable () async -> ContainerGitIdentity?
+    /// How the agent-proxy in this process is asked, for a container: the
+    /// Sessions container's agents commit as the gate's bot, the admin
+    /// container's as the owner (the Mac's shared GitHub sign-in).
+    typealias ContainerGitIdentityAsk = @Sendable (PlacedContainer) async -> ContainerGitIdentity?
 
     /// Who a container agent starting now commits as: agent-proxy's
     /// answer, waited for while it's expected and not yet folded in, or
     /// none once `containerGitIdentityWait` has gone by (said).
-    func containerGitIdentityForStart() async -> ContainerGitIdentity? {
+    func containerGitIdentityForStart(in container: PlacedContainer = .sessions) async -> ContainerGitIdentity? {
         guard containerGitIdentity != nil || containerGitIdentityExpected else { return nil }
         let wait = containerGitIdentityWait
         let clock = ContinuousClock()
@@ -70,7 +72,7 @@ extension VisorServer {
         let (answers, answering) = AsyncStream.makeStream(of: ContainerGitIdentity?.self)
         // Asked on its own: one past the wait still ends, and is kept for the next.
         Task {
-            answering.yield(await ask())
+            answering.yield(await ask(container))
             answering.finish()
         }
         let timer = Task {

@@ -14,6 +14,8 @@ public struct ServerControlsChange: Equatable, Sendable {
     /// The TLS identity's password, kept with the secrets: the server
     /// listens again with it.
     public var tlsPassword: String?
+    /// Taken by no server any more (agents always run apart from it): kept
+    /// for clients that still send it, until the release after.
     public var detachAgents: Bool?
     public var clientsKeepMessages: Bool?
     /// The Sessions container on or off (ContainerSettings.enabled).
@@ -26,6 +28,11 @@ public struct ServerControlsChange: Equatable, Sendable {
     /// Minutes with nothing in it before it's stopped
     /// (ContainerSettings.idleMinutes): taken at once.
     public var containerIdleMinutes: Amount?
+    /// The admin container's, as the Sessions container's above.
+    public var adminContainerEnabled: Bool?
+    public var adminContainerCPUs: Amount?
+    public var adminContainerMemoryGiB: Amount?
+    public var adminContainerIdleMinutes: Amount?
 
     /// A number of the container's, changed: set, or back to its default
     /// (`null` or `"default"` in JSON). Anything else (a word, a fraction)
@@ -55,5 +62,16 @@ public struct ServerControlsChange: Equatable, Sendable {
         self.containerCPUs = containerCPUs
         self.containerMemoryGiB = containerMemoryGiB
         self.containerIdleMinutes = containerIdleMinutes
+    }
+
+    /// A change of the admin container's alone.
+    public static func adminContainer(enabled: Bool? = nil, cpus: Amount? = nil, memoryGiB: Amount? = nil,
+                                      idleMinutes: Amount? = nil) -> ServerControlsChange {
+        var change = ServerControlsChange()
+        change.adminContainerEnabled = enabled
+        change.adminContainerCPUs = cpus
+        change.adminContainerMemoryGiB = memoryGiB
+        change.adminContainerIdleMinutes = idleMinutes
+        return change
     }
 }

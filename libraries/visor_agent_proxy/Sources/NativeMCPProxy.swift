@@ -46,13 +46,18 @@ public final class NativeMCPProxy: Sendable {
         public var secretHeaders: [String]
         /// Tools no session is given: left out of `tools/list`, and a call of one refused here, never passed on.
         public var withheldTools: [String]
+        /// The host (and port) container agents reach this server's own URLs at, through a dial-in: sent as
+        /// X-Forwarded-Host (and X-Forwarded-Proto `http`) on their calls alone. Nil: none sent.
+        public var containerHost: String?
 
-        public init(name: String, url: String, headers: [String: String] = [:], secretHeaders: [String] = [], withheldTools: [String] = []) {
+        public init(name: String, url: String, headers: [String: String] = [:], secretHeaders: [String] = [], withheldTools: [String] = [],
+                    containerHost: String? = nil) {
             self.name = name
             self.url = url
             self.headers = headers
             self.secretHeaders = secretHeaders
             self.withheldTools = withheldTools
+            self.containerHost = containerHost
         }
 
         public init(from decoder: any Decoder) throws {
@@ -62,6 +67,7 @@ public final class NativeMCPProxy: Sendable {
             headers = try c.decodeIfPresent([String: String].self, forKey: .headers) ?? [:]
             secretHeaders = try c.decodeIfPresent([String].self, forKey: .secretHeaders) ?? []
             withheldTools = try c.decodeIfPresent([String].self, forKey: .withheldTools) ?? []
+            containerHost = try c.decodeIfPresent(String.self, forKey: .containerHost)
         }
     }
 
@@ -86,8 +92,22 @@ public final class NativeMCPProxy: Sendable {
     /// Whether a token may be a container agent's, said here at once with no wait (the server's keys: its signature,
     /// audience and end); nil: not asked, `agentSession` alone says.
     private let agentTokenCheck: (@Sendable (String) -> Bool)?
-    /// The servers a container agent's call may reach (`containerServers` unless a test says).
-    private let agentServers: Set<String>
+    /// Who a call is from: a native session (the sessions' token), or a container agent of the Sessions
+    /// container or the admin container (its own token, the server saying which).
+    public enum Caller: Sendable, Equatable {
+        case native, sessions, admin
+    }
+
+    /// The servers a container agent's call may reach, asked at each call, for its container (`containerServers`
+    /// and agent-proxy's MCP entries for that container; `containerServers` alone unless the host or a test says).
+    private let agentServers: @Sendable (Caller) -> Set<String>
+    /// agent-proxy's MCP entries for a caller, asked at each call (none unless the host says): an entry for the
+    /// admin container alone is never one a native session or the Sessions container reaches.
+    private let entryEndpoints: @Sendable (Caller) -> [Endpoint]
+    /// The admin container's agents' calls (AdminMCP): the admin key on its endpoints, each tool call to the trail.
+    private let admin: AdminMCP?
+    /// Whether a late answer to `isAdmin` was said in the log since the last one in time.
+    private let adminTimeoutSaid = Locked(false)
     /// How long a call waits to hear whether a token is a container agent's.
     static let agentSessionWithin: DispatchTimeInterval = .seconds(10)
     /// The most calls waiting at once to hear whether a token is a container agent's; another is refused with 503.
@@ -111,9 +131,11 @@ public final class NativeMCPProxy: Sendable {
                  inProcess: [String: any InProcessMCP] = [:], inProcessWithheld: [String: [String]] = [:],
                  agentSession: (@Sendable (String) async -> String?)? = nil,
                  agentTokenCheck: (@Sendable (String) -> Bool)? = nil,
-                 agentServers: Set<String> = NativeMCPProxy.containerServers,
+                 agentServers: @escaping @Sendable (Caller) -> Set<String> = { _ in NativeMCPProxy.containerServers },
+                 entryEndpoints: @escaping @Sendable (Caller) -> [Endpoint] = { _ in [] },
                  maxConnections: Int = NativeMCPProxy.defaultMaxConnections,
                  maxVouches: Int = NativeMCPProxy.defaultMaxVouches,
+                 admin: AdminMCP? = nil,
                  log: (@Sendable (String) -> Void)? = nil) {
         agent_proxy_ignore_broken_pipes()
         let listener = agent_proxy_listen(port, 0)
@@ -128,6 +150,8 @@ public final class NativeMCPProxy: Sendable {
         self.agentSession = agentSession
         self.agentTokenCheck = agentTokenCheck
         self.agentServers = agentServers
+        self.entryEndpoints = entryEndpoints
+        self.admin = admin
         self.maxConnections = maxConnections
         self.maxVouches = maxVouches
         self.log = log
@@ -235,7 +259,8 @@ public final class NativeMCPProxy: Sendable {
     /// send, filled in by Visor's server: it neither stands in for the session's nor goes on as it's written. For a
     /// container agent's call (`session`, its token's), those are agent-proxy's to fill: `$SESSION_ID` its session, and
     /// one naming anything else of the session (its title, its repository) left out, the caller's own never sent on.
-    func forwarded(_ request: Request, to endpoint: Endpoint, host: String, session: String? = nil) -> [(name: String, value: String)] {
+    func forwarded(_ request: Request, to endpoint: Endpoint, host: String, session: String? = nil,
+                   overriding: [String: String] = [:]) -> [(name: String, value: String)] {
         var plain = endpoint.headers.filter { !$0.value.contains("$SESSION_") }
         var sessions: [String] = []
         if let session {
@@ -246,15 +271,26 @@ public final class NativeMCPProxy: Sendable {
                 if !filled.contains("$SESSION_") { plain[name] = filled }
             }
         }
+        // A header overridden (the admin key's Authorization) goes as given alone: neither the endpoint's own nor the caller's.
+        let overridden = Set(overriding.keys.map { $0.lowercased() })
+        plain = plain.filter { !overridden.contains($0.key.lowercased()) }
+        // The caller's own X-Forwarded-* never go on (a guest's would say where Nimbus' URLs point): only agent-proxy's.
         let dropped = Set(["host", "connection", "content-length", "transfer-encoding", "keep-alive", Self.tokenHeader.lowercased()]
-            + endpoint.secretHeaders.map { $0.lowercased() } + plain.keys.map { $0.lowercased() } + sessions)
+            + Self.forwardedHeaders
+            + endpoint.secretHeaders.map { $0.lowercased() } + plain.keys.map { $0.lowercased() } + sessions + overridden)
         var headers = request.headers.filter { !dropped.contains($0.name.lowercased()) }
         headers.append(("Host", host))
         for (name, value) in plain.sorted(by: { $0.key < $1.key }) where !value.contains(where: \.isNewline) {
             headers.append((name, value))
         }
-        for name in endpoint.secretHeaders {
+        for name in endpoint.secretHeaders where !overridden.contains(name.lowercased()) {
             if let value = secret(endpoint.name, name) { headers.append((name, value)) }
+        }
+        for (name, value) in overriding.sorted(by: { $0.key < $1.key }) { headers.append((name, value)) }
+        // A container agent's call: where the guest reaches this server's own URLs (containerHost, a dial-in's).
+        if session != nil, let containerHost = endpoint.containerHost, !containerHost.isEmpty, !containerHost.contains(where: \.isNewline) {
+            headers.append(("X-Forwarded-Host", containerHost))
+            headers.append(("X-Forwarded-Proto", "http"))
         }
         headers.append(("Content-Length", String(request.body.count)))
         headers.append(("Connection", "close"))
@@ -263,13 +299,19 @@ public final class NativeMCPProxy: Sendable {
 
     private func answer(_ client: Int32) {
         guard var request = Self.read(client) else { return }
-        guard let token = request.header(Self.tokenHeader) else {
+        // The token as X-Visor-Proxy; else a container agent's own as a bearer (`Authorization: Bearer`), as Codex
+        // sends it (its MCP's bearer_token_env_var): never the sessions' token, as a native call's Authorization goes on
+        // to its upstream, and a container agent's is taken off (asSession).
+        let shown = request.header(Self.tokenHeader)
+        guard let token = shown ?? Self.bearer(in: request) else {
             logRefusal(.noHeader, token: nil, path: request.path)
             return Self.reply(client, "401 Unauthorized", "No sessions' token for this proxy.")
         }
         // The sessions' token (a native session's call, through Visor's server), else a container agent's own.
         var session: String?
-        if !admits(token) {
+        var adminKey: String?
+        var caller = Caller.native
+        if shown == nil || !admits(token) {
             let agents: String
             switch agentsSession(of: token) {
             case .session(let named):
@@ -280,18 +322,47 @@ public final class NativeMCPProxy: Sendable {
                 return Self.reply(client, "401 Unauthorized", "No sessions' token for this proxy.")
             case .busy: return Self.reply(client, "503 Service Unavailable", "Too many container agents' tokens being checked at once.")
             }
-            // A container's agent reaches the servers it's given alone.
-            guard agentServers.contains(Self.serverName(request.path)) else {
-                return Self.reply(client, "403 Forbidden", "This MCP server isn't one the Sessions container's agents are given.")
+            // Its container, as the server says (never what the guest says).
+            caller = admin != nil && isAdmin(token) ? .admin : .sessions
+            // A container's agent reaches the servers its container is given alone.
+            guard agentServers(caller).contains(Self.serverName(request.path)) else {
+                return Self.reply(client, "403 Forbidden", "This MCP server isn't one this container's agents are given.")
             }
             session = agents
             request = Self.asSession(request, agents)
+            // An admin container agent's call to an admin endpoint: the admin key, where one is kept.
+            if caller == .admin, let admin, admin.endpoints.contains(Self.serverName(request.path)), let key = admin.key(), !key.isEmpty {
+                adminKey = key
+            }
         }
         // Bodies are read by Content-Length alone: a chunked one would go on cut short.
         guard request.header("transfer-encoding") == nil else {
             return Self.reply(client, "411 Length Required", "Send the body with a Content-Length.")
         }
-        answerMCP(client, request, session: session)
+        answerMCP(client, request, session: session, adminKey: adminKey, caller: caller)
+    }
+
+    /// Whether the server says `token` is an admin container agent's (AdminMCP), waited for on this call's own thread
+    /// at most `agentSessionWithin`: not said in time is no.
+    private func isAdmin(_ token: String) -> Bool {
+        guard let admin else { return false }
+        let found = Locked(false)
+        let done = DispatchSemaphore(value: 0)
+        Task {
+            let said = await admin.isAdmin(token)
+            found.withLock { $0 = said }
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + Self.agentSessionWithin) == .success else {
+            // The safe way, but never silently: said once, until the server answers in time again.
+            if adminTimeoutSaid.withLock({ said in defer { said = true }; return !said }) {
+                log?("the MCP pass-through didn't use the admin key on an admin container agent's call: the server didn't say in time "
+                     + "whether its token is an admin agent's (the ordinary credential went instead; said once until it answers in time)")
+            }
+            return false
+        }
+        adminTimeoutSaid.withLock { $0 = false }
+        return found.withLock { $0 }
     }
 
     /// What's said of a token that isn't the sessions'.
@@ -332,7 +403,7 @@ public final class NativeMCPProxy: Sendable {
 
     /// Why a call was refused (401), as the log says it.
     enum Refusal: String, Equatable, Sendable {
-        case noHeader = "it shows no token (no X-Visor-Proxy header)"
+        case noHeader = "it shows no token (no X-Visor-Proxy header, nor a bearer)"
         case notAgents = "its token is neither the sessions' nor shaped as a container agent's"
         case expired = "its token has expired"
         case notThisServers = "its token isn't one of this server's (its key, signature, issuer or audience)"
@@ -404,6 +475,18 @@ public final class NativeMCPProxy: Sendable {
         return parts.count == 3 && parts.allSatisfy { !$0.isEmpty }
     }
 
+    /// The forwarding headers a caller may never set (agent-proxy's alone, from containerHost).
+    /// The token a request shows as `Authorization: Bearer <token>`, if any.
+    static func bearer(in request: Request) -> String? {
+        guard let value = request.header("Authorization")?.trimmingCharacters(in: .whitespaces) else { return nil }
+        let parts = value.split(separator: " ", maxSplits: 1)
+        guard parts.count == 2, parts[0].lowercased() == "bearer" else { return nil }
+        let token = parts[1].trimmingCharacters(in: .whitespaces)
+        return token.isEmpty ? nil : token
+    }
+
+    static let forwardedHeaders = ["x-forwarded-host", "x-forwarded-proto", "x-forwarded-for", "x-forwarded-port", "forwarded"]
+
     /// A container agent's call, as its token's `session`'s: whatever CLIENT_ID it sent (in any case, or as CLIENT-ID)
     /// taken off, and its session's own put in its place, so gh_mcp, and an upstream, know it by its token alone. Its
     /// `Authorization` (its token again, as a bearer's, for Claude Code: DrivenMCP) taken off too: an upstream's own
@@ -418,10 +501,10 @@ public final class NativeMCPProxy: Sendable {
     /// A call to `/mcp/<name>`: passed on to that MCP server with its secret headers, a withheld tool refused; or, with
     /// no upstream of that name, answered by the one served here of that name. `session`: a container agent's call, as
     /// its token's session.
-    func answerMCP(_ client: Int32, _ request: Request, session: String? = nil) {
+    func answerMCP(_ client: Int32, _ request: Request, session: String? = nil, adminKey: String? = nil, caller: Caller = .native) {
         var request = request
         let name = Self.serverName(request.path)
-        guard let endpoint = endpoints().first(where: { $0.name == name }) else {
+        guard let endpoint = endpoints().first(where: { $0.name == name }) ?? entryEndpoints(caller).first(where: { $0.name == name }) else {
             guard let server = inProcess[name] else { return Self.reply(client, "404 Not Found", "No MCP server \(name).") }
             // Its withheld tools kept from the sessions as an upstream's are: a call refused, the listing without them.
             let withheld = inProcessWithheld[name] ?? []
@@ -451,14 +534,24 @@ public final class NativeMCPProxy: Sendable {
             }
         }
         let port = url.port ?? 80
-        let upstream = agent_proxy_connect_tcp(host, UInt16(port))
-        guard upstream >= 0 else { return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) doesn't answer.") }
+        let connected = Self.connectUpstream(host, UInt16(port))
+        guard let upstream = connected.socket else {
+            log?("the MCP pass-through couldn't reach /mcp/\(name) at \(endpoint.url): \(connected.why)")
+            return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) doesn't answer: \(connected.why).")
+        }
         defer { close(upstream) }
+        // A call's answer given up on after `upstreamPatience` of silence, so
+        // an upstream that went away mid-call (a restart, a computer gone)
+        // frees this call's place and descriptors. An MCP session's GET
+        // (its stream of the server's own messages) may stay quiet for long.
+        if request.method != "GET" { agent_proxy_set_receive_timeout(upstream, Self.upstreamPatience) }
         let path = (url.percentEncodedPath.isEmpty ? "/" : url.percentEncodedPath) + (url.percentEncodedQuery.map { "?" + $0 } ?? "")
         var head = "\(request.method) \(path) HTTP/1.1\r\n"
-        for header in forwarded(request, to: endpoint, host: "\(host):\(port)", session: session) {
+        // The admin key in place of the endpoint's own Authorization: the admin container's agent's call alone.
+        let overriding = adminKey.map { ["Authorization": "Bearer " + $0] } ?? [:]
+        for header in forwarded(request, to: endpoint, host: "\(host):\(port)", session: session, overriding: overriding) {
             // No line break in a header: it would be another header, or another request.
-            guard !(header.name + header.value).contains(where: { $0 == "\r" || $0 == "\n" }) else {
+            guard !(header.name + header.value).unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) else {
                 return Self.reply(client, "400 Bad Request", "A header with a line break.")
             }
             head += "\(header.name): \(header.value)\r\n"
@@ -466,12 +559,48 @@ public final class NativeMCPProxy: Sendable {
         Self.send(upstream, Data((head + "\r\n").utf8) + request.body)
         var buffer = [UInt8](repeating: 0, count: 64 << 10)
         var held = Data()
+        var first = Data()
         while true {
             let count = buffer.withUnsafeMutableBytes { Foundation.read(upstream, $0.baseAddress, $0.count) }
             if count <= 0 { break }
+            if first.count < 32 { first.append(contentsOf: buffer[0..<min(count, 32 - first.count)]) }
             if listing { held.append(contentsOf: buffer[0..<count]) } else { Self.send(client, Data(buffer[0..<count])) }
         }
         if listing { Self.send(client, Self.withoutTools(withheld, in: held)) }
+        // An admin call's tools, to the trail once answered: their names and the status, never their arguments.
+        if adminKey != nil, let admin, let session {
+            let tools = AdminMCPCall.tools(in: request.body)
+            if !tools.isEmpty { admin.called(AdminMCPCall(session: session, endpoint: name, tools: tools, status: Self.status(of: first))) }
+        }
+    }
+
+    /// How long an upstream's answer to a call may be silent, in seconds: longer than any tool's own limit (Nimbus'
+    /// exec waits 600 s by default).
+    static let upstreamPatience: Int32 = 900
+
+    /// A connection to an upstream, made afresh: each call has its own, so nothing of an earlier one (an upstream
+    /// since restarted, an address since changed) is kept. One that fails is tried once more, its name resolved again,
+    /// after a moment (an upstream still coming up). The socket, or why there is none.
+    static func connectUpstream(_ host: String, _ port: UInt16, pause: Double = 0.5) -> (socket: Int32?, why: String) {
+        var why = ""
+        for attempt in 0..<2 {
+            if attempt > 0 { Thread.sleep(forTimeInterval: pause) }
+            let upstream = agent_proxy_connect_tcp(host, port)
+            if upstream >= 0 { return (upstream, "") }
+            why = connectFailure(errno: errno, resolve: agent_proxy_last_resolve_failure(), privateFailure: agent_proxy_last_failure_private() == 1)
+        }
+        return (nil, why)
+    }
+
+    /// Why a connection failed, in words: its name not resolved, or the connect's error, with the Local Network
+    /// permission named when a private address (a LAN's, or a tailnet's 100.64/10) refused this process.
+    static func connectFailure(errno code: Int32, resolve: Int32, privateFailure: Bool) -> String {
+        if resolve != 0 { return "its name didn't resolve (\(String(cString: agent_proxy_resolve_error(resolve))))" }
+        let said = String(cString: strerror(code))
+        guard privateFailure else { return said }
+        // Left unanswered may also be a computer that's away: said as what to check.
+        return code == ETIMEDOUT ? "\(said) (if this computer reaches it otherwise, check the \(EgressProxy.localNetworkHint))"
+            : "\(said), \(EgressProxy.localNetworkHint)"
     }
 
     /// A call answered by a server of this process's, waited for on this call's own thread (never a thread of Swift's

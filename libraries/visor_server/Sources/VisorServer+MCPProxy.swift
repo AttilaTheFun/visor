@@ -77,7 +77,8 @@ extension VisorServer {
     }
 
     /// `GET /api/mcp`: the endpoints, a secret header's value left out
-    /// (`kept` says whether one is).
+    /// (`kept` says whether one is), and why this computer's pass-through
+    /// would refuse one (`problem`), when it would.
     func restMCP(_ call: RESTCall) -> HTTPResponse {
         let endpoints: [JSONValue] = settings.mcpEndpoints.map { endpoint in
             let headers: [JSONValue] = endpoint.headers.map { header in
@@ -90,8 +91,11 @@ extension VisorServer {
                 }
                 return .object(fields)
             }
-            return .object(["name": .string(endpoint.name), "url": .string(endpoint.url), "onByDefault": .bool(endpoint.onByDefault),
-                            "headers": .array(headers)])
+            var fields: [String: JSONValue] = ["name": .string(endpoint.name), "url": .string(endpoint.url),
+                                               "onByDefault": .bool(endpoint.onByDefault), "headers": .array(headers)]
+            // Refused by this computer's pass-through: said (VisorServer+PassThroughToken).
+            if let problem = passThroughTokenProblem(endpoint) { fields["problem"] = .string(problem) }
+            return .object(fields)
         }
         return .json(JSONValue.object(["endpoints": .array(endpoints)]).encoded())
     }
@@ -137,6 +141,7 @@ extension VisorServer {
         }
         for (key, value) in secretValues { Self.secrets.set(key, value) }
         settings.mcpEndpoints = endpoints
+        logPassThroughTokenProblems()
         return restMCP(call)
     }
 }

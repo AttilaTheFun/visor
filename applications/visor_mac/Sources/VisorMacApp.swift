@@ -7,6 +7,7 @@
 // alike, at its socket file.
 
 import AppKit
+import DiskVolumes
 import ShireworksKit
 import SwiftUI
 import VisorClient
@@ -15,7 +16,9 @@ import VisorServer
 import VisorServerPOSIX
 import VisorServices
 import VisorSocketFile
+import VisorSpeechModels
 import VisorUI
+import VisorVoice
 
 /// Started by VisorMacMain, once it's no command or agent of its own, and
 /// the only instance.
@@ -50,23 +53,47 @@ struct VisorMacApp: App {
         // (LocalServer, MacServer).
         let agentMayBeThere = LocalServer.agentMayBeThere
         let missing = MacServer.prepare(runsServer: !agentMayBeThere && MacAppInstance.noServer == nil, client: true)
-        MacServer.logToFile()
-        // Started by launchd (at login, the Visor volume can come after it)
-        // with the data on a volume that isn't mounted: it ends rather than
-        // serve from an empty folder, an exit of 1, for launchd to start it
-        // again, as the server agent did.
-        if missing, MacAppInstance.fromAgent {
-            ServerPlatform.current.log("Visor ends for now: its data is on the Visor volume, which isn't mounted; launchd starts it again")
-            exit(1)
+        // Its log among Visor's, on the volume: none while the volume holding
+        // Visor's data is missing (nothing goes in the home folder instead).
+        if !missing { MacServer.logToFile() }
+        // What's left in the home folder from before the volume, said
+        // (Settings › General lists it, and moves it to the Trash when asked).
+        let leftovers = MacPlaces.folders.homeLeftovers(bundleID: MacPlaces.own, measuring: false)
+        if !leftovers.isEmpty {
+            ServerPlatform.current.log("left in the home folder from before the Visor volume: "
+                + leftovers.map(\.path).joined(separator: ", ") + " (Settings › General moves them to the Trash)")
         }
+        // With the data on a volume that isn't mounted (at login it can come
+        // after the app), Visor waits for it, saying so, rather than serve
+        // from an empty folder or end and be started again by launchd every
+        // minute with nothing shown (LocalServer.waitForVolume).
         let local = LocalServer.shared
         self.local = local
-        local.begin(agentMayBeThere: agentMayBeThere)
+        // Opened by hand with the volume missing: Visor waits for it, with no
+        // server, and opens again once it's mounted (LocalServer).
+        local.begin(agentMayBeThere: agentMayBeThere, volumeMissing: missing)
         // The client's own: its cache and its keychain items. Then its
-        // services, which the store connects through.
-        AgentServerConnection.cache = .open(named: "messages", in: MacPlaces.folder("Client"))
+        // services, which the store connects through. Its cache in memory
+        // while the volume is missing, never in the home folder.
+        AgentServerConnection.cache = missing ? .inMemory() : .open(named: "messages", in: MacPlaces.folder("Client"))
         // An export's staging on the Visor volume (emptied at each start).
         SessionExport.staging = MacPlaces.folders.temporary
+        // The client's other short-lived files there too (attachments'
+        // previews, drops, thumbnails).
+        ClientTemporaryFolder.given.withLock { $0 = MacPlaces.folders.temporary }
+        // The speech models on the Visor volume (Caches/SpeechModels), and
+        // those downloaded before 0.89 to Application Support moved there,
+        // once: nothing is downloaded again.
+        // While the volume is missing, its folder there all the same: a
+        // download is refused (/Volumes is the system's) rather than put in
+        // the home folder, and nothing is moved.
+        if missing {
+            SpeechModelStore.placedFolder = URL(fileURLWithPath: VolumeRole.visor.mountPoint, isDirectory: true)
+                .appendingPathComponent("Caches/SpeechModels", isDirectory: true)
+        } else {
+            SpeechModelStore.placedFolder = MacPlaces.folder("SpeechModels")
+            Task { await SpeechModelStore.shared.takeModels(from: SpeechModelStore.defaultFolder) }
+        }
         // This Mac's own server at its socket file (SocketFileURL), with the
         // app's key; every other computer as before.
         let socketFile = SocketFileHTTPService(connect: { await POSIXUnixSocket.connect($0) }, headers: { MacAppKey.headers })
@@ -75,7 +102,7 @@ struct VisorMacApp: App {
                              http: SocketFileRoutedHTTPService(socketFile: socketFile, other: NativeVisorHTTPService()),
                              settings: MacClientSettings(moving: !VisorFixture.active),
                              notifications: NativeVisorNotificationService(), ssh: NativeVisorSSHService(), network: NativeVisorNetworkService(),
-                             dictation: NativeVisorDictationService(), deviceName: Host.current().localizedName ?? "",
+                             dictation: WhisperDictationService(microphone: NativeVisorMicrophone(), cleanup: NativeVisorTextCleanup()), deviceName: Host.current().localizedName ?? "",
                              appVersion: Self.bundleVersion, platformName: "macOS")
         if !VisorFixture.active {
             // (The push token is asked for once launched: AppDelegate.)
@@ -87,14 +114,19 @@ struct VisorMacApp: App {
         _store = State(initialValue: store)
         // This Mac's server among the computers, without pairing. (agent-proxy
         // runs inside it, folded in as it starts: MacServer.run.)
-        if !VisorFixture.active { local.follow(in: store) }
+        if !VisorFixture.active {
+            local.follow(in: store)
+            // Push-to-talk from anywhere, into the session on screen.
+            MacVoiceShortcut.shared.start(store: store)
+        }
     }
 
     var body: some Scene {
         MenuBarExtra {
             VisorMenu(local: local)
         } label: {
-            Image(systemName: local.serving ? "eye" : "eye.slash")
+            // The waveform while the voice shortcut listens.
+            Image(systemName: MacVoiceShortcut.shared.phase == .idle ? (local.serving ? "eye" : "eye.slash") : "waveform")
         }
         Window("Visor", id: Self.mainWindow) {
             VisorRootView()
@@ -122,9 +154,9 @@ struct VisorMacApp: App {
                 .shireworks()
         }
         .handlesExternalEvents(matching: ["*"])
-        // Shown at a person's launch: a menu bar app's window is not, unless
-        // asked. launchd's, at login and after a crash, keeps to the menu
-        // bar (MacAppInstance.showsWindow).
+        // No launch shows it (docs/menu-bar-app.md), but an update's relaunch
+        // with the window open: Open Visor, opening Visor again, a
+        // notification or a link does (MacAppInstance.showsWindow).
         .defaultLaunchBehavior(MacAppInstance.showsWindow ? .presented : .suppressed)
         // Never restored from the launch before: whether it shows is the
         // launch's to say (above), not what was open when Visor last went,
@@ -135,13 +167,8 @@ struct VisorMacApp: App {
         // fixture.width: the content at its narrowest, FixtureWindow).
         .defaultSize(width: FixtureWindow.openingWidth ?? 1200, height: 820)
         .commands {
-            // ⌘Q closes the window, back to the menu bar: quitting ends the
-            // agents of the server in the app, which only the menu's Quit
-            // Visor does.
-            CommandGroup(replacing: .appTermination) {
-                Button("Close Visor") { AppDelegate.backToTheMenuBar() }
-                    .keyboardShortcut("q")
-            }
+            // ⌘Q quits Visor, as the menu's Quit Visor does (docs/menu-bar-app.md):
+            // the server in the app ends its agents first (AppDelegate).
             // A session as one file (Session archive v1), and one imported
             // to restore: the view opens each (VisorRootView).
             CommandGroup(after: .newItem) {

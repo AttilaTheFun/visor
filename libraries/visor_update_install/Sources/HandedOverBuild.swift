@@ -9,8 +9,12 @@ import Foundation
 /// requirement built here from constants (Apple's anchor, the Developer ID
 /// intermediate and leaf markers, this app's identifier) and the team the
 /// running app is signed for, as the kernel holds it (the caller's, never
-/// read from a bundle on disk); and `spctl --assess --type execute`, the
-/// system's own verdict (notarized). A build of another identifier or
+/// read from a bundle on disk); then, its signature good, the quarantine
+/// Shireworks' sandbox puts on what it writes ("File created by an
+/// AppSandbox, exec/open not allowed") taken off the copy, and only that
+/// attribute (`xattr -d -r com.apple.quarantine`: not part of a
+/// signature); and `spctl --assess --type execute`, the system's own
+/// verdict (notarized). A build of another identifier or
 /// team, one signed for development or distribution rather than Developer
 /// ID, one changed since it was signed, or one the system won't run, is
 /// refused. What it can't take, it says why, for Shireworks Kit's
@@ -50,6 +54,10 @@ public struct HandedOverBuild: Sendable {
     public static let codesign = "/usr/bin/codesign"
     public static let copy = "/bin/cp"
     public static let spctl = "/usr/sbin/spctl"
+    public static let xattr = "/usr/bin/xattr"
+    /// The attribute a quarantined file carries: Shireworks' sandbox puts
+    /// it on everything it writes, and spctl won't pass a build with it.
+    public static let quarantine = "com.apple.quarantine"
 
     /// The extension Apple puts on the Developer ID Certification
     /// Authority, the leaf's issuer (certificate 1).
@@ -108,6 +116,10 @@ public struct HandedOverBuild: Sendable {
             return .refused("The build Shireworks handed over failed its signature check (Apple's Developer ID, \(Self.identifier), this "
                             + "build's team): " + Self.said(verified))
         }
+        // Checked, so this is Visor's own build: the sandbox's mark off the
+        // copy (xattr fails where no file carries it, which is no failure;
+        // one left on is spctl's to refuse).
+        _ = await run(Self.xattr, ["-d", "-r", Self.quarantine, staged])
         let assessed = await run(Self.spctl, ["--assess", "--type", "execute", staged])
         guard assessed.status == 0 else {
             try? files.removeItem(atPath: staged)

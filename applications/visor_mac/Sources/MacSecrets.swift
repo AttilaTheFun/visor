@@ -15,9 +15,24 @@ import VisorServer
 import VisorServerApple
 
 enum MacSecrets {
+    /// This process's keychain never asks the person (KeychainSecrets+NoDialogs):
+    /// an item that doesn't trust this build is refused at once, and said in
+    /// the log by name, rather than wait on a dialog behind a frozen window.
+    /// The app's and the server agent's; the commands a person runs in a
+    /// terminal (`agent-proxy …`, `admin-token`) still ask.
+    static func neverAsk() {
+        let done = KeychainSecrets.neverAsk()
+        KeychainSecrets.refused = { _, why in ServerPlatform.current.log("keychain: " + why) }
+        if !done { NSLog("Visor: the keychain couldn't be told never to ask: a dialog may still come") }
+    }
+
     /// The items kept in the data-protection keychain when the build can:
-    /// the app key, and the admin token itself (`Visor admin-token`).
-    static let protectedNames: Set<String> = [MacAppKey.name, VisorServer.adminTokenSecret]
+    /// the app key, the admin token itself (`Visor admin-token`), and the
+    /// admin container's relay token, which no other process of the user's
+    /// may ask for (the admin containers' design).
+    static let protectedNames: Set<String> = [MacAppKey.name, VisorServer.adminTokenSecret,
+                                              AgentProxySettings.secretKey(AgentProxySettings.relayTokenName(lease: AgentProxySettings.adminLease)),
+                                              AgentProxySettings.secretKey(AgentProxySettings.adminNimbusKeyName)]
 
     /// The server's secrets, the app key protected where it can be.
     static func make() -> any SecretStore {

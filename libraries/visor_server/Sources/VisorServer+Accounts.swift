@@ -1,8 +1,8 @@
 // How each agent is paid for on this computer and how near its limits it
-// is: what its sessions last said (Claude Code's rate-limit events, Codex's
-// account reads, the openrouter CLI's key), kept on disk beside the
-// sessions and sent with the agent's catalog — so a client sees it before
-// a session of that agent has run since the server started. A change goes
+// is: what its sessions last said (Claude Code's rate-limit events and
+// Codex's account reads), kept on disk beside the sessions and sent with
+// the agent's catalog — so a client sees it before a session of that
+// agent has run since the server started. A change goes
 // out on its own, not with the catalogs, which can be long.
 
 import Foundation

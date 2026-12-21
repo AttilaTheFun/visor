@@ -435,12 +435,12 @@ docs/primary-container.md, shireworks#220):
 
 - **The image**: Visor's agent image, `ghcr.io/attilathefun/visor-agent:<MAJOR.MINOR>`
   (tools/containers/visor-agent), the released line's: `visor-server` and
-  `visor-agent-host` in /usr/local/bin, the agents' command lines, git,
+  `agent-wrapper` in /usr/local/bin, the agents' command lines, git,
   Bazelisk.
 - **Its command**: `visor-server run`, with `VISOR_PORT=7433` and
   `VISOR_LISTEN` the container's interface; started again when it stops,
   and made again when `GET /api/health` doesn't answer. Its agents outlive
-  a restart under their hosts, as on the Mac.
+  a restart under their wrappers, which redial, as on the Mac.
 - **Its proxy**: `VISOR_PROXY=http://{host}:<MultiPass's port>`, `{host}`
   being `SHIREWORKS_HOST_ADDRESS`, the Mac's address on the containers'
   network (their gateway: 192.168.128.1 on the MacBook, configurable, never
@@ -484,7 +484,7 @@ docs/primary-container.md, shireworks#220):
 
 What stays: sessions and agents, transcripts, the relay and mail, Visor's
 MCP, push device tokens, migration between servers (client-carried, as the
-relay is), the agent hosts that outlive a restart, and the server's own
+relay is), the agents' wrappers that outlive a restart, and the server's own
 settings that aren't where it is or who may reach it.
 
 ## Versions

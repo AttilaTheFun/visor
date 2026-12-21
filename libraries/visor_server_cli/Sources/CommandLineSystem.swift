@@ -34,6 +34,6 @@ public protocol CommandLineSystem: Sendable {
 
 public extension CommandLineSystem {
     @MainActor func connect(unixPath path: String) async -> (any ByteStream)? { nil }
-    /// Left as it is where the system says nothing (Windows, for now).
+    /// Left as it is where the system says nothing.
     func setEnvironment(_ name: String, _ value: String?) {}
 }

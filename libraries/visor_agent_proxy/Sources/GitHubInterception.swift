@@ -21,16 +21,17 @@ extension GitHubInterceptor {
     /// (nil: its key or its id isn't), which come before the auth token.
     public static func make(secrets: any AgentProxySecrets, caCertificate: String, gateRules: String?,
                             token: @escaping @Sendable () -> String?, app: @escaping @Sendable () -> GitHubAppSecrets? = { nil },
-                            egress: EgressLog?, log: @escaping @Sendable (String) -> Void) -> GitHubInterceptor? {
+                            egress: EgressLog?, admin: AdminGitHub? = nil, log: @escaping @Sendable (String) -> Void) -> GitHubInterceptor? {
         make(secrets: secrets, caCertificate: caCertificate, gateRules: gateRules, token: token, app: app, appAPI: GitHubAppAPI(),
-             egress: egress, log: log)
+             egress: egress, admin: admin, log: log)
     }
 
     /// The same, the App's calls answered by `appAPI`: GitHub's, or a
     /// test's stand-in.
     static func make(secrets: any AgentProxySecrets, caCertificate: String, gateRules: String?,
                      token: @escaping @Sendable () -> String?, app: @escaping @Sendable () -> GitHubAppSecrets?,
-                     appAPI: any GitHubAppCalling, egress: EgressLog?, log: @escaping @Sendable (String) -> Void) -> GitHubInterceptor? {
+                     appAPI: any GitHubAppCalling, egress: EgressLog?, admin: AdminGitHub? = nil,
+                     log: @escaping @Sendable (String) -> Void) -> GitHubInterceptor? {
         let rules: GateRules
         do {
             rules = try gateRules.map(GateRules.load) ?? .standard
@@ -54,8 +55,10 @@ extension GitHubInterceptor {
         do {
             let appTokens = GitHubAppTokens(rules: rules, api: appAPI, log: log)
             let tokens = PreferredGitHubToken(app: appTokens, appSecrets: app, configured: ConfiguredGitHubToken(current: token))
-            let interceptor = try GitHubInterceptor(gate: GitHubGate(rules: rules), ca: ca, tokens: tokens, egress: egress, log: log)
+            let interceptor = try GitHubInterceptor(gate: GitHubGate(rules: rules), ca: ca, tokens: tokens, egress: egress, admin: admin, log: log)
             let appSecrets = app()
+            log(admin != nil ? "github: the admin container's requests go on with the owner's GitHub token, past the gate"
+                : "github: no owner's GitHub here: the admin container's requests are refused")
             log("github: GitHub's hosts are opened with the authority in \(caCertificate), "
                 + "by \(gateRules.map { "the rules of \($0)" } ?? "the standard rules")"
                 + (appSecrets != nil ? ", with the GitHub App's installation tokens"

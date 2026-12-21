@@ -27,7 +27,7 @@ extension ServerTests {
 
     @Test func testTheGoalTheAgentSaysIsNotUndoneByTheRows() {
         let info = SessionInfo(id: "C", agent: .codex, cwd: "/tmp", title: "Codex", created: 0)
-        let record = SessionRecord(info: info, process: CodexAppServerProcess(cwd: "/tmp", skipPermissions: true, resume: nil),
+        let record = SessionRecord(info: info, process: IdleProcess(agent: .codex, cwd: "/tmp", skipPermissions: true, resume: nil),
                                    entries: [TranscriptEntry(id: "u1", role: .user, text: "/goal clear"),
                                              TranscriptEntry(id: "u2", role: .user, text: "/goal ship 0.31")])
         record.noteMarks(lookingBack: false)
@@ -64,7 +64,6 @@ extension ServerTests {
         #expect((asked.first?.question) == (AgentQuestion(question: "Which color do you prefer?", header: "Color",
                                                             options: [.init(label: "Red", description: "Choose Red."),
                                                                       .init(label: "Blue", description: "Choose Blue.")])))
-        #expect(CodexAppServerProcess.questionArguments.contains("features.default_mode_request_user_input=true"))
     }
 
     /// The user's answers to Codex's questions read back as theirs: the
@@ -110,7 +109,7 @@ extension ServerTests {
 
     @Test func testTheSessionTakesTheGoalCodexReports() {
         let record = SessionRecord(info: SessionInfo(id: "C", agent: .codex, cwd: "/tmp", title: "Codex", created: 0),
-                                   process: CodexAppServerProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                                   process: IdleProcess(agent: .codex, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
         _ = record.apply(.goal("Ship it", met: false))
         #expect(record.info.goal == "Ship it")
         #expect(!record.goalWasMet("Ship it"))
@@ -192,7 +191,7 @@ extension ServerTests {
         let server = VisorServer(port: 7984)
         defer { server.stop() }
         let record = SessionRecord(info: SessionInfo(id: "C", agent: .codex, cwd: "/tmp", title: "Codex", created: 0),
-                                   process: CodexAppServerProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                                   process: IdleProcess(agent: .codex, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
         #expect((server.commands(for: record).map(\.name)) == ["goal", "compact", "review", "btw", "fork", "branch"])
     }
 }

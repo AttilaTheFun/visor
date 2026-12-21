@@ -68,7 +68,7 @@ extension ServerTests {
         try Data("a subagent\n".utf8).write(to: folder.appendingPathComponent("\(conversation)/subagents/agent-1.jsonl"))
         try Data("- [Merge queue](merge-queue.md)\n".utf8).write(to: folder.appendingPathComponent("memory/MEMORY.md"))
         let info = SessionInfo(id: id, agent: .claude, cwd: cwd.path, title: "Moving", created: 0)
-        server.sessions = [SessionRecord(info: info, process: ClaudeProcess(cwd: cwd.path, skipPermissions: true, resume: conversation))]
+        server.sessions = [SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: cwd.path, skipPermissions: true, resume: conversation))]
         return (cwd, file)
     }
 
@@ -177,7 +177,7 @@ extension ServerTests {
         let file = folder.appendingPathComponent(conversation + ".jsonl")
         try Data((#"{"type":"user","message":{"content":"hello"}}"# + "\n").utf8).write(to: file)
         let info = SessionInfo(id: id, agent: .claude, cwd: cwd.path, title: "Remembering", created: 0)
-        server.sessions = [SessionRecord(info: info, process: ClaudeProcess(cwd: cwd.path, skipPermissions: true, resume: conversation))]
+        server.sessions = [SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: cwd.path, skipPermissions: true, resume: conversation))]
         return file
     }
 
@@ -489,7 +489,7 @@ extension ServerTests {
 
     @Test func testAnOfferNeedsAConversation() async {
         server.sessions = [SessionRecord(info: SessionInfo(id: "N", agent: .claude, cwd: "/tmp", title: "New", created: 0),
-                                         process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil))]
+                                         process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil))]
         var ask = Envelope(type: "migration")
         ask.session = "N"
         let offered = await server.migrationOffer(ask)

@@ -47,7 +47,7 @@ message CatalogList {
 }
 
 message AccountChange {
-  // The agent ("claude", "codex", "openrouter").
+  // The agent ("claude", "codex"; "unavailable" for one no longer offered).
   string agent = 1;
   // An AgentAccount as JSON.
   bytes json = 2;

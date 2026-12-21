@@ -83,6 +83,10 @@ public final class SessionRecord {
     /// The turn's state as subscribers and the list were last told it
     /// (VisorServer+Turn); `info.turn` carries it to the list.
     var toldTurn = TurnState.idle
+    /// Its turn states as they are told, a tool call's held for a beat
+    /// (TurnPacer), and what tells those that wait once it is over.
+    var turnPacer = TurnPacer()
+    var turnPacing: Task<Void, Never>?
 
     public internal(set) var activity: String?
     public internal(set) var error: String?
@@ -128,14 +132,14 @@ public final class SessionRecord {
     /// Run under agent_protocol's wrapper, with this server as its driver
     /// (VisorDriver): its rows come over the wrapper's stream.
     package var driven = false {
-        didSet { info.placement = Self.placement(driven: driven, move: move) }
+        didSet { placed() }
     }
     /// A driven session's move to a runner: the agent that carries it on
     /// there, its conversation and folder here, where it works there. Kept
-    /// with the session (sessions.json) while it is driven; only moveBack
+    /// with the session (the sessions' store) while it is driven; only moveBack
     /// clears it.
     package var move: AgentJobMove? {
-        didSet { info.placement = Self.placement(driven: driven, move: move) }
+        didSet { placed() }
     }
     /// Whether a driven session's agent runs in a container (its job asks
     /// for one, or a container runner took it: VisorDriver's
@@ -164,10 +168,6 @@ public final class SessionRecord {
     /// so the list is known from the start; not for an agent a launch
     /// picked up past what its host still kept of what it said.
     var backgroundKnown = true
-    /// A turn a launch picked up already going: which of its calls go on
-    /// is not known (a subagent its files leave unfinished may be one of
-    /// them) until it ends.
-    var turnPickedUp = false
     /// When the agent's subagents were last read: at most every two
     /// seconds while they work.
     var subagentsRead: ContinuousClock.Instant?
@@ -176,19 +176,12 @@ public final class SessionRecord {
     var switchingBranch = false
     var wentOnElsewhere: Bool { otherBranch != nil }
 
-    /// The host an earlier launch left the agent under, until this one
-    /// has picked it up or found it gone (VisorServer+Hosts.swift).
-    var leftHost: StoredHost?
-
-    /// The agent an earlier launch left under its host that holds the
-    /// server's shared token, not this session's own (it was started by a
-    /// build from before each session had its own): while it runs, the
-    /// shared token is taken from this session (VisorServer+AgentTokens).
-    weak var sharedTokenChild: HostedChild?
-    /// The agent 0.60 or 0.61 left under its host, holding its session's
-    /// random token rather than a JWT: while it runs, that token is taken
-    /// from this session alone (VisorServer+AgentTokens).
-    weak var randomTokenChild: HostedChild?
+    /// The agent an earlier build left running on the old host path (its
+    /// pid, and whether it ran under a host), until this launch has ended
+    /// it and moved the session onto agent-wrapper (VisorServer+HostPathUpdate):
+    /// written down until then, so a launch that goes before it's done
+    /// does it again.
+    var hostPathAgent: (pid: Int32?, host: HostPathAgent?)?
 
     /// The agent that ran before this one has been told to go and is not
     /// yet gone: what is said waits, so that two agents never hold the
@@ -214,6 +207,40 @@ public final class SessionRecord {
     /// message is sent, cleared when the agent goes idle, and persisted:
     /// after a kill it is the only sign that a reply is owed.
     var interrupted = false
+    /// What its agent had running in the background when the server last
+    /// stopped (shells, monitors, subagents: their labels), which went with
+    /// that agent: the session is told so when its agent starts again, as
+    /// one cut off mid-turn is (owedNudge). Never kept: read from the
+    /// stored session's list once, at load.
+    var lostBackground: [String] = []
+    /// Its agent in a container ended because the container stopped (Stop,
+    /// turned off, a Mac's quit before a move) or couldn't take it: unlike a
+    /// person's Stop Agent, it's started again when the container next takes
+    /// sessions, and at the server's next start. Kept; cleared when its agent
+    /// starts again, or is stopped.
+    var heldByContainer = false
+    /// Its pending wake-ups (wake_me; VisorServer+WakeUps).
+    var wakeUps: [WakeUp] = []
+    /// What the session is owed when its agent starts again after a
+    /// restart: the turn it was cut off in, or the background it lost; nil
+    /// when neither.
+    var owedNudge: String? {
+        if interrupted { return VisorServer.resumeNudge }
+        if !lostBackground.isEmpty { return VisorServer.backgroundNudge(lostBackground) }
+        return nil
+    }
+    /// The nudge given: nothing owed any more.
+    func nudged() {
+        interrupted = false
+        lostBackground = []
+    }
+
+    /// Of a background list, what the agent ran and waits on, by label:
+    /// its shells, monitors and subagents while running. Its task list and
+    /// a turn's own lines are not processes.
+    static func backgroundProcesses(_ items: [StatusItem]) -> [String] {
+        items.filter { $0.running && [.shell, .monitor, .subagent].contains($0.kind) }.map(\.label)
+    }
 
     /// The agent's own session file, followed as it grows: the transcript
     /// of record for a Claude session. Rows announced by the process are
@@ -224,12 +251,16 @@ public final class SessionRecord {
     /// conversation it is the file of.
     var following: Task<Void, Never>?
     var followed: String?
+    /// A driven session's conversation file, for paging back (the server
+    /// says where: VisorServer.pagingLog), and the one indexed now.
+    var pagingLog: (() -> (url: URL, format: AgentLog.Format)?)?
+    var pagedFile: URL?
     /// Whether the cache holds rows before the first one here, and the row
     /// the first one here follows ("" for none; nil when not known).
     var moreBefore = false
     var firstFollows: String?
     /// A sign-in of Claude Code's under way (`/login`), until it ends.
-    var signIn: ClaudeSignIn?
+    var signIn: (any AgentSignIn)?
 
     /// How many times the file has been read in: what a test waits on.
     var fileLoads = 0
@@ -277,6 +308,9 @@ public final class SessionRecord {
         self.info.system = Self.system(of: info)
         self.info.inContainer = Self.inContainer(info)
         self.info.placement = .host
+        // Its notifications' kinds, each switched on unless switched off:
+        // listed, so clients know this server has the switches.
+        if self.info.notificationsOff == nil { self.info.notificationsOff = [] }
         self.process = process
         self.entries = entries
         self.shownPrompts = shownPrompts
@@ -301,30 +335,42 @@ public final class SessionRecord {
         kept.pinned = false
         // The outbox is written down with the session: what waits to be
         // sent, and the files it carries, survive a restart of the app.
-        return StoredSession(info: kept, entries: Array(entries.suffix(Self.servedRows)), resumeID: process.resumeID, shape: StoredSession.currentShape, interrupted: interrupted, agentPID: process.processID, shownPrompts: Array(shownPrompts.suffix(Self.rememberedPrompts)), notice: notice, queuedImages: queuedImages, queuedOrigins: queuedOrigins, reportedUsage: reportedUsage, host: host, head: head, leaf: leaf,
+        return StoredSession(info: kept, entries: Array(entries.suffix(Self.servedRows)), resumeID: process.resumeID, shape: StoredSession.currentShape, interrupted: interrupted, agentPID: hostPathAgent?.pid, shownPrompts: Array(shownPrompts.suffix(Self.rememberedPrompts)), notice: notice, queuedImages: queuedImages, queuedOrigins: queuedOrigins, reportedUsage: reportedUsage, host: hostPathAgent?.host, head: head, leaf: leaf,
                              otherBranch: otherBranch, branchKept: branchKept ? true : nil, fork: pendingFork,
                              watchedSubagents: watchedSubagents.isEmpty ? nil : watchedSubagents.sorted(),
                              closedSubagents: closedSubagents.isEmpty ? nil : closedSubagents.sorted(),
                              mcpSwitched: mcpSwitched.isEmpty ? nil : mcpSwitched,
                              mailbox: mailbox.isEmpty ? nil : mailbox, driven: driven ? true : nil,
-                             move: driven ? move : nil)
-    }
-
-    /// The agent's host as it stands, for the next launch to pick up (or
-    /// the one an earlier launch left, until it is picked up).
-    var host: StoredHost? {
-        guard let hostable = process as? HostableProcess, let child = hostable.hostedChild else { return leftHost }
-        let older = child === sharedTokenChild || child === randomTokenChild
-        return StoredHost(socket: child.socket, line: child.nextLine, carried: hostable.carried,
-                          ownToken: child === sharedTokenChild ? nil : true, jwt: older ? nil : true)
+                             move: driven ? move : nil, heldByContainer: heldByContainer ? true : nil,
+                             wakeUps: wakeUps.isEmpty ? nil : wakeUps)
     }
 
     /// The session's resume command, refreshed from the process (the id is
-    /// known only once a turn has started).
-    func refreshResume() { info.resumeCommand = process.resumeCommand }
+    /// known only once a turn has started); a native session under
+    /// agent-wrapper's, from the conversation its wrapper said.
+    func refreshResume() { info.resumeCommand = process.resumeCommand ?? dialInResumeCommand }
+
+    /// A native session under agent-wrapper (a dial-in's): the command that
+    /// carries its conversation on in a terminal (as IdleProcess says it):
+    /// the conversation its wrapper last said, else the one it began with. None before there is one, and
+    /// none for a session in the Sessions container or on a runner, whose
+    /// conversation is in that place's own folder, not this computer's.
+    var dialInResumeCommand: String? {
+        guard driven, let move, move.runsOn == NativeWrappers.runsOn else { return nil }
+        let id = move.conversation.isEmpty ? move.resume : move.conversation
+        guard !id.isEmpty else { return nil }
+        let folder = info.cwd.contains(" ") ? "'\(info.cwd)'" : info.cwd
+        switch info.agent {
+        case .claude: return "cd \(folder) && claude --resume \(id)"
+        case .codex: return "cd \(folder) && codex resume \(id)"
+        case .unavailable: return nil
+        }
+    }
 
     func setArchived(_ archived: Bool) {
         info.archived = archived
+        // Put away, its wake-ups go with it.
+        if archived { wakeUps = [] }
         // Put away, its agent is ended; taken out, it runs with the next
         // message.
         info.agentState = archived ? .stopped : .running
@@ -375,9 +421,18 @@ public final class SessionRecord {
 
     /// Where a session's agent runs: this computer, unless driven; then the
     /// Sessions container (Visor's own), or a dispatcher's runner.
+    /// Its info's placement, and whether that's the admin container, as
+    /// its driving and move say.
+    private func placed() {
+        info.placement = Self.placement(driven: driven, move: move)
+        info.adminContainer = driven && move?.runsOn == PlacedContainer.admin.rawValue ? true : nil
+    }
+
     static func placement(driven: Bool, move: AgentJobMove?) -> SessionPlacement {
         guard driven else { return .host }
-        return move?.runsOn == ContainerRunner.runsOn ? .container : .runner
+        // A native session whose agent dials in is this computer's still.
+        if move?.runsOn == NativeWrappers.runsOn { return .host }
+        return move.flatMap { PlacedContainer(rawValue: $0.runsOn) } != nil ? .container : .runner
     }
 
     static func system(of info: SessionInfo) -> String? {

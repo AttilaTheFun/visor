@@ -24,9 +24,6 @@ settings.json has `agentProxy`.
   dial-in `mcp.agent.internal:80`, each call showing its agent's own token
   in `X-Visor-Proxy`, never the sessions' token. It is below, under The
   container's agents and the pass-through.
-- **gh_mcp, in-process** (from 0.66) at the pass-through's `/mcp/gh`, when
-  `agentProxy.gh` is set and no upstream is named `gh`. It is below, under
-  gh_mcp in agent-proxy.
 - **The relay listener** on a loopback port (`relayPort`): the containers'
   way out. Each stream starts with the relay's PROXY v2 header, which carries
   the relay's token (TLV 0xE2). After the header comes one of these:
@@ -54,7 +51,10 @@ settings.json has `agentProxy`.
     authority (constrained to that name) shows a leaf, and each request
     goes on with the **Claude credential** in place of the agent's
     placeholder, `oauth-2025-04-20` merged into `anthropic-beta`; without
-    one it's answered 401 (docs/containers.md, "Claude's credential");
+    one it's answered 401 (docs/containers.md, "Claude's credential"). A
+    request with a bearer of its own (a container signed in by itself, from
+    0.91) goes on as it came, so the credential is put on only until the
+    container has its own sign-in;
   - `POST /dns-query`: DNS over HTTPS, split by `dns`;
   - a CONNECT to `<name>.agent.internal:<port>`: a dial-in to a port on
     this computer (`dialIns`), or agent-proxy's own, `mcp.agent.internal:80`,
@@ -95,7 +95,7 @@ optional:
   "mcp": {
     "port": 7439,
     "upstreams": [
-      {"name": "gh", "url": "http://127.0.0.1:7470/mcp",
+      {"name": "nimbus", "url": "http://127.0.0.1:7490/mcp",
        "headers": {"X-Client": "visor"}, "secretHeaders": ["API_KEY"],
        "withheldTools": []}
     ]
@@ -105,21 +105,12 @@ optional:
   "dns": {"tailnetSuffixes": ["ts.net"], "tailnet": ["100.100.100.100"], "fallbacks": ["1.1.1.1"]},
   "dialIns": [{"name": "visor", "port": 7434}],
   "maxConnections": 512, "maxConnectionsPerLease": 128,
-  "egressLog": "…", "caCertificate": "…", "gateRules": "…",
-  "gh": {
-    "repositories": ["AttilaTheFun/*"],
-    "agentToken": "~/.local/bin/agent-token",
-    "agent": "logan-shire-agent",
-    "sessionAgents": {"<session id>": "logan-shire-claude"},
-    "auditLog": "…",
-    "withheldTools": []
-  }
+  "egressLog": "…", "caCertificate": "…", "gateRules": "…"
 }
 ```
 
-- Without `mcp`, there is no pass-through, unless `gh` is set: then the
-  pass-through listens on 7439 for gh_mcp alone. Without `relayPort`, there
-  is no relay listener.
+- Without `mcp`, there is no pass-through. An upstream named `gh` (gh_mcp,
+  retired) is passed over. Without `relayPort`, there is no relay listener.
 - By default the egress log is `~/Library/Logs/Visor-egress.log` on a Mac,
   and `<data folder>/agent-proxy/egress.log` elsewhere.
 - The authority's certificate is `<data folder>/agent-proxy/ca.pem` unless
@@ -129,124 +120,22 @@ optional:
   are. agent-proxy then runs with the last good one it kept
   (`agent-proxy/last-good.json`).
 
-## gh_mcp in agent-proxy (from 0.66)
+## gh_mcp (0.66 to 0.77): retired
 
-gh_mcp is GitHub for coding agents: an agent gets only the GitHub access it
-needs, and holds no GitHub credential. Until 0.66 it was a program of its own
-(AttilaTheFun/gh_mcp, now archived; its main ends at #12), on 7470 as the
-LaunchAgent `gh_mcp.server`, and agent-proxy's `gh` upstream passed calls on
-to it. Logan, 21 Nov 2026: "fold gh_mcp into Visor's agent-proxy at /mcp/gh,
-retire the LaunchAgent and binary". It is now `libraries/visor_gh_mcp`
-(module VisorGHMCP), and agent-proxy answers it in its own process at
-`/mcp/gh` on the pass-through's port. Its tests are
-`tests/visor_gh_mcp_tests`.
-
-**What a session sees doesn't change.** It gets the same 35 tools
-(`gh__pr_create`, `gh__git_push`, …), with the same names, descriptions and
-input schemas, byte for byte. `tests/visor_gh_mcp_tests` checks `tools/list`
-against gh_mcp's own answer, recorded from its source. The answers, the
-errors and the rules are gh_mcp's too:
-
-- a push goes to `refs/heads/<branch>` only, never to main, master, the
-  default branch or a tag;
-- a force push is made only with a lease;
-- a merge happens only when every check is green;
-- reviews are COMMENT only;
-- an issue's state is never edited;
-- only the allowed repositories are touched (`repositories`,
-  `AttilaTheFun/*` unless said).
-
-Its README's never-list is `Policy.never`.
-
-**Who the caller is.** gh_mcp took a key (`API_KEY`), which named an
-application and an agent. Here there is no key. A call has already shown the
-sessions' token (`X-Visor-Proxy`) to reach `/mcp/gh`, and its `CLIENT_ID`
-(the session's own id, since #482) names the session.
-
-**How far that is trusted.** `CLIENT_ID` is the caller's word, and the
-sessions' token is one token shared by every native session. (The Sessions
-container's agents never reach gh_mcp: their gh is the gh CLI through the
-GitHub gate. Their calls to Nimbus's MCP carry their token's session as
-CLIENT_ID, set by the pass-through; see The container's agents and the
-pass-through.) So anything
-holding the token can name any session, act as the app `sessionAgents` gives
-that session, and be logged as it. `CLIENT_ID` and `sessionAgents` are
-trusted only as far as the token is: they choose among the apps the token
-already reaches, and are not an authority of their own. Keep the token from
-anything that shouldn't act as every session, and
-give a session its own app only to choose its GitHub identity, not to fence
-it off from the others. So don't use `sessionAgents` to give a session an app
-with more access on GitHub than `agent`'s. A later improvement is to bind
-each call to its session's own JWT, so that one session can't claim
-another's `CLIENT_ID`.
-
-**Tools kept from the sessions.** `withheldTools` names gh_mcp tools the
-sessions may not call, by gh_mcp's own names (`pr_merge`, not
-`gh__pr_merge`). They are left out of `tools/list` and their calls
-are refused (-32601) before gh_mcp sees them, as an upstream's
-`withheldTools` are. They're read when agent-proxy starts.
-
-**Tokens, per agent.** Each call acts as one of the GitHub Apps:
-logan-shire-claude, -codex or -agent. Which one comes from `sessionAgents`
-(by session id), else `agent` (logan-shire-agent unless said). Either may
-name an app in full or by its last word (`claude`). The app's installation
-token comes from `agentToken`, which is run exactly as gh_mcp ran it:
-`~/.local/bin/agent-token token <agent> --owner <owner>`, with `<agent>`
-being claude, codex or agent. Each token is kept for four minutes, and is
-dropped when GitHub refuses it. agent-token holds the Apps' keys, and Visor
-holds none.
-
-The seam for minting tokens in-process later is VisorGHMCP's `TokenSource`.
-A source that signs for installation tokens with App keys kept in Visor's
-secrets would replace `AgentTokenCommand` there, and nothing else would
-change. That isn't built yet.
-
-**Settings read at each call.** `repositories`, `agent` and `sessionAgents`
-are read again from settings.json at each `initialize` and `tools/call`, as
-the dial-ins are, so a session given its own app needs no restart.
-`tools/list` reads nothing: it is gh_mcp's catalog. If settings.json can't be
-read, has no `agentProxy.gh`, or names an `agent` that agent-token doesn't
-know, the last good settings stand in, and the log says so once. Taking
-`gh` out therefore needs a restart. `agentToken`, `auditLog` and
-`withheldTools` are the ones agent-proxy started with.
-
-**The audit log.** Each tool call is one line, in gh_mcp's form: the time,
-`<session id>@visor`, the tool, the repository, and the outcome (`ok`,
-`refused: …`, `invalid: …`, `failed: …`). It never holds a token, a key or a
-body. It is `auditLog`, or else `Visor-gh.log` in the server's logs folder,
-beside the egress log. On a Mac, that is the Visor volume's `Logs/`
-(`/Volumes/Visor/Logs`) where that volume is there, else `~/Library/Logs`.
-Elsewhere it is `<data folder>/agent-proxy/gh.log`.
-
-**What stayed behind** with the archived repo: gh_mcp's own HTTP listener,
-its keys and `key` command, `~/.config/gh_mcp/config.json`, and its
-LaunchAgent and `install`.
-
-### The cut-over, per Mac
-
-While `agentProxy.mcp.upstreams` still names `gh` (gh_mcp at 7470), calls
-are passed through to it as before, even with `gh` set. The cut-over is a
-settings change:
-
-1. Install the release.
-2. In settings.json, set `agentProxy.gh` (`{}` takes every default) and
-   remove the `gh` upstream from `agentProxy.mcp.upstreams`. Then, with
-   Logan's go, restart the server. agent-proxy starts again with the new
-   settings: inside the server (Visor.app's, or visor-server's). Check
-   its log for "the MCP pass-through is on loopback port 7439: /mcp/gh
-   (in-process)".
-3. Check that one gh call passes: from a native session, a read such as
-   `gh__pr_list` on AttilaTheFun/visor. Then find its line in
-   `Visor-gh.log`.
-4. NCH boots out `gh_mcp.server`, and removes its plist
-   (`~/Library/LaunchAgents/gh_mcp.server.plist`) and its binary
-   (`~/.local/bin/gh_mcp`). `~/.config/gh_mcp` and `~/Library/Logs/gh_mcp.log`
-   can go with them. agent-token stays as long as `agentToken` runs it.
-
-Sessions' `mcpEndpoints` don't change: they still point at
-`http://127.0.0.1:7439/mcp/gh`. The `mcp/gh/api_key` secret is no longer
-read once the upstream is gone (`agent-proxy secret-remove mcp/gh/api_key`).
-The MacBook's own gh_mcp goes when its sessions move to the Mini.
+Retired (Logan, 3 Dec 2026): GitHub's MCP tools go. Container sessions reach
+GitHub with the gh CLI and git through the relay's GitHubGate, as the GitHub
+App ("The GitHub App", below), and native sessions use `gh` and `git` with
+the Mac's own sign-in, with no MCP between. From 0.78 a server's start takes
+out of settings.json an `mcpEndpoints` entry named `gh` and an
+`agentProxy.mcp` upstream named `gh`, and says so in its log
+(ServerSettings+GitHubMCP); agent-proxy passes over an upstream named `gh`
+in any case, and no longer reads `agentProxy.gh`. Its in-process copy
+(libraries/visor_gh_mcp, from 0.66) is gone, and with it Visor's use of
+agent-token. Once a Mac runs 0.78, the standalone gh_mcp can be removed:
+`gh_mcp.server` booted out, and `~/Library/LaunchAgents/gh_mcp.server.plist`,
+`~/.local/bin/gh_mcp`, `~/.config/gh_mcp` and `~/Library/Logs/gh_mcp.log`
+deleted, with the `mcp/gh/api_key` secret
+(`Visor agent-proxy secret-remove mcp/gh/api_key`).
 
 ## The container's agents and the pass-through (0.72.1)
 
@@ -299,6 +188,17 @@ rule (no passed-on servers in a container) for Nimbus only.
   `nimbus`). On any other path (`/mcp/gh`, `/mcp/oss`, `/mcp/shireworks`)
   it's refused with 403, its server never called. A token that's no one's
   is refused (401) first.
+- **Where the guest reaches the upstream's own URLs.** An upstream's
+  `containerHost` (`"nimbus.agent.internal:7480"`, a dial-in's name and
+  port) is sent as `X-Forwarded-Host`, with `X-Forwarded-Proto: http`, on
+  container agents' calls alone, so the URLs it gives them (a grant's, a
+  download's) work inside the guest. A caller's own `X-Forwarded-*` and
+  `Forwarded` never go on, a guest's or a native session's.
+- **A dial-in to another host.** A dial-in's optional `address` (a host name
+  or IPv4 address) joins it to that host's `hostPort` instead of this
+  computer's loopback: `{"name": "nimbus", "port": 7480, "address":
+  "<host>"}`. Guests reach that one host and port alone, relayed byte for
+  byte with no credential attached; nothing else of that network.
 - **As its session.** A call let in by an agent's token goes on as that
   token's session: whatever `CLIENT_ID` it sent is replaced with its
   session's id, so Nimbus knows it by its token, not its word. An
@@ -328,7 +228,7 @@ new one needs no restart.
 | `github-app/installation` | the App's installation's id. Optional: without it, the installation of the gate's owner | you |
 | `mcp/token` | the sessions' token, shown in `X-Visor-Proxy` by Visor's server for its native sessions; never in a container (its agents show their own) | you (on the Mini, Shireworks' `agent-proxy/mcp/token`, imported) |
 | `mcp/<upstream>/<header>` | an upstream's secret header (the header lower-cased) | you |
-| `claude/oauth-token` | the Claude credential (a `claude setup-token` token) the Anthropic interceptor attaches for container sessions. Optional: without it, every request to api.anthropic.com is refused | you, in Settings › Sessions Container (Sign In to Claude…), or the import |
+| `claude/oauth-token` | the old shared Claude credential (a `claude setup-token` token) the Anthropic interceptor attaches for container agents not yet signed in by themselves. Optional: without it, their requests to api.anthropic.com are refused. Kept until removed (Settings › Sessions Container › Remove the Old Shared Claude Token) | the import (Settings no longer adds one) |
 | `relay-token` | the relay's token | agent-proxy, the first time |
 | `ca.pem`, `ca-key.pem` | the GitHub authority, made new (a private key never moves) | agent-proxy, the first time |
 | `anthropic-ca.pem`, `anthropic-ca-key.pem` | the Anthropic authority (api.anthropic.com alone) | agent-proxy, the first time |
@@ -362,6 +262,15 @@ hard dependency on his GitHub Apps.
    installation token;
 2. otherwise `github-token`, as before;
 3. otherwise none: what needs a token is refused.
+
+**Pushes with `github-token` (0.78).** The App's token is minted without
+`workflows`, so GitHub refuses a push that touches `.github/workflows`. A
+push with `github-token` instead goes on only where GitHub says that token
+can't either: a classic token whose `X-OAuth-Scopes` lacks `workflow`. One
+with it, or a fine-grained token (whose scopes GitHub doesn't say), has its
+pushes refused, with why (GateChecker's push), so the bot's limits never
+depend on which credential is kept. The gate doesn't read a push's pack, so
+it can't refuse only the pushes that touch workflows.
 
 The key or the id alone isn't the App, and the auth token is used. A
 broken App (a key that isn't one, no installation) doesn't fall back to the

@@ -1,0 +1,87 @@
+load("@rules_swift//swift:swift.bzl", "swift_test")
+load("//tools/swift:defs.bzl", "STRICT_SWIFT")
+
+# The recordings fake-claude plays (tests/fake_claude/README.md).
+exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
+
+# Visor end to end with no model and no tokens (EndToEndTests.swift): a
+# real server, its client at the socket file, the real agent-wrapper
+# (agent_protocol, by release) and fake-claude (//tests/fake_claude)
+# playing a recorded turn from fixtures/ as every `claude`. One session
+# native, then on a runner under the wrapper, then back: its turn states
+# and replies each time, in a folder with a space. Then a native session
+# under the real agent-wrapper dialling the driver, through a restart of
+# the server that the wrapper survives; and a native Codex session under
+# the wrapper, fake-codex (//tests/fake_codex) playing
+# fixtures/codex_turn.json as its `codex`. And a server started on an
+# older data folder (sessions.json, no server.sqlite): its sessions
+# imported, listed and resumed. And a turn with thinking, a picture's
+# result and Bash (fixtures/thinking_tool_image.jsonl) under the wrapper:
+# its rows. And a turn's live state (TurnStateEndToEndTests.swift): its
+# states under the wrapper; Agent Simulator's turns
+# (fixtures/agent_simulator_turns.jsonl: a turn Claude begins itself, 22
+# tool calls) with every tool shown for at least its hold; and a server
+# restarted under a running tool (fixtures/long_tool.jsonl). In a process
+# of its own: it sets PATH and CLAUDE_CONFIG_DIR for the agents it starts.
+# And Claude signed out (SignInEndToEndTests.swift, fixtures/signed_out.jsonl):
+# the same failure on both paths, and `/login` signing the wrapper in.
+# And a picture sent (AttachedImageEndToEndTests.swift,
+# fixtures/attached_image.jsonl) to a session under the wrapper and to one
+# in a stand-in Sessions container that runs the wrapper here: the agent
+# reads it where it was told it is, and its row shows it.
+# And a session under the wrapper with turns offered for a move to another
+# computer (MigrationEndToEndTests.swift): its conversation, the wrapper's.
+# And messages queued while its tool runs (QueueEndToEndTests.swift): one turn
+# at a time, no interrupt reaching the agent.
+swift_test(
+    name = "visor_e2e_tests",
+    srcs = glob(["*.swift"]),
+    copts = STRICT_SWIFT,
+    data = [
+        "fixtures/agent_simulator_turns.jsonl",
+        "fixtures/attached_image.jsonl",
+        "fixtures/codex_turn.json",
+        "fixtures/long_tool.jsonl",
+        "fixtures/signed_out.jsonl",
+        "fixtures/subagent_turn.jsonl",
+        "fixtures/thinking_text_tool.jsonl",
+        "fixtures/thinking_tool_image.jsonl",
+        "fixtures/usage_turn.jsonl",
+        "//tests/fake_claude:fake-claude",
+        "//tests/fake_codex:fake-codex",
+        "@swiftpkg_agent_protocol//:agent-wrapper",
+    ],
+    env = {
+        "AGENT_SIMULATOR_RECORDING": "$(rlocationpath fixtures/agent_simulator_turns.jsonl)",
+        "AGENT_WRAPPER": "$(rlocationpath @swiftpkg_agent_protocol//:agent-wrapper)",
+        "ATTACHED_RECORDING": "$(rlocationpath fixtures/attached_image.jsonl)",
+        "CODEX_RECORDING": "$(rlocationpath fixtures/codex_turn.json)",
+        "FAKE_CLAUDE": "$(rlocationpath //tests/fake_claude:fake-claude)",
+        "FAKE_CODEX": "$(rlocationpath //tests/fake_codex:fake-codex)",
+        "LONG_TOOL_RECORDING": "$(rlocationpath fixtures/long_tool.jsonl)",
+        "PICTURE_RECORDING": "$(rlocationpath fixtures/thinking_tool_image.jsonl)",
+        "RECORDING": "$(rlocationpath fixtures/thinking_text_tool.jsonl)",
+        "SIGNED_OUT_RECORDING": "$(rlocationpath fixtures/signed_out.jsonl)",
+        "SUBAGENT_RECORDING": "$(rlocationpath fixtures/subagent_turn.jsonl)",
+        "USAGE_RECORDING": "$(rlocationpath fixtures/usage_turn.jsonl)",
+    },
+    module_name = "VisorEndToEndTests",
+    # The server's, the driver's and the agents' `package` members.
+    package_name = "visor",
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//libraries/claude_transcript",
+        "//libraries/visor_agent",
+        "//libraries/visor_driver",
+        "//libraries/visor_protocol",
+        "//libraries/visor_server",
+        "//libraries/visor_server_cli",
+        "//libraries/visor_server_linux",
+        "//libraries/visor_server_posix",
+        "//libraries/visor_socket_file",
+        "//libraries/visor_system",
+        "@swiftpkg_agent_protocol//:AgentProtocol",
+        "@swiftpkg_grpc_swift_2//:GRPCCore",
+        "@swiftpkg_grpc_swift_nio_transport//:GRPCNIOTransportHTTP2",
+    ],
+)

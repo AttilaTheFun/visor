@@ -93,6 +93,20 @@ build:apple_cross_mac --@rules_apple//apple:sdk_tool_files=@apple_cross_toolchai
 build:apple_cross_mac --macos_cpus=arm64
 build:apple_cross_mac --repo_env=RULES_APPLECROSS_LOCAL_XCODE=1
 
+# The iPhone app built on Linux with Xcode 27.2's own tools, run in macOS's
+# userland on juicebox's runtime (rules_applejuice, MODULE.bazel): for
+# rules_applejuice's release check, which compares the IPA with a plain Mac
+# build (Xcode's own toolchain, no --config), not with a release's
+# (apple_cross_mac). `bazel run @applejuice//:up` boots macOS and writes
+# .applejuice.bazelrc (ignored by git) with the rest of this config: its
+# paths, its socket and the toolchain's identity. Never with apple_on_linux:
+# both register toolchains for the Apple targets, so a builder whose
+# .bazelrc.user says `build:linux --config=apple_on_linux` must not build
+# with this; the check runs on one that doesn't.
+build:applejuice --extra_toolchains=@applejuice//:all
+build:applejuice --xcode_version_config=@applejuice//:host_xcodes
+build:applejuice --macos_cpus=arm64
+
 # Isomer's Linux WebView (WebKitGTK) includes glibconfig.h and
 # dbus-arch-deps.h from under /usr/lib, which Bazel accepts only as the cc
 # toolchain's own include directories: given to the compiler it detects, as
@@ -138,6 +152,10 @@ build:buildbuddy --bes_results_url=https://app.buildbuddy.io/invocation/
 build:buildbuddy --bes_backend=grpcs://remote.buildbuddy.io
 build:buildbuddy --remote_cache=grpcs://remote.buildbuddy.io
 build:buildbuddy --remote_timeout=10m
+
+# rules_applejuice's machine-specific flags, under build:applejuice alone
+# (written by `bazel run @applejuice//:up`).
+try-import %workspace%/.applejuice.bazelrc
 
 # Your own settings, such as the signing team (tools/signing).
 try-import %workspace%/.bazelrc.user

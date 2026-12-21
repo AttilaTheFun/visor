@@ -23,7 +23,7 @@
 //
 // One instance at a time (InstanceLock): launchd's start after a crash and
 // a person's open can meet. What a launch does is `launch`'s, below. The
-// `StartsAtLogin` default (on unless set off: the menu's Start at Login)
+// `StartsAtLogin` default (on unless set off: the menu's Open at Login)
 // says whether the agent is wanted.
 
 import Foundation
@@ -156,7 +156,7 @@ public enum AppAgentJob {
         case wait
         /// Hands itself to launchd now: a restart through its agent.
         case now
-        /// Never: the agent isn't wanted any more (Start at Login turned
+        /// Never: the agent isn't wanted any more (Open at Login turned
         /// off meanwhile), or this copy may not register it.
         case never
     }
@@ -172,26 +172,25 @@ public enum AppAgentJob {
     public static let watchPoll: Duration = .seconds(5)
     public static let handOffTries = 6
 
-    /// Whether the window shows at the launch (Logan, 25 Nov 2026: at login
-    /// and after a crash, the menu bar alone):
+    /// Whether the window shows at the launch (14 Dec 2026, docs/menu-bar-app.md:
+    /// no window at any launch; Open Visor, or opening it again, shows it):
     ///
     /// | started by                                       | window |
     /// |--------------------------------------------------|--------|
-    /// | a person (the Finder, the Dock, `open`)          | yes    |
+    /// | a person (the Finder, the Dock, `open`)          | no     |
     /// | launchd, at login or after a crash               | no     |
-    /// | launchd, handed a person's open (`askedAt`)      | yes    |
+    /// | launchd, handed a person's open                  | no     |
     /// | an update's relaunch, a window open (`askedAt`)  | yes    |
     /// | an update's relaunch, no window open             | no     |
     ///
-    /// A person's open handed to launchd, or an update's relaunch with a
-    /// window open (its watcher, just before it starts the app: AppRelauncher),
-    /// leaves a marker first, the time it was written (`presentMarker`),
-    /// which the process started (launchd's, or the watcher's open) reads and
-    /// takes away; one older than `presentWithin` seconds (a hand-off that
-    /// came to nothing), or from the future, says nothing.
+    /// An update's relaunch with a window open (its watcher, just before it
+    /// starts the app: AppRelauncher) leaves a marker first, the time it was
+    /// written (`presentMarker`), which the process started (launchd's, or
+    /// the watcher's open) reads and takes away, so the window comes back as
+    /// it was; one older than `presentWithin` seconds (a hand-off that came
+    /// to nothing), or from the future, says nothing.
     public static func showsWindow(fromAgent: Bool, askedAt: Int?, now: Int) -> Bool {
-        guard fromAgent else { return true }
-        guard let askedAt else { return false }
+        guard fromAgent, let askedAt else { return false }
         return askedAt <= now && now - askedAt <= presentWithin
     }
 
@@ -200,8 +199,8 @@ public enum AppAgentJob {
     /// at most after an update).
     public static let presentWithin = 180
 
-    /// The marker of a person's open handed to launchd: beside the instance
-    /// lock, in this user's temporary folder.
+    /// The marker of an update's relaunch with a window open: beside the
+    /// instance lock, in this user's temporary folder.
     public static func presentMarker(bundleID: String, temporary: String = InstanceLock.userTemporaryFolder) -> String {
         (temporary as NSString).appendingPathComponent(bundleID + ".present")
     }

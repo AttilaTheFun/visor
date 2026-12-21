@@ -75,5 +75,23 @@ public struct POSIXProcessSignals: ProcessSignals {
         return await blocking { output(of: "/bin/ps", ["-p", String(pid), "-o", "command="]).flatMap { $0.isEmpty ? nil : $0 } }
     }
 
+    /// From the system: `proc_pidinfo(PROC_PIDVNODEPATHINFO)` on a Mac (its
+    /// current directory's vnode path), `/proc/<pid>/cwd`'s link on Linux.
+    public func workingDirectory(of pid: Int32) -> String? {
+        guard pid > 0 else { return nil }
+        #if canImport(Darwin)
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
+        let path = withUnsafeBytes(of: &info.pvi_cdir.vip_path) { bytes in
+            String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return path.isEmpty ? nil : path
+        #else
+        guard let path = try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/\(pid)/cwd"), path.hasPrefix("/") else { return nil }
+        return path
+        #endif
+    }
+
     public func ignoreBrokenPipes() { visor_ignore_broken_pipes() }
 }

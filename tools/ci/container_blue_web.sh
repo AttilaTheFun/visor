@@ -9,11 +9,16 @@
 # Without ffmpeg the end-to-end review keeps its screens and makes no
 # recording. Run with `bazel run //tools/ci:container_blue_web`.
 #
-#   bazel run //tools/ci:container_blue_web -- <review folder> [--build-only]
+#   bazel run //tools/ci:container_blue_web -- <review folder> [--build-only | --site <file>]
 #
 # --build-only builds the site and runs nothing, neither its tests nor
 # Chromium: CI's run until the Mac Studio (Logan, 5 Nov 2026: Visor is
 # iOS, macOS and Android for now; the web is kept building, not run).
+# --site <file> runs everything, then packs the site as
+# tools/isomer/package_site.sh does (with a .nojekyll, no AppleDouble
+# files) to <file>, an absolute path: visor-isomer-site.tar.gz, which a
+# release carries and its `site` job puts up at app/. A failed check
+# packs nothing.
 #
 # The review (tools/isomer/e2e/run.py --review) is written to the folder
 # given, in the checkout, for the run's `blue-web-review` artifact. The
@@ -22,10 +27,12 @@ set -euo pipefail
 ROOT="${BUILD_WORKSPACE_DIRECTORY:-$(cd "$(dirname "$0")/../.." && pwd)}"
 REVIEW="$ROOT/${1:?the review folder, in the checkout}"
 RUNS=1
+PACK=""
 case "${2:-}" in
     "") ;;
     --build-only) RUNS=0 ;;
-    *) echo "usage: container_blue_web.sh <review folder> [--build-only]" >&2; exit 2 ;;
+    --site) PACK="${3:?--site takes the path of the archive}" ;;
+    *) echo "usage: container_blue_web.sh <review folder> [--build-only | --site <file>]" >&2; exit 2 ;;
 esac
 PLAYWRIGHT="1.64.1"
 
@@ -37,7 +44,7 @@ if [ "$(uname -s)" != Linux ]; then
 fi
 
 steps='
-root=$1 review=$2 playwright=$3 runs=$4
+root=$1 review=$2 playwright=$3 runs=$4 pack=$5
 cd "$root"
 failed=0
 step() { echo "::group::$1"; shift; "$@" || { echo "::error::failed: $*"; failed=1; }; echo "::endgroup::"; }
@@ -64,9 +71,16 @@ site="$(bazel info -c opt execution_root 2>/dev/null)/$(bazel cquery -c opt --ou
 step "End to end" python3 tools/isomer/e2e/run.py --review "$review" "$site"
 step "Layout" node tools/isomer/e2e/transcript_layout_check.js "$site"
 step "Composer" node tools/isomer/e2e/composer_check.js "$site"
+if [ -n "$pack" ] && [ "$failed" -eq 0 ]; then
+    work="$(mktemp -d)"
+    cp -RL "$site"/. "$work"/ && chmod -R u+w "$work" && touch "$work/.nojekyll"
+    mkdir -p "$(dirname "$pack")"
+    step "Packed" tar -czf "$pack" -C "$work" .
+    rm -rf "$work"
+fi
 exit $failed
 '
 
 cd "$ROOT"
 mkdir -p "$REVIEW"
-exec bash -c "$steps" container_blue_web "$ROOT" "$REVIEW" "$PLAYWRIGHT" "$RUNS"
+exec bash -c "$steps" container_blue_web "$ROOT" "$REVIEW" "$PLAYWRIGHT" "$RUNS" "$PACK"

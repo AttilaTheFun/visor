@@ -1,0 +1,58 @@
+# The site (site/) on GitHub Pages: a static page, put up as it is, with blue Visor's web client beside it at app/
+# (the visor-isomer-site.tar.gz a release carries, from the release `tag`, else the latest release). Compiled output
+# never goes into git. Its pictures come from the Screenshots workflow's artifacts. Used by main.yml (each commit on
+# main) and release.yml (a release published, or by hand). The job calling it needs `pages: write` and
+# `id-token: write`, and the github-pages environment, which lets main and tags `v*` deploy (Settings >
+# Environments > github-pages). Pages names a deployment by its commit: a release on a commit main has deployed
+# already reports success and changes nothing; deploy from a later commit on main then.
+name: site
+description: The site, with blue Visor's web client from a release, deployed to GitHub Pages.
+inputs:
+  tag:
+    description: The release whose visor-isomer-site.tar.gz goes up at app/ (empty for the latest release).
+    required: false
+    default: ""
+  token:
+    description: The job's token, to read the release.
+    required: true
+outputs:
+  page_url:
+    description: The site's address.
+    value: ${{ steps.deployment.outputs.page_url }}
+runs:
+  using: composite
+  steps:
+    - name: Blue Visor's web client, from a release
+      shell: bash --noprofile --norc -eo pipefail {0}
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        api="https://api.github.com/repos/$GITHUB_REPOSITORY/releases"
+        release="$api/latest"
+        [ -z "$TAG" ] || release="$api/tags/$TAG"
+        asset="$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$release" |
+          python3 -I -c 'import json, sys; print(next((a["url"] for a in json.load(sys.stdin).get("assets", []) if a["name"] == "visor-isomer-site.tar.gz"), ""))' || true)"
+        rm -f "$RUNNER_TEMP/visor-isomer-site.tar.gz"
+        if [ -n "$asset" ] && curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" -o "$RUNNER_TEMP/visor-isomer-site.tar.gz" "$asset"; then
+          mkdir -p site/app
+          tar -xzf "$RUNNER_TEMP/visor-isomer-site.tar.gz" -C site/app
+          # AppleDouble files a macOS tar may have added (._*).
+          find site/app -name '._*' -delete
+          test -f site/app/index.html && test -f site/app/app.wasm
+        else
+          echo "No visor-isomer-site.tar.gz on ${TAG:-the latest release}: the site goes up without the web client."
+        fi
+    - uses: actions/configure-pages@v5
+    # GNU tar, as upload-pages-artifact packs it (links followed).
+    - name: The site, packed
+      shell: bash --noprofile --norc -eo pipefail {0}
+      run: tar --dereference --hard-dereference --directory site -cf "$RUNNER_TEMP/artifact.tar" --exclude=.git --exclude=.github .
+    - uses: actions/upload-artifact@v4
+      with:
+        name: github-pages
+        path: ${{ runner.temp }}/artifact.tar
+        retention-days: 1
+        if-no-files-found: error
+    - id: deployment
+      uses: actions/deploy-pages@v4

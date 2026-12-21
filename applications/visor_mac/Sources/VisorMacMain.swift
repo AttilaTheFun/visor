@@ -17,6 +17,7 @@ enum VisorMacMain {
         MacAgentProxy.handle(CommandLine.arguments)
         MacAdminTokenCommand.handle(CommandLine.arguments)
         MacCommandLine.handle(CommandLine.arguments)
+        MacSecrets.neverAsk()
         MacAppInstance.settle(CommandLine.arguments)
         VisorMacApp.main()
     }

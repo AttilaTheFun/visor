@@ -1,9 +1,12 @@
 // A computer's Sessions container on its page in Settings: whether its
-// agents' Claude credential is set (agent-proxy's, which adds it to their
-// requests: docs/containers.md, "Claude's credential"), its presence alone,
-// as `GET /api/container` says; Sign In to Claude… (ClaudeCredentialSheet)
-// and Sign Out. Shown for a computer whose server says (0.69 and later).
+// Claude is signed in by itself (docs/containers.md, "Claude's credential"), as
+// `GET /api/container` says (`claudeSignedIn`); the sign-in is the
+// container's own, made by `/login` in a session placed there. While
+// agent-proxy still keeps the old shared token (`claudeCredential`), which
+// it puts on the requests of agents not yet signed in, Remove the Old
+// Shared Claude Token deletes every account it keeps. Never a token.
 
+import Foundation
 import SwiftUI
 import VisorClient
 import VisorProtocol
@@ -11,49 +14,71 @@ import VisorProtocol
 @MainActor
 struct ContainerCredentialSection: View {
     var host: AgentServerConnection
-    @State private var signingIn = false
     @State private var working = false
     @State private var problem: String?
 
     var body: some View {
-        if let set = host.container?.claudeCredential {
+        if let container = host.container, container.enabled || container.claudeCredential == true {
             Section {
                 LabeledContent("Claude sign-in") {
-                    Text(set ? "Set" : "Not set")
+                    Text(ContainerClaudeWords.state(container.claudeSignedIn))
                         .accessibilityIdentifier("container-claude-state")
                 }
-                Button("Sign In to Claude…") { signingIn = true }
-                    .accessibilityIdentifier("container-sign-in")
-                    .sheet(isPresented: $signingIn) {
-                        ClaudeCredentialSheet(computer: host.record.name.isEmpty ? host.record.address : host.record.name) { token in
-                            try await host.setContainerClaudeCredential(token)
-                        }
-                    }
-                if set {
-                    Button("Sign Out", role: .destructive, action: signOut)
+                if container.claudeCredential == true {
+                    Button(ContainerClaudeWords.removeOldToken, role: .destructive) { remove() }
                         .disabled(working)
-                        .accessibilityIdentifier("container-claude-sign-out")
+                        .accessibilityIdentifier("container-claude-remove-old")
                 }
                 if let problem { Text(problem).font(.footnote).foregroundColor(.red) }
             } header: {
                 Text("Sessions Container")
             } footer: {
-                Text("The container's agents reach Claude through Visor's agent-proxy, with a token from `claude setup-token` kept on this "
-                     + "computer. They never see it; without one, they can't reach Claude.")
+                Text(ContainerClaudeWords.footer(container.claudeSignedIn)
+                     + (container.claudeCredential == true ? " " + ContainerClaudeWords.oldTokenNote : ""))
             }
         }
     }
 
-    private func signOut() {
+    private func remove() {
         working = true
         problem = nil
         Task {
             do {
-                try await host.setContainerClaudeCredential(nil)
+                try await host.removeContainerClaudeAccounts()
             } catch {
                 problem = VisorAgentServer.problem(error)
             }
             working = false
         }
     }
+}
+
+/// What Settings says of the Sessions container's Claude sign-in (here and
+/// in the Mac app's section).
+public enum ContainerClaudeWords {
+    /// The row's word for `signedIn`.
+    public static func state(_ signedIn: Bool?) -> String {
+        switch signedIn {
+        case true?: "Signed in"
+        case false?: "Not signed in"
+        case nil: "Unknown"
+        }
+    }
+
+    /// What it means, and how to sign in.
+    public static func footer(_ signedIn: Bool?) -> String {
+        switch signedIn {
+        case true?: "The container's agents use its own Claude sign-in. To use another account, send /login in a session in the "
+            + "Sessions container."
+        case false?: "Not signed in: send /login in a session in the Sessions container."
+        case nil: "Unknown while the container is stopped. To sign in, send /login in a session in the Sessions container."
+        }
+    }
+
+    /// The button that removes the old shared token.
+    public static let removeOldToken = "Remove the Old Shared Claude Token"
+
+    /// What the old token is for, while it's kept.
+    public static let oldTokenNote = "Until the container is signed in by itself, agent-proxy puts the old shared token on its "
+        + "agents' requests; it stays until it's removed here."
 }

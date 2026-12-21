@@ -87,7 +87,7 @@ extension ServerTests {
         server = VisorServer(port: ServerTestCase.freePort())
         server.password = "pw"
         server.sessions = [SessionRecord(info: SessionInfo(id: "S1", agent: .claude, cwd: "/tmp", title: "Parser", created: 0),
-                                         process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])]
+                                         process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])]
     }
 
     isolated deinit {
@@ -177,7 +177,7 @@ extension ServerTests {
         #expect((endpoint.heard.withLock { $0.last }?.headers["Keymaster-Repository"]) == "", "/tmp is no checkout")
 
         server.sessions = [SessionRecord(info: SessionInfo(id: "S1", agent: .claude, cwd: folder, title: "Parser", created: 0),
-                                         process: ClaudeProcess(cwd: folder, skipPermissions: true, resume: nil), entries: [])]
+                                         process: IdleProcess(agent: .claude, cwd: folder, skipPermissions: true, resume: nil), entries: [])]
         _ = try await ask("mcp_tools")
         #expect((endpoint.heard.withLock { $0.last }?.headers["Keymaster-Repository"]) == "AttilaTheFun/visor")
     }
@@ -203,7 +203,7 @@ extension ServerTests {
     @Test func testAContainerSessionHasNoPassedOnServers() async throws {
         #expect(setEndpoints(gh).status == 200)
         let driven = SessionRecord(info: SessionInfo(id: "D1", agent: .claude, cwd: "/tmp", title: "Runner", created: 0),
-                                   process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                                   process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
         driven.driven = true
         server.sessions.append(driven)
         #expect(driven.info.mcp == [MCPSwitch(name: "gh", on: true)], "its switch says on")
@@ -222,7 +222,7 @@ extension ServerTests {
 
         // Driven, on Visor's own native runner: as any native session.
         let onNativeRunner = SessionRecord(info: SessionInfo(id: "D2", agent: .claude, cwd: "/tmp", title: "Native runner", created: 0),
-                                           process: ClaudeProcess(cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
+                                           process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
         onNativeRunner.driven = true
         onNativeRunner.runsInContainer = false
         server.sessions.append(onNativeRunner)

@@ -1,7 +1,7 @@
 import Foundation
 import VisorUpdateInstall
 
-/// cp, codesign and spctl played: what each is asked, and what it answers.
+/// cp, codesign, xattr and spctl played: what each is asked, and what it answers.
 /// Its cp makes the folder it's asked for, as the real one would.
 actor FakeRunner {
     var copyStatus: Int32 = 0
@@ -26,6 +26,8 @@ actor FakeRunner {
             return verifyOutcome
         case HandedOverBuild.spctl:
             return assessOutcome
+        case HandedOverBuild.xattr:
+            return HandedOverBuild.Outcome(status: 0)
         default:
             return HandedOverBuild.Outcome(status: 127, output: "not played: \(program)")
         }

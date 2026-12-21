@@ -21,26 +21,41 @@ package enum AgentImages {
     /// not bytes at all.
     package static func save(base64: String, mediaType: String?, name: String? = nil) -> String? {
         guard let data = Data(base64Encoded: base64), !data.isEmpty else { return nil }
+        return save(data: data, mediaType: mediaType, name: name)
+    }
+
+    /// Writes bytes down (a picture a wrapper sent up, ImagePart) and
+    /// returns the path, as `save(base64:)` does.
+    package static func save(data: Data, mediaType: String?, name: String? = nil) -> String? {
+        guard !data.isEmpty else { return nil }
         // Named by its bytes: the same picture read again from the
         // session file is the same file, not a second copy.
-        let digest = SHA256.hash(data).prefix(8).map { String(format: "%02x", $0) }.joined()
-        let suffix = fileExtension(for: mediaType)
-        // A given name is kept whole, in a folder named by the digest: a
-        // phone names every pick "image-0", and two pictures are two files;
-        // and a preview shows the file's name as the picture's title.
-        let file: URL
-        if let name {
-            let clean = sanitised(name)
-            let folder = directory.appendingPathComponent(digest, isDirectory: true)
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            file = folder.appendingPathComponent((clean as NSString).pathExtension.isEmpty ? clean + "." + suffix : clean,
-                                                 isDirectory: false)
-        } else {
-            file = directory.appendingPathComponent("\(digest).\(suffix)", isDirectory: false)
-        }
+        let file = file(digest: SHA256.hash(data).map { String(format: "%02x", $0) }.joined(), mediaType: mediaType, name: name)
         if FileManager.default.fileExists(atPath: file.path) { return file.path }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard (try? data.write(to: file, options: .atomic)) != nil else { return nil }
         return file.path
+    }
+
+    /// The path a picture of this SHA-256 (hex) is kept at, when it has
+    /// been: a wrapper's row names its pictures by their digests.
+    package static func existing(digest: String, mediaType: String?, name: String?) -> String? {
+        let file = file(digest: digest.lowercased(), mediaType: mediaType, name: name)
+        return FileManager.default.fileExists(atPath: file.path) ? file.path : nil
+    }
+
+    /// Where a picture is kept, by its SHA-256 (hex; the first 8 bytes name
+    /// it) and its name. A given name is kept whole, in a folder named by
+    /// the digest: a phone names every pick "image-0", and two pictures are
+    /// two files; and a preview shows the file's name as the picture's
+    /// title.
+    private static func file(digest: String, mediaType: String?, name: String?) -> URL {
+        let short = String(digest.prefix(16))
+        let suffix = fileExtension(for: mediaType)
+        guard let name else { return directory.appendingPathComponent("\(short).\(suffix)", isDirectory: false) }
+        let clean = sanitised(name)
+        return directory.appendingPathComponent(short, isDirectory: true)
+            .appendingPathComponent((clean as NSString).pathExtension.isEmpty ? clean + "." + suffix : clean, isDirectory: false)
     }
 
     /// The bytes of a file a transcript names (a picture the agent made

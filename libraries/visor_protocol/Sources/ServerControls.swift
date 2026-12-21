@@ -15,6 +15,9 @@ public struct ServerControls: Equatable, Sendable {
         public var proxyEnabled: Bool
         public var publicAddress: String
         public var tlsIdentityPath: String
+        /// Always true from the server, which runs every agent apart from
+        /// itself (under agent-wrapper): kept for clients that still show
+        /// the switch, until the release after.
         public var detachAgents: Bool
         public var clientsKeepMessages: Bool
         /// The Sessions container's setting (ContainerSettings.enabled): on
@@ -29,6 +32,13 @@ public struct ServerControls: Equatable, Sendable {
         public var containerMemoryGiB: Int?
         /// Minutes with nothing in it before it's stopped.
         public var containerIdleMinutes: Int
+        /// The admin container's switch, CPUs, memory and idle minutes, as
+        /// the Sessions container's are (its image is the Sessions
+        /// container's). Off, and the defaults, from a server before 0.79.
+        public var adminContainerEnabled = false
+        public var adminContainerCPUs: Int?
+        public var adminContainerMemoryGiB: Int?
+        public var adminContainerIdleMinutes = 30
 
         public init(authentication: String = "password", lan: Bool = false, vpn: Bool = false, sshEnabled: Bool = true,
                     proxyEnabled: Bool = false, publicAddress: String = "", tlsIdentityPath: String = "", detachAgents: Bool = true,
@@ -104,6 +114,16 @@ public struct ServerControls: Equatable, Sendable {
     public var lastError: String?
     /// An update that didn't stay up and was rolled back.
     public var updateNotice: String?
+    /// The sessions whose turn a relaunch of the server would cut now, by
+    /// title: mid-turn in one of the computer's containers (their VMs run
+    /// in the server's process) or on the old host path. A native agent
+    /// under agent-wrapper outlives a relaunch, and isn't among them. What
+    /// an update waits for (Visor.app's VisorUpdates); empty from a server
+    /// before 0.80.
+    public var turnsAtRisk: [String] = []
+    /// Whether a password is kept but can't be read for now (a locked
+    /// keychain): one is set all the same, and none is to be asked for.
+    public var passwordUnreadable = false
     /// The address clients are told; nil when only this computer and SSH
     /// reach it.
     public var reachableAddress: String?
@@ -117,8 +137,10 @@ public struct ServerControls: Equatable, Sendable {
     /// SSH clients are let in.
     public var sshPaths: [String] = []
     public var settings = Settings()
-    /// Whether agents run apart from it as its environment sets it
-    /// (VISOR_DETACH_AGENT_HOST); nil when that is left to the setting.
+    /// Whether agents run apart from it as its environment sets it, which
+    /// clients show as not theirs to change: always true from the server
+    /// now (no setting is left), for clients that still show the switch,
+    /// until the release after.
     public var detachingSet: Bool?
     /// The APNs key's ids, and whether all of it is set.
     public var apnsKeyID = ""
@@ -135,5 +157,5 @@ public struct ServerControls: Equatable, Sendable {
     public init() {}
 
     /// Whether it serves: a password set, or nothing asked.
-    public var hasPassword: Bool { !password.isEmpty || settings.asksNothing }
+    public var hasPassword: Bool { !password.isEmpty || settings.asksNothing || passwordUnreadable }
 }

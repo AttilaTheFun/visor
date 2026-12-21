@@ -65,8 +65,14 @@ extension ContainerEngine {
         let trusted = stageAuthorities(layout)
         configuration.claudeMCP?.write(log: context.log)
         configuration.claudeInstructions?.write(log: context.log)
+        var managed: [ContainerBootSpec.Share] = []
+        if let claude = configuration.managedClaude {
+            let folder = layout.ownFolder.appendingPathComponent("claude-code", isDirectory: true)
+            try claude.write(into: folder, log: context.log)
+            managed = [ContainerBootSpec.Share(source: folder.path, destination: ContainerManagedClaude.inGuest, readOnly: true)]
+        }
         try FileManager.default.createDirectory(at: layout.logs, withIntermediateDirectories: true)
-        let relay = HostRelay(socketPath: context.relaySocket.path, port: port, token: context.relayToken, log: context.log)
+        let relay = HostRelay(socketPath: context.relaySocket.path, port: port, lease: context.name, token: context.relayToken, log: context.log)
         try relay.start()
         let driverLink = Self.driverLink(context)
         do {
@@ -76,9 +82,9 @@ extension ContainerEngine {
             throw error
         }
         let spec = ContainerBootSpec(
-            name: Self.name, kernel: assets.kernel, initfs: assets.initfs, rootfs: rootfs, image: image.reference(), store: layout.store,
+            name: context.name, kernel: assets.kernel, initfs: assets.initfs, rootfs: rootfs, image: image.reference(), store: layout.store,
             cpus: configuration.cpus, memoryBytes: UInt64(configuration.memoryGiB) << 30,
-            shares: shares(tools, configuration) + (trusted ? [ContainerBootSpec.Share(source: layout.trust.path, destination: Self.trustInGuest,
+            shares: shares(tools, configuration) + managed + (trusted ? [ContainerBootSpec.Share(source: layout.trust.path, destination: Self.trustInGuest,
                                                                                        readOnly: true)] : []),
             sockets: [ContainerBootSpec.Socket(host: context.relaySocket.path, guest: HostRelay.guestPath),
                       ContainerBootSpec.Socket(host: context.driverSocket.path, guest: Self.driverInGuest)],
@@ -122,16 +128,22 @@ extension ContainerEngine {
                    opening: { .plain }, log: context.log)
     }
 
-    /// The folders shared in: Sessions read-write at the same path, the
-    /// programs read-only at /opt/visor/bin, and the checkouts' folder
-    /// where the settings name one.
+    /// The folders shared in: Sessions read-write (its host folder at its
+    /// guest path), the programs read-only at /opt/visor/bin, and the
+    /// checkouts' folder where there is one outside Sessions.
     func shares(_ tools: URL, _ configuration: ContainerEngineConfiguration) -> [ContainerBootSpec.Share] {
-        var shares = [ContainerBootSpec.Share(source: context.sessions, destination: context.sessions, readOnly: false),
-                      ContainerBootSpec.Share(source: tools.path, destination: Self.toolsInGuest, readOnly: true)]
-        if let checkouts = configuration.checkouts, checkouts != context.sessions, !checkouts.hasPrefix(context.sessions + "/") {
-            shares.append(ContainerBootSpec.Share(source: checkouts, destination: checkouts, readOnly: false))
-        }
-        return shares
+        let folders = sharedFolderPairs(configuration)
+        return [ContainerBootSpec.Share(source: folders[0].host, destination: folders[0].guest, readOnly: false),
+                ContainerBootSpec.Share(source: tools.path, destination: Self.toolsInGuest, readOnly: true)]
+            + folders.dropFirst().map { ContainerBootSpec.Share(source: $0.host, destination: $0.guest, readOnly: false) }
+    }
+
+    /// Sessions, then the checkouts' folder when it's set outside Sessions
+    /// (in the guest): each with its host folder.
+    public nonisolated func sharedFolderPairs(_ configuration: ContainerEngineConfiguration) -> [SharedFolder] {
+        let sessions = context.sessionsShare
+        guard let checkouts = configuration.checkoutsShare, !Self.isInside(checkouts.guest, sessions.guest) else { return [sessions] }
+        return [sessions, checkouts]
     }
 
     /// sessions/rootfs.ext4: kept while it's of this image, else a new
@@ -139,12 +151,12 @@ extension ContainerEngine {
     /// room), made beside it and moved into place once whole.
     func prepareRootfs(_ layout: ContainerLayout, template: URL, image: ImageDigest) throws -> URL {
         let files = FileManager.default
-        try files.createDirectory(at: layout.sessionsFolder, withIntermediateDirectories: true)
+        try files.createDirectory(at: layout.ownFolder, withIntermediateDirectories: true)
         if files.fileExists(atPath: layout.rootfs.path), RootfsRecord.read(layout.rootfsRecord)?.image == image.value {
             return layout.rootfs
         }
         context.log("container: a new root filesystem, cloned from \(template.lastPathComponent)")
-        let partial = layout.sessionsFolder.appendingPathComponent(".rootfs.partial-\(UUID().uuidString).ext4")
+        let partial = layout.ownFolder.appendingPathComponent(".rootfs.partial-\(UUID().uuidString).ext4")
         defer { try? files.removeItem(at: partial) }
         try files.copyItem(at: template, to: partial)
         try? files.removeItem(at: layout.rootfsRecord)

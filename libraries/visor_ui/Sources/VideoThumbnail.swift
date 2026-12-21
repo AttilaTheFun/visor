@@ -1,4 +1,5 @@
 import Foundation
+import VisorClient
 import SwiftUI
 #if canImport(PhotosUI)
 import PhotosUI
@@ -17,7 +18,7 @@ enum VideoThumbnail {
     static func png(videoBase64: String, name: String) async -> String? {
         #if os(iOS) || os(macOS)
         guard let data = Data(base64Encoded: videoBase64) else { return nil }
-        let file = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString + "-" + name)
+        let file = ClientTemporaryFolder.url.appendingPathComponent(UUID().uuidString + "-" + name)
         guard (try? data.write(to: file)) != nil else { return nil }
         defer { try? FileManager.default.removeItem(at: file) }
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: file))

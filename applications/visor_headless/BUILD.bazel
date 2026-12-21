@@ -31,7 +31,6 @@ swift_binary(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [
-        "//:foundation",
         "//libraries/visor_client",
         "//libraries/visor_services",
         "//libraries/visor_ui",

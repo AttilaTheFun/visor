@@ -21,10 +21,15 @@ extension VisorServer {
             _ = serving()
             listenForSSH()
         }
-        guard listener == nil, !password.isEmpty || settings.asksNothing else { return }
+        // A password kept but unreadable for now (a locked keychain) is
+        // no reason not to serve the port: every sign-in is refused until
+        // it reads (VisorServer+PasswordUnreadable), and it's read again.
+        guard listener == nil, !password.isEmpty || settings.asksNothing || passwordUnreadable != nil else { return }
         // An agent that has gone leaves a pipe that cannot be written to:
         // that is an error to the write, not a signal that ends the app.
         ServerPlatform.current.processes.ignoreBrokenPipes()
+        // A native endpoint its pass-through would refuse, said once.
+        logPassThroughTokenProblems()
         // Where the agents' tools are, for those not in the usual places.
         let tools = harnesses.all.map(\.tool) + ["node"]
         Task {
@@ -42,8 +47,12 @@ extension VisorServer {
             retryListening(options, for: http)
         }
         listenForSSH()
+        // Said once listening is settled (a listen clears `lastError`).
+        if passwordUnreadable != nil { watchUnreadablePassword() }
         keepModelsFresh()
-        keepSessionTokensFresh()
+        keepRemindingApprovals()
+        keepCodexSignedIn()
+        keepWaking()
         resumePending()
         // A super compact the last server went away under carries on.
         resumeSuperCompaction()
@@ -113,36 +122,44 @@ extension VisorServer {
                 self?.accept(stream, trusted: true)
             }
             Self.log("listening for SSH clients at \(path)")
-            linkLegacySockets(to: path)
+            removeLegacySocketLinks(besides: path)
         } catch {
             Self.log("not listening for SSH clients: \(error)")
         }
     }
 
-    /// `~/.visor/server.sock` (and `legacySocketLinks`) a link to the socket
-    /// file placed elsewhere (for a release: an SSH client of 0.64 asks for
-    /// that path, one of 0.65 for the volume's), unless a server still
-    /// answers there; the folder made this user's alone.
-    private func linkLegacySockets(to path: String) {
+    /// The links to the socket file that 0.65 and 0.66 made for a release
+    /// (`~/.visor/server.sock`, and `legacySocketLinks`), removed: a link
+    /// alone, never a socket another server answers at, and `~/.visor` with
+    /// it once it's empty. Visor keeps nothing in the home folder
+    /// (docs/sandboxed.md).
+    private func removeLegacySocketLinks(besides path: String) {
         guard Self.socketPathOverride == nil else { return }
-        for legacy in [Self.legacySocketPath] + Self.legacySocketLinks where legacy != path { linkLegacySocket(legacy, to: path) }
+        Self.removeSocketLinks([Self.legacySocketPath] + Self.legacySocketLinks, besides: path)
     }
 
-    private func linkLegacySocket(_ legacy: String, to path: String) {
+    /// Each of `links` that is a symbolic link, and isn't `path`, removed;
+    /// its folder too once it's empty, unless `path` is in it. What was
+    /// removed.
+    @discardableResult
+    static func removeSocketLinks(_ links: [String], besides path: String) -> [String] {
         let files = FileManager.default
-        if (try? files.destinationOfSymbolicLink(atPath: legacy)) == path { return }
-        if ServerPlatform.current.listening.answers(unixPath: legacy) {
-            Self.log("\(legacy) is another server's socket: it isn't linked to \(path)")
-            return
+        var removed: [String] = []
+        for link in links where link != path {
+            guard (try? files.destinationOfSymbolicLink(atPath: link)) != nil else { continue }
+            do {
+                try files.removeItem(atPath: link)
+                removed.append(link)
+                log("removed \(link), a link to the socket file from 0.65")
+            } catch {
+                log("\(link) couldn't be removed: \(error)")
+            }
+            let folder = (link as NSString).deletingLastPathComponent
+            if !path.hasPrefix(folder + "/"), (try? files.contentsOfDirectory(atPath: folder))?.isEmpty == true {
+                try? files.removeItem(atPath: folder)
+            }
         }
-        do {
-            try files.createDirectory(atPath: (legacy as NSString).deletingLastPathComponent, withIntermediateDirectories: true,
-                                      attributes: [.posixPermissions: 0o700])
-            try? files.removeItem(atPath: legacy)
-            try files.createSymbolicLink(atPath: legacy, withDestinationPath: path)
-        } catch {
-            Self.log("\(legacy) couldn't be linked to \(path): \(error)")
-        }
+        return removed
     }
 
     /// Asks the agents for their models now and every few hours (a new
@@ -158,10 +175,8 @@ extension VisorServer {
                 // In the Sessions container while it's on (VisorServer+ContainerClaude).
                 async let claude = refreshClaudeModels()
                 async let codex = CodexHarness.refreshModels()
-                // OpenRouter's list, from its CLI, when it is a day old.
-                async let openrouter = OpenRouterHarness.refreshIfStale()
-                let answers = await (claude, codex, openrouter)
-                if answers.0 == .changed || answers.1 == .changed || answers.2 { broadcastCatalogs() }
+                let answers = await (claude, codex)
+                if answers.0 == .changed || answers.1 == .changed { broadcastCatalogs() }
                 let again: Duration = soon || answers.0 == .doubted ? .seconds(5 * 60) : .seconds(6 * 60 * 60)
                 soon = false
                 try? await Task.sleep(for: again)
@@ -178,7 +193,8 @@ extension VisorServer {
     private func listen(_ options: ListeningOptions) throws {
         listener = try ServerPlatform.current.listening.listen(options) { [weak self] stream in self?.accept(stream) }
         listening = true
-        lastError = nil
+        // The unreadable password's notice stays until it reads.
+        if passwordUnreadable == nil { lastError = nil }
         Self.log("listening on \(options.everywhere ? "every interface" : "127.0.0.1"):\(port)\(options.tls == nil ? "" : " with TLS")")
     }
 
@@ -202,8 +218,6 @@ extension VisorServer {
 
     public func stop() {
         stopListening()
-        sessionTokenRefresh?.cancel()
-        sessionTokenRefresh = nil
         // Whoever was waiting on a transcript gets what there is, now.
         for record in sessions { answerTranscriptWaiters(for: record) }
         for connection in connections.values { connection.close() }
@@ -260,7 +274,6 @@ extension VisorServer {
             self.clientCount = self.connections.count
             if let gone { self.logLeaving(gone) }
             for session in self.sessions { session.subscribers.remove(key) }
-            if let gone { self.withdrawApprovals(askedBy: gone) }
         }
         client.start()
     }

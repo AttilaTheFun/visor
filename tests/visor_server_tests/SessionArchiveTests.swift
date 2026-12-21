@@ -67,7 +67,7 @@ extension ServerTests {
         try Data("remember".utf8).write(to: memory.appendingPathComponent("MEMORY.md"))
         var info = SessionInfo(id: id, agent: .claude, cwd: cwd.path, title: title, created: 0)
         info.model = "opus"
-        let record = SessionRecord(info: info, process: ClaudeProcess(cwd: cwd.path, skipPermissions: true, resume: conversation))
+        let record = SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: cwd.path, skipPermissions: true, resume: conversation))
         server.sessions.append(record)
         return record
     }
@@ -230,7 +230,7 @@ extension ServerTests {
         #expect(again.message?.contains("is there already") == true, Comment(rawValue: again.message ?? ""))
         // A session with no conversation yet says so.
         server.sessions.append(SessionRecord(info: SessionInfo(id: "new", agent: .claude, cwd: cwd.path, title: "New", created: 0),
-                                             process: ClaudeProcess(cwd: cwd.path, skipPermissions: true, resume: nil)))
+                                             process: IdleProcess(agent: .claude, cwd: cwd.path, skipPermissions: true, resume: nil)))
         let none = await server.exportSession("new", to: nil)
         #expect(none.message == "“New” has no conversation to export yet: send it a message first.")
     }

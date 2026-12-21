@@ -1,9 +1,8 @@
 // The agents' own session stores, for resuming a conversation that began
 // elsewhere: Claude Code keeps one JSONL per session under
-// ~/.claude/projects/<cwd with / and . as ->/, Codex one rollout JSONL per
+// ~/.claude/projects/<cwd, all but letters and digits as ->/, Codex one rollout JSONL per
 // session under ~/.codex/sessions/<y>/<m>/<d>/ (CODEX_HOME moves it). Both
-// are read for the first user prompt (the title) and the time. The openrouter CLI keeps one JSON
-// per session under ~/.openrouter/sessions/ (OPENROUTER_HOME moves it).
+// are read for the first user prompt (the title) and the time.
 
 import ClaudeTranscript
 import Foundation
@@ -17,7 +16,7 @@ package enum SessionCatalog {
         switch agent {
         case .claude: return claude(cwd: wanted)
         case .codex: return codex(cwd: wanted)
-        case .openrouter: return openrouter(cwd: wanted)
+        case .unavailable: return []
         }
     }
 
@@ -132,91 +131,6 @@ package enum SessionCatalog {
         return home.appendingPathComponent(".codex", isDirectory: true)
     }
 
-    /// ~/.openrouter, or OPENROUTER_HOME — the CLI's own rule.
-    static var openrouterRoot: URL {
-        if let custom = ProcessInfo.processInfo.environment["OPENROUTER_HOME"], !custom.isEmpty {
-            return URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
-        }
-        return home.appendingPathComponent(".openrouter", isDirectory: true)
-    }
-
-    /// The default model the CLI is configured with, if any.
-    /// Whether the openrouter CLI has a key: in the environment it runs
-    /// with, else in its config (`openrouter auth login`).
-    static func openrouterHasKey() -> Bool {
-        let environment = ToolPath.environment()
-        for name in ["OPENROUTER_API_KEY", "OPEN_ROUTER_API_KEY"] where !(environment[name] ?? "").isEmpty { return true }
-        guard let data = try? Data(contentsOf: openrouterRoot.appendingPathComponent("config.json", isDirectory: false)),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let key = object["apiKey"] as? String else { return false }
-        return !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    static func openrouterDefaultModel() -> String? {
-        guard let data = try? Data(contentsOf: openrouterRoot.appendingPathComponent("config.json", isDirectory: false)),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let model = object["model"] as? String, !model.isEmpty else { return nil }
-        return model
-    }
-
-    private static func openrouterSession(id: String) -> [String: Any]? {
-        let file = openrouterRoot.appendingPathComponent("sessions", isDirectory: true).appendingPathComponent(id + ".json", isDirectory: false)
-        guard let data = try? Data(contentsOf: file) else { return nil }
-        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    }
-
-    private static func openrouter(cwd: String?) -> [ResumableSession] {
-        let directory = openrouterRoot.appendingPathComponent("sessions", isDirectory: true)
-        let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).filter { $0.hasSuffix(".json") }
-        var result: [ResumableSession] = []
-        for name in names {
-            let id = String(name.dropLast(5))
-            guard let object = openrouterSession(id: id), let sessionCWD = object["cwd"] as? String else { continue }
-            if let cwd, (sessionCWD as NSString).expandingTildeInPath != cwd { continue }
-            let messages = (object["messages"] as? [[String: Any]]) ?? []
-            let spoken = messages.first { $0["role"] as? String == "user" }?["content"] as? String
-            let line = spoken?.split(separator: "\n").first.map(String.init) ?? ""
-            let title = line.isEmpty ? "Session \(id.prefix(8))" : String(line.prefix(80))
-            result.append(ResumableSession(id: id, agent: .openrouter, cwd: sessionCWD, title: title,
-                                           timestamp: (object["updated"] as? Double) ?? 0))
-        }
-        return Array(result.sorted { $0.timestamp > $1.timestamp }.prefix(40))
-    }
-
-    /// The CLI's messages as rows: the user's words, the assistant's with
-    /// its tool calls as activities, and the tool results (hidden rows).
-    private static func openrouterTranscript(id: String) -> [TranscriptEntry] {
-        // The CLI's log, read as the live session reads it, where there is
-        // one; a session from before the log, from its saved messages.
-        let log = openrouterRoot.appendingPathComponent("sessions/\(id).jsonl", isDirectory: false)
-        if let data = try? Data(contentsOf: log) {
-            return TranscriptAssembler.rows(in: OpenRouterLogParser().lines(in: data).compactMap(\.record))
-        }
-        guard let object = openrouterSession(id: id), let messages = object["messages"] as? [[String: Any]] else { return [] }
-        var rows: [TranscriptEntry] = []
-        for (index, message) in messages.enumerated() {
-            let text = message["content"] as? String ?? ""
-            switch message["role"] as? String {
-            case "user":
-                rows.append(TranscriptEntry(id: "or-user-\(index)", role: .user, text: text))
-            case "assistant":
-                let calls = (message["tool_calls"] as? [[String: Any]]) ?? []
-                let activities = calls.compactMap { call -> String? in
-                    guard let function = call["function"] as? [String: Any], let name = function["name"] as? String else { return nil }
-                    let arguments = (function["arguments"] as? String).flatMap { JSON.object($0) }
-                    return "\(name): \(JSON.summary(arguments))"
-                }
-                if text.isEmpty && activities.isEmpty { continue }
-                rows.append(TranscriptEntry(id: "or-assistant-\(index)", role: .assistant, text: text, activities: activities))
-            case "tool":
-                rows.append(TranscriptEntry(id: "or-tool-\(index)", role: .tool, text: String(text.prefix(400)), toolName: "tool_result"))
-            default:
-                continue
-            }
-        }
-        return rows
-    }
-
     private static func codex(cwd: String?) -> [ResumableSession] {
         let root = codexRoot().appendingPathComponent("sessions", isDirectory: true)
         guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey]) else { return [] }
@@ -270,7 +184,7 @@ package enum SessionCatalog {
         switch agent {
         case .claude: entries = claudeTranscript(id: id, cwd: cwd)
         case .codex: entries = codexTranscript(id: id)
-        case .openrouter: entries = openrouterTranscript(id: id)
+        case .unavailable: entries = []
         }
         return Array(entries.suffix(limit))
     }

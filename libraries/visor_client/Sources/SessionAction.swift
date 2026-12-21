@@ -10,6 +10,9 @@ public enum SessionAction: Equatable, Sendable {
     /// The session's notifications on or off, for every device
     /// (`SessionInfo.notifications`).
     case notifications(on: Bool)
+    /// One kind of the session's notifications on or off, for every
+    /// device (`SessionInfo.notificationsOff`).
+    case notificationKind(PushKind, on: Bool)
     /// The session pinned to the top of its computer's list, or
     /// unpinned, for every device (`SessionInfo.pinned`).
     case pin
@@ -62,4 +65,10 @@ public enum SessionAction: Equatable, Sendable {
     /// Back on its computer from the container (or a runner), with its
     /// conversation handed back.
     case moveBack
+    /// Into its computer's admin container (docs/containers.md, "Admin
+    /// sessions"), moved back by itself after `hours` when given.
+    case moveIntoAdmin(hours: Int?)
+    /// Out of the admin container: into the Sessions container if it takes
+    /// sessions, else back on its computer.
+    case moveOutOfAdmin
 }

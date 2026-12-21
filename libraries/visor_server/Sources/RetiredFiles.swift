@@ -7,16 +7,14 @@
 //   hosts.jsonl                    MultiPass's (not `hosts/`, the agents' hosts' folder)
 //   github-proxy-ca.pem            the GitHub proxy's CA (#422)
 //   containers/, container-tools/  sessions in containers of their own (#343)
-//
-// visor_mcp.js isn't among them: VisorMCP still writes and runs it where
-// there is no agent host.
+//   visor_mcp.js                   the old host path's MCP server for Node
 
 import Foundation
 
 package enum RetiredFiles {
     /// The names, each at the top of the data folder.
     package static let names = ["runner.json", "runner-secrets.json", "runner-secrets.json.lock", "hosts.jsonl",
-                                "github-proxy-ca.pem", "containers", "container-tools"]
+                                "github-proxy-ca.pem", "containers", "container-tools", "visor_mcp.js"]
 
     /// Those of `names` in `folder` moved into `folder/retired-<date>/`
     /// (made when there is one to move), and logged: the names moved. One

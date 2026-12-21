@@ -103,14 +103,42 @@ struct GateChecker: Sendable {
     }
 
     /// [G3c]: none of the branches is the repository's default.
+    /// A push: never to the default branch (while the rules protect it),
+    /// and, with the auth token rather than the App's (`bot` nil), only
+    /// where GitHub says that token can't change workflows. The App's token
+    /// is minted without `workflows` (GateRules), so GitHub refuses a push
+    /// that touches .github/workflows; a classic token without the
+    /// `workflow` scope is refused the same way. One with it, or a
+    /// fine-grained token (whose scopes GitHub doesn't say), could: its
+    /// pushes are refused, so the bot's limits never hang on which
+    /// credential is kept (the pack, which would say which files a push
+    /// touches, isn't read).
     private func push(_ repository: String, _ branches: [String]) async -> CheckOutcome {
         let answer = await github.get("/repos/\(repository)")
         guard answer.ok, let defaultBranch = answer["default_branch"]?.string else {
             return .fail("GitHub gave \(repository) no default branch (\(answer.status))")
         }
-        if let pushed = branches.first(where: { rules.protects($0, defaultBranch: defaultBranch) }) {
+        if bot == nil, let refusal = Self.tokenMayChangeWorkflows(scopes: answer.scopes) {
+            return .refuse(refusal)
+        }
+        if rules.protectDefaultBranch, let pushed = branches.first(where: { rules.protects($0, defaultBranch: defaultBranch) }) {
             return .refuse("\(pushed) is \(repository)'s default branch; push a branch of your own and open a pull request")
         }
         return .pass(nil)
+    }
+
+    /// Why the auth token's pushes are refused, from its scopes as GitHub
+    /// said them; nil when it can't change workflows.
+    static func tokenMayChangeWorkflows(scopes: String?) -> String? {
+        guard let scopes else {
+            return "pushes go through with the GitHub App's token (which can't change workflows), or a classic auth token without the "
+                + "workflow scope: this auth token's scopes aren't known (a fine-grained token?), so it's refused"
+        }
+        let said = scopes.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard !said.contains("workflow") else {
+            return "pushes go through with the GitHub App's token, or a classic auth token without the workflow scope: this one "
+                + "has the workflow scope, which could change .github/workflows, so it's refused"
+        }
+        return nil
     }
 }

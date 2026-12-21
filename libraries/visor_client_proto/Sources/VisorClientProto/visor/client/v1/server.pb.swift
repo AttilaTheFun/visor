@@ -147,7 +147,7 @@ public nonisolated struct Visor_Client_V1_AccountChange: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// The agent ("claude", "codex", "openrouter").
+  /// The agent ("claude", "codex"; "unavailable" for one no longer offered).
   public var agent: String = String()
 
   /// An AgentAccount as JSON.

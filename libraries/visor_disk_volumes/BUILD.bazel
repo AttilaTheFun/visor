@@ -12,14 +12,15 @@ package(default_visibility = ["//visibility:public"])
 # deleted), and the status file it leaves for Visor (volumes.json).
 # DiskVolumes, the read-only side, is what Visor's server finds them with;
 # VisorFolders is where Visor keeps its things, on the Visor volume once
-# it's there, and VisorFolderMove what moves them there once. Foundation
-# alone, with nothing run here: the same on Linux, where its tests run.
+# it's there, and VisorFolderMove what moves them there once. VisorLayout is
+# where the containers' folders are (Sessions, Sources, Admin): on separate
+# volumes, or folders of one Visor volume, each at its usual guest path.
+# Foundation alone, with nothing run here: the same on Linux, where its tests run.
 swift_library(
     name = "visor_disk_volumes",
     copts = STRICT_SWIFT,
     srcs = glob(["Sources/*.swift"]),
     module_name = "DiskVolumes",
     deps = [
-        "//:foundation",
     ],
 )

@@ -23,7 +23,7 @@ package enum MCPTools {
             // computer, its Claude Code drops the passed-on tools it had
             // and calls that "MCP server disconnected" (pilot 4, 18 Nov:
             // the agent believed it, and didn't send its mail).
-            lines.append("Visor's own tools (list_sessions, send_message, read_messages, message_status, read_inbox, read_outbox) are here. "
+            lines.append("Visor's own tools (list_sessions, send_message, read_messages, message_status, read_inbox, read_outbox, notify, wake_me, wake_ups, release_admin, move_into_admin, move_out_of_admin) are here. "
                 + "The computer's other MCP servers aren't passed on to you here: a notice that mcp__visor__ tools went away, or that the server "
                 + "disconnected, means those, not these.")
         }
@@ -32,7 +32,9 @@ package enum MCPTools {
 
     /// The tool a call to the server is, by the tool's name.
     static let modes = ["list_sessions": "sessions", "send_message": "send", "read_messages": "read", "message_status": "status",
-                        "read_inbox": "inbox", "read_outbox": "outbox"]
+                        "read_inbox": "inbox", "read_outbox": "outbox", "notify": "notify", "wake_me": "wakeMe", "wake_ups": "wakeUps",
+                        "release_admin": "releaseAdmin",
+                        "move_into_admin": "moveIntoAdmin", "move_out_of_admin": "moveOutOfAdmin"]
 
     /// The session tools, every agent's.
     static let sessions: [JSONValue] = parseJSON(#"""
@@ -98,6 +100,65 @@ package enum MCPTools {
           "properties": {
             "count": { "type": "number", "description": "How many messages, 1 to 50. Defaults to 10." }
           }
+        }
+      },
+      {
+        "name": "notify",
+        "description": "Sends the person a notification on their phone and Mac, from this session: a short update they can read without opening Visor (progress, a summary, something done). Use it when they asked to be kept informed, not for every step. At most one a minute from a session. It isn't shown while they have this session open in front of them, and it isn't sent when they have switched this session's notifications, or its custom ones, off, or within a minute of the last: the answer says so.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string", "description": "What to tell them: a sentence or two (up to 1000 characters)." }
+          },
+          "required": ["text"]
+        }
+      },
+      {
+        "name": "wake_me",
+        "description": "Has Visor wake this session later: when it's due, `text` is given to this session as a turn of its own, after any turn under way and joined with whatever else waits; nothing is interrupted. Use it rather than waiting or polling inside a turn (for CI, a release run, anything slow): set it, then end your turn, and look again when woken. Once (`in_seconds` from now, 30 s to 7 days, or `at`), or every `every_seconds` (at least 300) for `count` times (default 12, at most 100). At most 10 pending; kept across a restart of Visor, dropped if the session is archived. Answers with its id; `cancel` with that id removes it. Wake-ups due together go over as one turn.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string", "description": "What to be told when it's due: what to look at, and why." },
+            "in_seconds": { "type": "number", "description": "Due this many seconds from now (30 to 604800)." },
+            "at": { "type": "string", "description": "Due at this time instead: ISO 8601 with its zone, e.g. 2026-12-19T14:30:00Z." },
+            "every_seconds": { "type": "number", "description": "Again every this many seconds after (at least 300), `count` times in all." },
+            "count": { "type": "number", "description": "How many times a repeating one goes over, 1 to 100 (default 12)." },
+            "cancel": { "type": "string", "description": "A wake-up's id: removes it (nothing else is needed)." }
+          }
+        }
+      },
+      {
+        "name": "wake_ups",
+        "description": "Lists this session's pending wake-ups (wake_me), soonest first: each one's id, when it's due, how often it repeats, and its text.",
+        "inputSchema": { "type": "object", "properties": {} }
+      },
+      {
+        "name": "release_admin",
+        "description": "Moves this session out of Visor's admin container, where GitHub and Nimbus calls act with the owner's rights: it carries on in the Sessions container (or on the computer), without them. Use it as soon as the admin task is done. Only the owner (or an admin session) moves a session in; nothing here asks for it.",
+        "inputSchema": { "type": "object", "properties": {} }
+      },
+      {
+        "name": "move_into_admin",
+        "description": "Moves another session on this computer into Visor's admin container, where GitHub and Nimbus calls act with the owner's rights. Only an agent already in the admin container can; ask the owner first, saying which session and why. Refused for a session that is working.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "session": { "type": "string", "description": "The session's id, from list_sessions." },
+            "hours": { "type": "number", "description": "Moved back by itself after this many hours (1 to 168). Left out: until it is moved out." }
+          },
+          "required": ["session"]
+        }
+      },
+      {
+        "name": "move_out_of_admin",
+        "description": "Moves another session out of Visor's admin container: it carries on in the Sessions container (or on the computer), without the owner's rights. Only an agent in the admin container can; refused for a session that is working. To move this session out, call release_admin.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "session": { "type": "string", "description": "The session's id, from list_sessions." }
+          },
+          "required": ["session"]
         }
       }
     ]

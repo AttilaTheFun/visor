@@ -152,6 +152,52 @@ extension ServerTests {
         #expect(jobs.expected == ["a-1"], "and expects its agent back")
     }
 
+    /// A session between turns whose agent had a command running in the
+    /// background (a CI watch) when the server stopped: the restart ends
+    /// that command, and Claude Code says only "stopped" of it, starting no
+    /// turn (12 Dec 2026: four container sessions waited 13 hours after an
+    /// update). It is owed a nudge naming what stopped, as one cut off
+    /// mid-turn is owed the resume nudge; its task list is no process. A
+    /// runner's agent carried on, its background with it: nothing owed.
+    @Test func aSessionWhoseBackgroundARestartStoppedIsToldSo() throws {
+        let host = SessionRecord(info: SessionInfo(id: "h1", agent: .claude, cwd: "/tmp", title: "Watching", created: 0), process: RunnerAgent())
+        host.info.background = [StatusItem(id: "b1", kind: .shell, label: "gh run watch 123", running: true),
+                                StatusItem(id: "b2", kind: .tasks, label: "Tasks", running: true),
+                                StatusItem(id: "b3", kind: .shell, label: "an ended one", running: false)]
+        server.sessions.append(host)
+        let runner = driven("d9", runner: RunnerAgent())
+        runner.info.background = [StatusItem(id: "b4", kind: .monitor, label: "tail the log", running: true)]
+        server.saveArchiveNow()
+        server.stop()
+
+        let again = VisorServer(port: 7995)
+        defer { again.stop() }
+        let back = try #require(again.session("h1"))
+        #expect(back.info.background.isEmpty, "what ran went with the agent")
+        #expect(back.lostBackground == ["gh run watch 123"], "the running shell, not the task list or an ended one")
+        #expect(again.pendingResumes.contains("h1"), "not mid-turn, but owed a turn all the same")
+        let nudge = try #require(back.owedNudge)
+        #expect(nudge.contains("gh run watch 123") && nudge.contains("restarted"), "\(nudge)")
+        #expect(nudge != VisorServer.resumeNudge)
+        back.interrupted = true
+        #expect(back.owedNudge == VisorServer.resumeNudge, "a turn cut short is said first")
+        back.nudged()
+        #expect(back.owedNudge == nil && back.lostBackground.isEmpty && !back.interrupted)
+
+        let carriedOn = try #require(again.session("d9"))
+        #expect(!again.pendingResumes.contains("d9"))
+        again.jobs = Jobs()
+        again.drivenProcess = { _ in RunnerAgent() }
+        again.takeUpDrivenSessions()
+        #expect(carriedOn.lostBackground.isEmpty && carriedOn.owedNudge == nil, "its runner's agent, and its monitor, carried on")
+    }
+
+    /// The nudge names at most ten, and says how many more.
+    @Test func theBackgroundNudgeNamesTenAtMost() {
+        let words = VisorServer.backgroundNudge((1...12).map { "job \($0)" })
+        #expect(words.contains("- job 10") && !words.contains("- job 11") && words.contains("and 2 more"))
+    }
+
     @Test func aDrivenSessionWithoutAMoveTakesTheDispatchersOrSaysItIsUnknown() {
         let jobs = Jobs()
         server.jobs = jobs
@@ -164,6 +210,30 @@ extension ServerTests {
         #expect(unknown.move == nil)
         #expect(unknown.notice?.hasPrefix("Visor doesn't know which runner's agent carries this session on.") == true)
         #expect(unknown.driven, "still driven: never quietly this computer's")
+    }
+
+    /// A move kept by the dispatcher (its jobs file) that names one of this
+    /// computer's own containers is never taken as the session's: it would
+    /// place it there with no approval. And a client's move to a runner
+    /// naming one is refused, as is a runner token by that name.
+    @Test func aMoveNamingThisComputersContainersIsNeverTakenFromOutside() async throws {
+        let jobs = Jobs()
+        server.jobs = jobs
+        server.drivenProcess = { _ in RunnerAgent() }
+        let record = server.takeDriven(SessionInfo(id: "d9", agent: .claude, cwd: "/tmp", title: "Kept", created: 0), process: RunnerAgent())
+        var kept = move("d9", agent: "a-9")
+        kept.runsOn = "visor-admin"
+        jobs.keptMoves["d9"] = kept
+        server.takeUpDrivenSessions()
+        #expect(record.move == nil && server.container(of: record) == nil && record.info.adminContainer == nil, "not placed by a jobs file")
+        let native = server.takeDriven(SessionInfo(id: "d10", agent: .claude, cwd: "/tmp", title: "Here", created: 0), process: RunnerAgent())
+        native.driven = false
+        for name in ["visor-admin", " Visor-Sessions"] {
+            guard case .failure(let refusal) = await server.moveToRunner("d10", runsOn: name) else { Issue.record("\(name) taken"); continue }
+            #expect(refusal.reason.contains("one of this computer's own containers"))
+        }
+        #expect(jobs.queued.isEmpty)
+        #expect(RunnerTokens.problem(withName: "visor-admin") != nil && RunnerTokens.problem(withName: "the-mini") == nil)
     }
 
     /// The live pilot of 16 Nov: Stop Agent, then Start Agent, on a moved

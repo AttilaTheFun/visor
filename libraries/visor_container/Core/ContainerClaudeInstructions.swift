@@ -12,23 +12,27 @@
 import Foundation
 
 public struct ContainerClaudeInstructions: Equatable, Sendable {
-    /// The container's Claude folder (CLAUDE_CONFIG_DIR), at the same path
-    /// on the Mac as in the guest.
+    /// The container's Claude folder (CLAUDE_CONFIG_DIR) on the host, where
+    /// the file is written.
     public var folder: String
-    /// The checkouts' folder it shares (the Sources volume, else Settings'
-    /// `container.checkouts`); nil: none.
+    /// The checkouts' folder it shares, as the guest sees it (/Volumes/Sources,
+    /// else Settings' `container.checkouts`); nil: none.
     public var checkouts: String?
+    /// The Sessions folder as the guest sees it; nil: the Claude folder's
+    /// parent (the same path on both, before one volume).
+    public var sessions: String?
 
-    public init(folder: String, checkouts: String?) {
+    public init(folder: String, checkouts: String?, sessions: String? = nil) {
         self.folder = folder
         self.checkouts = checkouts
+        self.sessions = sessions
     }
 
     /// The file: Claude's own, in its folder.
     public var file: URL { URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent("CLAUDE.md") }
 
     /// What a new one says, for the checkouts' folder `checkouts` and the
-    /// Sessions volume `sessions`.
+    /// Sessions folder `sessions` (the guest's paths).
     public static func text(checkouts: String, sessions: String) -> String {
         """
         @\(checkouts)/AGENTS.md
@@ -36,8 +40,7 @@ public struct ContainerClaudeInstructions: Equatable, Sendable {
         # In the Sessions container
 
         You run in Visor's Sessions container, a Linux VM on this Mac. Your \
-        session's folder is on the Sessions volume (\(sessions)), at the same \
-        path as on the Mac. Nothing is cloned for you: clone the repositories \
+        session's folder is in \(sessions), which is kept on the Mac. Nothing is cloned for you: clone the repositories \
         you need into \(checkouts), and push what you do there.
 
         Visor made this file because there was none, and never writes over it: \
@@ -53,7 +56,7 @@ public struct ContainerClaudeInstructions: Equatable, Sendable {
         let files = FileManager.default
         // A link by that name, even one leading nowhere, is there.
         if files.fileExists(atPath: file.path) || (try? files.destinationOfSymbolicLink(atPath: file.path)) != nil { return }
-        let sessions = (folder as NSString).deletingLastPathComponent
+        let sessions = self.sessions ?? (folder as NSString).deletingLastPathComponent
         let staged = file.deletingLastPathComponent().appendingPathComponent(".CLAUDE.md.visor-\(UUID().uuidString.prefix(8))")
         defer { try? files.removeItem(at: staged) }
         // Made beside it, then linked in by its name, which fails where one

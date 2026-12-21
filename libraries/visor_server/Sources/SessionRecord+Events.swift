@@ -67,7 +67,6 @@ extension SessionRecord {
             if !value {
                 info.pendingApproval = nil
                 turn.clear()
-                turnPickedUp = false
                 sending = false
             }
             return .busy(session: info.id, value)
@@ -78,7 +77,14 @@ extension SessionRecord {
         case .context(let used, let limit):
             info.contextUsed = used
             if let limit { info.contextLimit = limit }
+            info.contextCompacted = nil
             // The sessions list carries it; the caller broadcasts that.
+            return nil
+        case .compacted(let before):
+            // The last reading is the context as it was: gone until the
+            // next request's says what it holds now.
+            info.contextCompacted = before > 0 ? before : (info.contextUsed ?? 0)
+            info.contextUsed = nil
             return nil
         case .session(let id):
             forkMade(as: id)

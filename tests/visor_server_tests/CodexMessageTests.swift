@@ -1,10 +1,8 @@
-// Codex's words reach the session as they stream, or whole when its
-// message completes: a message Codex sent only whole is shown once, and a
-// streamed one is not shown again when it completes.
+// Codex's app-server lines as CodexOutput reads them: a completed message
+// with its words, a request it makes.
 
 import Foundation
 @testable import VisorAgent
-@testable import VisorServer
 import Testing
 
 extension ServerTests {
@@ -22,23 +20,13 @@ extension ServerTests {
         #expect(id == "m1")
     }
 
-    @Test func testAWholeMessageIsShownOnceAndAStreamedOneNotAgain() async {
-        let process = CodexAppServerProcess(cwd: "/tmp", skipPermissions: true, resume: nil)
-        // Sent only whole: shown as it completes.
-        process.say(item: "a", text: "Whole.", whole: true)
-        // Streamed, then completed with the same words: shown once.
-        process.say(item: "b", text: "Stre", whole: false)
-        process.say(item: "b", text: "amed.", whole: false)
-        process.say(item: "b", text: "Streamed.", whole: true)
-        // The next message, to read up to.
-        process.say(item: "c", text: "Next.", whole: true)
-        var said: [String] = []
-        for await event in process.events {
-            guard case .delta(let message, let text) = event else { continue }
-            said.append("\(message): \(text)")
-            if message == "c" { break }
+    /// A request Codex makes (an approval) is read as `asked`.
+    @Test func testARequestIsReadAsAsked() {
+        let line = #"{"id":4,"method":"item/commandExecution/requestApproval","params":{"threadId":"t","turnId":"u","itemId":"c","startedAtMs":1}}"#
+        guard case .asked(4, "item/commandExecution/requestApproval")? = CodexOutput.parse(line).first else {
+            Issue.record("not asked")
+            return
         }
-        #expect(said == ["a: Whole.", "b: Stre", "b: amed.", "c: Next."])
     }
 }
 }

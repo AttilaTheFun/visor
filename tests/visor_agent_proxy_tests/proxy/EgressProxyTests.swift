@@ -142,7 +142,7 @@ final class EgressProxyTests: XCTestCase {
     /// connection that reached its place, says nothing of it.
     func testALANDestinationUnreachableSaysLocalNetworkPermission() {
         XCTAssertEqual(EgressProxy.unreachable(privateFailure: false), "unreachable")
-        XCTAssertTrue(EgressProxy.unreachable(privateFailure: true).hasPrefix("unreachable: Local Network permission: grant Shireworks it once"))
+        XCTAssertTrue(EgressProxy.unreachable(privateFailure: true).hasPrefix("unreachable: Local Network permission: turn it on for Visor"))
         // A connection that was made, or failed to a public address, leaves the flag clear.
         guard let upper = Upper() else { return }
         defer { upper.stop() }

@@ -1,4 +1,4 @@
-// Visor Disk Utility: one window with Visor's three volumes.
+// Visor Disk Utility: one window with the Visor volume.
 
 import ShireworksKit
 import SwiftUI

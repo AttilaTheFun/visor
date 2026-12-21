@@ -40,7 +40,55 @@ of these places, and the placement shown on each session).
   (below). Without Visor, Visor refuses with a pointer to Visor Disk
   Utility.
 
-## Visor's volumes (0.65)
+## Visor's volume (0.83)
+
+Decided 13 Dec 2026: all of Visor's files on one volume, Visor, with a folder
+for each of what were separate volumes; Visor chooses which folders each
+container mounts, at the paths agents always had. The volume is only for
+containers: Visor with native sessions alone needs none.
+
+    /Volumes/Visor/
+      Sessions/     shared at /Volumes/Sessions (the Sessions container)
+      Sources/      shared at /Volumes/Sources (the Sessions container)
+      Admin/        shared at /Volumes/Admin (the admin container alone)
+      Data/  Caches/  Logs/  tmp/  run/  Containers/   as below
+
+- **The host's path and the guest's differ.** Each shared folder is a
+  `SharedFolder` (host, guest): `VisorLayout` (libraries/visor_disk_volumes)
+  names them, from the volumes found. Agents are told the guest's paths, and
+  the sessions' store and Claude's project keys keep them; the server reads
+  and writes the same files at the host's (`containerPathOnHost`,
+  `SessionsContainer.onHost`): copies into and out of the admin area, Move
+  Back, paging, pictures, `/api/file`. With separate volumes the two are the
+  same path, as they always were.
+- **Which layout:** a mounted Sessions volume keeps the separate layout (a
+  Mac set up before 0.83 keeps working as it was); else a mounted Visor
+  volume is the one volume. The separate volumes move into the folders with
+  a move to a new Mac (docs/moving-a-server.md), never in place.
+- **The admin area** is the `Admin/` folder: the admin VM mounts it alone,
+  the Sessions VM never does, so it shares nothing writable with the Sessions
+  container, as its own volume did. One volume has one quota: Admin's own
+  100 GB cap is gone.
+- **Made by Visor Disk Utility** (Create): case-sensitive, at a fixed size
+  chosen once (its reserve and quota alike; 256 GB unless more is typed, up
+  to the disk's free space less the Mac's margin, 64 GB or a tenth of the
+  disk; an APFS quota can't be changed later), as the person (diskutil adds
+  and mounts a volume as its user, no prompt), Spotlight off. Remove… deletes
+  it by its UUID after the person types "delete Visor", never while Visor
+  runs.
+- **Left out of Time Machine,** automatically. No app may leave a
+  whole volume out on macOS 27, so each top-level folder has its own
+  exclusion (`VolumeFolders`: URLResourceValues' isExcludedFromBackup, the
+  attribute `tmutil addexclusion` sets): Visor Disk Utility makes and marks
+  them all at Create, Visor marks any folder at the top that isn't (made
+  where one of its own is missing) at each start, and the window lists any
+  still backed up, with Leave Out. Sessions are kept by Visor's transcript
+  backup; checkouts by GitHub.
+
+## Separate volumes (0.65 to 0.82)
+
+A Mac set up before 0.83 has them, and Visor keeps using them there.
+
 
 Visor owns three case-sensitive APFS volumes, made (or adopted as they are)
 by Visor Disk Utility, which records them in `volumes.json`:
@@ -49,7 +97,7 @@ by Visor Disk Utility, which records them in `volumes.json`:
 | --- | --- | --- |
 | **Sessions** | `/Volumes/Sessions` | The sessions' working folders (`Claude/<id>`, also those moved in from another computer and Super Compact's new ones), the container's Claude folder (`.claude`) and staged exports. Never erased. |
 | **Sources** | `/Volumes/Sources` | The sessions' checkouts: the container's checkouts' folder unless `container.checkouts` names another. |
-| **Visor** | `/Volumes/Visor` (not shared, but for `Containers/`'s parts below) | Everything else of Visor's: `Data/` (the server's data folder: sessions.json, settings, push, relay, jobs, images, backups, migrations, super-compact, agent-proxy, `run/`, `hosts/`, and `volumes.json`), `Caches/Server` and `Caches/Client` (the two `messages.sqlite`), `Logs/` (Visor-server, agent-proxy and egress, and the relaunch log), `tmp/` (an export before it's saved; emptied at the app's start), `run/server.sock` (the server's socket file) and `Containers/` (below). It replaced 0.64's Containers volume: a `volumes.json` that says `containers` reads as `visor`. |
+| **Visor** | `/Volumes/Visor` (not shared, but for `Containers/`'s parts below) | Everything else of Visor's: `Data/` (the server's data folder: server.sqlite, the sessions' store, settings, push, relay, jobs, images, backups, migrations, super-compact, agent-proxy, `run/`, `hosts/`, and `volumes.json`), `Caches/Server` and `Caches/Client` (the two `messages.sqlite`), `Logs/` (Visor-server, agent-proxy and egress, and the relaunch log), `tmp/` (an export before it's saved; emptied at the app's start), `run/server.sock` (the server's socket file) and `Containers/` (below). It replaced 0.64's Containers volume: a `volumes.json` that says `containers` reads as `visor`. |
 
 Each volume Visor Disk Utility makes is given to the person who made it,
 as Nimbus gives its own: a volume made in the administrator prompt is
@@ -89,10 +137,13 @@ The engine and the container runner take Sessions' and Sources' paths from
 there, the process about to run the server moves what was in the home
 folder onto it, once, at its start (`VisorFolderMove`): the data folder (but
 for its `Sessions/`, the working folders of sessions moved in before 0.65,
-which sessions.json and Claude's project keys know by their paths, and
-which go with Migrate… or Move to Container), the server's cache and the
-logs; the app moves its own cache. Not while an agent's host still answers
-in the data folder's `hosts/` (an update leaves the agents running): then
+which the sessions' store and Claude's project keys know by their paths, and
+which go with Migrate… or Move to Container; server.sqlite goes with the
+files SQLite keeps beside it, all of them or none, and is put aside with them
+when the volume has one; what a crash in the middle left staged is never
+deleted, but kept in `moved-aside/` as `<name>.staged-<time>` when its place is
+taken), the server's cache and the logs; the app moves its own cache. Not while an agent host of the old host path still answers
+in the data folder's `hosts/` (an update from a release before agent-wrapper leaves those agents running): then
 the data folder stays in the home folder until a start with none running (a
 restart of the Mac, or Quit Visor). Without the volume, everything is where
 it was. Once the data is on the volume, a start that finds it unmounted
@@ -107,8 +158,8 @@ bundle's (SMAppService: docs/DEVELOPMENT.md, The server in the app), the
 `authorized_keys` lines Visor adds end in `visor:<device>` (Forget This
 Device, in a computer's settings over SSH, takes its own out), and, with the
 container on, the server's own `claude -p` runs in it (Containers only,
-below). `~/.visor/server.sock` is a link to the volume's socket file for
-0.65 alone, for SSH clients of 0.64, then goes. There's no Uninstall…
+below). `~/.visor/server.sock` was a link to the volume's socket file for
+0.65 and 0.66, for SSH clients of 0.64; from 0.89 the server removes it. There's no Uninstall…
 (Logan, 24 Nov 2026: "as long as everything is self contained they can
 just delete the volumes in Disk Utility"): the apps go to the Trash, and
 the three volumes are deleted in Apple's Disk Utility (docs/DEVELOPMENT.md,
@@ -182,9 +233,8 @@ What a release pins, in `Visor.app/Contents/Resources`:
 `//tools/container_manifest` writes it, with this commit's kernel and init
 filesystem pins and the image given (`--image`), or the image CI builds
 Visor's Linux programs in (`--workflow .github/workflows/ci.yml`: the
-linux-programs job's `container:`). tools/release_mac.sh runs it for the
-app that carries the Linux programs (`VISOR_AGENT_IMAGE` names another
-image); tools/ci/mac_app_linux_programs.sh seals a container.json given as
+linux-programs job's `container:`). CI's alpha and release jobs run it for
+the app that carries the Linux programs; tools/ci/mac_app_linux_programs.sh seals a container.json given as
 its third argument into the app beside them. A build without one (a build
 to run here) has no image pinned unless Settings names one.
 
@@ -213,8 +263,7 @@ package (`swift build --product agent-wrapper`, the same static SDK and
 flags, the dependencies' build shared), strips it, checks it's static and
 that it runs (`--help`: 0.5.0 has no `--help` or `--version`, so it answers
 its usage and status 2); tools/ci/linux_programs.sh puts it in the tar,
-and tools/ci/mac_app_linux_programs.sh and tools/release_mac.sh seal it
-into the app. When agent_protocol exports its wrapper's main, it can become
+and tools/ci/mac_app_linux_programs.sh seals it into the app. When agent_protocol exports its wrapper's main, it can become
 a link to visor-server too (the link rule takes either).
 
 A relay-client that doesn't resolve inside the mount would leave the
@@ -423,11 +472,40 @@ Start, Stop and Check Again.
 
 ## Claude's credential
 
-The container's agents reach Claude, but never hold a credential for it:
-Visor's agent-proxy holds it, and adds it to their requests on the way out,
-as it does GitHub's token. A credential in the container would be readable
-by every agent there (they run as root, and `/proc/<pid>/environ` shows an
-environment), so none goes in.
+From 0.91 the container signs in to Claude by itself, as Claude Code is
+designed to: `/login` in a session there (below) leaves Claude Code's own
+credentials in the agents' Claude folder on Sessions, which Claude Code
+refreshes itself. Until it has, its agents reach Claude through agent-proxy,
+which holds a shared token and adds it to their requests on the way out, as
+it does GitHub's token. That token stays kept until it's removed in
+Settings: nothing deletes it on its own.
+
+- **Which one an agent uses:** the container is signed in by itself when
+  `<Sessions>/.claude/.credentials.json` is there (at its host's path) and
+  `claude auth status` in the container, asked last, said `loggedIn`. The
+  server asks (without the placeholder, only while the container runs, at
+  most once a minute, nothing it prints kept or logged) for Settings, before
+  an agent starts there while it doesn't know yet, and right after `/login`
+  signs in. Not signed in, an agent starts with the placeholder
+  (`CLAUDE_CODE_OAUTH_TOKEN=visor-agent-proxy`) and agent-proxy puts the
+  shared token on its requests; signed in, it starts without it, sends its
+  own bearer, and agent-proxy passes that on as it came. With no old shared
+  token kept (removed, or never set), no agent gets the placeholder, since
+  agent-proxy would have nothing to put in its place. An agent running keeps
+  what it started with until it starts again (`/login` restarts its own
+  session's agent).
+- **Settings:** "Claude sign-in: Signed in", "Not signed in" (send `/login`
+  in a session in the container) or, while the container is stopped,
+  "Unknown" (`claudeSignedIn` in `GET /api/container`). While agent-proxy
+  still keeps the old shared token (`claudeCredential`), **Remove the Old
+  Shared Claude Token** deletes every account it keeps (`DELETE
+  /api/container/claude/<name>`, or `DELETE /api/container/claude` on a
+  server before 0.73). Adding a token (Sign In to Claude…), choosing the
+  active account and failover are no longer in Settings; the routes below
+  remain for a while.
+
+What follows is the shared token, as agent-proxy keeps and uses it until
+it's removed.
 
 - **What it is:** a `claude setup-token` token (`sk-ant-oat…`, long-lived,
   inference only, with nothing to refresh), kept as agent-proxy's secret
@@ -445,6 +523,41 @@ environment), so none goes in.
   **Sign Out** removes it (`DELETE /api/container/claude`). `GET
   /api/container` says only whether there is one (`claudeCredential`: "Claude
   sign-in: Set" or "Not set"); nothing gives it back, and it's never logged.
+- **Several accounts (0.73):** each token is kept under a name, as
+  `claude/oauth-token/<name>`; the single `claude/oauth-token` of before is
+  the account named `default`, read and written there still.
+  `claude/accounts` (agent-proxy's secret too, but names alone) lists the
+  names, which is **active** (preferred; none: the first) and whether
+  agent-proxy **fails over** (on unless turned off; it counts with two or
+  more). Settings lists them (`container-claude-account-<name>`), each with
+  **Use This One** and **Remove**; **Add a Claude Account…** asks for a name
+  as well as the token, and **Switch Accounts at a Limit** is the failover
+  setting. Over REST: `POST /api/container/claude {name, token}` (`{text}`
+  still keeps `default`'s), `DELETE /api/container/claude/<name>` (or
+  `{name}`; none: `default`), and `POST /api/container/claude/settings
+  {active, failover}`. `GET /api/container` answers `claudeAccounts`: each
+  one's name, `active`, `inUse` (the one agent-proxy sent its latest request
+  with) and `state` (`ok`, `limited` until `until`, or `failing`: refused
+  as a credential lately), and `claudeFailover`. Never a token.
+- **Failover:** a request answered 429 is held until it has ended and read
+  (ClaudeLimit). It's a subscription's limit when its
+  `anthropic-ratelimit-unified-status` is `rejected` or its error says the
+  usage limit was reached (Claude Code shows "Claude AI usage limit
+  reached|<reset>"); any other 429, a burst or overload, goes back as it
+  came, for Claude Code's own retries. At a limit the account is marked
+  until its reset (`anthropic-ratelimit-unified-reset`, or a rejected
+  window's own reset, the time after the bar, `retry-after`; an hour when
+  none says) and, with failover on and another account not marked, the
+  request is sent once more with it, on a connection of its own, and the
+  refusal dropped: a refusal means Anthropic didn't take the request, so
+  this is the one answer that's ever sent again. Its body is kept as it
+  goes for that (up to 32 MiB; past that, no second try). Later requests
+  go with the next not marked, and with the active one again once its
+  limit has passed; a 401 marks one failing for ten minutes. Each switch is
+  a line of agent-proxy's log, by name; how they stand is written, names
+  alone, to `agent-proxy/claude-accounts.json` in the data folder, where
+  the server reads it for `GET /api/container`. A mark is for the token it
+  was made for: a name given a new token starts clear.
 - **What the container sees:** its agents (and the server's own `claude -p`
   there) have `CLAUDE_CODE_OAUTH_TOKEN=visor-agent-proxy`, a placeholder that
   has Claude Code start signed in, and `NODE_EXTRA_CA_CERTS=/opt/visor/trust/agent-proxy-ca.pem`.
@@ -468,8 +581,18 @@ environment), so none goes in.
   `update-ca-certificates`), so git and curl take the GitHub gate's leaves
   as Claude Code takes the Anthropic ones. Each is constrained to its own
   names: trusting them trusts nothing else.
-- **`/login`** in a session placed in the container signs in nothing: it's
-  told to Sign In to Claude in Settings › Sessions Container.
+- **`/login`** in a session placed in the Sessions container signs in the
+  container itself: `claude auth login` runs there (as the server's own
+  `claude -p` does), with the agents' Claude folder on Sessions
+  (`CLAUDE_CONFIG_DIR`) and without the credential's placeholder. Its page
+  is shown in the session as on this computer, and the code the page gives
+  is sent back to it (the command reads it from a file under
+  `.visor-commands/`, made 0600 and removed after). The credentials are
+  Claude Code's own, in that folder; they never pass through the server.
+  Signed in, the server asks `claude auth status` again and restarts the
+  session's agent without the placeholder; agent-proxy's Anthropic
+  interceptor lets a request with a bearer of its own (not the placeholder)
+  go on as it came. In the admin container, `/login` says it has none yet.
 - **gh in the container** (from 0.71.1): its agents (and the server's own
   `claude -p`) have `GH_TOKEN=visor-agent-proxy`, a placeholder like
   Claude's, so gh sends its requests without a `gh auth login`; it is
@@ -780,6 +903,235 @@ The token is the session's alone, for an hour, and only for the driver
 release with #17, pinned in Package.swift and
 third_party/swift_packages): 0.5's ignores `AGENT_TOKEN_FD`, so its agents
 would start with no token, and the driver would refuse them.
+
+### Codex sessions
+
+New Session in the Sessions container offers Codex beside Claude Code,
+where the server's container status lists both (`agents`; a server from
+before says nothing, and the sheet offers Claude Code alone).
+`POST /api/container/sessions` takes `agent: "codex"`.
+
+- Its agent is agent_protocol's wrapper with the `codex` harness (`codex
+  app-server`), in `<Sessions>/Codex/<id>`.
+- Its Codex folder is on Sessions, `CODEX_HOME=<Sessions>/.codex`. The
+  server makes it (0700) on the volume before the first start, since Codex
+  refuses a `CODEX_HOME` that isn't there. It is the container's own,
+  shared by its Codex sessions, never this computer's `~/.codex`.
+- `AGENT_IN_CONTAINER=1`, so the wrapper gives Codex full access there:
+  the container is its sandbox. It has gh's placeholder and agent-proxy's
+  authorities, as Claude does.
+- Its MCP servers: Visor's own, from the wrapper; and Nimbus's through
+  agent-proxy's pass-through (from 0.92, with agent_protocol 0.18.0), as
+  Claude's agents there have it. Codex reads no `.claude.json`, so its
+  job names them (AGENT_JOB's `mcpServers`): each at its URL there,
+  `http://mcp.agent.internal/mcp/<name>`, its bearer read from
+  `VISOR_MCP_TOKEN`. That holds the agent's own token for the pass-through,
+  minted as it starts: for MCP alone, its session's, and no longer taken
+  once its agent ends.
+- Signing it in is `/login` in a Codex session there (below, "Codex's
+  sign-in").
+- **Moving** (from 0.92; the status lists `moves`, and older servers move
+  Claude Code sessions alone): Move to Container takes a Codex session's
+  thread with it. Its rollout, `sessions/<year>/<month>/<day>/rollout-<stamp>-<id>.jsonl`,
+  is copied from this computer's Codex folder to the same place in the
+  container's, before its agent here ends; without it, the move is refused
+  and nothing changes. Its agent there resumes that thread. Move Back ends
+  its agent there, waits for it, copies the rollout back over this
+  computer's (with what it said there), and it carries on here. The
+  wrapper's own hand-over and hand-back carry Claude's files alone, so the
+  server copies Codex's: both folders are on this computer's disks. Only a
+  rollout Codex named, as a plain file in its sessions folder, is copied
+  (0600, renamed into place). The admin container takes Claude Code
+  sessions alone.
+
+### Codex's sign-in
+
+All the container's Codex sessions share one sign-in, the container's own,
+in `<Sessions>/.codex/auth.json`. Its tokens stay there: nothing of them
+comes to the server.
+
+- **`/login`** in a Codex session in the Sessions container runs `codex
+  login --device-auth` there. The session is told the page
+  (auth.openai.com/codex/device) and the one-time code. Open the page on
+  any device, enter the code, and Codex, which polls, signs in. Then the
+  session's agent starts again on it. `/login cancel` gives it up; the code
+  expires after 15 minutes.
+- **Refresh ahead.** Codex refreshes its sign-in itself a few minutes
+  before it expires, but it sends its refresh request before it takes its
+  file lock. So two sessions at that moment can both spend the one refresh
+  token, and the loser is signed out (`refresh_token_reused`). So the
+  server refreshes first: every 10 minutes, while the container runs and
+  has a Codex sign-in, it runs `visor-agent-host codex-refresh` there
+  (CodexRefresh). It takes Codex's own `auth.lock` (flock), reads
+  `auth.json`, and refreshes only when the access token expires within 30
+  minutes or the last refresh is over 7 days old. The request is Codex's
+  (its client id, JSON, to `<issuer>/oauth/token`). It writes the new
+  tokens and `last_refresh` back (0600, renamed over the file), keeping the
+  rest of the file, and lets go of the lock. Codex's sessions then always
+  find fresh tokens.
+- It says one JSON line: `fresh`, `refreshed`, `signedOut` or `failed`,
+  with the expiry, the HTTP status and the OAuth error code. Never a token
+  or the answer's body. Settings › Sessions Container shows "Codex sign-in:
+  Signed in" or "Not signed in", and why the last refresh failed when it
+  did. A refused refresh token there means `/login` again; anything else is
+  tried again in 10 minutes. Each failure is logged once.
+
+## The admin container (0.79)
+
+A second VM beside the Sessions container, for the sessions its owner approves
+to act with admin credentials (the admin-container design; approval and the
+credentials come later). Settings › Admin Container has its own switch,
+CPUs, memory and idle stop; either container may be on, or both (a Mac with
+room for one VM at a time runs the admin one alone).
+
+- **Its own VM:** named `visor-admin` (the hostname, Containerization's, and
+  its agents' `AGENT_RUNNER`), its root filesystem, boot log and logs in
+  `Containers/admin/` on the Visor volume; the kernel, image store,
+  templates and Linux programs are shared with the Sessions container's.
+  Its image and checkouts' folder are the Sessions container's unless it
+  names its own.
+- **Its own relay:** sockets `relay-a.sock` and `driver-a.sock` beside the
+  Sessions container's; its HostRelay stamps `visor-admin` in each stream's
+  PROXY v2 header, with its own relay token
+  (`agent-proxy/relay-token/visor-admin`, in the data-protection keychain).
+  agent-proxy admits a stream only with the token of the lease it names, so
+  a stream from the Sessions container can't pass for the admin one. One
+  relay port serves both; turning either container on gives agent-proxy one.
+- **Settings:** `containers.default` and `containers.admin` in the server's
+  settings (a file from before, with `container`, reads it as the default's).
+  The default's is written under `container` too, for a release or two, so a
+  server rolled back to 0.78 still finds its Sessions container on. Over `PUT /api/settings`:
+  `adminContainerEnabled`, `adminContainerCPUs`, `adminContainerMemoryGiB`,
+  `adminContainerIdleMinutes`, as the Sessions container's are.
+- **Its status:** `GET /api/container/admin`, and `POST
+  /api/container/admin/start`, `/stop` and `/restart`, as the Sessions
+  container's. Claude's accounts are agent-proxy's, for both.
+- **No session is placed in it yet:** it starts from Settings and stops after
+  its idle minutes. Approval, the moves in and out, and the credentials
+  attached to its streams alone follow.
+
+### Admin sessions
+
+A session is **moved** into the admin container; nothing asks for it. Its
+agent's GitHub and Nimbus calls there act with the owner's rights (attached
+by agent-proxy on the admin lease's streams alone, never the guest's).
+
+- **Movers:** the owner's signed-in clients (the password, or a token from
+  it), the admin token, and an agent already in the admin container, with
+  Visor's `move_into_admin` and `move_out_of_admin` tools: the server takes
+  it as a mover only if it started that agent (by the token its wrapper
+  dialled in with) in the admin container for a session with a current
+  placement, never by anything the agent says, and never for a session that
+  is working. The trail names it "an admin session (<title>)". Agent and
+  runner tokens are refused on every REST route. There is no technical
+  barrier against a native agent that holds the password: the owner relies on
+  instructions there (a decision of 2026-12-06).
+- **In:** `POST /api/sessions/<id>/moveToContainer {"container": "admin",
+  "hours": n}`, from this computer or from the Sessions container (its
+  conversation copied into the admin area as data). `hours` (1 to 168,
+  optional): moved back by itself after that long.
+- **Out:** `POST /api/sessions/<id>/moveOutOfAdmin` by any mover, or the
+  session's own `release_admin`, or its hours running out: its agent there
+  let go at once, then it carries on in the Sessions container if that takes
+  sessions, else on this computer with its conversation taken from the
+  admin area by the server.
+- **The record:** each placement (who moved it in, when, until) in the data
+  folder's `admin.json`, each move in `admin-audit.jsonl` (append-only);
+  `GET /api/admin-sessions` lists both. No agent starts in the admin
+  container without a current placement, at a move, a restart or a server's
+  start. `visor-admin` and `visor-sessions` are reserved: no job, runner or
+  move from outside names them.
+
+### GitHub as the owner
+
+The admin container's streams to GitHub's hosts (`api.github.com`,
+`github.com`'s git, `uploads.github.com`) go on with the owner's own token,
+attached by agent-proxy on the admin lease alone (the relay proves the
+lease: its PROXY header is written on this computer, with that lease's own
+relay token). Every other egress from the admin container follows the
+Sessions container's rules.
+
+- **The token:** the owner's apps' shared GitHub sign-in (an OAuth sign-in
+  by device flow, `repo workflow`), read from the data protection keychain
+  with the access group Visor.app's entitlements already list. Visor never
+  signs in or out of it; signing out there signs the admin container out
+  within a minute. It never reaches the guest, a file, an environment or a
+  log; what's said of it is "present, scope ok" or why not.
+- **No gate rules:** whatever its scopes allow goes on (pushes to any ref,
+  `.github/` files, pull request reviews and merges): the owner's decision of
+  2026-12-06. The owner relies on instructions: agents there ask before each
+  admin action.
+- **Any path on those hosts:** an admin agent's calls go on to whatever path
+  of them it asks for. A browser's sign-in flow (`github.com/login/…`,
+  `/session`, OAuth authorizations) isn't something an admin agent should
+  drive, and gains it nothing: the token is attached on the way out and
+  never shown to the guest (masked should GitHub's answer echo it).
+- **Never the bot's:** without the owner's token (signed out, a scope
+  missing, a build without the shared sign-in) the admin container's GitHub
+  requests are refused, saying why, never sent with the gate's token.
+- **Commits as the owner:** the admin container's agents get the owner's
+  name and the account's noreply email as git's identity (GitHub's `/user`);
+  the Sessions container's keep the bot's.
+- **Every write in the trail:** each REST call other than a read, each
+  GraphQL mutation and each push's ref updates, with GitHub's status, is a
+  `githubWrite` line of the trail, naming the sessions placed in the admin
+  container then (a stream can't be pinned to one of them). Never a header,
+  a body or the token.
+- **In Settings › Admin Sessions:** "GitHub as You" says whom the admin
+  container acts as (`GET /api/admin-sessions`' `github`: the account, or
+  why it can't) and lists its latest writes.
+
+### Nimbus as the admin
+
+The admin container's agents reach Nimbus as every container agent does,
+through agent-proxy's MCP pass-through (`/mcp/nimbus`), each call with its
+agent's own token. Where that token is an admin container agent's (the agent
+this server started in the admin container for a session placed there now:
+never what the guest says), its calls to the MacBook's `nimbus` go on with
+Nimbus' admin key in place of the ordinary credential.
+
+- **The key:** an admin-scope Nimbus API key minted for Visor, revocable on
+  its own, piped into `Visor agent-proxy secret-set admin/nimbus/authorization`
+  (its value the key alone; sent as `Authorization: Bearer <key>`). On a Mac
+  it's kept in the data-protection keychain alone (refused on a build that
+  has none), read on this computer at a call, never shown to the guest, an
+  environment, a file or a log.
+- **Without it:** an admin agent's Nimbus calls go on with the ordinary
+  credential, as any container agent's, and Settings says there's no key.
+- **Every admin call in the trail:** each tool called with the admin key is a
+  `nimbusCall` line of the trail, the session whose token made it (exact),
+  the tools' names and Nimbus' status. Never the arguments (a secret's value
+  goes as one), a header or the key. Settings › Admin Sessions shows them
+  under "Nimbus as Admin".
+
+### The admin area
+
+The admin container shares nothing writable with the Sessions container: a
+non-admin session can't plant code that runs with the admin credentials
+(a Claude hook, a CLAUDE.md, an MCP server, a git hook) in anything an admin
+session uses.
+
+- **Its own folder,** the Visor volume's `Admin/`, shared at `/Volumes/Admin`
+  (before 0.83 its own volume, Admin, with a 100 GB quota): its sessions' folders
+  (`/Volumes/Admin/Claude/<id>`), their own clones, and its Claude folder
+  (`/Volumes/Admin/.claude`). The admin VM mounts it alone, never Sessions or
+  Sources; no other VM mounts it.
+- **Its Claude, configured by Visor alone:** Claude Code's managed settings
+  (no hooks, none allowed but managed ones) and CLAUDE.md, written afresh at
+  each boot into `Containers/admin/claude-code/` on the Visor volume and
+  shared read-only at `/etc/claude-code`. At each boot its own Claude folder
+  loses its settings, CLAUDE.md, commands, agents, hooks, skills, plugins and
+  output styles, and its MCP servers are rewritten to Visor's alone.
+- **Its git:** `core.hooksPath=/dev/null` and `core.fsmonitor=false` in its
+  agents' environment (`GIT_CONFIG_COUNT`), over any repository's own config.
+- **What comes in with a session:** its conversation alone, as data (the
+  transcript and its subagents' files, plain files only, never a link, never
+  the project's memory). From this computer the driver sends it, without the
+  memory; from the Sessions container the server copies it. Work comes in
+  through GitHub: a non-admin session pushes a branch, and the admin session
+  fetches it into its own clone.
+- **Going out** (revoke, expiry): the conversation is copied out to where
+  the session carries on. Its folder and clones stay on the Admin volume.
 
 ## Still open
 

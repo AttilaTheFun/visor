@@ -14,6 +14,10 @@ public protocol ProcessSignals: Sendable {
     /// The command line a process was started with; nil when it cannot be
     /// told.
     func commandLine(of pid: Int32) async -> String?
+    /// The folder a process works in now (its current directory), as the
+    /// system gives it; nil when it cannot be read (the process has gone,
+    /// or isn't this user's to look at).
+    func workingDirectory(of pid: Int32) -> String?
     /// Writing to a pipe whose reader has gone fails the write, rather than
     /// ending the server.
     func ignoreBrokenPipes()
@@ -22,4 +26,6 @@ public protocol ProcessSignals: Sendable {
 extension ProcessSignals {
     /// Not said, where a system's signals don't tell it.
     public func startTime(of pid: Int32) -> Int? { nil }
+    /// Not read, where a system doesn't tell it.
+    public func workingDirectory(of pid: Int32) -> String? { nil }
 }

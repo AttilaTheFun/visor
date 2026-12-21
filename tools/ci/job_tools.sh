@@ -28,10 +28,30 @@ packages=(ca-certificates)
 for pair in "${wanted[@]}"; do
     command -v "${pair%%:*}" > /dev/null || packages+=("${pair#*:}")
 done
-# The Linux client's libraries (Isomer's linux/libraries/swift_ui), by pkg-config.
-if ! { command -v pkg-config > /dev/null && pkg-config --exists sdl2 SDL2_ttf gl egl gtk+-3.0 webkit2gtk-4.1 libcurl sqlite3; }; then
-    packages+=(pkg-config libsdl2-dev libsdl2-ttf-dev libgl-dev libegl-dev libglvnd-dev libgtk-3-dev
+# The Linux client's libraries (Isomer's linux/libraries/swift_ui), by
+# pkg-config; OpenGL ES (glesv2) for Isomer's GPU renderer since 0.66.
+if ! { command -v pkg-config > /dev/null && pkg-config --exists sdl2 SDL2_ttf gl egl glesv2 gtk+-3.0 webkit2gtk-4.1 libcurl sqlite3; }; then
+    packages+=(pkg-config libsdl2-dev libsdl2-ttf-dev libgl-dev libegl-dev libgles-dev libglvnd-dev libgtk-3-dev
                libwebkit2gtk-4.1-dev libcurl4-openssl-dev libsqlite3-dev libnss3)
+fi
+# On arm64 (Nimbus' runners, Rosetta on): Android's SDK and NDK tools are
+# dynamically linked x86_64 programs, which need x86_64's loader and C and
+# C++ libraries. Ubuntu's amd64 archive (archive.ubuntu.com and
+# security.ubuntu.com: ports.ubuntu.com has arm64's alone), as Visor's agent
+# image adds them; an image that has the loader already is left as it is.
+if [ "$(uname -m)" = aarch64 ] && [ ! -e /lib64/ld-linux-x86-64.so.2 ]; then
+    if ! dpkg --print-foreign-architectures | grep -qx amd64; then
+        root_do dpkg --add-architecture amd64
+        if [ -f /etc/apt/sources.list.d/ubuntu.sources ] && ! grep -q '^Architectures:' /etc/apt/sources.list.d/ubuntu.sources; then
+            root_do sed -i 's/^Types: deb$/Types: deb\nArchitectures: arm64/' /etc/apt/sources.list.d/ubuntu.sources
+        fi
+        printf '%s\n' 'Types: deb' 'URIs: http://archive.ubuntu.com/ubuntu/' 'Suites: noble noble-updates' 'Components: main' \
+            'Architectures: amd64' 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' '' \
+            'Types: deb' 'URIs: http://security.ubuntu.com/ubuntu/' 'Suites: noble-security' 'Components: main' \
+            'Architectures: amd64' 'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' \
+            | root_do tee /etc/apt/sources.list.d/ubuntu-amd64.sources > /dev/null
+    fi
+    packages+=(libc6:amd64 libstdc++6:amd64 zlib1g:amd64)
 fi
 # Asked again, after a fresh index, when a mirror answers 404 for a package
 # the index named a moment before: Ubuntu's security pocket replaces a
@@ -64,6 +84,8 @@ git config --global --add safe.directory "${GITHUB_WORKSPACE:-$PWD}"
 # Bazel's git fetches of github.com with the job's token (GitHub's
 # anonymous limit is by address).
 "$(dirname "$0")/git_auth.sh"
+# The runner's image, where it says (Nimbus' runners write /etc/ci-image).
+[ -r /etc/ci-image ] && echo "job_tools: ci image $(head -1 /etc/ci-image)"
 echo "job_tools: $(bazel --version 2> /dev/null || echo bazel), $(swift --version 2>&1 | head -1), $(git --version), $(uname -m)"
 # The room Bazel has: its tree and its caches (the x86_64 runner's second
 # disk at /mnt, where the job mounts it).

@@ -1,0 +1,280 @@
+# Visor's release job (Logan, 2026-12-12: one pre-merge, one post-merge and one ad-hoc job to prepare a release per
+# repository; "fewer bigger jobs"). One job, `release`, by hand on main, on Nimbus' `ci-android` runner (local/ci with
+# Waydroid: Linux, Android, juicebox's macOS), reading and writing main's partition of Nimbus' Bazel cache. What
+# needs a real Mac (the Apple builds with Xcode 27.2's tools, the Mac's tests, the iPhone and Mac pictures, the signed
+# app opened) runs in a macOS VM leased from Nimbus for that step (.github/actions/mac_vm), until juicebox has its
+# clean record for each (AttilaTheFun/juicebox docs/ci-burn-down.md); juicebox's own run of the Apple build goes
+# beside it as a shadow, not failing the job.
+#
+# `run: verify`: the tests and the proof (its pictures compared with the release before's), kept as the `proof`
+# artifact. `run: release`: those, then the Alphas and the same builds as Production (an Alpha signed with its
+# BuildVariant set: Manager, 2026-12-12), both signed and notarized with the keys Nimbus' secret service releases to
+# this job alone (its grant names this file, the job `release`, refs/heads/main and workflow_dispatch: Nimbus'
+# docs/secrets.md), the Mac app opened, and a draft release with every asset, which Logan releases in Reviews.
+#
+# Publishing it runs `site` (the tag and Applications' promotion aside): the site (site/) on GitHub Pages with that
+# release's web client (.github/actions/site). `run: site` does it by hand, from `tag` (empty: the latest release).
+# A job of its own: Pages' environment changes the job's OIDC subject, which Nimbus' secret service and cache write
+# are granted by.
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "verify: the tests and the proof. release: verify, then the Alphas and Production signed, and a draft release. site: the site deployed, with tag's web client."
+        type: choice
+        options: [verify, release, site]
+        default: verify
+      tag:
+        description: "site: the release whose web client goes up at app/ (empty for the latest release)"
+        type: string
+        required: false
+        default: ""
+  # Logan's Release in Reviews publishes the draft: the site goes up with its web client.
+  release:
+    types: [published]
+concurrency:
+  group: release-${{ github.run_id }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -eo pipefail {0}
+env:
+  # Visor for Android's release certificate (SHA-256): the APK signed must carry it (tools/ci/android_sign.sh).
+  VISOR_ANDROID_PIN: 779E6428CC219033DA3A0086DAB3CE21F8D3D35806E4199E8BAC7D58D86B18A5
+  # Visor's agent image, which the Mac app's container is made from (tools/container_manifest).
+  VISOR_AGENT_IMAGE: ghcr.io/attilathefun/visor-agent@sha256:092ad17868052d61f8958d432499a494cbfd61769b4ffc46456a2e849f15a152
+jobs:
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.run != 'site'
+    runs-on: [self-hosted, ci-android]
+    timeout-minutes: 360
+    permissions:
+      # The draft, its assets and the proof's comparison with the release before's.
+      contents: write
+      actions: read
+      # Nimbus' cache write (main's partition) and its secret service (the signing keys), by the job's OIDC token.
+      id-token: write
+    env:
+      RELEASE: ${{ inputs.run == 'release' && 'true' || 'false' }}
+      # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
+      VISOR_GIT_AUTH: "1"
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          # Nothing of the job's token goes into the macOS VM with the folder (the mac_vm action).
+          persist-credentials: false
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - uses: ./.github/actions/nimbus_bazel
+        with:
+          cache-write: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
+
+      # ---- A release's version and pins -------------------------------------------------------------------------
+      - name: The version
+        if: env.RELEASE == 'true'
+        run: |
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::a release is of main alone"; exit 1; }
+          tools/ci/version_from_tags.sh applications/visor_ios/Info.plist applications/visor_ios/Widget/Info.plist \
+            applications/visor_mac/Info.plist applications/visor_disk_utility/Info.plist
+          version="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' applications/visor_ios/Info.plist)"
+          case "$version" in "" | *.0) echo "::error::no build version was stamped (the plist says \"$version\")"; exit 1 ;; esac
+          tools/ci/check_version_line.sh "$version"
+          tools/ci/stamp_android.sh "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      # Every dependency pinned to a released version (a release's alone).
+      - name: The pins
+        if: env.RELEASE == 'true'
+        run: tools/released_pins.sh
+
+      # ---- Linux, the web, Android -------------------------------------------------------------------------------
+      - name: Linux's tests
+        run: bazel test --test_output=errors //tests:linux
+      - name: The client's screens, headless
+        run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
+      - name: Blue Visor's web client
+        if: env.RELEASE != 'true'
+        run: tools/ci/container_blue_web.sh review --build-only
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: The command-line server's tests (SwiftPM)
+        run: |
+          bazel shutdown || true
+          tools/ci/linux_tests.sh
+      # A release's web client: its tests, and the end-to-end, layout and composer checks in Chromium (Node's above),
+      # then packed as visor-isomer-site.tar.gz for the draft; publishing the release puts it up at app/ (`site`).
+      - name: Blue Visor's web client, checked and packed (a release's)
+        if: env.RELEASE == 'true'
+        run: tools/ci/container_blue_web.sh review --site "$PWD/.ci/site/visor-isomer-site.tar.gz"
+      # The runner's container is the phone (Waydroid's Android 13, arm64): booted first, then the APK built with
+      # Isomer's driver (--config=drive) and its pictures taken, upright and on its side.
+      - name: Android's pictures
+        # The APK is built before Waydroid starts, and Bazel's server stopped, so the two never share the job's memory.
+        run: |
+          VISOR_CI_PACKAGE=.ci/proof-apps/android tools/ci/container_build.sh --config=drive --compilation_mode=opt \
+            //applications/visor_android:visor_android_apk
+          bazel shutdown
+          android-start 1080x2400 420 > "$RUNNER_TEMP/android-start.log" 2>&1 || { cat "$RUNNER_TEMP/android-start.log"; exit 1; }
+          serial="$(adb devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')"
+          [ -n "$serial" ] || { echo "::error::no Android device (adb devices)"; adb devices; exit 1; }
+          PROOF_ANDROID_SERIAL="$serial" tools/ci/proof_android.sh .ci/proof-apps/android .ci/parts/part-android portrait
+          PROOF_ANDROID_SERIAL="$serial" tools/ci/proof_android.sh .ci/proof-apps/android .ci/parts/part-android-landscape landscape
+
+      # ---- The Mac: tests, pictures, and a release's Apple builds (a macOS VM) -----------------------------------
+      # A release's build settings, which the Alphas are built with: the update check's app group and Applications'
+      # bundle ids (UpdateKit), the team (shared sign-in) and the GitHub App's client id. Identifiers, not keys: the
+      # repository's variables.
+      - name: A release's Apple build settings
+        if: env.RELEASE == 'true'
+        env:
+          UPDATE_APP_GROUP: ${{ vars.VISOR_UPDATE_APP_GROUP }}
+          UPDATE_APPLICATIONS_BUNDLE_IDS: ${{ vars.VISOR_UPDATE_APPLICATIONS_BUNDLE_IDS }}
+          VISOR_TEAM_ID: ${{ vars.VISOR_TEAM_ID }}
+          SHARED_CLIENT_ID: ${{ vars.VISOR_GITHUB_SHARED_CLIENT_ID }}
+        run: |
+          [ -n "$UPDATE_APP_GROUP" ] && [ -n "$UPDATE_APPLICATIONS_BUNDLE_IDS" ] \
+            || { echo "::error::No VISOR_UPDATE_APP_GROUP or VISOR_UPDATE_APPLICATIONS_BUNDLE_IDS variable: a build published without them never checks for updates"; exit 1; }
+          [ -n "$VISOR_TEAM_ID" ] || { echo "::error::No VISOR_TEAM_ID variable: a build without its team has no shared sign-in"; exit 1; }
+          mkdir -p .ci
+          {
+            printf 'common --repo_env=VISOR_UPDATE_APP_GROUP=%s\ncommon --repo_env=VISOR_UPDATE_APPLICATIONS_BUNDLE_IDS=%s\n' \
+              "$UPDATE_APP_GROUP" "$UPDATE_APPLICATIONS_BUNDLE_IDS"
+            printf 'common --repo_env=VISOR_TEAM_ID=%s\n' "$VISOR_TEAM_ID"
+            [ -z "$SHARED_CLIENT_ID" ] || printf 'common --repo_env=VISOR_GITHUB_SHARED_CLIENT_ID=%s\n' "$SHARED_CLIENT_ID"
+          } > .ci/release.bazelrc
+      - name: The Mac's tests and pictures, and a release's Apple builds (a macOS VM)
+        uses: ./.github/actions/mac_vm
+        with:
+          env: |
+            RELEASE=${{ env.RELEASE }}
+          out: .ci/test-logs .ci/parts .ci/packages
+          run: |
+            # The runner's .bazelrc.user imports Nimbus' settings by the runner's own path: none of it here.
+            rm -f .bazelrc.user
+            failed=0
+            tools/ci/build_mac_tests.sh .ci/mac-tests.tar.gz && tools/ci/mac_tests_run.sh .ci/mac-tests.tar.gz --logs .ci/test-logs || failed=1
+            VISOR_CI_PACKAGE=.ci/proof-apps tools/ci/container_build.sh --config=drive --macos_cpus=arm64 --ios_multi_cpus=sim_arm64 \
+              //applications/visor_ios //applications/visor_mac || failed=1
+            tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios portrait || failed=1
+            tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios-landscape landscape || failed=1
+            tools/ci/proof_mac.sh .ci/proof-apps .ci/parts/part-mac || failed=1
+            if [ "$RELEASE" = true ]; then
+              cat .ci/release.bazelrc >> .bazelrc.user
+              VISOR_CI_PACKAGE=.ci/packages tools/ci/container_build.sh --config=alpha --config=ci_device --compilation_mode=opt \
+                --config=apple_cross_mac //applications/visor_ios //applications/visor_mac //applications/visor_disk_utility || failed=1
+              tools/ci/mac_app_signed.sh .ci/packages/visor_mac.zip com.apple.security.device.audio-input \
+                com.apple.developer.aps-environment keychain-access-groups || failed=1
+            fi
+            exit $failed
+      # juicebox's own run of the Apple build, a shadow beside the VM's (not failing the job until it has its record).
+      - name: Apple in juicebox (a shadow)
+        continue-on-error: true
+        run: |
+          juicebox-ci up
+          juicebox-ci run -- tools/ci/container_build.sh
+      - if: always()
+        run: juicebox-ci down || true
+
+      # ---- The proof -------------------------------------------------------------------------------------------
+      - name: The proof, and its comparison with the release before's
+        if: ${{ !cancelled() }}
+        run: |
+          tools/ci/proof_make.sh .ci/parts .ci/proof
+          [ -f .ci/proof/proof/proof.json ] || exit 0
+          python3 -I tools/ci/proof_diff.py make .ci/proof/proof || echo "::warning::the proof's comparison wasn't made"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: proof
+          path: .ci/proof/proof
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: test-logs
+          path: .ci/test-logs
+          if-no-files-found: ignore
+          retention-days: 1
+
+      # ---- A release: Linux programs, Android, both variants signed, the Mac app opened, the draft ---------------
+      # Visor's own Linux programs (static, Swift's Static Linux SDK), sealed into the Mac's app with its container's
+      # manifest, before it is signed.
+      - name: Visor's Linux programs into Visor.app
+        if: env.RELEASE == 'true'
+        run: |
+          tools/ci/linux_programs.sh "$RUNNER_TEMP/linux-programs.tar"
+          bazel run //tools/container_manifest -- --image "$VISOR_AGENT_IMAGE" --out "$RUNNER_TEMP/container.json"
+          tools/ci/mac_app_linux_programs.sh .ci/packages/visor_mac.zip "$RUNNER_TEMP/linux-programs.tar" "$RUNNER_TEMP/container.json"
+      - name: Android's Alpha and Production
+        if: env.RELEASE == 'true'
+        run: |
+          VISOR_CI_PACKAGE=.ci/android-alpha tools/ci/container_build.sh --config=alpha --compilation_mode=opt //applications/visor_android:visor_android_apk
+          VISOR_CI_PACKAGE=.ci/android-production tools/ci/container_build.sh --config=prod --compilation_mode=opt //applications/visor_android:visor_android_apk
+      # The keys, from Nimbus' secret service, into a tmpfs folder for this step alone; then each variant signed:
+      # the Alphas (development .ipa), and the same Apple builds as Production (their BuildVariant set; the .ipa as
+      # production, the Mac's notarized with its disk image), with Android's own Production build.
+      - name: Both variants signed
+        if: env.RELEASE == 'true'
+        run: |
+          # The keystore is password-less (Nimbus keeps no empty secret): signed with an empty password.
+          keys="$(/opt/nimbus/bin/nimbus job secrets-fetch apple-developer-id-p12 apple-notary-key apple-notary-key-id \
+            apple-notary-issuer apple-development-p12 apple-profiles-6 android-visor-keystore | tail -1)"
+          trap 'rm -rf "$keys"' EXIT
+          tools/ci/sign_builds.sh --keys "$keys" --variant Alpha --out .ci/assets --ipa-kind development \
+            --android-pin "$VISOR_ANDROID_PIN" .ci/packages/*.ipa .ci/packages/visor_mac.zip .ci/packages/visor_disk_utility.zip \
+            .ci/android-alpha/*.apk
+          tools/ci/sign_builds.sh --keys "$keys" --variant Production --out .ci/assets --ipa-kind production --dmg \
+            --android-pin "$VISOR_ANDROID_PIN" .ci/packages/*.ipa .ci/packages/visor_mac.zip .ci/packages/visor_disk_utility.zip \
+            .ci/android-production/*.apk
+      # macOS accepts them: Visor.app opened for real, each variant (tools/ci/launch_check), and Disk Utility's.
+      - name: The signed Mac apps opened (a macOS VM)
+        if: env.RELEASE == 'true'
+        uses: ./.github/actions/mac_vm
+        with:
+          run: |
+            rm -f .bazelrc.user
+            for app in .ci/assets/Visor-[0-9]*-macos.zip .ci/assets/Visor-[0-9]*-macos-alpha.zip; do
+              bazel run //tools/ci/launch_check -- "$PWD/$app"
+            done
+            for app in .ci/assets/Visor-Disk-Utility-*-macos.zip .ci/assets/Visor-Disk-Utility-*-macos-alpha.zip; do
+              tools/ci/mac_app_opens.sh "$app"
+            done
+      - name: The draft
+        if: env.RELEASE == 'true'
+        run: |
+          tools/ci/propose_release.sh release "$VERSION" .ci/assets/builds.json
+          tools/ci/proof_version.sh .ci/proof/proof "$VERSION" .ci/assets/proof.zip
+          [ ! -f .ci/proof/proof/proof-diff.json ] || cp .ci/proof/proof/proof-diff.json .ci/assets/
+          tools/ci/attach_release.sh "v$VERSION" .ci/assets
+          # The web client, not a build (no builds.json entry): beside them.
+          tools/ci/attach_release.sh --extra "v$VERSION" .ci/site
+
+  # The site with a release's web client: on its publication, or by hand (`run: site`).
+  site:
+    if: github.event_name == 'release' || inputs.run == 'site'
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v5
+      - id: site
+        uses: ./.github/actions/site
+        with:
+          tag: ${{ github.event.release.tag_name || inputs.tag }}
+          token: ${{ github.token }}

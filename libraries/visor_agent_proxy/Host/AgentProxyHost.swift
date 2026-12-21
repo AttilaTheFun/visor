@@ -30,18 +30,22 @@
 //   (and no App): what needs one is refused;
 // - `claude/oauth-token`, the Claude credential the Anthropic interceptor
 //   attaches (Settings › Sessions Container); none: each request to
-//   api.anthropic.com is refused, saying where to sign in;
-// - `ca.pem` and `ca-key.pem`, the GitHub authority, and `anthropic-ca.pem`
-//   and `anthropic-ca-key.pem`, Anthropic's: each made here the first time,
+//   api.anthropic.com is refused, saying where to sign in. From 0.73, more
+//   than one, each named (`claude/oauth-token/<name>`, the legacy one
+//   `default`), with `claude/accounts` naming them, the active one and
+//   whether to fail over (ClaudeAccountsSource); how they stand is written
+//   to `agent-proxy/claude-accounts.json` for the server (names alone);
+// - `ca.pem` and `ca-key.pem`, the GitHub authority, `anthropic-ca.pem`
+//   and `anthropic-ca-key.pem`, Anthropic's, and `entries-ca.pem` and
+//   `entries-ca-key.pem`, the https entries': each made here the first time,
 //   its certificate written for the containers to trust;
 // - `mcp/token`, the sessions' token (`X-Visor-Proxy`); none: every call
 //   refused;
 // - `mcp/<upstream>/<header>`, an upstream's secret header.
 //
-// From 0.66, `agentProxy.gh` adds gh_mcp, answered in this process at the
-// pass-through's `/mcp/gh` (GitHubMCP) where `mcp` has no upstream named
-// gh; with `gh` and no `mcp`, the pass-through listens on its own port
-// (7439) for it alone.
+// gh_mcp, answered here at `/mcp/gh` from 0.66 to 0.77, is retired
+// (docs/agent-proxy.md): containers reach GitHub through the relay's
+// GitHubGate, native sessions with the Mac's own gh.
 //
 // From 0.72.1, with the pass-through and the relay both run, the relay has
 // a dial-in of agent-proxy's own, `mcp.agent.internal:80`, to the
@@ -52,6 +56,7 @@
 
 import Crypto
 import Foundation
+import Synchronization
 import VisorAgentProxy
 import VisorServer
 #if canImport(Glibc)
@@ -69,19 +74,9 @@ public enum AgentProxyHost {
         public var dataDirectory: URL
         /// The egress log's path where the settings name none.
         public var egressLog: String
-        /// gh_mcp's audit log's where `agentProxy.gh` names none: in the
-        /// server's logs folder, beside the egress log given (a Mac's:
-        /// `Visor-gh.log` in Visor's logs, the Visor volume's `Logs/` where
-        /// that volume is there, else ~/Library/Logs), else
-        /// `agent-proxy/gh.log` in the data folder.
-        public var ghAuditLog: String
-
-        public init(dataDirectory: URL, egressLog: String? = nil, ghAuditLog: String? = nil) {
+        public init(dataDirectory: URL, egressLog: String? = nil) {
             self.dataDirectory = dataDirectory
             self.egressLog = egressLog ?? dataDirectory.appendingPathComponent("agent-proxy/egress.log").path
-            self.ghAuditLog = ghAuditLog
-                ?? egressLog.map { URL(fileURLWithPath: $0).deletingLastPathComponent().appendingPathComponent("Visor-gh.log").path }
-                ?? dataDirectory.appendingPathComponent("agent-proxy/gh.log").path
         }
 
         /// `<data folder>/agent-proxy`.
@@ -93,6 +88,8 @@ public enum AgentProxyHost {
         public var caCertificate: String { folder.appendingPathComponent("ca.pem").path }
         /// The Anthropic authority's certificate, beside GitHub's.
         public var anthropicCertificate: String { folder.appendingPathComponent("anthropic-ca.pem").path }
+        /// The entries' authority's certificate, beside them.
+        public var entriesCertificate: String { folder.appendingPathComponent("entries-ca.pem").path }
         public var gateRules: String { folder.appendingPathComponent("gate.json").path }
     }
 
@@ -101,13 +98,15 @@ public enum AgentProxyHost {
     public final class Running: Sendable {
         public let relay: RelayListener?
         public let nativeMCP: NativeMCPProxy?
-        let interceptor: GitHubInterceptor?
-        let anthropic: AnthropicInterceptor?
+        /// GitHub's and Anthropic's interceptors, each in place now or made
+        /// again until it can be (LateInterceptor); none without a relay.
+        let interceptor: LateInterceptor<GitHubInterceptor>?
+        let anthropic: LateInterceptor<AnthropicInterceptor>?
         /// Whether each listener configured is listening.
         public let complete: Bool
 
-        init(relay: RelayListener?, nativeMCP: NativeMCPProxy?, interceptor: GitHubInterceptor?, anthropic: AnthropicInterceptor?,
-             complete: Bool) {
+        init(relay: RelayListener?, nativeMCP: NativeMCPProxy?, interceptor: LateInterceptor<GitHubInterceptor>?,
+             anthropic: LateInterceptor<AnthropicInterceptor>?, complete: Bool) {
             self.relay = relay
             self.nativeMCP = nativeMCP
             self.interceptor = interceptor
@@ -118,8 +117,8 @@ public enum AgentProxyHost {
         public func stop() {
             relay?.stop()
             nativeMCP?.stop()
-            interceptor?.stop()
-            anthropic?.stop()
+            interceptor?.stop { $0.stop() }
+            anthropic?.stop { $0.stop() }
         }
 
         /// Who the Sessions container's agents commit as: the GitHub App's
@@ -127,7 +126,7 @@ public enum AgentProxyHost {
         /// secrets). Nil with no interceptor (no relay), no App, or no
         /// answer from GitHub (said in the log, once).
         public func gitIdentity() async -> ContainerGitIdentity? {
-            guard let bot = await interceptor?.gitIdentity() else { return nil }
+            guard let bot = await interceptor?.current?.gitIdentity() else { return nil }
             return ContainerGitIdentity(name: bot.name, email: bot.email)
         }
     }
@@ -141,29 +140,35 @@ public enum AgentProxyHost {
     /// the pass-through takes the sessions' token alone. `agentTokenCheck`:
     /// whether a token may be one at all, said at once (the server's keys:
     /// VisorServer.passThroughTokenCheck), before `agentSession` is waited
-    /// on.
+    /// on. `admin`: the owner's GitHub, for the admin container's streams
+    /// alone (AdminGitHub: the Mac's shared sign-in); none: they're refused.
     public static func start(_ settings: AgentProxySettings, places: Places, secrets: any SecretStore, version: String,
                              agentSession: (@Sendable (String) async -> String?)? = nil,
                              agentTokenCheck: (@Sendable (String) -> Bool)? = nil,
+                             admin: AdminGitHub? = nil,
+                             adminMCP: AdminMCPCallers? = nil,
                              log: @escaping @Sendable (String) -> Void) -> Running? {
-        guard settings.relayPort != nil || settings.mcp != nil || settings.gh != nil else {
-            log("agentProxy has neither `mcp`, `gh` nor `relayPort`: nothing to serve")
+        guard settings.relayPort != nil || settings.mcp != nil else {
+            log("agentProxy has neither `mcp` nor `relayPort`: nothing to serve")
             return nil
         }
         try? FileManager.default.createDirectory(at: places.folder, withIntermediateDirectories: true)
         let store = ProxySecretStore(secrets: secrets)
         var relay: RelayListener?
-        var interceptor: GitHubInterceptor?
-        var anthropic: AnthropicInterceptor?
+        var interceptor: LateInterceptor<GitHubInterceptor>?
+        var anthropic: LateInterceptor<AnthropicInterceptor>?
         var failed = false
         if let port = settings.relayPort {
-            (relay, interceptor, anthropic) = startRelay(settings, port: port, places: places, secrets: secrets, store: store, log: log)
+            log("the relay listener: its token, GitHub's and Anthropic's interception and its keychain items, then port \(port)")
+            (relay, interceptor, anthropic) = startRelay(settings, port: port, places: places, secrets: secrets, store: store, admin: admin, log: log)
             failed = relay == nil
         }
         var nativeMCP: NativeMCPProxy?
-        if settings.mcp != nil || settings.gh != nil {
-            nativeMCP = startMCP(settings.mcp ?? AgentProxySettings.MCP(), gh: settings.gh, places: places, secrets: secrets,
-                                 agentSession: agentSession, agentTokenCheck: agentTokenCheck, log: log)
+        if let mcp = settings.mcp {
+            log("the MCP pass-through")
+            nativeMCP = startMCP(mcp, entries: EntriesReader(file: places.settingsFile, initial: settings.entries, secrets: secrets, log: log),
+                                 secrets: secrets, agentSession: agentSession, agentTokenCheck: agentTokenCheck, adminMCP: adminMCP,
+                                 log: log)
             failed = failed || nativeMCP == nil
         }
         let serving = [relay == nil ? nil : "the relay listener", nativeMCP == nil ? nil : "the MCP pass-through"].compactMap { $0 }
@@ -175,8 +180,8 @@ public enum AgentProxyHost {
     /// The relay listener, its egress proxy, GitHub's and Anthropic's
     /// interception and DNS.
     private static func startRelay(_ settings: AgentProxySettings, port: Int, places: Places, secrets: any SecretStore,
-                                   store: ProxySecretStore, log: @escaping @Sendable (String) -> Void)
-        -> (RelayListener?, GitHubInterceptor?, AnthropicInterceptor?) {
+                                   store: ProxySecretStore, admin: AdminGitHub?, log: @escaping @Sendable (String) -> Void)
+        -> (RelayListener?, LateInterceptor<GitHubInterceptor>?, LateInterceptor<AnthropicInterceptor>?) {
         let maxConnections = settings.maxConnections ?? RelayListener.defaultMaxConnections
         let maxConnectionsPerLease = settings.maxConnectionsPerLease ?? RelayListener.defaultMaxConnectionsPerLease
         if let problem = RelayListener.capsProblem(maxConnections: maxConnections, maxConnectionsPerLease: maxConnectionsPerLease) {
@@ -187,11 +192,18 @@ public enum AgentProxyHost {
         // minute, so one asked before the token was made would refuse every
         // relayed stream for that minute (a container booted within it had
         // no egress).
-        if case .absent = secrets.lookup(AgentProxySettings.secretKey(AgentProxySettings.relayTokenName)) {
-            secrets.set(AgentProxySettings.secretKey(AgentProxySettings.relayTokenName), SecretToken.mint())
-            log("the relay's token made (agent-proxy/relay-token)")
+        // One for each container's lease (the Sessions container's and the
+        // admin container's), so a stream proves which it is: a lease's
+        // token admits that lease alone (RelayListener).
+        var relayTokens: [String: KeptSecret] = [:]
+        for lease in AgentProxySettings.relayLeases {
+            let name = AgentProxySettings.relayTokenName(lease: lease)
+            if case .absent = secrets.lookup(AgentProxySettings.secretKey(name)) {
+                secrets.set(AgentProxySettings.secretKey(name), SecretToken.mint())
+                log("the relay's token for container:\(lease) made (agent-proxy/\(name))")
+            }
+            relayTokens[lease] = KeptSecret(name, in: secrets)
         }
-        let relayToken = KeptSecret(AgentProxySettings.relayTokenName, in: secrets)
         let egressPath = settings.egressLog ?? places.egressLog
         try? FileManager.default.createDirectory(atPath: (egressPath as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
         let egress = EgressLog(file: URL(fileURLWithPath: egressPath))
@@ -208,15 +220,45 @@ public enum AgentProxyHost {
             GitHubAppSecrets(key: appKey.value, id: appID.value, installation: appInstallation.value)
         }
         let gateRules = settings.gateRules ?? (FileManager.default.fileExists(atPath: places.gateRules) ? places.gateRules : nil)
-        let interceptor = GitHubInterceptor.make(secrets: store, caCertificate: settings.caCertificate ?? places.caCertificate,
-                                                 gateRules: gateRules, token: { githubToken.value }, app: app, egress: egress, log: log)
-        let claudeToken = KeptSecret(AgentProxySettings.claudeTokenName, in: secrets)
-        let anthropic = AnthropicInterceptor.make(secrets: store, caCertificate: places.anthropicCertificate, token: { claudeToken.value },
-                                                  egress: egress, log: log)
-        var interceptors: [any GitHubIntercepting] = []
-        if let interceptor { interceptors.append(interceptor) }
-        if let anthropic { interceptors.append(anthropic) }
-        let proxy = EgressProxy(policy: policy, interceptor: interceptors.isEmpty ? nil : Interceptors(interceptors), egress: egress, log: log)
+        let gitHubCertificate = settings.caCertificate ?? places.caCertificate
+        let makeGitHub: @Sendable (@escaping @Sendable (String) -> Void) -> GitHubInterceptor? = { said in
+            GitHubInterceptor.make(secrets: store, caCertificate: gitHubCertificate, gateRules: gateRules, token: { githubToken.value },
+                                   app: app, egress: egress, admin: admin, log: said)
+        }
+        log("reading the Claude accounts")
+        let claude = ClaudeAccountsSource(secrets: secrets).pool(report: ClaudeAccountsReport.file(in: places.dataDirectory), log: log)
+        let anthropicCertificate = places.anthropicCertificate
+        let makeAnthropic: @Sendable (@escaping @Sendable (String) -> Void) -> AnthropicInterceptor? = { said in
+            AnthropicInterceptor.make(secrets: store, caCertificate: anthropicCertificate, pool: claude, egress: egress, log: said)
+        }
+        // Each in place now, or made again every 30 s until it can be (its
+        // authority unreadable: a locked keychain), with no restart; GitHub's
+        // hosts refused meanwhile, never plain egress (LateInterceptor).
+        let interceptor = LateInterceptor<GitHubInterceptor>(name: "github", guarded: Set(GitHubHosts.all), log: log)
+        let anthropic = LateInterceptor<AnthropicInterceptor>(name: "anthropic", log: log)
+        if let made = makeGitHub(log) {
+            interceptor.install(made)
+        } else {
+            log("github: GitHub's hosts are refused, not plain egress, until its interceptor can be made (tried again every 30 s)")
+            // Quietly: each try that fails would say the same; one that
+            // works is said (LateInterceptor).
+            interceptor.retry(every: Self.interceptorRetry) { makeGitHub({ _ in }) }
+        }
+        if let made = makeAnthropic(log) {
+            anthropic.install(made)
+        } else {
+            anthropic.retry(every: Self.interceptorRetry) { makeAnthropic({ _ in }) }
+        }
+        // The entries' hosts: read from settings.json at each request, live;
+        // an https one's opened with the entries' authority, made now, or at
+        // the first https entry's connection once it can be (a locked keychain).
+        let reader = EntriesReader(file: places.settingsFile, initial: settings.entries, secrets: secrets, log: log)
+        let entriesTLS = Self.entriesTLS(store: store, certificate: places.entriesCertificate, log: log)
+        _ = entriesTLS()
+        let entries = EntryTunnel(lookup: { host, port, caller in reader.headers(host: host, port: port, caller: caller) },
+                                  listed: { host, port, caller in reader.lists(host: host, port: port, caller: caller) },
+                                  dial: { policy.connect($0, listed: true) }, tls: entriesTLS, log: log)
+        let proxy = EgressProxy(policy: policy, interceptor: Interceptors([interceptor, anthropic]), entries: entries, egress: egress, log: log)
         var dns = DNSSettings(hosts: [])
         if let split = settings.dns {
             if let suffixes = split.tailnetSuffixes { dns.tailnetSuffixes = suffixes }
@@ -228,12 +270,13 @@ public enum AgentProxyHost {
         // The pass-through's own, as it was started (a port changed takes a restart, as the pass-through's does).
         let own = passThroughDialIn(settings).map { [$0] } ?? []
         let settingsFile = places.settingsFile
-        guard let relay = RelayListener(port: port, relayToken: { relayToken.value }, proxy: proxy, dns: resolver,
+        let leaseTokens = relayTokens
+        guard let relay = RelayListener(port: port, relayTokens: { leaseTokens[$0]?.value }, proxy: proxy, dns: resolver,
                                         dialIns: { ((try? configured(at: settingsFile)).flatMap { $0 }.map { Self.dialIns($0, log: nil) } ?? initial) + own },
                                         maxConnections: maxConnections, maxConnectionsPerLease: maxConnectionsPerLease, log: log) else {
             log("loopback port \(port) can't be had for the relay listener (another listener on it?)")
-            interceptor?.stop()
-            anthropic?.stop()
+            interceptor.stop { $0.stop() }
+            anthropic.stop { $0.stop() }
             return (nil, nil, nil)
         }
         relay.start()
@@ -248,46 +291,96 @@ public enum AgentProxyHost {
         return (relay, interceptor, anthropic)
     }
 
-    /// The native sessions' MCP pass-through, with gh_mcp answered in it
-    /// when `gh` is set and no upstream is named gh.
-    private static func startMCP(_ mcp: AgentProxySettings.MCP, gh: AgentProxySettings.GH?, places: Places, secrets: any SecretStore,
+    /// How often an interceptor that couldn't be made is made again.
+    static let interceptorRetry: Duration = .seconds(30)
+
+    /// The https entries' TLS, as it can be had: the entries' authority read
+    /// from (or made in) `store` the first time it's asked for, its
+    /// certificate written to `certificate` for the containers to trust, and
+    /// held from then on; one that can't be had is asked for again at most
+    /// every 30 s (the reason said once).
+    static func entriesTLS(store: any AgentProxySecrets, certificate: String,
+                           log: @escaping @Sendable (String) -> Void) -> @Sendable () -> EntryTLS? {
+        struct Held: Sendable {
+            var tls: EntryTLS?
+            var tried: ContinuousClock.Instant?
+            var said = false
+        }
+        let held = Mutex(Held())
+        return {
+            held.withLock { state in
+                if let tls = state.tls { return tls }
+                let now = ContinuousClock.now
+                if let tried = state.tried, now - tried < interceptorRetry { return nil }
+                state.tried = now
+                do {
+                    let ca = try AgentProxyCA.kept(in: store, scope: .entries)
+                    do {
+                        try ca.writeCertificate(to: certificate)
+                    } catch {
+                        // Containers that don't trust it fail their TLS to the https entries: said, and opened all the same.
+                        log("entries: the authority's certificate couldn't be written to \(certificate): \(error)")
+                    }
+                    state.tls = try EntryTLS(ca: ca)
+                    log("entries: https entries' hosts are opened with the authority in \(certificate)")
+                    return state.tls
+                } catch {
+                    if !state.said { log("entries: the https entries' authority can't be had (\(error)): their connections are closed until it can") }
+                    state.said = true
+                    return nil
+                }
+            }
+        }
+    }
+
+    /// The native sessions' MCP pass-through. An upstream named gh (gh_mcp,
+    /// retired) is passed over.
+    private static func startMCP(_ mcp: AgentProxySettings.MCP, entries: EntriesReader, secrets: any SecretStore,
                                  agentSession: (@Sendable (String) async -> String?)?,
                                  agentTokenCheck: (@Sendable (String) -> Bool)?,
+                                 adminMCP: AdminMCPCallers? = nil,
                                  log: @escaping @Sendable (String) -> Void) -> NativeMCPProxy? {
         guard (1...65535).contains(mcp.port) else {
             log("agentProxy.mcp's port \(mcp.port) isn't a port: no MCP pass-through")
             return nil
         }
-        let upstreams = mcp.upstreams.map { given in
-            NativeMCPProxy.Endpoint(name: given.name, url: given.url, headers: given.headers, secretHeaders: given.secretHeaders,
-                                    withheldTools: given.withheldTools)
+        if mcp.upstreams.contains(where: { $0.name == "gh" }) {
+            log("agentProxy.mcp's upstream gh passed over: gh_mcp is retired (GitHub through the relay, or the Mac's own gh)")
         }
-        var inProcess: [String: any InProcessMCP] = [:]
-        var inProcessWithheld: [String: [String]] = [:]
-        if let gh {
-            if upstreams.contains(where: { $0.name == GitHubMCP.name }) {
-                log("agentProxy.gh is set, but mcp's upstream gh is passed through still: remove it for gh_mcp in-process")
-            } else if let served = gitHubMCP(gh, places: places, log: log) {
-                inProcess[GitHubMCP.name] = served
-                if !gh.withheldTools.isEmpty { inProcessWithheld[GitHubMCP.name] = gh.withheldTools }
-            }
+        let upstreams = mcp.upstreams.filter { $0.name != "gh" }.map { given in
+            NativeMCPProxy.Endpoint(name: given.name, url: given.url, headers: given.headers, secretHeaders: given.secretHeaders,
+                                    withheldTools: given.withheldTools, containerHost: given.containerHost)
         }
         let token = KeptSecret(AgentProxySettings.mcpTokenName, in: secrets)
-        guard let proxy = NativeMCPProxy(port: UInt16(mcp.port), endpoints: { upstreams }, admits: { token.admits($0) },
+        // The admin container's Nimbus key, read here (a minute at most), never the guest's.
+        let adminKey = KeptSecret(AgentProxySettings.adminNimbusKeyName, in: secrets)
+        let admin = adminMCP.map { callers in
+            AdminMCP(isAdmin: callers.isAdmin, key: { adminKey.value }, called: callers.called)
+        }
+        // With the MCP entries (AgentProxySettings+Entries), read at each call, each
+        // its token's header put on: native sessions reach them here (their
+        // mcpEndpoints), as before.
+        let upstreamNames = Set(upstreams.map(\.name))
+        guard let proxy = NativeMCPProxy(port: UInt16(mcp.port), endpoints: { upstreams },
+                                         admits: { token.admits($0) },
                                          secret: { upstream, header in
                                              secrets.get(AgentProxySettings.secretKey(AgentProxySettings.mcpSecretName(upstream: upstream,
                                                                                                                        header: header)))
-                                         }, inProcess: inProcess, inProcessWithheld: inProcessWithheld, agentSession: agentSession,
-                                         agentTokenCheck: agentTokenCheck, log: log) else {
+                                         }, agentSession: agentSession,
+                                         agentTokenCheck: agentTokenCheck,
+                                         agentServers: { caller in NativeMCPProxy.containerServers.union(entries.mcpNames(for: caller)) },
+                                         entryEndpoints: { caller in entries.mcpEndpoints(for: caller, excluding: upstreamNames) },
+                                         admin: admin, log: log) else {
             log("loopback port \(mcp.port) can't be had for the MCP pass-through (another listener on it?)")
             return nil
         }
         proxy.start()
-        let served = upstreams.map { "/mcp/\($0.name)" } + inProcess.keys.sorted().map { "/mcp/\($0) (in-process)" }
+        let served = upstreams.map { "/mcp/\($0.name)" }
         log("the MCP pass-through is on loopback port \(mcp.port): "
             + (served.isEmpty ? "no upstreams" : served.joined(separator: ", "))
             + (token.isSet ? "" : "; no sessions' token yet (agent-proxy secret-set mcp/token): every native session's call refused")
-            + (agentSession == nil ? "" : "; the Sessions container's agents each with a token of its own"))
+            + (agentSession == nil ? "" : "; the Sessions container's agents each with a token of its own")
+            + (admin == nil ? "" : adminKey.isSet ? "; the admin container's with the Nimbus admin key" : "; no Nimbus admin key yet (agent-proxy secret-set admin/nimbus/authorization)"))
         return proxy
     }
 
@@ -304,7 +397,11 @@ public enum AgentProxyHost {
                 log?("dial-in \(given.name):\(given.port) passed over: \(given.name).\(DialIn.domain) is the MCP pass-through's own")
                 return nil
             }
-            return DialIn(name: given.name, port: given.port, hostPort: given.hostPort)
+            if let address = given.address, !DialIn.isAddress(address) {
+                log?("dial-in \(given.name):\(given.port) passed over: its address, \(address), isn't a host name or an IPv4 address")
+                return nil
+            }
+            return DialIn(name: given.name, port: given.port, hostPort: given.hostPort, address: given.address)
         }
     }
 
@@ -312,8 +409,7 @@ public enum AgentProxyHost {
     /// loopback port), where `settings` run the pass-through on a port; nil
     /// otherwise. Only beside the relay listener: it's the relay's.
     static func passThroughDialIn(_ settings: AgentProxySettings) -> DialIn? {
-        guard settings.mcp != nil || settings.gh != nil else { return nil }
-        let port = (settings.mcp ?? AgentProxySettings.MCP()).port
+        guard let port = settings.mcp?.port else { return nil }
         guard (1...65535).contains(port) else { return nil }
         return DialIn.passThrough(to: port)
     }
@@ -376,6 +472,10 @@ public enum AgentProxyHost {
     public static func digest(_ settings: AgentProxySettings?) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
+        // Its entries aren't in it: the relay reads them at each request, so a
+        // change of them takes no restart.
+        var settings = settings
+        settings?.entries = []
         let data = (try? encoder.encode(settings)) ?? Data()
         return SHA256.hash(data: data).prefix(12).map { String(format: "%02x", $0) }.joined()
     }

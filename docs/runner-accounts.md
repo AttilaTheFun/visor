@@ -188,8 +188,8 @@ path), not a need.
   token. Connection codes go from the Runner's menu and Settings.
 - The Runner's port per server (`front set`) and the mini's socat
   forwarders go.
-- A server run without a Runner (the Linux `visor-server` on its own,
-  Windows) keeps its password and code, as now.
+- A server run without a Runner (the Linux `visor-server` on its own)
+  keeps its password and code, as now.
 
 ## Steps
 

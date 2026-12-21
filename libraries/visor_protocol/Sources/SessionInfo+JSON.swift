@@ -10,10 +10,12 @@ extension SessionInfo {
         if let model { o["model"] = .string(model) }
         if let effort { o["effort"] = .string(effort) }
         if let reportedModel { o["reportedModel"] = .string(reportedModel) }
+        if let wrapperVersion { o["wrapperVersion"] = .string(wrapperVersion) }
         if let contextUsed { o["contextUsed"] = .number(Double(contextUsed)) }
         if !queued.isEmpty { o["queued"] = .array(queued.map(JSONValue.string)) }
         if !delivered.isEmpty { o["delivered"] = .array(delivered.map(JSONValue.string)) }
         if let contextLimit { o["contextLimit"] = .number(Double(contextLimit)) }
+        if let contextCompacted { o["contextCompacted"] = .number(Double(contextCompacted)) }
         if let usage { o["usage"] = usage.json }
         if let goal { o["goal"] = .string(goal) }
         if let loopWake { o["loopWake"] = .number(loopWake) }
@@ -35,10 +37,17 @@ extension SessionInfo {
         if let mailChanged { o["mailChanged"] = .number(mailChanged) }
         // Absent is on, as from a server that has no switch.
         if !notifications { o["notifications"] = .bool(false) }
+        if let notificationsOff { o["notificationsOff"] = .array(notificationsOff.map { .string($0) }) }
+        if let notification {
+            o["notification"] = .object(["id": .string(notification.id), "text": .string(notification.text), "at": .number(notification.at)])
+        }
         if let turnOrigin { o["turnOrigin"] = .string(turnOrigin.rawValue) }
         if let continuedAs { o["continuedAs"] = .string(continuedAs) }
         if let continuedFrom { o["continuedFrom"] = .string(continuedFrom) }
         if let placement { o["placement"] = .string(placement.rawValue) }
+        if adminContainer == true { o["adminContainer"] = .bool(true) }
+        if let adminPlacement { o["adminPlacement"] = adminPlacement.json }
+        if actsAsOwner == true { o["actsAsOwner"] = .bool(true) }
         if pinned { o["pinned"] = .bool(true) }
         if let preview { o["preview"] = .string(preview) }
         if let updated { o["updated"] = .number(updated) }
@@ -55,9 +64,11 @@ extension SessionInfo {
         pendingApproval = ApprovalRequest(json: json["pendingApproval"])
         contextUsed = json["contextUsed"].int
         reportedModel = json["reportedModel"].string
+        wrapperVersion = json["wrapperVersion"].string
         queued = json["queued"].array?.compactMap(\.string) ?? []
         delivered = json["delivered"].array?.compactMap(\.string) ?? []
         contextLimit = json["contextLimit"].int
+        contextCompacted = json["contextCompacted"].int
         usage = SessionUsage(json: json["usage"])
         goal = json["goal"].string
         loopWake = json["loopWake"].double
@@ -78,10 +89,17 @@ extension SessionInfo {
         unreadMail = json["unreadMail"].int ?? 0
         mailChanged = json["mailChanged"].double
         notifications = json["notifications"].bool ?? true
+        notificationsOff = json["notificationsOff"].array?.compactMap(\.string)
+        if let id = json["notification"]["id"].string, let text = json["notification"]["text"].string {
+            notification = SessionNotification(id: id, text: text, at: json["notification"]["at"].double ?? 0)
+        }
         turnOrigin = json["turnOrigin"].string.flatMap(TurnOrigin.init(rawValue:))
         continuedAs = json["continuedAs"].string
         continuedFrom = json["continuedFrom"].string
         placement = json["placement"].string.flatMap(SessionPlacement.init(rawValue:))
+        adminContainer = json["adminContainer"].bool == true ? true : nil
+        adminPlacement = AdminPlacement(json: json["adminPlacement"])
+        actsAsOwner = json["actsAsOwner"].bool == true ? true : nil
         pinned = json["pinned"].bool ?? false
         preview = json["preview"].string
         updated = json["updated"].double

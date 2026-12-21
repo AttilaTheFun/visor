@@ -22,7 +22,6 @@ swift_test(
     ],
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
-        "//:foundation",
         "//libraries/visor_launch_agent",
         "//libraries/visor_server",
     ],

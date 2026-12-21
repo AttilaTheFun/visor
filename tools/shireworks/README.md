@@ -12,14 +12,13 @@ each one.)
   Shireworks' vanilla base. On macOS, vanilla and one `xcode_<version>` per
   Xcode in use (at most the current one and the next): that Xcode, its iOS
   simulator, Homebrew, Git and Bazelisk, with no dev layer between (a lease
-  with `config: xcode_27_2`). On Linux and Windows, a dev layer. Built on
+  with `config: xcode_27_2`). On Linux, a dev layer. Built on
   the server's Mac with Shireworks' image build command, as its README
   names it (Your own layers):
 
       <image build> macos xcode_27_2 --from=vanilla \
         --copy=/Applications/Xcode.app:/Applications/Xcode.app --script=tools/shireworks/layers/macos-xcode.sh
       <image build> linux dev --from=vanilla --script=tools/shireworks/layers/linux-dev.sh
-      <image build> windows dev --from=vanilla --script=tools/shireworks/layers/windows-dev.ps1
 
   The Xcode build's last lines say what it has (`xcode:`, `ios:`, `git:`,
   `bazelisk:`): the Xcode and iOS versions must be the config's. (With

@@ -67,7 +67,7 @@ final class JobQueue: AgentJobQueue, DrivenAgentDirectory {
     /// containers (JobQueue+Containers).
     var claimCapabilities: [String: [String]] = [:]
     /// Claims taken up when this server started (from jobs.json, or from a
-    /// driven session's move in sessions.json: adopt), until their runner
+    /// driven session's move in the sessions' store: adopt), until their runner
     /// renews one or its agent starts again: a lapse or a release of one
     /// is this server's restart, not an agent that failed to start, and
     /// isn't counted toward `attempts` (JobQueue+Restart).
@@ -123,6 +123,7 @@ final class JobQueue: AgentJobQueue, DrivenAgentDirectory {
     func queueStart(_ request: Envelope) -> Result<String, AgentJobRefusal> {
         let agent = request.agent ?? .claude
         guard agent == .claude else { return .failure(AgentJobRefusal("Runners run Claude Code agents for now.")) }
+        if let kind = request.runsOn, PlacedContainer.isReserved(kind) { return .failure(AgentJobRefusal(PlacedContainer.reservedRefusal(kind))) }
         let title = (request.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var job = AgentProtocol_V1_Job()
         job.agent.uuid = UUID().uuidString.lowercased()
@@ -152,6 +153,7 @@ final class JobQueue: AgentJobQueue, DrivenAgentDirectory {
     }
 
     func queueResume(_ move: AgentJobMove) -> Result<String, AgentJobRefusal> {
+        guard !PlacedContainer.isReserved(move.runsOn) else { return .failure(AgentJobRefusal(PlacedContainer.reservedRefusal(move.runsOn))) }
         let session = Self.key(move.session)
         guard !session.isEmpty, !move.resume.isEmpty else { return .failure(AgentJobRefusal("The session has no conversation to carry on.")) }
         let agents = movedSessions.filter { $0.value == session }.keys

@@ -97,7 +97,7 @@ extension ServerTests {
     /// each session.
     private func offerAndPlan(cwd: String) async throws -> (MigrationOffer, MigrationPlan) {
         let info = SessionInfo(id: "S", agent: .claude, cwd: cwd, title: "Moving", created: 0)
-        server.sessions = [SessionRecord(info: info, process: ClaudeProcess(cwd: cwd, skipPermissions: true, resume: conversation))]
+        server.sessions = [SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: cwd, skipPermissions: true, resume: conversation))]
         var ask = Envelope(type: "migration")
         ask.session = "S"
         let offered = await server.migrationOffer(ask)
@@ -125,7 +125,7 @@ extension ServerTests {
         let folders = SessionFolders(sessions: "/Volumes/Sessions/")
         #expect(folders.folder(agent: .claude, id: "abc") == "/Volumes/Sessions/Claude/abc")
         #expect(folders.folder(agent: .codex, id: "abc") == "/Volumes/Sessions/Codex/abc")
-        #expect(folders.folder(agent: .openrouter, id: "..") != "/Volumes/Sessions/OpenRouter/..")
+        #expect(folders.folder(agent: .codex, id: "..") != "/Volumes/Sessions/Codex/..")
     }
 
     @Test func testANewSessionWorksInAFolderOfItsOwnAndAResumedOneKeepsItsFolder() throws {

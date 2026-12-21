@@ -36,6 +36,8 @@ import VisorServer
 
 actor DrivenMCP {
     private let session: String
+    /// Its agent, as its token named it (an admin move is keyed on it).
+    private let agent: String
     private let server: VisorServer
     private let send: @Sendable (AgentProtocol_V1_DriverMessage) -> Void
     /// Whether the computer's passed-on MCP servers are offered: not to an
@@ -55,13 +57,14 @@ actor DrivenMCP {
     /// as the server's authentication: run again on a 401, never OAuth.
     static let authorizationHeader = "Authorization"
 
-    /// For the driven session `session`; what it answers goes to `send`
+    /// For the driven session `session`'s agent `agent`; what it answers goes to `send`
     /// (down the wrapper's connection). `passThroughToken`: a fresh token
     /// for the agent's calls to agent-proxy's MCP pass-through, if it has
     /// them.
-    init(session: String, server: VisorServer, passesOn: Bool, passThroughToken: (@Sendable () async -> String?)? = nil,
+    init(session: String, agent: String = "", server: VisorServer, passesOn: Bool, passThroughToken: (@Sendable () async -> String?)? = nil,
          send: @escaping @Sendable (AgentProtocol_V1_DriverMessage) -> Void) {
         self.session = session
+        self.agent = agent
         self.server = server
         self.passesOn = passesOn
         self.passThroughToken = passThroughToken
@@ -120,7 +123,7 @@ actor DrivenMCP {
         // No `approve` (the wrapper's own), the passed-on servers only off
         // containers, and what a session on this computer is told at
         // `initialize`.
-        let bridge = MCPBridge(link: DrivenMCPLink(session: session, server: server), output: output, approvals: false, contained: false,
+        let bridge = MCPBridge(link: DrivenMCPLink(session: session, agent: agent, server: server), output: output, approvals: false, contained: false,
                                passesOn: passesOn)
         bridges[client] = (bridge, output)
         return (bridge, output)

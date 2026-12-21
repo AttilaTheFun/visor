@@ -11,10 +11,12 @@ import VisorServer
 
 struct DrivenMCPLink: MCPServerLink {
     let session: String
+    /// The agent its token named: what an admin move is keyed on.
+    let agent: String
     let server: VisorServer
 
     func call(_ fields: [String: JSONValue]) async -> MCPReply {
-        let reply = await server.answerDrivenAgent(session, fields: fields)
+        let reply = await server.answerDrivenAgent(session, agent: agent, fields: fields)
         return MCPReply(ok: reply.ok, text: reply.text)
     }
 

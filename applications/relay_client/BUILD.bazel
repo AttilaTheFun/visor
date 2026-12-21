@@ -13,7 +13,6 @@ swift_binary(
     module_name = "RelayClientMain",
     target_compatible_with = ["@platforms//os:linux"],
     deps = [
-        "//:foundation",
         "//libraries/visor_agent_proxy:visor_relay_client",
     ],
 )

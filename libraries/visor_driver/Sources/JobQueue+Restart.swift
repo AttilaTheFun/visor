@@ -1,5 +1,5 @@
 // The dispatcher across a restart of this server (visor#424): the moves
-// sessions.json keeps are adopted whatever jobs.json kept, a runner's
+// the sessions' store keeps are adopted whatever jobs.json kept, a runner's
 // renewal, report or wrapper's redial for a moved session's agent takes its
 // job back rather than being dropped, a stopped agent's job is let go while
 // its session stays moved, and a release that this restart (or an
@@ -10,7 +10,7 @@ import Foundation
 import VisorServer
 
 extension JobQueue {
-    /// The moves sessions.json keeps (VisorServer.takeUpDrivenSessions):
+    /// The moves the sessions' store keeps (VisorServer.takeUpDrivenSessions):
     /// each agent the queue doesn't know (jobs.json missing, or behind) is
     /// its session's again, and if `expected` to be running, a claim is held
     /// for it for `redialGrace`, as one taken up from jobs.json is: renewed,
@@ -76,7 +76,15 @@ extension JobQueue {
             kept.effort = job.effort
             kept.workingDirectory = job.workingDirectory
             kept.sources = job.sources.map { AgentJobSource(repository: $0.repository, ref: $0.ref, name: $0.name) }
-            if let kind = job.labels.first(where: { $0.hasPrefix(Self.runsOn) }) { kept.runsOn = String(kind.dropFirst(Self.runsOn.count)) }
+            // A kind of this computer's own containers is never a job's:
+            // one kept that names one is taken as the default's.
+            if let kind = job.labels.first(where: { $0.hasPrefix(Self.runsOn) }).map({ String($0.dropFirst(Self.runsOn.count)) }) {
+                if PlacedContainer.isReserved(kind) {
+                    log("dispatcher: \(agent)'s job names \(kind), one of this computer's own containers: not taken as its runner")
+                } else {
+                    kept.runsOn = kind
+                }
+            }
             if !job.resumeSessionID.isEmpty, job.resumeSessionID != move.resume { kept.conversation = job.resumeSessionID }
         }
         return kept

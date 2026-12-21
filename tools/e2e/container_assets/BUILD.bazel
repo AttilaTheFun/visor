@@ -14,7 +14,6 @@ swift_binary(
     module_name = "ContainerAssetsCheck",
     target_compatible_with = ["@platforms//os:macos"],
     deps = [
-        "//:foundation",
         "//libraries/visor_container",
         "//libraries/visor_container:visor_container_core",
         "//libraries/visor_disk_volumes",

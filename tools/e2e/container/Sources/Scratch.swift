@@ -58,7 +58,7 @@ struct Scratch {
     /// The cache's parts that are a run's own: its root filesystem and logs,
     /// and the programs it staged. The assets stay.
     private func removeRunsOwn() {
-        try? FileManager.default.removeItem(at: layout.sessionsFolder)
+        try? FileManager.default.removeItem(at: layout.ownFolder)
         try? FileManager.default.removeItem(at: layout.toolsRoot)
     }
 }

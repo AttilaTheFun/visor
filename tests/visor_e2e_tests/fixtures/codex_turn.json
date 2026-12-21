@@ -1,0 +1,142 @@
+{
+ "comment": "A Codex turn for fake-codex (tests/fake_codex): it reasons, says a few words, runs ls, and replies. From agent_protocol's CodexHarnessTests.",
+ "thread": {
+  "thread": {
+   "id": "01a22a57-ed69-7960-ab41-03c605280d5b",
+   "sessionId": "01a22a57-ed69-7960-ab41-03c605280d5b",
+   "preview": "",
+   "ephemeral": false,
+   "parentThreadId": null
+  },
+  "model": "gpt-6.1-sol",
+  "modelProvider": "openai",
+  "approvalPolicy": "never",
+  "approvalsReviewer": "user",
+  "sandbox": {
+   "type": "workspaceWrite",
+   "writableRoots": [],
+   "networkAccess": false
+  },
+  "reasoningEffort": null,
+  "multiAgentMode": "explicitRequestOnly"
+ },
+ "turns": [
+  [
+   {
+    "method": "item/started",
+    "params": {
+     "threadId": "$THREAD",
+     "turnId": "$TURN",
+     "item": {
+      "type": "reasoning",
+      "id": "r1",
+      "summary": [],
+      "content": []
+     }
+    }
+   },
+   {
+    "method": "item/reasoning/summaryTextDelta",
+    "params": {
+     "threadId": "$THREAD",
+     "turnId": "$TURN",
+     "itemId": "r1",
+     "delta": "Listing"
+    }
+   },
+   {
+    "method": "item/completed",
+    "params": {
+     "threadId": "$THREAD",
+     "turnId": "$TURN",
+     "item": {
+      "type": "reasoning",
+      "id": "r1",
+      "summary": [
+       "Listing"
+      ],
+      "content": []
+     }
+    }
+   },
+   {
+    "method": "item/agentMessage/delta",
+    "params": {
+     "threadId": "$THREAD",
+     "turnId": "$TURN",
+     "itemId": "msg_1",
+     "delta": "I'll list"
+    }
+   },
+   {
+    "method": "item/completed",
+    "params": {
+     "threadId": "$THREAD",
+     "turnId": "$TURN",
+     "item": {
+      "type": "agentMessage",
+      "id": "msg_1",
+      "text": "I'll list them.",
+      "phase": "commentary"
+     }
+    }
+   },
+   {
+    "method": "item/started",
+    "params": {
+     "threadId": "$THREAD",
+     "turnId": "$TURN",
+     "item": {
+      "type": "commandExecution",
+      "id": "c1",
+      "command": "ls",
+      "cwd": "/work",
+      "status": "inProgress",
+      "commandActions": []
+     }
+    }
+   },
+   {
+    "method": "item/completed",
+    "params": {
+     "threadId": "$THREAD",
+     "turnId": "$TURN",
+     "item": {
+      "type": "commandExecution",
+      "id": "c1",
+      "command": "ls",
+      "cwd": "/work",
+      "status": "completed",
+      "exitCode": 0,
+      "aggregatedOutput": "a\nb\n"
+     }
+    }
+   },
+   {
+    "method": "item/completed",
+    "params": {
+     "threadId": "$THREAD",
+     "turnId": "$TURN",
+     "item": {
+      "type": "agentMessage",
+      "id": "msg_2",
+      "text": "Two files, from Codex.",
+      "phase": "final_answer"
+     }
+    }
+   },
+   {
+    "method": "turn/completed",
+    "params": {
+     "threadId": "$THREAD",
+     "turn": {
+      "id": "$TURN",
+      "items": [],
+      "status": "completed",
+      "error": null
+     }
+    }
+   }
+  ]
+ ]
+}

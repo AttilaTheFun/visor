@@ -55,6 +55,8 @@ public struct VisorRootView: View {
     @State private var migrating: SessionMigration?
     /// A session whose places Migrate… offers (MigratePlaces).
     @State private var placing: SessionTarget?
+    /// A session about to be moved into the admin container: how long, asked.
+    @State private var placingInAdmin: SessionTarget?
     /// A session being super-compacted (its menu's Super Compact…).
     @State private var superCompacting: SuperCompact?
     @State private var removingProject: ProjectTarget?
@@ -361,6 +363,19 @@ public struct VisorRootView: View {
                         placing = nil
                     }
                 }
+                // The admin container: how long is asked next.
+                if places.intoAdmin {
+                    Button(places.adminName + "…") {
+                        placingInAdmin = target
+                        placing = nil
+                    }
+                }
+                if places.inAdmin {
+                    Button("Move Out of \(places.adminName)", role: .destructive) {
+                        target.host.moveOutOfAdmin(target.session.id)
+                        placing = nil
+                    }
+                }
                 ForEach(places.elsewhere, id: \.id) { other in
                     Button(other.record.name) {
                         if !places.elsewhereWaits { migrating = SessionMigration(session: target.session, from: target.host, to: other) }
@@ -372,6 +387,25 @@ public struct VisorRootView: View {
             Button("Cancel", role: .cancel) { placing = nil }
         } message: {
             Text(placing.map { places(of: $0.session, on: $0.host).said } ?? "")
+        }
+        // How long a session stays in the admin container: until moved out,
+        // or back by itself after a few hours. Never a default: chosen.
+        .alert("Move “\(placingInAdmin?.session.title ?? "")” into the Admin Container", isPresented: presenting($placingInAdmin)) {
+            if let target = placingInAdmin {
+                ForEach([1, 8, 24], id: \.self) { hours in
+                    Button(hours == 1 ? "For 1 Hour" : "For \(hours) Hours") {
+                        target.host.moveIntoAdmin(target.session.id, hours: hours)
+                        placingInAdmin = nil
+                    }
+                }
+                Button("Until Moved Out") {
+                    target.host.moveIntoAdmin(target.session.id, hours: nil)
+                    placingInAdmin = nil
+                }
+            }
+            Button("Cancel", role: .cancel) { placingInAdmin = nil }
+        } message: {
+            Text("There, its GitHub and Nimbus calls act with your rights. Ask it to check with you before each admin action.")
         }
         .alert("Remove this session?", isPresented: presenting($deletingSession)) {
             Button("Cancel", role: .cancel) { deletingSession = nil }
