@@ -46,7 +46,10 @@ mac() {
     bazel build //tools/mac_screenshots || return
     local app="$work/MacScreenshots.app" screen
     mkdir -p "$app/Contents/MacOS"
-    cp "$(bazel cquery --output=files //tools/mac_screenshots 2> /dev/null | head -1)" "$app/Contents/MacOS/mac_screenshots" || return
+    # By the execution root, not the checkout's bazel-out link: juicebox's
+    # Mac shares the checkout with Linux, whose Bazel may own that link.
+    cp "$(bazel info execution_root 2> /dev/null)/$(bazel cquery --output=files //tools/mac_screenshots 2> /dev/null | head -1)" \
+        "$app/Contents/MacOS/mac_screenshots" || return
     chmod 755 "$app/Contents/MacOS/mac_screenshots"
     cat > "$app/Contents/Info.plist" << 'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
