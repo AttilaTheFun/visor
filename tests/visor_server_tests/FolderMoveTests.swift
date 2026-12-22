@@ -11,6 +11,7 @@ import Foundation
 import VisorProtocol
 @testable import VisorServer
 import Testing
+import VisorSystem
 
 extension ServerTests {
 @Suite final class FolderMoveTests {
@@ -137,6 +138,17 @@ extension ServerTests {
         #expect(info("staying")?.cwd == old)
         #expect(outcome.done.contains { $0.contains("memory copied") }, "\(outcome)")
         #expect(outcome.warnings.isEmpty, "\(outcome.warnings)")
+    }
+
+    /// .claude.json keeps its mode when its entry is copied (Claude Code
+    /// keeps it its owner's alone): never put back at the default 0644.
+    @Test func claudeJSONKeepsItsMode() throws {
+        try claudeFixture(shared: false)
+        let config = home.appendingPathComponent(".claude.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: config.path)
+        _ = try moveSession("moving", to: new)
+        #expect(try #require(read(".claude.json")).contains("\"\(FolderMove.claudeFolder(new))\""), "the entry copied")
+        #expect(PrivateFile.mode(of: config) == 0o600)
     }
 
     /// With no other session of Visor's there, the old folder keeps its
