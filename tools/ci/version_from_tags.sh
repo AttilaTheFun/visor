@@ -29,7 +29,7 @@ fail() { echo "version_from_tags: $*" >&2; exit 1; }
 repo="${GITHUB_REPOSITORY:?}"
 commit="${GITHUB_SHA:?}"
 run="${GITHUB_RUN_NUMBER:?}"
-printf '%s' "$run" | grep -Eq '^[1-9][0-9]*$' || fail "GITHUB_RUN_NUMBER, \"$run\", isn't a number"
+printf '%s' "$run" | grep -E '^[1-9][0-9]*$' > /dev/null || fail "GITHUB_RUN_NUMBER, \"$run\", isn't a number"
 : "${GH_TOKEN:?GH_TOKEN, the job token with contents: write}"
 
 # An Info.plist's CFBundleShortVersionString: the first <string> after its key.
@@ -40,7 +40,7 @@ plist_version() {
 }
 
 version="$(plist_version "$1")"
-printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[1-9][0-9]*$' \
+printf '%s' "$version" | grep -E '^[0-9]+\.[0-9]+\.[1-9][0-9]*$' > /dev/null \
   || fail "the committed version, \"$version\", isn't MAJOR.MINOR.N with N from 1 (bazel run //tools/ci/bump_version -- --check)"
 for plist in "$@"; do
   [ "$(plist_version "$plist")" = "$version" ] || fail "$plist says $(plist_version "$plist"), not $version (bazel run //tools/ci/bump_version -- --check)"

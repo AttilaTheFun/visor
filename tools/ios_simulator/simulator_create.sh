@@ -52,7 +52,7 @@ if [ "$udid" = "-" ]; then
   udid="$(xcrun simctl create "$name" "$kind" "$runtime")"
   echo "Created new simulator '$name' ($udid)" >&2
 fi
-if ! xcrun simctl list devices booted | grep -qF "$udid"; then
+if ! xcrun simctl list devices booted | grep -F "$udid" > /dev/null; then
   xcrun simctl boot "$udid" >/dev/null 2>&1 || true
   xcrun simctl bootstatus "$udid" -b >&2
   # As rules_apple's creator waits: the tests could still find the

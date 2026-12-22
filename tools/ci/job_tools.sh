@@ -40,7 +40,7 @@ fi
 # security.ubuntu.com: ports.ubuntu.com has arm64's alone), as Visor's agent
 # image adds them; an image that has the loader already is left as it is.
 if [ "$(uname -m)" = aarch64 ] && [ ! -e /lib64/ld-linux-x86-64.so.2 ]; then
-    if ! dpkg --print-foreign-architectures | grep -qx amd64; then
+    if ! dpkg --print-foreign-architectures | grep -x amd64 > /dev/null; then
         root_do dpkg --add-architecture amd64
         if [ -f /etc/apt/sources.list.d/ubuntu.sources ] && ! grep -q '^Architectures:' /etc/apt/sources.list.d/ubuntu.sources; then
             root_do sed -i 's/^Types: deb$/Types: deb\nArchitectures: arm64/' /etc/apt/sources.list.d/ubuntu.sources

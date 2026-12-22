@@ -236,7 +236,7 @@ done
 # .p12's: openssl can't read an empty file, so it's given the empty password itself.
 certificate() {
   local legacy="" passin="file:$2"
-  openssl pkcs12 -help 2>&1 | grep -q -- '-legacy' && legacy="-legacy"
+  openssl pkcs12 -help 2>&1 | grep -- '-legacy' > /dev/null && legacy="-legacy"
   [ -s "$2" ] || passin="pass:"
   # shellcheck disable=SC2086 # -legacy, or nothing
   openssl pkcs12 $legacy -in "$1" -passin "$passin" -nokeys -clcerts 2> /dev/null \

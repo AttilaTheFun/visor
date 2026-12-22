@@ -43,7 +43,7 @@ case "$here" in
 esac
 SDK="swift-${SDK_VERSION}-RELEASE_static-linux-0.1.0"
 SDK_URL="https://download.swift.org/swift-${SDK_VERSION}-release/static-sdk/swift-${SDK_VERSION}-RELEASE/${SDK}.artifactbundle.tar.gz"
-swift sdk list 2>/dev/null | grep -qx "$SDK" || swift sdk install "$SDK_URL" --checksum "$SDK_SHA256"
+swift sdk list 2>/dev/null | grep -x "$SDK" > /dev/null || swift sdk install "$SDK_URL" --checksum "$SDK_SHA256"
 
 cd "$ROOT"
 scratch="${VISOR_LINUX_PROGRAMS_SCRATCH:-$ROOT/.build/linux-programs}"

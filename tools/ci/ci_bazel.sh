@@ -132,7 +132,7 @@ setup)
         lines+=("common --disk_cache=$cache/disk" "common --repository_cache=$cache/repository")
     fi
     rc="$ROOT/.bazelrc.user"
-    if [ -e "$rc" ] && ! head -1 "$rc" | grep -qxF "$MARK"; then
+    if [ -e "$rc" ] && ! sed -n 1p "$rc" | grep -xF "$MARK" > /dev/null; then
         fail "$rc is a builder's own: not replaced"
     fi
     printf '%s\n' "${lines[@]}" > "$rc"

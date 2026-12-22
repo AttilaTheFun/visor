@@ -45,7 +45,7 @@ HOST="${1:-$(python3 -c 'import json,sys,base64; t=sys.argv[1]; t+="="*(-len(t)%
 SIM_NAME="BAZEL_TEST_iPhone 17_27.2"
 SIM="$(xcrun simctl list devices | grep -F "$SIM_NAME (" | grep -o '[0-9A-F-]\{36\}' | sed -n 1p)"
 [ -n "$SIM" ] || { echo "No simulator named $SIM_NAME: run an iOS probe once to make it" >&2; exit 2; }
-xcrun simctl list devices booted | grep -qF "$SIM" || { echo "$SIM_NAME is not booted: boot it with xcrun simctl boot $SIM" >&2; exit 2; }
+xcrun simctl list devices booted | grep -F "$SIM" > /dev/null || { echo "$SIM_NAME is not booted: boot it with xcrun simctl boot $SIM" >&2; exit 2; }
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 swiftc -O -o "$OUT/motion" $HERE/motion.swift
 swiftc -O -o "$OUT/sheet" $HERE/sheet.swift
