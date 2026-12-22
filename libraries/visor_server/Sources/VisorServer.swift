@@ -243,6 +243,13 @@ public final class VisorServer {
     /// When each driven session's agent was last restarted for a wrapper
     /// that dialled in with an expired token (resumeAfterExpiredToken).
     var expiredTokenResumes: [String: Date] = [:]
+    /// Each session's last move onto the shipped agent-wrapper, by the
+    /// server's own accord or restart_agent: the version it moved to, and
+    /// when (VisorServer+WrapperUpdate).
+    var wrapperMoves: [String: (version: String, at: Date)] = [:]
+    /// Sessions whose agents move onto the shipped agent-wrapper once their
+    /// turn has ended and nothing waits for them.
+    var wrapperMovesWaiting: Set<String> = []
     /// Driven sessions moving back whose runners' agents were asked to
     /// return their conversations, by session id (VisorServer+HandBack).
     var handingBack: [String: PendingHandBack] = [:]

@@ -23,7 +23,7 @@ package enum MCPTools {
             // computer, its Claude Code drops the passed-on tools it had
             // and calls that "MCP server disconnected" (pilot 4, 18 Nov:
             // the agent believed it, and didn't send its mail).
-            lines.append("Visor's own tools (list_sessions, send_message, read_messages, message_status, read_inbox, read_outbox, notify, wake_me, wake_ups, release_admin, move_into_admin, move_out_of_admin) are here. "
+            lines.append("Visor's own tools (list_sessions, send_message, read_messages, message_status, read_inbox, read_outbox, notify, wake_me, wake_ups, release_admin, move_into_admin, move_out_of_admin, restart_agent) are here. "
                 + "The computer's other MCP servers aren't passed on to you here: a notice that mcp__visor__ tools went away, or that the server "
                 + "disconnected, means those, not these.")
         }
@@ -34,14 +34,14 @@ package enum MCPTools {
     static let modes = ["list_sessions": "sessions", "send_message": "send", "read_messages": "read", "message_status": "status",
                         "read_inbox": "inbox", "read_outbox": "outbox", "notify": "notify", "wake_me": "wakeMe", "wake_ups": "wakeUps",
                         "release_admin": "releaseAdmin",
-                        "move_into_admin": "moveIntoAdmin", "move_out_of_admin": "moveOutOfAdmin"]
+                        "move_into_admin": "moveIntoAdmin", "move_out_of_admin": "moveOutOfAdmin", "restart_agent": "restartAgent"]
 
     /// The session tools, every agent's.
     static let sessions: [JSONValue] = parseJSON(#"""
     [
       {
         "name": "list_sessions",
-        "description": "Lists the other agent sessions Visor runs on this computer, and those on the other computers a Visor client connected to this one reports (the phone or Mac the user runs Visor on): id, title, agent, whether it is working; each computer with its name and server id.",
+        "description": "Lists the other agent sessions Visor runs on this computer, and those on the other computers a Visor client connected to this one reports (the phone or Mac the user runs Visor on): id, title, agent, whether it is working, and the agent-wrapper its agent runs under (with the version this Visor ships, when it is behind); each computer with its name and server id.",
         "inputSchema": { "type": "object", "properties": {} }
       },
       {
@@ -157,6 +157,17 @@ package enum MCPTools {
           "type": "object",
           "properties": {
             "session": { "type": "string", "description": "The session's id, from list_sessions." }
+          },
+          "required": ["session"]
+        }
+      },
+      {
+        "name": "restart_agent",
+        "description": "Restarts another session's agent on this computer onto the agent-wrapper this Visor ships (list_sessions says which sessions are behind), on the same conversation in the same folder, and nothing else. The session says who moved it. Refused, with why and nothing changed, for this session itself, one already on the shipped version, one that is working, starting, stopping, stopped, archived or has messages waiting, one in a container or on a runner, and one moved in the last 10 minutes.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "session": { "type": "string", "description": "The session's id, from list_sessions (a session on this computer)." }
           },
           "required": ["session"]
         }

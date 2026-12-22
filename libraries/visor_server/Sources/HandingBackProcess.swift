@@ -26,4 +26,14 @@ package protocol HandingBackProcess: AgentProcess {
     /// its wrapper (DriverMessage.memory_limit) when its hello said protocol
     /// 5 or more; an older wrapper keeps the one it started with.
     func setMemoryLimit(_ bytes: UInt64)
+    /// Whether a wrapper is connected and has said what it is doing since
+    /// it connected: until then whether its agent is mid-turn isn't known
+    /// (VisorServer+WrapperUpdate waits for it).
+    var stateTold: Bool { get }
+}
+
+extension HandingBackProcess {
+    /// Told, for a process that doesn't say: its turn state is as the
+    /// session has it.
+    package var stateTold: Bool { true }
 }

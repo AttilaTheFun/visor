@@ -518,6 +518,10 @@ extension VisorServer {
                 // What was said during the turn goes over in the order it
                 // was said, a message at a time (deliverQueued).
                 deliverQueued(record)
+            } else if wrapperMovesWaiting.contains(record.info.id) {
+                // Its turn over and nothing waiting: its agent moves onto
+                // the shipped agent-wrapper now (VisorServer+WrapperUpdate).
+                moveWrapperIfIdle(record)
             }
         default:
             break

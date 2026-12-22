@@ -44,11 +44,20 @@ extension VisorServer {
         // session's agent has read_inbox, so messages go to its inbox.
         if envelope.version == "mail", !caller.takesMail { caller.takesMail = true }
         switch envelope.mode {
-        case "sessions": reply(listSessions(for: envelope, caller: caller))
+        // The shipped agent-wrapper's version read first (once), for each
+        // session's wrapper line.
+        case "sessions":
+            Task {
+                _ = await nativeWrappers.shippedVersion()
+                reply(listSessions(for: envelope, caller: caller))
+            }
         case "send", "read": route(envelope, from: caller, reply: reply)
         case "inbox": reply(readInbox(envelope, caller: caller))
         case "outbox": reply(readOutbox(envelope, caller: caller))
         case "releaseAdmin": reply(releaseAdmin(envelope, caller: caller))
+        // Another session's agent onto the shipped agent-wrapper
+        // (VisorServer+WrapperUpdate).
+        case "restartAgent": Task { reply(await restartAgentAsked(envelope, caller: caller)) }
         case "notify": reply(notify(envelope, caller: caller))
         case "wakeMe": reply(wakeMe(envelope, caller: caller))
         case "wakeUps": reply(listWakeUps(envelope, caller: caller))

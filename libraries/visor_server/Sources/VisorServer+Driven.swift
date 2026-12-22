@@ -35,6 +35,9 @@ extension VisorServer {
             release(record)
             saveArchiveNow()
             broadcastSessions()
+            // Under an older wrapper than the one shipped: its agent moves
+            // onto that once it's idle (VisorServer+WrapperUpdate).
+            wrapperSaidHello(record)
             return record
         }
         let record = SessionRecord(info: info, process: process)
