@@ -36,7 +36,7 @@ fi
 # a minute.
 release=""
 for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  release="$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .id" | head -1)"
+  release="$(gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .id" | sed -n 1p)"
   [ -z "$release" ] || break
   [ "$attempt" = 12 ] || sleep 5
 done

@@ -146,7 +146,7 @@ if command -v ditto > /dev/null; then
 else
     unzip -q "$apps/visor_ios.ipa" -d "$work/ipa"
 fi
-app="$(find "$work/ipa/Payload" -maxdepth 1 -name '*.app' | head -1)"
+app="$(find "$work/ipa/Payload" -maxdepth 1 -name '*.app' | sed -n 1p)"
 [ -n "$app" ] || { echo "$me: no app in visor_ios.ipa's Payload" >&2; exit 1; }
 xcrun simctl install "$udid" "$app"
 # What pictured it: Xcode's version on a Mac; agent-sim's on Linux.
@@ -191,7 +191,7 @@ echo "::endgroup::"
 suffix=""
 [ "$orientation" = portrait ] || suffix="-landscape"
 for screen in $SCREENS; do
-    picture="$(find "$proof/screens/ios" -name "$screen.png" 2> /dev/null | head -1)"
+    picture="$(find "$proof/screens/ios" -name "$screen.png" 2> /dev/null | sed -n 1p)"
     if [ -z "$picture" ] || [ ! -s "$picture" ]; then
         echo "::error::no picture of $screen"
         status=1

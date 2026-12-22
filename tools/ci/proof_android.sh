@@ -62,7 +62,7 @@ STATUS_BAR=80
 IMAGE="system-images;android-34;default;x86_64"
 [ -n "$SCREENS" ] || { echo "$me: no SCREENS in tools/isomer/snapshots/snapshots.py" >&2; exit 1; }
 # Not there yet with PROOF_APPS_ARTIFACT: waited for once the emulator is up.
-signed_apk() { ls "$apps"/*.apk 2> /dev/null | grep -v '_unsigned\.apk$' | head -1 || true; }
+signed_apk() { ls "$apps"/*.apk 2> /dev/null | grep -v '_unsigned\.apk$' | sed -n 1p || true; }
 apk="$(signed_apk)"
 [ -n "$apk" ] || [ -n "${PROOF_APPS_ARTIFACT:-}" ] || { echo "$me: no signed .apk in $apps" >&2; exit 1; }
 serial="${PROOF_ANDROID_SERIAL:-}"
@@ -245,7 +245,7 @@ echo "::endgroup::"
 suffix=""
 [ "$orientation" = portrait ] || suffix="-landscape"
 for screen in $SCREENS; do
-    found="$(find "$proof/screens/android" -name "$screen.png" 2> /dev/null | head -1)"
+    found="$(find "$proof/screens/android" -name "$screen.png" 2> /dev/null | sed -n 1p)"
     if [ -z "$found" ] || [ ! -s "$found" ]; then
         echo "::error::no picture of $screen"
         status=1

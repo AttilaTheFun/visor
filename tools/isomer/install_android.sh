@@ -13,8 +13,8 @@ cd "$(dirname "$0")/../.."
 SERIAL="${1:-${ANDROID_SERIAL:-}}"
 TARGET=//applications/visor_android:visor_android_apk
 bazel build -c opt "$TARGET"
-APK="$(bazel cquery -c opt --output=files "$TARGET" 2>/dev/null | grep -v unsigned | grep '\.apk$' | head -1)"
-ADB="$(find -L "$(bazel info output_base)/external" -maxdepth 4 -path '*androidsdk*platform-tools*' -name adb -type f 2>/dev/null | head -1)"
+APK="$(bazel cquery -c opt --output=files "$TARGET" 2>/dev/null | grep -v unsigned | grep '\.apk$' | sed -n 1p)"
+ADB="$(find -L "$(bazel info output_base)/external" -maxdepth 4 -path '*androidsdk*platform-tools*' -name adb -type f 2>/dev/null | sed -n 1p)"
 ADB="${ADB:-adb}"
 "$ADB" ${SERIAL:+-s "$SERIAL"} install -r "$APK"
 # Compile it ahead of time now. A sideloaded app otherwise runs interpreted

@@ -24,7 +24,7 @@ mkdir -p "$OUT" "$REFS"
 ACCEPT=0
 [ "${1:-}" = "--accept" ] && ACCEPT=1
 SIM_NAME="Visor Look iPhone 17"
-SIM="$(xcrun simctl list devices | grep -F "$SIM_NAME (" | grep -o '[0-9A-F-]\{36\}' | head -1 || true)"
+SIM="$(xcrun simctl list devices | grep -F "$SIM_NAME (" | grep -o '[0-9A-F-]\{36\}' | sed -n 1p || true)"
 [ -n "$SIM" ] || SIM="$(xcrun simctl create "$SIM_NAME" com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-27-2)"
 xcrun simctl shutdown "$SIM" 2>/dev/null || true
 xcrun simctl erase "$SIM"
@@ -40,7 +40,7 @@ export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Develope
 swiftc -O -parse-as-library -o "$OUT/look" $HERE/look.swift
 
 bazel build //applications/visor_ios --ios_multi_cpus=sim_arm64 2>&1 | grep -E "error:|Build completed" || true
-IPA="$(bazel cquery --ios_multi_cpus=sim_arm64 --output=files //applications/visor_ios 2>/dev/null | head -1)"
+IPA="$(bazel cquery --ios_multi_cpus=sim_arm64 --output=files //applications/visor_ios 2>/dev/null | sed -n 1p)"
 unzip -qo "$IPA" -d "$OUT/app"
 xcrun simctl install "$SIM" "$OUT/app/Payload/visor_ios.app"
 xcrun simctl status_bar "$SIM" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \

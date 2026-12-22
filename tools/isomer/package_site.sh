@@ -26,7 +26,7 @@ cd "$(dirname "$0")/../.."
 WORK="$(mktemp -d)"
 trap 'chmod -R u+w "$WORK" 2>/dev/null; rm -rf "$WORK"' EXIT
 bazel build -c opt //applications/visor_web:visor_web_site
-SITE="$(bazel cquery -c opt --output=files //applications/visor_web:visor_web_site 2>/dev/null | head -1)"
+SITE="$(bazel cquery -c opt --output=files //applications/visor_web:visor_web_site 2>/dev/null | sed -n 1p)"
 cp -RL "$SITE"/. "$WORK"/
 chmod -R u+w "$WORK"
 touch "$WORK/.nojekyll"

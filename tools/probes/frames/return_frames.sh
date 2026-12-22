@@ -23,9 +23,9 @@ PW="${VISOR_ADMIN_TOKEN:?VISOR_ADMIN_TOKEN is unset: give the server's admin tok
 CODE_TEXT="${VISOR_PROBE_CODE:-$(curl -s -H "Authorization: Bearer $PW" $API/code | python3 -c 'import json,sys; print(json.load(sys.stdin)["text"])')}"
 HOST="$(python3 -c 'import json,sys,base64; t=sys.argv[1]; t+="="*(-len(t)%4); print(json.loads(base64.urlsafe_b64decode(t))["host"])' "$CODE_TEXT")"
 SIM_NAME="BAZEL_TEST_iPhone 17_27.2"
-SIM="$(xcrun simctl list devices | grep -F "$SIM_NAME (" | grep -o '[0-9A-F-]\{36\}' | head -1)"
+SIM="$(xcrun simctl list devices | grep -F "$SIM_NAME (" | grep -o '[0-9A-F-]\{36\}' | sed -n 1p)"
 [ -n "$SIM" ] || { echo "No simulator named $SIM_NAME: run an iOS probe once to make it" >&2; exit 2; }
-xcrun simctl list devices booted | grep -qF "$SIM" || { echo "$SIM_NAME is not booted: boot it with xcrun simctl boot $SIM" >&2; exit 2; }
+xcrun simctl list devices booted | grep -F "$SIM" > /dev/null || { echo "$SIM_NAME is not booted: boot it with xcrun simctl boot $SIM" >&2; exit 2; }
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 swiftc -O -o "$OUT/sheet" $HERE/sheet.swift
 bazel build //tests/ios_probe:visor_probe --ios_multi_cpus=sim_arm64 2>&1 | grep -E "error:|Build completed" || true

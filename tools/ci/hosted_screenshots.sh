@@ -56,7 +56,7 @@ mac() {
     mkdir -p "$app/Contents/MacOS"
     # By the execution root, not the checkout's bazel-out link: juicebox's
     # Mac shares the checkout with Linux, whose Bazel may own that link.
-    cp "$(bazel info execution_root 2> /dev/null)/$(bazel cquery --output=files //tools/mac_screenshots 2> /dev/null | head -1)" \
+    cp "$(bazel info execution_root 2> /dev/null)/$(bazel cquery --output=files //tools/mac_screenshots 2> /dev/null | sed -n 1p)" \
         "$app/Contents/MacOS/mac_screenshots" || return
     chmod 755 "$app/Contents/MacOS/mac_screenshots"
     cat > "$app/Contents/Info.plist" << 'PLIST'
@@ -82,13 +82,13 @@ PLIST
 
 iphone() {
     local runtime
-    runtime="$(xcrun simctl list runtimes | grep -o 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' | head -1)"
+    runtime="$(xcrun simctl list runtimes | grep -o 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' | sed -n 1p)"
     if [ -z "$runtime" ]; then
         echo "::warning::This image has no iOS 27.2 simulator: downloading it"
         xcodebuild -downloadPlatform iOS -buildVersion 27.2 > "$work/download-platform.log" 2>&1 \
             || tail -20 "$work/download-platform.log"
         for _ in $(seq 1 24); do
-            runtime="$(xcrun simctl list runtimes | grep -o 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' | head -1)"
+            runtime="$(xcrun simctl list runtimes | grep -o 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' | sed -n 1p)"
             [ -z "$runtime" ] || break
             sleep 5
         done

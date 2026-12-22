@@ -81,7 +81,7 @@ fi
 # found by its executable's path, in this folder alone.
 open -n -g "$app" || fail "$name doesn't open"
 for _ in $(seq 1 30); do
-    pid="$(pgrep -f -- "^$app/Contents/MacOS/" | head -1 || true)"
+    pid="$(pgrep -f -- "^$app/Contents/MacOS/" | sed -n 1p || true)"
     [ -z "$pid" ] || break
     sleep 1
 done

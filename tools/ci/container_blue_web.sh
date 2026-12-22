@@ -54,7 +54,7 @@ if [ "$runs" -eq 0 ]; then
     exit $failed
 fi
 # Chromium needs NSS, which images before 0.44 lack.
-if ! ldconfig -p | grep -q libnss3.so; then
+if ! ldconfig -p | grep libnss3.so > /dev/null; then
     step "NSS" sh -c "apt-get update -qq && apt-get install -y -qq --no-install-recommends libnss3 >/dev/null"
 fi
 # Chromium from the image when it has one ($CHROME, an executable: no

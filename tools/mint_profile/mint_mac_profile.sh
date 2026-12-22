@@ -44,5 +44,5 @@ visor_xcodebuild "$WORK/export.log" "error|EXPORT" \
 echo "--- Developer ID profiles on disk for $BUNDLE:"
 for f in ~/Library/Developer/Xcode/UserData/Provisioning\ Profiles/*.provisionprofile; do
     [ -f "$f" ] || continue
-    if security cms -D -i "$f" 2>/dev/null | grep -q "\.$BUNDLE<"; then echo "$f"; fi
+    if security cms -D -i "$f" 2>/dev/null | grep "\.$BUNDLE<" > /dev/null; then echo "$f"; fi
 done

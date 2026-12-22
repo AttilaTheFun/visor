@@ -264,8 +264,8 @@ if [ ${#apks[@]} -gt 0 ]; then
     base="$(cd "$ROOT" && bazel info output_base 2> /dev/null)"
     files() { (cd "$ROOT" && bazel cquery "$1" --output=files 2> /dev/null); }
     java="$base/$(files "$runtime" | sed -n '\#/bin/java$#{p;q;}')"
-    apksigner="$base/$(files @android_build_tools//:lib/apksigner.jar | head -1)"
-    aapt2="$base/$(files @android_build_tools//:aapt2 | head -1)"
+    apksigner="$base/$(files @android_build_tools//:lib/apksigner.jar | sed -n 1p)"
+    aapt2="$base/$(files @android_build_tools//:aapt2 | sed -n 1p)"
     [ -x "$java" ] && [ -f "$apksigner" ] && [ -x "$aapt2" ] || fail "no JDK or build tools at $java, $apksigner, $aapt2"
     for package in "${apks[@]}"; do
         signed="$work/signed-android/$(basename "$package")"

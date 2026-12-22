@@ -28,7 +28,7 @@ done
 if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode_27.2.app ]; then
     export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
 fi
-xcodebuild -version | head -1
+xcodebuild -version | sed -n 1p
 
 work="$(mktemp -d)"
 finished=""
@@ -68,7 +68,7 @@ while read -r name; do
     out="$work/testlogs/$name"
     mkdir -p "$out" "$work/bundles/$name"
     ditto -x -k "$work/tests/$name.zip" "$work/bundles/$name"
-    bundle="$(find "$work/bundles/$name" -maxdepth 1 -name '*.xctest' | head -1)"
+    bundle="$(find "$work/bundles/$name" -maxdepth 1 -name '*.xctest' | sed -n 1p)"
     if [ -z "$bundle" ]; then
         echo "//$(dirname "$name"):$(basename "$name") FAILED: no .xctest in its zip"
         status=1
@@ -81,7 +81,7 @@ while read -r name; do
     [ "$result" -ne 124 ] || echo "stopped after 15 minutes" >> "$out/test.log"
     # Its failures alone (XCTest's `error: -[Class test]` lines, a Swift
     # Testing issue): the system logs errors of its own there too.
-    grep -E 'error: -\[|failed \(|recorded an issue' "$out/test.log" | head -40 || true
+    grep -E 'error: -\[|failed \(|recorded an issue' "$out/test.log" | sed -n '1,40p' || true
     echo "::endgroup::"
     # XCTest's own count, the last of its "Executed N tests" lines (the
     # whole bundle's). A run that never started has none: without

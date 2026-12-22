@@ -39,7 +39,7 @@ xcodebuild -downloadPlatform iOS
 runtimes="$(xcrun simctl list runtimes)"
 ios="$(printf '%s\n' "$runtimes" | grep -i '^iOS ' || true)"
 [ -n "$ios" ] || { echo "no iOS simulator runtime" >&2; exit 1; }
-if [ -n "${VISOR_XCODE_VERSION:-}" ] && ! printf '%s\n' "$ios" | grep -q "^iOS ${VISOR_XCODE_VERSION}"; then
+if [ -n "${VISOR_XCODE_VERSION:-}" ] && ! printf '%s\n' "$ios" | grep "^iOS ${VISOR_XCODE_VERSION}" > /dev/null; then
   echo "the iOS runtime is not ${VISOR_XCODE_VERSION}: $ios" >&2; exit 1
 fi
 
