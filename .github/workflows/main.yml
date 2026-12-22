@@ -51,7 +51,7 @@ jobs:
         timeout-minutes: 15
         run: |
           juicebox-ci up
-          juicebox-ci run -- tools/ci/container_build.sh
+          juicebox-ci run --timeout 780 -- tools/ci/container_build.sh
       - if: always()
         run: juicebox-ci down || true
 
