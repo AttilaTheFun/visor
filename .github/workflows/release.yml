@@ -100,14 +100,11 @@ jobs:
       - name: Blue Visor's web client
         if: env.RELEASE != 'true'
         run: tools/ci/container_blue_web.sh review --build-only
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - name: The command-line server's tests (SwiftPM)
         run: |
           bazel shutdown || true
           tools/ci/linux_tests.sh
-      # A release's web client: its tests, and the end-to-end, layout and composer checks in Chromium (Node's above),
+      # A release's web client: its tests, and the end-to-end, layout and composer checks in Chromium (Node and Chrome are the image's),
       # then packed as visor-isomer-site.tar.gz for the draft; publishing the release puts it up at app/ (`site`).
       - name: Blue Visor's web client, checked and packed (a release's)
         if: env.RELEASE == 'true'

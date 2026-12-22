@@ -72,10 +72,6 @@ jobs:
       - name: Bazel stopped
         if: steps.changes.outputs.code == 'true'
         run: bazel shutdown || true
-      - uses: actions/setup-node@v4
-        if: steps.changes.outputs.code == 'true'
-        with:
-          node-version: 22
       # The command-line server with SwiftPM, and the client's host services on their own (a file that uses
       # Foundation without importing it fails here, as in Visor on Isomer); the probe (Node 22's global crypto).
       - name: The command-line server on Linux
