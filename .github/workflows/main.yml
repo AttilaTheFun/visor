@@ -47,6 +47,8 @@ jobs:
         run: bazel shutdown || true
       - name: Apple (juicebox; not failing the job until it has its record)
         continue-on-error: true
+        # A juicebox that hangs (its darlingserver gone: juicebox#175) ends here, not at the job's limit; it usually takes 5-15 minutes.
+        timeout-minutes: 45
         run: |
           juicebox-ci up
           juicebox-ci run -- tools/ci/container_build.sh
