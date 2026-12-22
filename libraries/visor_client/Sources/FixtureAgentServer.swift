@@ -265,6 +265,16 @@ final class FixtureAgentServer: AgentServer {
     var superCompactHandoff = VisorFixture.handoff
     var cutOver = false
     func startSession(id: String, agent: AgentKind, cwd: String, title: String, skipPermissions: Bool, resume: String?) async throws -> [SessionInfo] { [] }
+    /// Given another folder as `act` gives it; one named blocked-memory moves
+    /// with a warning, as a server's does when the project's memory can't
+    /// be written there (the sheet then says what didn't come).
+    func moveFolder(_ session: String, to path: String) async throws -> (sessions: [SessionInfo], warnings: [String]) {
+        let sessions = try await act(.moveFolder(path: path), on: session)
+        let folder = path.trimmingCharacters(in: .whitespaces)
+        guard folder.hasSuffix("/blocked-memory") else { return (sessions, []) }
+        return (sessions, ["The memory file notes.md wasn't copied to \(folder)'s project: permission denied"])
+    }
+
     func act(_ action: SessionAction, on session: String) async throws -> [SessionInfo] {
         // Moved into the container or back, as a server answers: the
         // session, placed there (kept, as the screens move on).

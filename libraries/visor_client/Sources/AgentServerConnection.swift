@@ -1620,10 +1620,13 @@ public final class AgentServerConnection: Identifiable {
     /// The session given another working directory on its computer, `path`
     /// (one that exists there): answered once its agent has started there.
     /// What the server refused it for (mid-turn, archived, in a container,
-    /// not such a folder) is thrown, for the sheet that asked.
-    public func moveFolder(_ sessionID: String, to path: String) async throws {
-        let list = try await server.act(.moveFolder(path: path), on: sessionID)
-        take(list, replacing: false)
+    /// not such a folder) is thrown, for the sheet that asked; what a move
+    /// that went ahead couldn't bring along (its memory, say) is returned.
+    @discardableResult
+    public func moveFolder(_ sessionID: String, to path: String) async throws -> [String] {
+        let answer = try await server.moveFolder(sessionID, to: path)
+        take(answer.sessions, replacing: false)
+        return answer.warnings
     }
 
     /// The session moved out of the admin container at once.

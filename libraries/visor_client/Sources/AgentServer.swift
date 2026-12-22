@@ -71,6 +71,11 @@ public protocol AgentServer: AnyObject {
     /// One command on a session; the sessions the answer names are taken
     /// into the list (after `.end`, they replace it).
     func act(_ action: SessionAction, on session: String) async throws -> [SessionInfo]
+    /// The session given another working folder, `path` on its computer:
+    /// the sessions the answer names, and what couldn't be brought along
+    /// once its conversation had moved (its memory, say), in the server's
+    /// words. Empty when everything came.
+    func moveFolder(_ session: String, to path: String) async throws -> (sessions: [SessionInfo], warnings: [String])
     /// A message from the user, with the paths of any pictures already
     /// uploaded. Sent to a working agent, it waits in the session's queue.
     func sendMessage(_ session: String, text: String, images: [String]) async throws -> [SessionInfo]
@@ -287,6 +292,11 @@ public protocol AgentServer: AnyObject {
 }
 
 public extension AgentServer {
+    /// A server that says nothing but the sessions: no warnings.
+    func moveFolder(_ session: String, to path: String) async throws -> (sessions: [SessionInfo], warnings: [String]) {
+        (try await act(.moveFolder(path: path), on: session), [])
+    }
+
     /// Every Claude account agent-proxy keeps for the container removed (the
     /// old shared token, from before the container signed in by itself), as
     /// `status` names them (a server before 0.73: its single credential):

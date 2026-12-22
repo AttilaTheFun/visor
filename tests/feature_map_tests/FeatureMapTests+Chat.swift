@@ -86,6 +86,28 @@ extension FeatureMapTests {
             #expect(Archives.mentions(moved, folder), "the new folder shown: \(moved.summary)")
         }
 
+        /// A move that went ahead without all it could bring (the fixture's
+        /// computer says the memory wasn't copied for a folder named
+        /// blocked-memory) says what didn't come, and the sheet stays until
+        /// Done; the details then show the new folder.
+        @Test("Working Directory: a move's warnings are shown in folder-edit-warnings; tap folder-edit-done")
+        func workingDirectoryWarnings() throws {
+            let app = try VisorLaunch.fixture("inspector")
+            defer { app.quit() }
+            try app.screen { FeatureMapNode.details.isShown(on: $0) }
+            try app.tap("details-folder")
+            try app.screen { FeatureMapNode.workingDirectory.isShown(on: $0) }
+            let folder = "/Users/visor/Projects/blocked-memory"
+            try app.type("folder-edit-path", folder)
+            try app.tap("folder-edit-move")
+            let warned = try app.screen { $0.has(id: "folder-edit-warnings") }
+            #expect(Archives.mentions(warned, "notes.md wasn't copied"), "what didn't come: \(warned.summary)")
+            #expect(warned.has(id: "folder-edit-done"), "Done, not Move: \(warned.summary)")
+            try app.tap("folder-edit-done")
+            let details = try app.screen { !$0.has(id: "folder-edit-warnings") && FeatureMapNode.details.isShown(on: $0) && Archives.mentions($0, folder) }
+            FeatureMapNode.details.expectShown(on: details)
+        }
+
         /// A folder the computer refuses (not a full path) is refused in its
         /// words, and the sheet stays; Cancel then leaves the session's
         /// folder as it was.
