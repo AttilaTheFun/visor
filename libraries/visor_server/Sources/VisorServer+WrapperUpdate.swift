@@ -23,13 +23,17 @@
 //   whose new server boots the container again, does. list_sessions
 //   shows their wrappers all the same.
 //
-// restart_agent (Visor's MCP tool) moves another session's agent the same
-// way at an agent's ask: refused, with why, for one that isn't ready to
-// move, and never twice for a session within `wrapperMoveInterval` of its
-// last move, by either.
+// restart_agent (Visor's MCP tool) restarts another session's agent the
+// same way at an agent's ask: a native one whose wrapper is behind, and a
+// native or Sessions container one whose agent's program (claude, codex)
+// has been replaced since its agent started (AgentBinary: an upgrade in
+// place). Refused, with why, for one that isn't ready, and never twice for
+// a session within `wrapperMoveInterval` of its last move, by either. A
+// replaced program alone never restarts an agent by itself.
 
 import Foundation
 import VisorProtocol
+import VisorSystem
 
 extension VisorServer {
     /// How long after a session's agent moved onto the shipped wrapper
@@ -133,49 +137,106 @@ extension VisorServer {
 
     // MARK: - restart_agent
 
-    /// restart_agent: another session on this computer moved onto the
-    /// shipped wrapper at `caller`'s ask, or refused with why and nothing
-    /// changed.
+    /// restart_agent: another session's agent restarted at `caller`'s ask,
+    /// onto the shipped wrapper (a native session's, when its wrapper is
+    /// older) and the agent's program as it's installed now (when it has
+    /// been replaced since the agent started), or refused with why and
+    /// nothing changed.
     func restartAgentAsked(_ envelope: Envelope, caller: SessionRecord) async -> Envelope {
         var reply = Envelope(type: "agent_result")
         reply.id = envelope.id
         let shipped = await nativeWrappers.shippedVersion()
-        switch wrapperMoveCheck(of: envelope.session ?? "", by: caller, shipped: shipped) {
+        let target = (envelope.session ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var installed: AgentBinary?
+        if !target.isEmpty, let record = session(target) { installed = await installedAgentBinary(of: record) }
+        switch restartCheck(of: target, by: caller, shipped: shipped, installed: installed) {
         case .refused(let why):
             reply.error = why
-        case .allowed(let record):
-            let was = record.info.wrapperVersion ?? "a version it didn't say"
-            moveWrapper(record, to: shipped ?? "", by: caller)
-            reply.text = "“\(record.displayName)” (\(record.info.id)) is moving to agent-wrapper \(shipped ?? "") (from \(was)), "
-                + "on the same conversation in the same folder. It says so in the session."
+        case .allowed(let record, let reason):
+            let onto = reason.described(record.info.agent, was: record.info.wrapperVersion)
+            restart(record, for: reason, shipped: shipped, by: caller)
+            reply.text = "“\(record.displayName)” (\(record.info.id)) is restarting onto \(onto), on the same conversation in the same "
+                + "folder. It says so in the session."
         }
         return reply
     }
 
-    /// The session restart_agent may move, or why not.
-    private func wrapperMoveCheck(of target: String, by caller: SessionRecord, shipped: String?) -> WrapperMoveCheck {
-        let target = target.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The agent's program (claude, codex) as it's installed now for
+    /// `record`: on this computer, the file its tool resolves to; in a
+    /// container, what the program says there. Nil where it can't be told.
+    func installedAgentBinary(of record: SessionRecord) async -> AgentBinary? {
+        if isDialIn(record) { return ToolPath.resolve(Self.agentTool(record.info.agent)).flatMap(AgentBinary.read) }
+        guard let placed = container(of: record), let box = engine(for: placed) else { return nil }
+        return await Self.containerAgentBinary(record.info.agent, in: box)
+    }
+
+    /// The agent's program as `box` has it: the version `<tool> --version`
+    /// says there (no file of the container's is seen here). Nil when it
+    /// can't be run or says none.
+    static func containerAgentBinary(_ kind: AgentKind, in box: any SessionsContainer) async -> AgentBinary? {
+        let command = ContainerCommand(arguments: [agentTool(kind), "--version"], limit: .seconds(30),
+                                       answered: { AgentBinary.version(printed: $0) != nil })
+        guard let output = try? await box.run(command), let version = AgentBinary.version(printed: output.text) else { return nil }
+        return AgentBinary(version: version)
+    }
+
+    /// The program an agent of `kind` runs.
+    static func agentTool(_ kind: AgentKind) -> String { kind == .codex ? "codex" : "claude" }
+
+    /// `record`'s agent restarted for `reason`, as Restart Agent does, with
+    /// a notice saying onto what and who asked. One whose wrapper alone is
+    /// behind says so as the server's own move does.
+    private func restart(_ record: SessionRecord, for reason: RestartReason, shipped: String?, by caller: SessionRecord) {
+        if reason.binary == nil, let wrapper = reason.wrapper { return moveWrapper(record, to: wrapper, by: caller) }
+        let id = record.info.id
+        wrapperMovesWaiting.remove(id)
+        wrapperMoves[id] = (reason.wrapper ?? shipped ?? "", Date())
+        let onto = reason.described(record.info.agent, was: record.info.wrapperVersion)
+        Self.log("\(record.info.title) (\(id)): its agent restarts onto \(onto), as session \(caller.info.id) asked (restart_agent)")
+        broadcast(record.apply(.notice(Self.dated("Its agent was restarted onto \(onto) by \(caller.displayName)."))), session: record)
+        resumeDriven(record, why: "restarting, as restart_agent asked, the agent of")
+    }
+
+    /// The session restart_agent may restart, and for what, or why not.
+    private func restartCheck(of target: String, by caller: SessionRecord, shipped: String?, installed: AgentBinary?) -> WrapperMoveCheck {
         guard !target.isEmpty, let record = session(target), !record.info.ended else {
             return .refused("No such session here: name it by its id, from list_sessions (sessions on this computer only).")
         }
         let name = "“\(record.displayName)”"
-        guard record !== caller else { return .refused("restart_agent moves another session's agent, never this session's own.") }
-        guard !record.info.archived else { return .refused("\(name) is archived: nothing was moved.") }
-        guard record.info.placement == .host else {
-            return .refused("\(name) doesn't run on this computer itself (it is in a container or on a runner): restart_agent moves only "
-                + "sessions on this computer.")
+        let tool = Self.agentTool(record.info.agent)
+        guard record !== caller else { return .refused("restart_agent restarts another session's agent, never this session's own.") }
+        guard !record.info.archived else { return .refused("\(name) is archived: nothing was restarted.") }
+        // The admin container's sessions act with the owner's rights: their
+        // agents are the owner's to restart, never another session's.
+        guard record.move?.runsOn != PlacedContainer.admin.rawValue else {
+            return .refused("\(name) is in the admin container: an admin-container session's agent is the owner's to restart, so nothing was restarted.")
         }
-        guard isDialIn(record) else {
+        let inContainer = isInContainer(record)
+        guard record.info.placement == .host || inContainer else {
+            return .refused("\(name) doesn't run on this computer itself or in its container (it is on a runner): restart_agent restarts "
+                + "only sessions on this computer.")
+        }
+        guard isDialIn(record) || inContainer else {
             return .refused("\(name)'s agent doesn't run under agent-wrapper now: it starts on the shipped one when it next starts.")
         }
-        guard let shipped else { return .refused("Which agent-wrapper this Visor ships isn't known here, so nothing was moved.") }
-        guard NativeWrappers.isOlder(record.info.wrapperVersion, than: shipped) else {
-            return .refused("\(name)'s agent runs under agent-wrapper \(record.info.wrapperVersion ?? shipped) already, the version "
-                + "this Visor ships (\(shipped)).")
+        // A native session's wrapper, behind the shipped one; the
+        // container's wrapper is its own, which an update brings.
+        var reason = RestartReason()
+        if isDialIn(record), let shipped, NativeWrappers.isOlder(record.info.wrapperVersion, than: shipped) { reason.wrapper = shipped }
+        if let started = record.move?.agentBinary, let installed, started.replaced(by: installed) { reason.binary = (started, installed) }
+        guard reason.wrapper != nil || reason.binary != nil else {
+            let known = record.move?.agentBinary != nil && installed != nil
+            let program = known ? "the installed \(tool)" : "the \(tool) it started with, as far as is known here"
+            if isDialIn(record), shipped == nil {
+                return .refused("Which agent-wrapper this Visor ships isn't known here, and \(name)'s agent runs \(program): nothing was "
+                    + "restarted.")
+            }
+            let wrapper = inContainer ? "its container's wrapper" : "the shipped wrapper"
+            return .refused("\(name) already runs \(wrapper) and \(program): nothing was restarted.")
         }
         switch record.info.agentState {
         case .stopped:
-            return .refused("\(name)'s agent is stopped: it starts on the shipped agent-wrapper when it's started.")
+            return .refused("\(name)'s agent is stopped: it starts on the shipped agent-wrapper and the installed \(tool) when it's started.")
         case .starting, .stopping:
             return .refused("\(name)'s agent is \(record.info.agentState == .starting ? "starting" : "stopping"): try again once it runs.")
         case .running:
@@ -194,16 +255,38 @@ extension VisorServer {
         }
         if let last = wrapperMoves[record.info.id], Date().timeIntervalSince(last.at) < Self.wrapperMoveInterval {
             let minutes = max(1, Int((Self.wrapperMoveInterval - Date().timeIntervalSince(last.at)) / 60 + 0.5))
-            return .refused("\(name)'s agent was moved to agent-wrapper \(last.version) less than "
+            return .refused("\(name)'s agent was restarted (or moved to the shipped agent-wrapper) less than "
                 + "\(Int(Self.wrapperMoveInterval / 60)) minutes ago: try again in about \(minutes) minutes.")
         }
-        return .allowed(record)
+        return .allowed(record, reason)
+    }
+}
+
+/// What restart_agent restarts a session's agent for: the shipped wrapper
+/// its own is behind, and the agent's program replaced since it started.
+private struct RestartReason {
+    var wrapper: String?
+    var binary: (started: AgentBinary, installed: AgentBinary)?
+
+    /// "agent-wrapper 0.20.0 (was 0.19.0) and Claude Code 2.1.356 (was
+    /// 2.1.325)", as much of it as holds.
+    func described(_ kind: AgentKind, was wrapperWas: String? = nil) -> String {
+        var parts: [String] = []
+        if let wrapper { parts.append("agent-wrapper \(wrapper) (was \(wrapperWas ?? "one that didn't say its version"))") }
+        if let binary {
+            if let now = binary.installed.version {
+                parts.append("\(kind.title) \(now)" + (binary.started.version.map { " (was \($0))" } ?? ""))
+            } else {
+                parts.append("the installed \(kind.title) (replaced since its agent started)")
+            }
+        }
+        return parts.joined(separator: " and ")
     }
 }
 
 /// Whether restart_agent may move a session's agent: the session, or why
 /// not.
 private enum WrapperMoveCheck {
-    case allowed(SessionRecord)
+    case allowed(SessionRecord, RestartReason)
     case refused(String)
 }

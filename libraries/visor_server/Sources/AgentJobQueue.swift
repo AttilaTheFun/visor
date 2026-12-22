@@ -69,6 +69,10 @@ package struct AgentJobMove: Codable, Equatable, Sendable {
     /// on this computer, kept so the next launch knows whether it still
     /// runs. 0 for none, and for every runner's agent.
     package var wrapperPID: Int32 = 0
+    /// The agent's own program (claude, codex) its agent was started with,
+    /// on this computer or in the Sessions container: nil where it isn't
+    /// known (restart_agent: AgentBinary).
+    package var agentBinary: AgentBinary?
 
     /// What a later agent of the session resumes: the runner's own
     /// conversation once known, else the one moved.
@@ -109,6 +113,7 @@ package struct AgentJobMove: Codable, Equatable, Sendable {
         skipPermissions = try c.decodeIfPresent(Bool.self, forKey: .skipPermissions) ?? false
         wrapperPID = try c.decodeIfPresent(Int32.self, forKey: .wrapperPID) ?? 0
         skippedHere = try c.decodeIfPresent(Bool.self, forKey: .skippedHere)
+        agentBinary = try c.decodeIfPresent(AgentBinary.self, forKey: .agentBinary)
     }
 }
 

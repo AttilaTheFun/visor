@@ -66,6 +66,8 @@ extension ServerTests {
     private var root: URL!
     private var hosting: RecordingHosting!
     private var folder: URL!
+    /// The PATH before a test put a program first on it.
+    private var savedPath: String?
 
     init() throws {
         TestPlatform.install()
@@ -90,6 +92,7 @@ extension ServerTests {
     }
 
     isolated deinit {
+        if let savedPath { setenv("PATH", savedPath, 1) }
         server.stop()
         hosting.over.withLock { $0 = true }
         ServerPlatform.current.agentHosts = nil
@@ -479,6 +482,114 @@ extension ServerTests {
         let after = await ask("target", from: caller)
         #expect(after.error == nil, "\(after.error ?? "")")
         #expect(startCount("target") == 2)
+    }
+
+    // MARK: - restart_agent for a replaced program
+
+    /// Claude Code as npm installs it, at `version`, first on the PATH: its
+    /// bin's link to the package's cli.js, beside its package.json.
+    private func installClaude(_ version: String, in name: String = "npm") throws {
+        let prefix = root.appendingPathComponent(name, isDirectory: true)
+        let package = prefix.appendingPathComponent("lib/node_modules/@anthropic-ai/claude-code", isDirectory: true)
+        let bin = prefix.appendingPathComponent("bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try Data(#"{"name":"@anthropic-ai/claude-code","version":"\#(version)"}"#.utf8).write(to: package.appendingPathComponent("package.json"))
+        let cli = package.appendingPathComponent("cli.js")
+        try? FileManager.default.removeItem(at: cli)
+        _ = FileManager.default.createFile(atPath: cli.path, contents: Data("#!/bin/sh\n# \(version)\n".utf8), attributes: [.posixPermissions: 0o755])
+        let link = bin.appendingPathComponent("claude")
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) == nil {
+            try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "../lib/node_modules/@anthropic-ai/claude-code/cli.js")
+        }
+        onPath(bin)
+    }
+
+    /// `folder` first on the PATH until the test ends.
+    private func onPath(_ folder: URL) {
+        if savedPath == nil { savedPath = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin" }
+        setenv("PATH", "\(folder.path):\(savedPath ?? "/usr/bin:/bin")", 1)
+    }
+
+    @Test func agentBinariesAreReadAndCompared() throws {
+        try installClaude("2.1.325")
+        let found = try #require(ToolPath.resolve("claude").flatMap(AgentBinary.read))
+        #expect(found.version == "2.1.325", "its package's version")
+        #expect(found.path?.hasSuffix("claude-code/cli.js") == true, "through its link")
+        #expect(AgentBinary.version(printed: "2.1.356 (Claude Code)\n") == "2.1.356")
+        #expect(AgentBinary.version(printed: "codex-cli 0.98.0") == "0.98.0")
+        #expect(AgentBinary.version(printed: "command not found") == nil)
+        #expect(AgentBinary(version: "2.1.325").replaced(by: AgentBinary(version: "2.1.356")))
+        #expect(!AgentBinary(version: "2.1.325").replaced(by: AgentBinary(version: "2.1.325")))
+        #expect(AgentBinary(path: "/a", size: 1).replaced(by: AgentBinary(path: "/a", size: 2)))
+        #expect(!AgentBinary(path: "/a", size: 1).replaced(by: AgentBinary(path: "/a", size: 1)))
+        #expect(!AgentBinary().replaced(by: AgentBinary(path: "/a")), "nothing known of the one it started with")
+    }
+
+    @Test func restartAgentRestartsAnAgentWhoseProgramWasUpgraded() async throws {
+        try installClaude("2.1.325")
+        let caller = try running("asker", title: "Asker", version: "0.20.0")
+        let target = try running("target", version: "0.20.0")
+        #expect(target.move?.agentBinary?.version == "2.1.325", "what its agent started with")
+        let same = await ask("target", from: caller)
+        #expect(same.error?.contains("already runs the shipped wrapper and the installed claude") == true, "\(same.error ?? "")")
+        #expect(startCount("target") == 1)
+
+        try installClaude("2.1.356")
+        let reply = await ask("target", from: caller)
+        #expect(reply.error == nil, "\(reply.error ?? "")")
+        #expect(reply.text?.contains("Claude Code 2.1.356") == true)
+        #expect(startCount("target") == 2)
+        let job = try #require(starts.last?.environment["AGENT_JOB"])
+        #expect(job.contains(#""resumeSessionID":"conv-1""#), "on the same conversation")
+        #expect(target.notice?.contains("Its agent was restarted onto Claude Code 2.1.356 (was 2.1.325) by Asker.") == true)
+        #expect(target.move?.agentBinary?.version == "2.1.356", "what its new agent started with")
+    }
+
+    @Test func restartAgentRestartsAnAgentWhoseProgramFileWasReplaced() async throws {
+        // A program with no version to read: only its file tells.
+        let bin = root.appendingPathComponent("plain-bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let claude = bin.appendingPathComponent("claude")
+        _ = FileManager.default.createFile(atPath: claude.path, contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+        onPath(bin)
+        let caller = try running("asker", title: "Asker", version: "0.20.0")
+        let target = try running("target", version: "0.20.0")
+        #expect(target.move?.agentBinary?.path != nil && target.move?.agentBinary?.version == nil)
+        #expect((await ask("target", from: caller)).error?.contains("already runs") == true)
+
+        try FileManager.default.removeItem(at: claude)
+        _ = FileManager.default.createFile(atPath: claude.path, contents: Data("#!/bin/sh\n# a newer build\n".utf8),
+                                           attributes: [.posixPermissions: 0o755])
+        let reply = await ask("target", from: caller)
+        #expect(reply.error == nil, "\(reply.error ?? "")")
+        #expect(startCount("target") == 2)
+        #expect(target.notice?.contains("Its agent was restarted onto the installed Claude Code (replaced since its agent started) by Asker.") == true)
+    }
+
+    @Test func aReplacedProgramStillWaitsForTheTurnAndTheApproval() async throws {
+        try installClaude("2.1.325")
+        let caller = try running("asker", version: "0.20.0")
+        let target = try running("target", title: "Target", version: "0.20.0")
+        try installClaude("2.1.356")
+        turnBegins(target)
+        let busy = await ask("target", from: caller)
+        #expect(busy.error?.contains("is working") == true, "\(busy.error ?? "")")
+        target.setPendingApproval(ApprovalRequest(id: "p1", tool: "Bash", summary: "Run it"))
+        let asking = await ask("target", from: caller)
+        #expect(asking.error?.contains("waiting for the person's approval") == true, "\(asking.error ?? "")")
+        target.setPendingApproval(nil)
+        turnEnds(target)
+        server.deliver("Look at this", to: target)
+        turnEnds(target)
+        let sent = await ask("target", from: caller)
+        #expect(sent.error?.contains("it was just sent a message") == true, "\(sent.error ?? "")")
+        #expect(startCount("target") == 1, "nothing restarted")
+        // And a replaced program never restarts an agent by itself.
+        turnBegins(target)
+        turnEnds(target)
+        await settle()
+        #expect(startCount("target") == 1)
     }
 
     @Test func restartAgentRefusesWithNoShippedVersion() async throws {
