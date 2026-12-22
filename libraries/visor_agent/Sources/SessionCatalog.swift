@@ -124,7 +124,7 @@ package enum SessionCatalog {
 
     /// Codex's own folder: $CODEX_HOME when it is set (as Codex reads it,
     /// and the agents this server starts inherit it), else ~/.codex.
-    static func codexRoot(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+    package static func codexRoot(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
         if let custom = environment["CODEX_HOME"], !custom.isEmpty {
             return URL(fileURLWithPath: (custom as NSString).expandingTildeInPath, isDirectory: true)
         }
