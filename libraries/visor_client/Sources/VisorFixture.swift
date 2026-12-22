@@ -117,6 +117,9 @@ public enum VisorFixture {
         var chat = session(chatSession, .claude, "/Users/visor/Developer/weather", "Offline sync",
                            model: "opus", preview: "Rows now sync in the background; waiting for your approval to run the tests.", age: 60)
         chat.goal = "Rows written offline are all on the server after reconnecting"
+        // On `inspector-container`, in the Mac's Sessions container: its
+        // folder there is its own, so Session details offers no other.
+        if screen == "inspector-container" { chat.placement = .container }
         // What its thread waits on (FixtureAgentServer's subscribe), as its
         // computer lists it too: on the chat screen, the approval of its
         // tests; on the question screen, the question.

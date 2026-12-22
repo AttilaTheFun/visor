@@ -182,13 +182,14 @@ struct AgentScreen: View {
             // its last row (its second scroll comes 0.3 s after the rows),
             // so the chat behind a sheet is the same every run.
             let screen = VisorFixture.screen
-            if screen == "inspector" || screen == "models" {
+            let inspector = screen == "inspector" || screen == "inspector-container"
+            if inspector || screen == "models" {
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
                     var still = Transaction()
                     still.disablesAnimations = true
                     withTransaction(still) {
-                        if screen == "inspector" { trailingPane.wrappedValue = .session(selection) } else { showModels = true }
+                        if inspector { trailingPane.wrappedValue = .session(selection) } else { showModels = true }
                     }
                 }
             }

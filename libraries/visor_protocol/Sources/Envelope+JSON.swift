@@ -69,6 +69,7 @@ extension Envelope {
         e.turn = TurnState(json: value["turn"])
         e.images = value["images"].array?.compactMap(\.string)
         e.folders = value["folders"].array?.compactMap(\.string)
+        e.warnings = value["warnings"].array?.compactMap(\.string)
         e.addresses = value["addresses"].array?.compactMap(\.string)
         e.server = value["server"].string
         e.messageID = value["messageID"].string
@@ -147,6 +148,7 @@ extension Envelope {
         if let turn { o["turn"] = turn.json }
         if let images, !images.isEmpty { o["images"] = .array(images.map(JSONValue.string)) }
         if let folders { o["folders"] = .array(folders.map(JSONValue.string)) }
+        if let warnings { o["warnings"] = .array(warnings.map(JSONValue.string)) }
         if let addresses { o["addresses"] = .array(addresses.map(JSONValue.string)) }
         put("server", server); put("messageID", messageID)
         if let report { o["report"] = report.json }

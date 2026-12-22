@@ -146,6 +146,9 @@ public struct Envelope: Codable, Sendable {
     /// and the rest (TurnState+Precedence).
     public var turn: TurnState?
     public var folders: [String]?
+    /// A session's move to another folder (`POST /sessions/{id}/folder`):
+    /// what couldn't be copied there, the move made all the same.
+    public var warnings: [String]?
     public var resumable: [ResumableSession]?
     /// The slash commands a session's agent takes (`commands`).
     public var commands: [SlashCommand]?
