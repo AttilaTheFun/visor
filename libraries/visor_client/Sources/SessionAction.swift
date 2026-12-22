@@ -71,4 +71,9 @@ public enum SessionAction: Equatable, Sendable {
     /// Out of the admin container: into the Sessions container if it takes
     /// sessions, else back on its computer.
     case moveOutOfAdmin
+    /// Another working directory, `path` on its computer (one that
+    /// exists): its agent ended, its conversation moved with it, and its
+    /// agent started again there. Only for a session on its computer;
+    /// refused mid-turn, archived, and for a path that isn't such a folder.
+    case moveFolder(path: String)
 }

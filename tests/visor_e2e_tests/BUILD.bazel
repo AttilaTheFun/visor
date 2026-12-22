@@ -33,6 +33,9 @@ exports_files(glob(["fixtures/*.jsonl", "fixtures/*.json"]))
 # computer (MigrationEndToEndTests.swift): its conversation, the wrapper's.
 # And messages queued while its tool runs (QueueEndToEndTests.swift): one turn
 # at a time, no interrupt reaching the agent.
+# And a native session under the wrapper moved to another working directory
+# (FolderMoveEndToEndTests.swift): its transcript and memory in the new
+# folder's project, its agent resumed there, and all of it through a restart.
 swift_test(
     name = "visor_e2e_tests",
     srcs = glob(["*.swift"]),

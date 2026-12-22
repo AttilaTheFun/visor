@@ -1,5 +1,5 @@
-// The session's inspector, from the title: what it is, where, whether it
-// notifies, and the ways out: its agent and model, and what it has used of
+// The session's inspector, from the title: what it is, where (and another
+// folder for it on its computer: Working Directory…), whether it notifies, and the ways out: its agent and model, and what it has used of
 // its context and its account's limits.
 
 import SwiftUI
@@ -30,6 +30,8 @@ struct SessionInspector: View {
     @State private var shown = ""
     /// The pause after typing before the title is saved.
     @State private var titleSave: Task<Void, Never>?
+    /// Working Directory… is open.
+    @State private var editingFolder = false
 
     var body: some View {
         NavigationStack {
@@ -54,6 +56,14 @@ struct SessionInspector: View {
                     LabeledContent("Agent", value: session.agent.title)
                     LabeledContent("Model", value: host.modelTitle(for: session) + (session.effort.map { " " + AgentCatalog.effortTitle($0) } ?? ""))
                     LabeledContent("Folder", value: session.cwd)
+                    // Another folder on its computer, its conversation going
+                    // with it: only for a session that runs there, not
+                    // archived. One in the Sessions container always runs
+                    // from its own folder there.
+                    if !session.archived, (session.placement ?? .host) == .host {
+                        Button { editingFolder = true } label: { Label("Working Directory…", systemImage: "folder") }
+                            .accessibilityIdentifier("details-folder")
+                    }
                     LabeledContent("Computer", value: host.record.name.isEmpty ? host.record.address : host.record.name)
                     LabeledContent("State", value: AgentStateButtons.stateTitle(session))
                     // The agent and what it runs, as its host says.
@@ -118,6 +128,7 @@ struct SessionInspector: View {
                 }
             }
         }
+        .sheet(isPresented: $editingFolder) { WorkingDirectorySheet(host: host, session: session) }
         .onAppear {
             title = session.title
             shown = session.title
