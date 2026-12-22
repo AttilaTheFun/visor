@@ -132,7 +132,13 @@ private final class FakeContainer: SessionsContainer {
 
     /// `claude auth login`, as Claude Code runs it: its page printed, then
     /// the code it's sent read, and signed in once that's "the-code".
+    /// The Claude Code version installed in it (`claude --version`).
+    let installedClaude = Mutex("2.1.325")
+
     func run(_ command: ContainerCommand) async throws -> ContainerCommandOutput {
+        if command.arguments == ["claude", "--version"] {
+            return ContainerCommandOutput(status: 0, text: installedClaude.withLock { $0 } + " (Claude Code)\n", stopped: false)
+        }
         // `claude auth status`: not signed in (no credentials file here).
         if command.arguments == ["claude", "auth", "status"] {
             return ContainerCommandOutput(status: 1, text: #"{"loggedIn": false}"#, stopped: false)
@@ -391,6 +397,33 @@ extension ServerTests {
     /// A session in the container lists its subagents and reads their
     /// conversations from the container's Claude folder, where its agent
     /// keeps them beside its conversation: the conversation its wrapper said.
+    /// Claude Code upgraded in place in the container: restart_agent
+    /// restarts a session's agent there onto it, on its conversation, and
+    /// refuses while it's the one its agent started with.
+    @Test func restartAgentRestartsAContainerAgentWhoseClaudeWasUpgraded() async throws {
+        let (_, _, record) = try await placed("up1")
+        #expect(await eventually { record.move?.agentBinary?.version } == "2.1.325", "what its agent started with, as the container says")
+        let (caller, _) = try hostSession("asker")
+        var envelope = Envelope(type: "agent")
+        envelope.mode = "restartAgent"
+        envelope.id = "r1"
+        envelope.session = "up1"
+        let same = await server.restartAgentAsked(envelope, caller: caller)
+        #expect(same.error?.contains("already runs its container's wrapper and the installed claude") == true, "\(same.error ?? "")")
+
+        let before = container.all.filter { $0.agent.session == "up1" }.count
+        let conversation = record.move?.resumeOnRunner
+        container.installedClaude.withLock { $0 = "2.1.356" }
+        let reply = await server.restartAgentAsked(envelope, caller: caller)
+        #expect(reply.error == nil, "\(reply.error ?? "")")
+        #expect(record.notice?.contains("Its agent was restarted onto Claude Code 2.1.356 (was 2.1.325) by Here asker.") == true)
+        #expect(await eventually { self.container.all.filter { $0.agent.session == "up1" }.count > before ? true : nil } == true,
+                "its agent started again in the container")
+        let again = try #require(container.all.last { $0.agent.session == "up1" })
+        #expect(again.agent.resumeSessionID == conversation, "on the same conversation")
+        #expect(await eventually { record.move?.agentBinary?.version == "2.1.356" ? true : nil } == true)
+    }
+
     @Test func itsSubagentsAreReadFromTheContainersClaudeFolder() async throws {
         let (started, _, record) = try await placed("sub1")
         #expect(await eventually { record.move?.conversation == inContainer ? true : nil } == true)

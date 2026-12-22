@@ -311,6 +311,16 @@ extension VisorServer {
                 let status = await run.wait()
                 await self?.containerAgentEnded(agent, status: status)
             }
+            // What its agent runs, as the container has it now: restart_agent
+            // restarts it once that's replaced (AgentBinary).
+            record.move?.agentBinary = nil
+            let kind = record.info.agent
+            Task { [weak self] in
+                let binary = await Self.containerAgentBinary(kind, in: box)
+                guard let self, record.move.map({ ContainerRunner.key($0.agent) }) == agent else { return }
+                record.move?.agentBinary = binary
+                self.saveArchive()
+            }
             return .success(())
         } catch {
             _ = containerRunner.ended(agent)

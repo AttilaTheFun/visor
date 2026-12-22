@@ -163,7 +163,7 @@ package enum MCPTools {
       },
       {
         "name": "restart_agent",
-        "description": "Restarts another session's agent on this computer onto the agent-wrapper this Visor ships (list_sessions says which sessions are behind), on the same conversation in the same folder, and nothing else. The session says who moved it. Refused, with why and nothing changed, for this session itself, one already on the shipped version, one that is working, starting, stopping, stopped, archived or has messages waiting, one in a container or on a runner, and one moved in the last 10 minutes.",
+        "description": "Restarts another session's agent on this computer (or in its Sessions container), on the same conversation in the same folder, and nothing else: onto the agent-wrapper this Visor ships when its wrapper is behind (list_sessions says which), or onto Claude Code or Codex as installed now when that was replaced since its agent started (an upgrade). The session says who restarted it. Refused, with why and nothing changed, for this session itself, one with neither reason, one that is working, was just sent a message, waits for an approval, is starting, stopping, stopped, archived or has messages waiting, one on a runner, and one restarted in the last 10 minutes.",
         "inputSchema": {
           "type": "object",
           "properties": {

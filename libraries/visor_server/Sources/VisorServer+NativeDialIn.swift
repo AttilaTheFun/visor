@@ -182,7 +182,8 @@ extension VisorServer {
         environment["AGENT_RUNNER"] = NativeWrappers.runsOn
         environment["AGENT_TOKEN_FD"] = "0"
         environment["AGENT_IN_CONTAINER"] = ServerPlatform.current.host.inContainer ? "1" : "0"
-        if let found = ToolPath.resolve(tool) { environment[tool == "codex" ? "AGENT_WRAPPER_CODEX" : "AGENT_WRAPPER_CLAUDE"] = found }
+        let found = ToolPath.resolve(tool)
+        if let found { environment[tool == "codex" ? "AGENT_WRAPPER_CODEX" : "AGENT_WRAPPER_CLAUDE"] = found }
         let logs = HostFolders.dataFolder.appendingPathComponent("wrappers", isDirectory: true)
         try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
         nativeWrappers.place(agent, session: info.id)
@@ -199,6 +200,9 @@ extension VisorServer {
         }
         nativeWrappers.started(agent, pid: pid, watching: watchWrapper(agent, pid: pid))
         record.move?.wrapperPID = pid
+        // What its agent runs, as it's installed now: restart_agent restarts
+        // it once that's replaced (AgentBinary).
+        record.move?.agentBinary = found.flatMap(AgentBinary.read)
         Self.log("native: \(agent) started for \(info.title) (\(info.id)) under \(program), pid \(pid), dialling \(driver)")
         saveArchiveNow()
         return true
