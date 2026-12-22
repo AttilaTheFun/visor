@@ -4,8 +4,9 @@
 # container of Visor's agent image): built optimized, its tests
 # run, then checked in headless Chromium — the end-to-end test against the
 # stand-in server on its three roads, the transcript's layout, and the
-# composer typed into. Chromium is Playwright's arm64 build at a pinned
-# release (Chrome for Testing has no arm64 Linux), fetched for the run.
+# composer typed into. Chromium is the image's when it says where
+# ($CHROME), else Playwright's arm64 build at a pinned release (Chrome for
+# Testing has no arm64 Linux), fetched for the run.
 # Without ffmpeg the end-to-end review keeps its screens and makes no
 # recording. Run with `bazel run //tools/ci:container_blue_web`.
 #
@@ -56,9 +57,17 @@ fi
 if ! ldconfig -p | grep -q libnss3.so; then
     step "NSS" sh -c "apt-get update -qq && apt-get install -y -qq --no-install-recommends libnss3 >/dev/null"
 fi
-export PLAYWRIGHT_BROWSERS_PATH=/var/cache/bazel/ms-playwright
-step "Chromium" npx -y "playwright-core@$playwright" install chromium
-chrome="$(ls -d "$PLAYWRIGHT_BROWSERS_PATH"/chromium-*/chrome-linux*/chrome | tail -1)"
+# Chromium from the image when it has one ($CHROME, an executable: no
+# download, so CI needs no npm or Playwright egress); else Playwright builds
+# it, fetched for the run.
+if [ -n "${CHROME:-}" ] && [ -x "$CHROME" ]; then
+    chrome="$CHROME"
+    echo "Chromium: from the image, $chrome"
+else
+    export PLAYWRIGHT_BROWSERS_PATH=/var/cache/bazel/ms-playwright
+    step "Chromium" npx -y "playwright-core@$playwright" install chromium
+    chrome="$(ls -d "$PLAYWRIGHT_BROWSERS_PATH"/chromium-*/chrome-linux*/chrome | tail -1)"
+fi
 # As root in a container, Chromium runs only without its sandbox.
 mkdir -p /tmp/ci-bin
 printf "#!/bin/sh\nexec \"%s\" --no-sandbox \"\$@\"\n" "$chrome" > /tmp/ci-bin/chrome
