@@ -1,27 +1,29 @@
 // One session given another working directory on this computer, the rest
 // left where they are: what a session's inspector changes (Working
 // Directory…; the server ends its agent, moves it, keeps its record and
-// resumes it there). Its own conversation goes with it, by id; what it
-// shares with the sessions it leaves behind is copied to the new folder,
-// not taken from them:
+// resumes it there). Its own conversation goes with it, by id; what the
+// old folder has besides is copied to the new folder, never taken from it
+// (another session, or Claude Code run there outside Visor, still uses it):
 //
 // - Claude Code (FolderMove+Claude): the transcript (`<id>.jsonl`) and its
 //   folder (`<id>/`: subagents, tool results) move from the project they're
 //   in to the one Claude Code keeps for the new folder. The old project's
 //   memory and the `.claude.json` entry for the old folder are copied, and
-//   merged, while another of Visor's sessions still names that project;
-//   with none left, they move. The prompt history is left as it is: it's
-//   history, not state.
+//   merged. The prompt history is left as it is: it's history, not state.
 // - Codex (FolderMove+Codex): the thread's rollout, its session meta given
 //   the new folder (Codex resumes by thread id; the folder there is a
 //   record).
 // - Visor's record: its folder and resume command (`moved(_:to:)`, the
 //   plan's `session`), for the server to keep.
 //
-// A plan changes nothing. Nothing is deleted before the transcript is in
-// its new project: it moves first, by a rename within Claude's projects,
-// after every name it moves to is seen to be free. A failure there stops
-// the move with nothing changed.
+// A plan changes nothing. Applying it moves the transcript first, by a
+// rename within Claude's projects, after every name it moves to is seen to
+// be free: a failure until then stops the move with nothing changed. Once
+// the transcript has moved, the move is made (the session is in the new
+// folder, whose project has its conversation), and what goes wrong after
+// it (copying the memory or the `.claude.json` entry) is a warning in the
+// outcome, never a failure that would leave the session in a folder its
+// conversation has left.
 
 import ClaudeTranscript
 import Foundation
@@ -88,9 +90,6 @@ public struct FolderMove: Sendable {
         /// What moves from the one project to the other: `<id>.jsonl`, and
         /// `<id>` where it has a folder.
         public var claudeFiles: [String] = []
-        /// Visor's other sessions in the old project, by id: while there are
-        /// any, its memory and `.claude.json`'s entry are copied, not moved.
-        public var sharedWith: [String] = []
         /// The memory files brought to the new project (MEMORY.md aside),
         /// and those of them whose names are taken there, each with its new
         /// name (by `<project>/memory/<name>`).
@@ -100,9 +99,13 @@ public struct FolderMove: Sendable {
         public var claudeConfigEntry = false
         /// The Codex thread's rollout, given the new folder.
         public var codexRollout: String?
+    }
 
-        /// Another session still uses the old project.
-        public var shared: Bool { !sharedWith.isEmpty }
+    /// What applying a plan did, a line each, and what it couldn't do once
+    /// the move was made (the session is in the new folder all the same).
+    public struct Outcome: Sendable, Equatable {
+        public var done: [String] = []
+        public var warnings: [String] = []
     }
 
     /// The folder a session can be given, as it's kept (absolute, without
@@ -137,14 +140,13 @@ public struct FolderMove: Sendable {
     }
 
     /// The plan for `session`, given `target`: `resumeID` its agent's id
-    /// for the conversation, `others` the rest of Visor's sessions (what
-    /// tells whether the old project is shared). Changes nothing.
-    public func plan(_ session: SessionInfo, resumeID: String?, others: [SessionInfo]) throws -> Plan {
+    /// for the conversation. Changes nothing.
+    public func plan(_ session: SessionInfo, resumeID: String?) throws -> Plan {
         let folder = try Self.checkFolder(target, from: session.cwd)
         let resumeID = resumeID.flatMap { $0.isEmpty ? nil : $0 }
         var plan = Plan(session: Self.moved(session, to: folder), from: Self.normalized(HostFolders.resolve(session.cwd)), resumeID: resumeID)
         switch session.agent {
-        case .claude: planClaude(&plan, others: others.filter { $0.id != session.id })
+        case .claude: planClaude(&plan)
         case .codex:
             plan.codexRollout = resumeID.flatMap { codexRollout(for: $0) }.flatMap { file in
                 Self.metaFolder(Self.firstLine(file)) == folder ? nil : file.path
@@ -156,15 +158,18 @@ public struct FolderMove: Sendable {
     }
 
     /// Carries a plan out on the agent's files (Visor's record is the
-    /// server's to keep). What was done, a line each.
+    /// server's to keep). Throws, with nothing changed, until the move is
+    /// made; after that, what couldn't be done is in the outcome's warnings.
     @discardableResult
-    public func apply(_ plan: Plan) throws -> [String] {
-        var done = try applyClaude(plan)
+    public func apply(_ plan: Plan) throws -> Outcome {
+        var outcome = Outcome()
+        try applyClaude(plan, into: &outcome)
+        // Codex's one file: rewritten whole (atomically), or not at all.
         if let path = plan.codexRollout {
             try rewriteRollout(URL(fileURLWithPath: path), folder: plan.session.cwd)
-            done.append("Codex: the rollout given \(plan.session.cwd)")
+            outcome.done.append("Codex: the rollout given \(plan.session.cwd)")
         }
-        return done
+        return outcome
     }
 
     /// A plan as lines for a person (the server's log).
@@ -177,10 +182,9 @@ public struct FolderMove: Sendable {
             } else {
                 let files = plan.claudeFiles.isEmpty ? "no conversation found" : plan.claudeFiles.joined(separator: ", ") + " moved"
                 lines.append("  Claude project \(from) → \(to): \(files)")
-                let how = plan.shared ? "copied (\(plan.sharedWith.joined(separator: ", ")) still there)" : "moved (no other session there)"
-                lines.append("  memory: \(plan.memoryFiles.count) files \(how)")
+                lines.append("  memory: \(plan.memoryFiles.count) files copied (the old project keeps its own)")
                 for (old, new) in plan.memoryRenames.sorted(by: { $0.key < $1.key }) { lines.append("    \(old) → \(new) (its name is taken)") }
-                if plan.claudeConfigEntry { lines.append("  .claude.json: \(plan.from)'s entry " + (plan.shared ? "copied" : "moved")) }
+                if plan.claudeConfigEntry { lines.append("  .claude.json: \(plan.from)'s entry copied") }
             }
         }
         if let path = plan.codexRollout { lines.append("  Codex rollout \(path) given the folder") }

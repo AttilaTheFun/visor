@@ -2,9 +2,12 @@
 // (`<Claude's folder>/projects/<name>/`, the name its folder's path with
 // every character but a letter or a digit made a dash) holds transcripts
 // by session id, so they don't clash, and memory: a folder with an index
-// (MEMORY.md). A memory merged into another project keeps every file, a
-// clashing name prefixed by the folder it came from, an identical file
-// dropped, and the indexes combined under a heading for the folder.
+// (MEMORY.md). The session's transcript moves; the project's memory is
+// copied into the new folder's, keeping every file, a clashing name
+// prefixed by the folder it came from, an identical file dropped, and the
+// indexes combined under a heading for the folder. The old project keeps
+// its memory and its `.claude.json` entry: Claude Code run in that folder
+// outside Visor still has them.
 
 import ClaudeTranscript
 import Foundation
@@ -46,7 +49,7 @@ extension FolderMove {
         claudeProjects.appendingPathComponent(key, isDirectory: true).appendingPathComponent("memory", isDirectory: true)
     }
 
-    func planClaude(_ plan: inout Plan, others: [SessionInfo]) {
+    func planClaude(_ plan: inout Plan) {
         let manager = FileManager.default
         let from = plan.from
         let found = plan.resumeID.flatMap { claudeProject(of: $0, folder: from) }
@@ -59,40 +62,56 @@ extension FolderMove {
         if found != nil, let id = plan.resumeID {
             plan.claudeFiles = [id + ".jsonl"] + (manager.fileExists(atPath: project.appendingPathComponent(id).path) ? [id] : [])
         }
-        plan.sharedWith = others.filter { other in
-            let folder = HostFolders.resolve(other.cwd)
-            return Self.claudeKey(Self.normalized(folder)) == source || Self.claudeProjectKey(folder) == source
-        }.map(\.id)
         plan.memoryFiles = ((try? manager.contentsOfDirectory(atPath: claudeMemory(source).path)) ?? []).filter { $0 != "MEMORY.md" }.sorted()
         plan.memoryRenames = memoryRenames(source, folder: from, into: claudeMemory(destination))
         plan.claudeConfigEntry = claudeConfigEntry(from) != nil
     }
 
-    func applyClaude(_ plan: Plan) throws -> [String] {
-        guard let source = plan.claudeFrom, let destination = plan.claudeTo, source != destination else { return [] }
+    /// The plan carried out on Claude Code's files. Until the transcript
+    /// has moved, a failure throws with nothing changed; once it has, the
+    /// move is made, and what then goes wrong (its folder, the memory, the
+    /// `.claude.json` entry, the empty old project) is a warning.
+    func applyClaude(_ plan: Plan, into outcome: inout Outcome) throws {
+        guard let source = plan.claudeFrom, let destination = plan.claudeTo, source != destination else { return }
         let manager = FileManager.default
         let from = claudeProjects.appendingPathComponent(source, isDirectory: true)
         let to = claudeProjects.appendingPathComponent(destination, isDirectory: true)
-        var done: [String] = []
-        // The conversation first, every name it goes to seen to be free
-        // before anything moves: until it's there, nothing is deleted.
+        // The transcript first, every name the conversation goes to seen to
+        // be free before anything moves.
         for name in plan.claudeFiles where manager.fileExists(atPath: to.appendingPathComponent(name).path) {
             throw FolderMoveError.taken(to.appendingPathComponent(name).path)
         }
         try manager.createDirectory(at: to, withIntermediateDirectories: true)
-        for name in plan.claudeFiles { try manager.moveItem(at: from.appendingPathComponent(name), to: to.appendingPathComponent(name)) }
-        if !plan.claudeFiles.isEmpty { done.append("Claude: \(plan.claudeFiles.joined(separator: ", ")) moved from \(source) to \(destination)") }
-        let how = plan.shared ? "copied" : "moved"
-        if manager.fileExists(atPath: claudeMemory(source).path) {
-            try mergeMemory(source, folder: plan.from, into: claudeMemory(destination), copying: plan.shared)
-            done.append("Claude: memory \(how) (\(plan.memoryFiles.count) files" + (plan.memoryRenames.isEmpty ? ")" : ", \(plan.memoryRenames.count) renamed)"))
+        if let transcript = plan.claudeFiles.first {
+            try manager.moveItem(at: from.appendingPathComponent(transcript), to: to.appendingPathComponent(transcript))
+            outcome.done.append("Claude: \(transcript) moved from \(source) to \(destination)")
         }
-        if try carryClaudeConfig(from: plan.from, to: Self.claudeFolder(plan.session.cwd), copying: plan.shared) {
-            done.append(".claude.json: \(plan.from)'s entry \(how)")
+        // From here the move is made: the session is in the new folder.
+        for name in plan.claudeFiles.dropFirst() {
+            do {
+                try manager.moveItem(at: from.appendingPathComponent(name), to: to.appendingPathComponent(name))
+                outcome.done.append("Claude: \(name)/ moved from \(source) to \(destination)")
+            } catch {
+                outcome.warnings.append("The conversation's folder \(name) stayed in \(from.path): \(Self.words(error))")
+            }
+        }
+        if manager.fileExists(atPath: claudeMemory(source).path) {
+            let problems = mergeMemory(source, folder: plan.from, into: claudeMemory(destination))
+            outcome.warnings += problems
+            outcome.done.append("Claude: memory copied (\(plan.memoryFiles.count) files"
+                + (plan.memoryRenames.isEmpty ? "" : ", \(plan.memoryRenames.count) renamed") + (problems.isEmpty ? ")" : ", with problems)"))
+        }
+        do {
+            if let written = try carryClaudeConfig(from: plan.from, to: Self.claudeFolder(plan.session.cwd)) { outcome.done.append(written) }
+        } catch {
+            outcome.warnings.append("\(claudeConfig.path)'s entry for \(plan.from) wasn't copied: \(Self.words(error))")
         }
         // The old project, left with nothing, goes too.
-        if !plan.shared, (try? manager.contentsOfDirectory(atPath: from.path))?.isEmpty == true { try manager.removeItem(at: from) }
-        return done
+        if (try? manager.contentsOfDirectory(atPath: from.path))?.isEmpty == true {
+            do { try manager.removeItem(at: from) } catch {
+                outcome.warnings.append("The empty \(from.path) wasn't removed: \(Self.words(error))")
+            }
+        }
     }
 
     // MARK: Memory
@@ -119,8 +138,8 @@ extension FolderMove {
             var candidate = "\(prefix)-\(name)"
             var number = 2
             // A name it was given by a move before, with the same file
-            // under it, is its own (a session's move copies memory, and
-            // the next one from that folder brings it again).
+            // under it, is its own (each session's move copies the memory,
+            // and the next one from that folder brings it again).
             while let other = taken[candidate], other != contents {
                 candidate = "\(prefix)-\(number)-\(name)"
                 number += 1
@@ -131,36 +150,33 @@ extension FolderMove {
         return renames
     }
 
-    /// Project `key`'s memory in `target`: each file moved (renamed where
-    /// its name is taken; dropped where the same file is there), and the
-    /// indexes combined, the moved one under the folder it came from, its
-    /// links to renamed files following them; an index the target has
-    /// already isn't added again. `copying`: each kept where it was too,
-    /// for the sessions still there.
-    func mergeMemory(_ key: String, folder: String, into target: URL, copying: Bool) throws {
+    /// Project `key`'s memory copied into `target`, kept where it was too:
+    /// each file renamed where its name is taken, left out where the same
+    /// file is there; the indexes combined, the copied one under the folder
+    /// it came from, its links to renamed files following them, and an
+    /// index the target has already not added again. What couldn't be
+    /// copied, a line each; the rest is copied all the same.
+    func mergeMemory(_ key: String, folder: String, into target: URL) -> [String] {
         let manager = FileManager.default
         let source = claudeMemory(key)
-        guard manager.fileExists(atPath: source.path) else { return }
-        try manager.createDirectory(at: target, withIntermediateDirectories: true)
+        do { try manager.createDirectory(at: target, withIntermediateDirectories: true) } catch {
+            return ["The memory wasn't copied to \(target.path): \(Self.words(error))"]
+        }
+        var problems: [String] = []
         let renames = memoryRenames(key, folder: folder, into: target)
-        let targetIndex = target.appendingPathComponent("MEMORY.md")
-        let sourceIndex = source.appendingPathComponent("MEMORY.md")
         var renamed: [String: String] = [:]
-        for name in try manager.contentsOfDirectory(atPath: source.path) where name != "MEMORY.md" {
-            let file = source.appendingPathComponent(name)
+        for name in ((try? manager.contentsOfDirectory(atPath: source.path)) ?? []).sorted() where name != "MEMORY.md" {
             let newName = renames["\(key)/memory/\(name)"] ?? name
             let destination = target.appendingPathComponent(newName)
-            if manager.fileExists(atPath: destination.path) {
-                // The same file already there.
-                if !copying { try manager.removeItem(at: file) }
-            } else if copying {
-                try manager.copyItem(at: file, to: destination)
-            } else {
-                try manager.moveItem(at: file, to: destination)
-            }
             if newName != name { renamed[name] = newName }
+            // The same file already there.
+            guard !manager.fileExists(atPath: destination.path) else { continue }
+            do { try manager.copyItem(at: source.appendingPathComponent(name), to: destination) } catch {
+                problems.append("The memory file \(name) wasn't copied to \(target.path): \(Self.words(error))")
+            }
         }
-        if var text = try? String(contentsOf: sourceIndex, encoding: .utf8) {
+        let targetIndex = target.appendingPathComponent("MEMORY.md")
+        if var text = try? String(contentsOf: source.appendingPathComponent("MEMORY.md"), encoding: .utf8) {
             for (old, new) in renamed { text = text.replacingOccurrences(of: "(\(old))", with: "(\(new))") }
             var combined = (try? String(contentsOf: targetIndex, encoding: .utf8)) ?? ""
             if combined.isEmpty {
@@ -169,10 +185,11 @@ extension FolderMove {
                 if !combined.hasSuffix("\n") { combined += "\n" }
                 combined += "\n## From \(folder)\n\n" + text
             }
-            try combined.write(to: targetIndex, atomically: true, encoding: .utf8)
-            if !copying { try manager.removeItem(at: sourceIndex) }
+            do { try combined.write(to: targetIndex, atomically: true, encoding: .utf8) } catch {
+                problems.append("The memory's index wasn't written to \(targetIndex.path): \(Self.words(error))")
+            }
         }
-        if !copying, (try? manager.contentsOfDirectory(atPath: source.path))?.isEmpty == true { try manager.removeItem(at: source) }
+        return problems
     }
 
     /// A short name for where a memory came from: its folder's last part,
@@ -194,17 +211,27 @@ extension FolderMove {
         return [folder, Self.claudeFolder(folder)].first { projects[$0] != nil }
     }
 
-    /// One folder's entry given to `destination` where it has none, and
-    /// kept where it was too when `copying` (other sessions are still in
-    /// the folder); else taken from there. Whether there was one.
-    func carryClaudeConfig(from folder: String, to destination: String, copying: Bool) throws -> Bool {
-        guard let key = claudeConfigEntry(folder), let data = FileManager.default.contents(atPath: claudeConfig.path),
-              var config = (try JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              var projects = config["projects"] as? [String: Any], let entry = projects[key] else { return false }
-        if !copying { projects.removeValue(forKey: key) }
-        if projects[destination] == nil { projects[destination] = entry }
+    /// One folder's entry copied to `destination` where it has none, and
+    /// kept where it was: the file read just before it's written, as other
+    /// Claude Code processes write it too. What was written (the keys), or
+    /// nil where nothing was; throws where the file is there but can't be
+    /// read as Claude Code's, or written.
+    func carryClaudeConfig(from folder: String, to destination: String) throws -> String? {
+        guard let data = FileManager.default.contents(atPath: claudeConfig.path) else { return nil }
+        guard var config = (try JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            throw FolderMoveError.unreadable(claudeConfig.path)
+        }
+        guard var projects = config["projects"] as? [String: Any],
+              let key = [folder, Self.claudeFolder(folder)].first(where: { projects[$0] != nil }), let entry = projects[key],
+              projects[destination] == nil else { return nil }
+        projects[destination] = entry
         config["projects"] = projects
         try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .withoutEscapingSlashes]).write(to: claudeConfig, options: .atomic)
-        return true
+        return ".claude.json: projects[\"\(key)\"] copied to projects[\"\(destination)\"]"
+    }
+
+    /// An error in words for a person.
+    static func words(_ error: Error) -> String {
+        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     }
 }

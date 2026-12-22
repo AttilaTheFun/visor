@@ -1,10 +1,11 @@
 // One session given another working directory (FolderMove, the engine of a
 // session's Working Directory…): its Claude Code transcript and folder
-// moved by id; the project's memory and .claude.json entry copied while
-// another session is still in the old folder, moved when none is, a
-// clashing memory kept under the folder's prefix and not brought twice; a
-// Codex rollout given the folder; the same folder by another name a move;
-// the folders it refuses; and nothing changed by a plan.
+// moved by id; the project's memory and .claude.json entry copied, never
+// taken from the old folder, a clashing memory kept under the folder's
+// prefix and not brought twice; an old project left empty removed; once the
+// transcript has moved, what can't be copied a warning, the move made all
+// the same; a Codex rollout given the folder; the same folder by another
+// name a move; the folders it refuses; and nothing changed by a plan.
 
 import Foundation
 import VisorProtocol
@@ -79,13 +80,13 @@ extension ServerTests {
     /// The session `id` planned for `folder` and its plan applied, its
     /// record then kept as the server keeps it.
     @discardableResult
-    private func moveSession(_ id: String, to folder: String) throws -> (FolderMove.Plan, [String]) {
+    private func moveSession(_ id: String, to folder: String) throws -> (FolderMove.Plan, FolderMove.Outcome) {
         let index = try #require(sessions.firstIndex { $0.id == id })
         let move = FolderMove(target: folder, home: home)
-        let plan = try move.plan(sessions[index], resumeID: resumes[id], others: sessions)
-        let done = try move.apply(plan)
+        let plan = try move.plan(sessions[index], resumeID: resumes[id])
+        let outcome = try move.apply(plan)
         sessions[index] = plan.session
-        return (plan, done)
+        return (plan, outcome)
     }
 
     private func info(_ id: String) -> SessionInfo? { sessions.first { $0.id == id } }
@@ -106,8 +107,7 @@ extension ServerTests {
     @Test func whileAnotherSessionIsInTheOldFolderItsMemoryIsCopied() throws {
         try claudeFixture(shared: true)
         let history = read(".claude/history.jsonl")
-        let (plan, done) = try moveSession("moving", to: new)
-        #expect(plan.sharedWith == ["staying"])
+        let (plan, outcome) = try moveSession("moving", to: new)
         #expect(plan.claudeFiles == ["aaaa.jsonl", "aaaa"])
         #expect(plan.memoryFiles == ["notes.md", "same.md"])
 
@@ -135,22 +135,61 @@ extension ServerTests {
         #expect(info("moving")?.cwd == new)
         #expect(info("moving")?.resumeCommand == "cd \(new) && claude --resume aaaa")
         #expect(info("staying")?.cwd == old)
-        #expect(done.contains { $0.contains("memory copied") }, "\(done)")
+        #expect(outcome.done.contains { $0.contains("memory copied") }, "\(outcome)")
+        #expect(outcome.warnings.isEmpty, "\(outcome.warnings)")
     }
 
-    @Test func withNoOtherSessionThereItsMemoryIsMoved() throws {
+    /// With no other session of Visor's there, the old folder keeps its
+    /// memory and entry all the same: Claude Code may be run there outside
+    /// Visor.
+    @Test func withNoOtherSessionThereItsMemoryIsStillCopied() throws {
         try claudeFixture(shared: false)
-        let (plan, done) = try moveSession("moving", to: new)
-        #expect(plan.sharedWith.isEmpty)
+        let (_, outcome) = try moveSession("moving", to: new)
         #expect(read(project(new) + "aaaa.jsonl") != nil)
+        #expect(!exists(project(old) + "aaaa.jsonl"))
         #expect(read(project(new) + "memory/notes.md") == "old notes")
         #expect(read(project(new) + "memory/MEMORY.md") == "- [Notes](notes.md) — old\n- [Same](same.md)\n")
-        #expect(!exists(project(old)), "the old project, left with nothing, goes")
+        #expect(read(project(old) + "memory/notes.md") == "old notes", "the old project keeps its memory")
+        #expect(read(project(old) + "memory/MEMORY.md") == "- [Notes](notes.md) — old\n- [Same](same.md)\n")
         let config = try #require(read(".claude.json"))
-        #expect(!config.contains("\"\(old)\""), "\(config)")
+        #expect(config.contains("\"\(old)\""), "the old entry kept: \(config)")
         #expect(config.contains("\"\(FolderMove.claudeFolder(new))\""), "\(config)")
         #expect(config.contains("userID"), "the rest kept")
-        #expect(done.contains { $0.contains("memory moved") }, "\(done)")
+        #expect(outcome.done.contains { $0.contains("memory copied") }, "\(outcome)")
+        #expect(outcome.done.contains { $0.contains("projects[\"\(old)\"] copied to projects[\"\(FolderMove.claudeFolder(new))\"]") },
+                "the keys written said: \(outcome)")
+    }
+
+    @Test func anOldProjectLeftEmptyGoes() throws {
+        add("alone", .claude, in: old, resume: "aaaa")
+        try write("{\"type\":\"user\"}\n", project(old) + "aaaa.jsonl")
+        let (_, outcome) = try moveSession("alone", to: new)
+        #expect(read(project(new) + "aaaa.jsonl") != nil)
+        #expect(!exists(project(old)), "nothing left in it: removed")
+        #expect(outcome.warnings.isEmpty, "\(outcome.warnings)")
+    }
+
+    /// Once the transcript has moved, a memory that can't be copied (its
+    /// folder in the new project is a file) and a .claude.json that can't be
+    /// read are warnings: the move is made, and nothing is lost.
+    @Test func afterTheTranscriptMovesProblemsAreWarnings() throws {
+        try claudeFixture(shared: false)
+        try write("in the way", project(new) + "memory")
+        try write("{not json", ".claude.json")
+        let (plan, outcome) = try moveSession("moving", to: new)
+        #expect(plan.session.cwd == new)
+        #expect(read(project(new) + "aaaa.jsonl") != nil, "the conversation in the new project")
+        #expect(read(project(new) + "aaaa/subagents/agent-1.jsonl") != nil)
+        #expect(!exists(project(old) + "aaaa.jsonl"))
+        #expect(outcome.warnings.count == 2, "\(outcome.warnings)")
+        #expect(outcome.warnings.contains { $0.contains("memory wasn't copied") }, "\(outcome.warnings)")
+        #expect(outcome.warnings.contains { $0.contains(".claude.json") && $0.contains("wasn't copied") }, "\(outcome.warnings)")
+        // Nothing lost: the old memory and the file as they were.
+        #expect(read(project(old) + "memory/notes.md") == "old notes")
+        #expect(read(project(old) + "memory/MEMORY.md") == "- [Notes](notes.md) — old\n- [Same](same.md)\n")
+        #expect(read(project(new) + "memory") == "in the way")
+        #expect(read(".claude.json") == "{not json")
+        #expect(info("moving")?.cwd == new)
     }
 
     @Test func aClashingMemoryIsKeptUnderTheFoldersPrefixAndNotBroughtTwice() throws {
@@ -175,7 +214,8 @@ extension ServerTests {
         #expect(names == ["MEMORY.md", "notes.md", "old-notes.md", "same.md"])
         let again = try #require(read(project(new) + "memory/MEMORY.md"))
         #expect(again.components(separatedBy: "## From").count == 2, "\(again)")
-        #expect(!exists(project(old)))
+        #expect(!exists(project(old) + "aaaa.jsonl") && !exists(project(old) + "bbbb.jsonl"), "both conversations moved")
+        #expect(read(project(old) + "memory/notes.md") == "old notes", "the old project keeps its memory")
     }
 
     @Test func aCodexThreadsRolloutIsGivenTheFolder() throws {
@@ -212,16 +252,16 @@ extension ServerTests {
 
         // The other way, to the link: Claude Code sees the same folder, so
         // only the record changes.
-        let (back, done) = try moveSession("other", to: link)
+        let (back, outcome) = try moveSession("other", to: link)
         #expect(back.claudeFrom == back.claudeTo)
-        #expect(!done.contains { $0.hasPrefix("Claude") }, "\(done)")
+        #expect(!outcome.done.contains { $0.hasPrefix("Claude") }, "\(outcome)")
         #expect(info("other")?.cwd == link)
     }
 
     @Test func foldersItCantBeGivenAreRefused() throws {
         add("here", .claude, in: old, resume: nil)
         let here = try #require(info("here"))
-        #expect(throws: FolderMoveError.sameFolder(old)) { try FolderMove(target: old, home: home).plan(here, resumeID: nil, others: []) }
+        #expect(throws: FolderMoveError.sameFolder(old)) { try FolderMove(target: old, home: home).plan(here, resumeID: nil) }
         #expect(throws: FolderMoveError.sameFolder(old)) { try FolderMove.checkFolder(old + "/", from: old) }
         #expect(throws: FolderMoveError.notAbsolute("work/new")) { try FolderMove.checkFolder("work/new", from: old) }
         #expect(throws: FolderMoveError.missing(new + "/gone")) { try FolderMove.checkFolder(new + "/gone", from: old) }
@@ -252,10 +292,10 @@ extension ServerTests {
         let before = snapshot()
         let move = FolderMove(target: new, home: home)
         for session in sessions {
-            let plan = try move.plan(session, resumeID: resumes[session.id], others: sessions)
+            let plan = try move.plan(session, resumeID: resumes[session.id])
             #expect(!FolderMove.describe(plan).isEmpty)
         }
-        let plan = try move.plan(try #require(info("moving")), resumeID: "aaaa", others: sessions)
+        let plan = try move.plan(try #require(info("moving")), resumeID: "aaaa")
         #expect(plan.claudeFiles == ["aaaa.jsonl", "aaaa"])
         #expect(plan.memoryRenames.count == 1)
         #expect(plan.claudeConfigEntry)
