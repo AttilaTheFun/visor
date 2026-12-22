@@ -5,12 +5,8 @@
 // disk, then renamed over the old one, so a reader sees the old file or the
 // new one, never part of either.
 
+// open(2), fsync(2) and the rest come with Foundation (Darwin's, Glibc's).
 import Foundation
-#if canImport(Darwin)
-import Darwin
-#elseif canImport(Glibc)
-import Glibc
-#endif
 
 public enum PrivateFile {
     /// A failure, in words for a log: what couldn't be done, and errno's.
