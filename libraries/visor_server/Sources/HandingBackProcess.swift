@@ -26,4 +26,25 @@ package protocol HandingBackProcess: AgentProcess {
     /// its wrapper (DriverMessage.memory_limit) when its hello said protocol
     /// 5 or more; an older wrapper keeps the one it started with.
     func setMemoryLimit(_ bytes: UInt64)
+    /// Whether a wrapper is connected and has said what it is doing since
+    /// it connected: until then whether its agent is mid-turn isn't known
+    /// (VisorServer+WrapperUpdate waits for it).
+    var stateTold: Bool { get }
+    /// When its connected wrapper last said its turn is idle: nil until it
+    /// has. A message handed over after it may not have begun a turn yet.
+    var idleSaidAt: ContinuousClock.Instant? { get }
+    /// When its connected wrapper last said a turn is running: nil until it
+    /// has. An idle report after a message went over, with no turn said
+    /// since, may be one the wrapper made before it had the message.
+    var turnSaidAt: ContinuousClock.Instant? { get }
+}
+
+extension HandingBackProcess {
+    /// Told, for a process that doesn't say: its turn state is as the
+    /// session has it.
+    package var stateTold: Bool { true }
+    /// Never said, for a process that doesn't say.
+    package var idleSaidAt: ContinuousClock.Instant? { nil }
+    /// Never said, for a process that doesn't say.
+    package var turnSaidAt: ContinuousClock.Instant? { nil }
 }

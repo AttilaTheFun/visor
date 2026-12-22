@@ -405,6 +405,7 @@ extension VisorServer {
         record.process.resume(at: record.wentOnElsewhere ? record.leaf : nil)
         // On its way until the agent says its turn has begun.
         if turn { record.sending = true }
+        record.handedOver = .now
         do {
             try record.process.send(forAgent)
             // The spawn happened inside `send`, so the pid is knowable
@@ -518,6 +519,10 @@ extension VisorServer {
                 // What was said during the turn goes over in the order it
                 // was said, a message at a time (deliverQueued).
                 deliverQueued(record)
+            } else if wrapperMovesWaiting.contains(record.info.id) {
+                // Its turn over and nothing waiting: its agent moves onto
+                // the shipped agent-wrapper now (VisorServer+WrapperUpdate).
+                moveWrapperIfIdle(record)
             }
         default:
             break

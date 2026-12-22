@@ -69,6 +69,12 @@ package final class NativeWrappers: DrivenAgentDirectory {
               FileManager.default.isExecutableFile(atPath: beside) else { return nil }
         return beside
     }
+    /// The shipped agent-wrapper's version (`program`'s), once read: nil
+    /// until shippedVersion() has read it; .some(nil) when it couldn't be.
+    private var shipped: String??
+    /// What reads a wrapper program's version (`<program> --version`):
+    /// a test's own instead.
+    package var readVersion: @Sendable (String) async -> String? = { await NativeWrappers.version(of: $0) }
     /// How long an agent let go has to end before it's sent TERM (and, as
     /// long again after, KILL).
     package var releaseGrace: Duration = .seconds(10)
@@ -152,6 +158,63 @@ package final class NativeWrappers: DrivenAgentDirectory {
         for pid in left { processes.terminate(pid) }
         left = await waitFor(left, .seconds(1))
         for pid in left { processes.kill(pid) }
+    }
+
+    // MARK: - The shipped wrapper's version
+
+    /// The version of the agent-wrapper this build ships (`program`), read
+    /// once: nil when there is no program or it doesn't say one. A
+    /// session's agent under an older one moves onto it
+    /// (VisorServer+WrapperUpdate).
+    package func shippedVersion() async -> String? {
+        if let shipped { return shipped }
+        let read: String? = if let program { await readVersion(program) } else { nil }
+        shipped = .some(read)
+        return read
+    }
+
+    /// The shipped version as read so far: nil until shippedVersion() has
+    /// read it, or when it couldn't be.
+    package var knownShippedVersion: String? { shipped ?? nil }
+
+    /// What `program --version` says (agent-wrapper's "agent-wrapper
+    /// 0.20.0"), within five seconds: nil when it says no version.
+    @concurrent
+    nonisolated static func version(of program: String) async -> String? {
+        let until = ContinuousClock.now + .seconds(5)
+        guard let ran = await Command.output(program, ["--version"], every: .milliseconds(100), stopping: { ContinuousClock.now > until }),
+              ran.status == 0, !ran.stopped else { return nil }
+        return parseVersion(ran.text)
+    }
+
+    /// The version in what `agent-wrapper --version` printed: its last
+    /// word, when that is MAJOR.MINOR.PATCH.
+    nonisolated static func parseVersion(_ printed: String) -> String? {
+        guard let word = printed.split(whereSeparator: \.isWhitespace).last.map(String.init), numbers(word) != nil else { return nil }
+        return word
+    }
+
+    /// Whether a wrapper of `version` is older than `shipped`, compared
+    /// MAJOR.MINOR.PATCH by number (0.9.0 before 0.10.0); none said, or one
+    /// that isn't a version, is older than any.
+    nonisolated static func isOlder(_ version: String?, than shipped: String) -> Bool {
+        guard let theirs = shipped.isEmpty ? nil : numbers(shipped) else { return false }
+        guard let version, let ours = numbers(version) else { return true }
+        return ours.lexicographicallyPrecedes(theirs)
+    }
+
+    /// MAJOR.MINOR.PATCH's numbers (a missing one is 0; anything after a
+    /// `-` or `+` left out); nil for what isn't a version.
+    private nonisolated static func numbers(_ version: String) -> [Int]? {
+        let core = version.split(whereSeparator: { $0 == "-" || $0 == "+" }).first.map(String.init) ?? ""
+        let parts = core.split(separator: ".", omittingEmptySubsequences: false)
+        guard (1...3).contains(parts.count) else { return nil }
+        var numbers: [Int] = []
+        for part in parts {
+            guard let number = Int(part), number >= 0 else { return nil }
+            numbers.append(number)
+        }
+        return numbers + Array(repeating: 0, count: 3 - numbers.count)
     }
 
     // MARK: - DrivenAgentDirectory

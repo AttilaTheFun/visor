@@ -197,6 +197,10 @@ public final class SessionRecord {
 
     /// The permission mode changed mid-turn: restart the process when the turn ends.
     var restartWhenIdle = false
+    /// When a message or command last went over to its agent (deliver):
+    /// one newer than its wrapper's last idle report may not have begun
+    /// its turn yet (VisorServer+WrapperUpdate).
+    var handedOver: ContinuousClock.Instant?
 
     /// The ids of the clients' sends taken lately, with when: a send asked
     /// again (its answer lost on the way back) is taken once
@@ -444,6 +448,8 @@ public final class SessionRecord {
     func replaceProcess(_ replacement: AgentProcess) {
         stopListening()
         process = replacement
+        // Nothing has gone over to the new one yet.
+        handedOver = nil
         // A new agent, with the MCP server this launch gives it.
         takesMail = true
         if let pendingFork { _ = replacement.fork(at: pendingFork.at) }

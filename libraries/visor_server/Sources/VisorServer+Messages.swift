@@ -428,6 +428,7 @@ extension VisorServer {
             reply.text = others.isEmpty ? "No other sessions." : others.map { record in
                 let info = record.info
                 return "\(info.id) — \(record.displayName) (\(info.agent.title), \(info.busy ? "working" : "idle")) in \(info.cwd)"
+                    + Self.wrapperLine(info.wrapperVersion, shipped: nativeWrappers.knownShippedVersion)
             }.joined(separator: "\n")
         case "send":
             // Mail for a session a Super Compact carried on goes to the last

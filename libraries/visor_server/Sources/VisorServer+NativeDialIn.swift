@@ -20,7 +20,9 @@
 //   next launch's driver, which places its agent again from the session's
 //   move (its id, its process id) and takes its session back by that id.
 //   One that is gone (a quit, the computer restarted) is started again by
-//   the session's next message, or at once if a turn was cut short.
+//   the session's next message, or at once if a turn was cut short. One
+//   older than the wrapper the update ships is restarted onto it once its
+//   session is idle (VisorServer+WrapperUpdate).
 // - Stop Agent and Restart Agent end its wrapper (told to stop, then TERM
 //   and KILL); a quit ends every wrapper, a relaunch leaves them.
 

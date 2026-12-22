@@ -133,10 +133,24 @@ final class DrivenProcess: HandingBackProcess {
     /// Whether a wrapper is connected now: its stream is live.
     var isAttached: Bool { down != nil }
 
+    /// Whether the connected wrapper has said what it is doing since it
+    /// connected (its first state follows its hello and rows): until then
+    /// the session's turn isn't known.
+    private(set) var stateTold = false
+    /// When the connected wrapper last said its turn is idle (a state not
+    /// busy): nil until it has, since it connected.
+    private(set) var idleSaidAt: ContinuousClock.Instant?
+    /// When the connected wrapper last said a turn is running (a state
+    /// busy): nil until it has, since it connected.
+    private(set) var turnSaidAt: ContinuousClock.Instant?
+
     /// A wrapper connected: what it is sent from now on, and what waited.
     func attach(_ send: @escaping (AgentProtocol_V1_DriverMessage) -> Void) -> UUID {
         let id = UUID()
         down = (id, send)
+        stateTold = false
+        idleSaidAt = nil
+        turnSaidAt = nil
         let waiting = held
         held = []
         for message in waiting { send(message) }
@@ -149,6 +163,9 @@ final class DrivenProcess: HandingBackProcess {
     func detach(_ id: UUID) {
         guard down?.id == id else { return }
         down = nil
+        stateTold = false
+        idleSaidAt = nil
+        turnSaidAt = nil
         for prompt in asking.keys.sorted() { continuation.yield(.withdrawn(prompt)) }
         asking = [:]
         if last.busy { continuation.yield(.busy(false)) }
@@ -205,6 +222,8 @@ final class DrivenProcess: HandingBackProcess {
             continuation.yield(.failure(words))
         case .state(let state):
             tell(state)
+            stateTold = down != nil
+            if down != nil { if state.busy { turnSaidAt = .now } else { idleSaidAt = .now } }
         case .ended(let why):
             abandonSides("The agent ended before it answered.")
             tell(.init())
