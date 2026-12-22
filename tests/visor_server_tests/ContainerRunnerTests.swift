@@ -427,6 +427,34 @@ extension ServerTests {
         #expect(await eventually { record.move?.agentBinary?.version == "2.1.356" ? true : nil } == true)
     }
 
+    /// A session in the admin container acts with the owner's rights: its
+    /// agent is the owner's to restart. restart_agent refuses it even with
+    /// Claude Code upgraded there, and starts nothing.
+    @Test func restartAgentRefusesAnAdminContainerSession() async throws {
+        let (record, _) = try hostSession("ad1")
+        let admin = FakeContainer(shared: [sessions.path])
+        server.adminContainer = admin
+        server.adminPlacements.keep(AdminPlacement(id: "p-ad1", session: "ad1", title: "Here ad1", movedBy: "a test", at: 0))
+        let result = await server.moveToContainer("ad1", into: .admin)
+        if let refused = refusal(result) { Issue.record("refused: \(refused)") }
+        let started = try #require(admin.all.last { $0.agent.session == "ad1" })
+        let wrapper = dial(started)
+        #expect(await eventually { record.info.agentState == .running ? true : nil } == true)
+        admin.installedClaude.withLock { $0 = "2.1.356" }
+        let (caller, _) = try hostSession("asker-ad")
+        var envelope = Envelope(type: "agent")
+        envelope.mode = "restartAgent"
+        envelope.id = "r-ad1"
+        envelope.session = "ad1"
+        let before = admin.all.filter { $0.agent.session == "ad1" }.count
+        let reply = await server.restartAgentAsked(envelope, caller: caller)
+        #expect(reply.error?.contains("is in the admin container: an admin-container session's agent is the owner's to restart") == true,
+                "\(reply.error ?? "")")
+        #expect(admin.all.filter { $0.agent.session == "ad1" }.count == before, "nothing started again")
+        #expect(record.notice?.contains("restarted onto") != true)
+        wrapper.finish()
+    }
+
     @Test func itsSubagentsAreReadFromTheContainersClaudeFolder() async throws {
         let (started, _, record) = try await placed("sub1")
         #expect(await eventually { record.move?.conversation == inContainer ? true : nil } == true)

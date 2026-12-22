@@ -206,6 +206,11 @@ extension VisorServer {
         let tool = Self.agentTool(record.info.agent)
         guard record !== caller else { return .refused("restart_agent restarts another session's agent, never this session's own.") }
         guard !record.info.archived else { return .refused("\(name) is archived: nothing was restarted.") }
+        // The admin container's sessions act with the owner's rights: their
+        // agents are the owner's to restart, never another session's.
+        guard record.move?.runsOn != PlacedContainer.admin.rawValue else {
+            return .refused("\(name) is in the admin container: an admin-container session's agent is the owner's to restart, so nothing was restarted.")
+        }
         let inContainer = isInContainer(record)
         guard record.info.placement == .host || inContainer else {
             return .refused("\(name) doesn't run on this computer itself or in its container (it is on a runner): restart_agent restarts "
