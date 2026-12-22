@@ -136,9 +136,12 @@ private final class FakeContainer: SessionsContainer {
     let installedClaude = Mutex("2.1.325")
 
     func run(_ command: ContainerCommand) async throws -> ContainerCommandOutput {
+        // What a session's agent runs, asked as each starts: never one of
+        // the commands below.
         if command.arguments == ["claude", "--version"] {
             return ContainerCommandOutput(status: 0, text: installedClaude.withLock { $0 } + " (Claude Code)\n", stopped: false)
         }
+        if command.arguments == ["codex", "--version"] { return ContainerCommandOutput(status: 0, text: "codex-cli 0.98.0\n", stopped: false) }
         // `claude auth status`: not signed in (no credentials file here).
         if command.arguments == ["claude", "auth", "status"] {
             return ContainerCommandOutput(status: 1, text: #"{"loggedIn": false}"#, stopped: false)
