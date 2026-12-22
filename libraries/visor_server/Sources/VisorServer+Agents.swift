@@ -405,6 +405,7 @@ extension VisorServer {
         record.process.resume(at: record.wentOnElsewhere ? record.leaf : nil)
         // On its way until the agent says its turn has begun.
         if turn { record.sending = true }
+        record.handedOver = .now
         do {
             try record.process.send(forAgent)
             // The spawn happened inside `send`, so the pid is knowable

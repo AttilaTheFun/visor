@@ -6,17 +6,22 @@
 // onto it as Restart Agent restarts it (resumeDriven, then resumeNative):
 // on the same conversation, in the same folder.
 //
-// - At once if it is idle (not working, running, nothing queued for it),
+// - At once if it is idle (not working, running, nothing queued for it,
+//   nothing handed to its agent since its wrapper last said it is idle),
 //   once its wrapper has said what it is doing (its first state follows
 //   its hello); otherwise as soon as its turn has ended with nothing
-//   queued. Never mid-turn.
+//   queued. Never mid-turn, and never under a message just handed over.
 // - A stopped session stays stopped (it starts on the shipped wrapper); an
 //   archived one is left alone.
 // - Once per session for each shipped version: a wrapper that still says an
 //   older one after the move isn't moved again and again.
 // - The Sessions container's sessions are left as they are: their wrapper
-//   is the Linux one in the container's tools folder, mounted when the
-//   container starts, which restarting the agent doesn't change.
+//   is the Linux one in the container's tools folder, a folder of its own
+//   for each version of Visor (Containers/tools/<version>), staged and
+//   shared when the container boots (ContainerEngine+Boot), never replaced
+//   in place. Restarting the agent alone doesn't change it; an update,
+//   whose new server boots the container again, does. list_sessions
+//   shows their wrappers all the same.
 //
 // restart_agent (Visor's MCP tool) moves another session's agent the same
 // way at an agent's ask: refused, with why, for one that isn't ready to
@@ -76,6 +81,19 @@ extension VisorServer {
     private func idleForWrapperMove(_ record: SessionRecord) -> Bool {
         !record.info.busy && record.info.agentState == .running && record.info.queued.isEmpty && !record.held
             && record.info.pendingApproval == nil && nativeWrappers.runs(session: record.info.id) && Self.stateTold(record)
+            && !Self.justSent(record)
+    }
+
+    /// Whether something went over to `record`'s agent after its wrapper
+    /// last said its turn is idle, or without its wrapper having said a
+    /// turn began since (an idle report it made before it had the message
+    /// arrives after the message went): that message may not have begun
+    /// its turn yet, so the session counts as working.
+    private static func justSent(_ record: SessionRecord) -> Bool {
+        guard let sent = record.handedOver else { return false }
+        let process = record.process as? HandingBackProcess
+        guard let idle = process?.idleSaidAt, let turn = process?.turnSaidAt else { return true }
+        return sent > idle || sent > turn
     }
 
     /// Whether `record`'s wrapper has said what it is doing since it
@@ -166,6 +184,7 @@ extension VisorServer {
             return .refused("\(name)'s agent isn't running: try again once it runs.")
         }
         guard !record.info.busy else { return .refused("\(name) is working: try again once its turn has ended.") }
+        guard !Self.justSent(record) else { return .refused("\(name): it was just sent a message: try again when its turn ends.") }
         guard record.info.queued.isEmpty, !record.held else {
             return .refused("\(name) has messages waiting for its agent: try again once they've gone over.")
         }

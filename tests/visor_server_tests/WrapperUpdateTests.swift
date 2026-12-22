@@ -44,6 +44,8 @@ private final class WrapperStream: HandingBackProcess {
     var takesHandBack: Bool { true }
     var takesModelLive: Bool { true }
     var stateTold = true
+    var idleSaidAt: ContinuousClock.Instant?
+    var turnSaidAt: ContinuousClock.Instant?
     var sent: [String] = []
 
     init() { (events, _) = AsyncStream.makeStream() }
@@ -126,6 +128,18 @@ extension ServerTests {
 
     private var starts: [WrapperStart] { hosting.starts.withLock { $0 } }
 
+    /// Its wrapper says a turn is running, as DrivenProcess hears it.
+    private func turnBegins(_ record: SessionRecord) {
+        (record.process as? WrapperStream)?.turnSaidAt = .now
+        server.handle(.busy(true), from: record)
+    }
+
+    /// Its wrapper says its turn is idle, as DrivenProcess hears it.
+    private func turnEnds(_ record: SessionRecord) {
+        (record.process as? WrapperStream)?.idleSaidAt = .now
+        server.handle(.busy(false), from: record)
+    }
+
     private func startCount(_ id: String) -> Int {
         starts.filter { $0.environment["VISOR_SESSION"] == id }.count
     }
@@ -192,26 +206,43 @@ extension ServerTests {
     @Test func aBusySessionMovesOnlyOnceItsTurnHasEnded() async throws {
         let record = try dialIn("busy")
         hello(record, version: "0.19.0")
-        server.handle(.busy(true), from: record)
+        turnBegins(record)
         await settle()
         #expect(startCount("busy") == 1, "never mid-turn")
-        server.handle(.busy(false), from: record)
+        turnEnds(record)
         #expect(startCount("busy") == 2, "right after its turn")
     }
 
     @Test func aSessionWithMessagesQueuedWaitsForThemToGoOver() async throws {
         let record = try dialIn("queued")
         hello(record, version: "0.19.0")
-        server.handle(.busy(true), from: record)
+        turnBegins(record)
         server.deliver("And then this", to: record)
         #expect(record.info.queued == ["And then this"])
         await settle()
-        server.handle(.busy(false), from: record)
+        turnEnds(record)
         #expect((record.process as? WrapperStream)?.sent.contains("And then this") == true, "what waited went over first")
         #expect(startCount("queued") == 1, "not while what was queued is its agent's")
-        server.handle(.busy(true), from: record)
-        server.handle(.busy(false), from: record)
+        turnBegins(record)
+        turnEnds(record)
         #expect(startCount("queued") == 2, "once that turn ended with nothing queued")
+    }
+
+    /// A message handed over after the wrapper last said it was idle (that
+    /// report made before it had the message, and arriving after): the
+    /// session counts as working until a turn has begun and ended.
+    @Test func aMessageJustHandedOverHoldsTheMove() async throws {
+        let record = try dialIn("sent")
+        hello(record, version: "0.19.0")
+        server.deliver("Look at this", to: record)
+        #expect((record.process as? WrapperStream)?.sent == ["Look at this"])
+        turnEnds(record)
+        #expect(!record.info.busy, "the wrapper's stale idle report")
+        await settle()
+        #expect(startCount("sent") == 1, "not under a message just handed over")
+        turnBegins(record)
+        turnEnds(record)
+        #expect(startCount("sent") == 2, "once that message's turn has ended")
     }
 
     @Test func itWaitsForItsWrapperToSayWhatItIsDoing() async throws {
@@ -229,10 +260,10 @@ extension ServerTests {
     @Test func aStoppedSessionStaysStopped() async throws {
         let record = try dialIn("stopped")
         hello(record, version: "0.19.0")
-        server.handle(.busy(true), from: record)
+        turnBegins(record)
         await settle()
         server.stopAgent(record)
-        server.handle(.busy(false), from: record)
+        turnEnds(record)
         await settle()
         #expect(record.info.agentState == .stopped)
         #expect(startCount("stopped") == 1, "nothing started")
@@ -241,10 +272,10 @@ extension ServerTests {
     @Test func anArchivedSessionIsLeftAlone() async throws {
         let record = try dialIn("archived")
         hello(record, version: "0.19.0")
-        server.handle(.busy(true), from: record)
+        turnBegins(record)
         await settle()
         server.archive(record)
-        server.handle(.busy(false), from: record)
+        turnEnds(record)
         await settle()
         #expect(record.info.archived)
         #expect(startCount("archived") == 1, "nothing started")
@@ -266,8 +297,8 @@ extension ServerTests {
         // The upgrade didn't take: the new wrapper says the old version.
         hello(record, version: "0.19.0")
         await settle()
-        server.handle(.busy(true), from: record)
-        server.handle(.busy(false), from: record)
+        turnBegins(record)
+        turnEnds(record)
         await settle()
         #expect(startCount("again") == 2, "once per shipped version")
     }
@@ -277,8 +308,8 @@ extension ServerTests {
         let record = try dialIn("unknown")
         hello(record, version: "0.19.0")
         await settle()
-        server.handle(.busy(true), from: record)
-        server.handle(.busy(false), from: record)
+        turnBegins(record)
+        turnEnds(record)
         await settle()
         #expect(startCount("unknown") == 1)
     }
@@ -299,6 +330,15 @@ extension ServerTests {
         _ = try running("behind", version: "0.19.0")
         _ = try running("current", version: "0.20.0")
         _ = try running("none", version: nil)
+        // In the Sessions container: its wrapper said too, behind or not.
+        let contained = SessionRecord(info: SessionInfo(id: "contained", agent: .claude, cwd: "/tmp", title: "contained", created: 0),
+                                      process: WrapperStream(), entries: [])
+        contained.driven = true
+        contained.move = AgentJobMove(agent: "c-1", session: "contained", title: "contained", resume: "c", cwd: "/tmp",
+                                      runsOn: PlacedContainer.sessions.rawValue)
+        contained.info.wrapperVersion = "0.19.0"
+        server.sessions.append(contained)
+        #expect(contained.info.placement == .container)
         var envelope = Envelope(type: "agent")
         envelope.mode = "sessions"
         let text = server.answer(envelope, from: caller.info.id, named: caller.displayName, on: nil).text ?? ""
@@ -309,6 +349,8 @@ extension ServerTests {
         #expect(current == "current — current (Claude Code, idle) in \(folder.path); agent-wrapper 0.20.0")
         let none = try #require(lines.first { $0.hasPrefix("none — ") })
         #expect(none == "none — none (Claude Code, idle) in \(folder.path)", "nothing for a session with no wrapper version")
+        let inContainer = try #require(lines.first { $0.hasPrefix("contained — ") })
+        #expect(inContainer.hasSuffix("in /tmp; agent-wrapper 0.19.0 (behind: 0.20.0 ships)"), "\(inContainer)")
         #expect(VisorServer.wrapperLine("0.19.0", shipped: nil) == "; agent-wrapper 0.19.0", "behind what isn't known: not said")
     }
 
@@ -346,7 +388,7 @@ extension ServerTests {
         await refused("current", "already", "already on the shipped version")
 
         let busy = try running("busy", version: "0.19.0")
-        server.handle(.busy(true), from: busy)
+        turnBegins(busy)
         await refused("busy", "is working", "a busy session")
 
         let starting = try running("starting", version: "0.19.0")
@@ -385,6 +427,23 @@ extension ServerTests {
                                   process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
         server.sessions.append(plain)
         await refused("plain", "doesn't run under agent-wrapper", "a session with no wrapper")
+    }
+
+    @Test func restartAgentRefusesUnderAMessageJustHandedOver() async throws {
+        let caller = try running("asker", version: "0.20.0")
+        let target = try running("target", version: "0.19.0")
+        turnEnds(target)
+        server.deliver("Look at this", to: target)
+        turnEnds(target)
+        #expect(!target.info.busy)
+        let soon = await ask("target", from: caller)
+        #expect(soon.error?.contains("it was just sent a message: try again when its turn ends") == true, "\(soon.error ?? "")")
+        #expect(startCount("target") == 1)
+        turnBegins(target)
+        turnEnds(target)
+        let after = await ask("target", from: caller)
+        #expect(after.error == nil, "\(after.error ?? "")")
+        #expect(startCount("target") == 2)
     }
 
     @Test func restartAgentRefusesWithNoShippedVersion() async throws {
