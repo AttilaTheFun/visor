@@ -252,8 +252,10 @@ extension ServerTests {
         record.setPendingApproval(ApprovalRequest(id: "p1", tool: "Bash", summary: "Run it"))
         await settle()
         #expect(startCount("asking") == 1, "its prompt isn't dropped")
-        turnEnds(record)
+        server.moveWrapperIfIdle(record)
         #expect(startCount("asking") == 1, "not while it waits for the person")
+        // Answered: its turn goes on, then ends (an ended turn clears its
+        // prompt).
         record.setPendingApproval(nil)
         turnBegins(record)
         turnEnds(record)
