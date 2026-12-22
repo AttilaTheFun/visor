@@ -19,8 +19,8 @@ mkdir -p "$OUT"
 # The simulator as CI's was: iPhone 17, iOS 27, the status bar at 9:41,
 # and new (erased): another app's tests on it leave their state, such as a
 # permission prompt over every screen.
-runtime="$(xcrun simctl list runtimes | grep -o 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' | head -1)"
-id="$(xcrun simctl list devices | grep -F "BAZEL_TEST_iPhone 17_27.2 (" | grep -o '[0-9A-F-]\{36\}' | head -1)"
+runtime="$(xcrun simctl list runtimes | grep -o 'com.apple.CoreSimulator.SimRuntime.iOS-27-2' | sed -n 1p)"
+id="$(xcrun simctl list devices | grep -F "BAZEL_TEST_iPhone 17_27.2 (" | grep -o '[0-9A-F-]\{36\}' | sed -n 1p)"
 [ -n "$id" ] || id="$(xcrun simctl create "BAZEL_TEST_iPhone 17_27.2" "iPhone 17" "$runtime")"
 xcrun simctl shutdown "$id" 2>/dev/null || true
 xcrun simctl erase "$id"
@@ -44,7 +44,7 @@ done
 if [ "${PROOF_MAC:-0}" = 1 ]; then
   mkdir -p "$OUT/mac-screenshots"
   bazel build //tools/mac_screenshots >/dev/null 2>&1 || status=1
-  tool="$(bazel cquery --output=files //tools/mac_screenshots 2>/dev/null | head -1)"
+  tool="$(bazel cquery --output=files //tools/mac_screenshots 2>/dev/null | sed -n 1p)"
   for screen in chat question models inspector new-session; do
     "$tool" "$screen" "$OUT/mac-screenshots/mac-$screen.png" dark || status=1
   done

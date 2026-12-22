@@ -33,4 +33,4 @@ for name in google-chrome google-chrome-stable; do
     printf '#!/bin/sh\nexec /opt/google/chrome/google-chrome --password-store=basic "$@"\n' | sudo tee "/usr/local/bin/$name" >/dev/null
     sudo chmod 755 "/usr/local/bin/$name"
 done
-echo "dev: $(git --version); $(gcc --version | head -1); $(clang --version | head -1); $(cmake --version | head -1); $(python3 --version); $(google-chrome --version); bazel $(cd /tmp && bazel --version 2>/dev/null)"
+echo "dev: $(git --version); $(gcc --version | sed -n 1p); $(clang --version | sed -n 1p); $(cmake --version | sed -n 1p); $(python3 --version); $(google-chrome --version); bazel $(cd /tmp && bazel --version 2>/dev/null)"

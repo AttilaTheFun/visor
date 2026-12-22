@@ -9,6 +9,6 @@ cd "$(dirname "$0")/.."
 UDID="${1:-${VISOR_IPHONE_UDID:-}}"
 [ -n "$UDID" ] || { echo "usage: tools/deploy_clients.sh <iPhone UDID> (or set VISOR_IPHONE_UDID)" >&2; exit 2; }
 bazel build //applications/visor_ios --ios_multi_cpus=arm64 -c opt
-IPA="$(bazel cquery --ios_multi_cpus=arm64 -c opt --output=files //applications/visor_ios 2>/dev/null | head -1)"
+IPA="$(bazel cquery --ios_multi_cpus=arm64 -c opt --output=files //applications/visor_ios 2>/dev/null | sed -n 1p)"
 xcrun devicectl device install app --device "$UDID" "$IPA"
 echo "iPhone client installed"

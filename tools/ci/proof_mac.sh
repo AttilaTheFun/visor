@@ -52,14 +52,14 @@ cleanup() {
 trap cleanup EXIT
 
 ditto -x -k "$apps/visor_mac.zip" "$work"
-app="$(find "$work" -maxdepth 1 -name '*.app' | head -1)"
+app="$(find "$work" -maxdepth 1 -name '*.app' | sed -n 1p)"
 [ -n "$app" ] || { echo "$me: no app in visor_mac.zip" >&2; exit 1; }
 executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
 identifier="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")"
 codesign --verify --verbose=1 "$app" 2>&1 | tail -2 || true
 # The screen made 1920 by 1080, which its modes include; said either way.
 brew install displayplacer > /dev/null 2>&1 || true
-screen_id="$(displayplacer list 2> /dev/null | sed -n 's/^Persistent screen id: //p' | head -1 || true)"
+screen_id="$(displayplacer list 2> /dev/null | sed -n 's/^Persistent screen id: //p' | sed -n 1p || true)"
 if [ -z "$screen_id" ] || ! displayplacer "id:$screen_id res:1920x1080 scaling:off origin:(0,0) degree:0" > /dev/null 2>&1; then
     echo "::warning::The runner's screen stayed as it was (displayplacer)"
 fi

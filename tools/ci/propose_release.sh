@@ -48,7 +48,7 @@ github() {
     answer="$(curl -sSL --fail-with-body --max-time 60 -H @"$work/auth" -H 'Accept: application/vnd.github+json' "$@")" \
         && { printf '%s\n' "$answer"; return 0; }
     status=$?
-    echo "::error::GitHub refused $(printf '%s ' "$@" | grep -oE 'https://[^ ]+' | head -1): $(printf '%s' "$answer" | head -c 600)" >&2
+    echo "::error::GitHub refused $(printf '%s ' "$@" | grep -oE 'https://[^ ]+' | sed -n 1p): ${answer:0:600}" >&2
     return "$status"
 }
 # The releases, every page (a draft is listed only to a token that may

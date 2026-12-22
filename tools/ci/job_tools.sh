@@ -86,7 +86,7 @@ git config --global --add safe.directory "${GITHUB_WORKSPACE:-$PWD}"
 "$(dirname "$0")/git_auth.sh"
 # The runner's image, where it says (Nimbus' runners write /etc/ci-image).
 [ -r /etc/ci-image ] && echo "job_tools: ci image $(head -1 /etc/ci-image)"
-echo "job_tools: $(bazel --version 2> /dev/null || echo bazel), $(swift --version 2>&1 | head -1), $(git --version), $(uname -m)"
+echo "job_tools: $(bazel --version 2> /dev/null || echo bazel), $(swift --version 2>&1 | sed -n 1p), $(git --version), $(uname -m)"
 # The room Bazel has: its tree and its caches (the x86_64 runner's second
 # disk at /mnt, where the job mounts it).
 df -h / /mnt 2> /dev/null || df -h /

@@ -24,7 +24,7 @@ LOG="$(mktemp)"
 # the app taken off, since installing over a copy can leave its old binary,
 # and the permission prompts undecided again (the dictation case answers
 # one).
-SIM="$(xcrun simctl list devices | grep -F "BAZEL_TEST_iPhone 17_27.2 (" | grep -o '[0-9A-F-]\{36\}' | head -1)"
+SIM="$(xcrun simctl list devices | grep -F "BAZEL_TEST_iPhone 17_27.2 (" | grep -o '[0-9A-F-]\{36\}' | sed -n 1p)"
 if [ -n "$SIM" ]; then
   xcrun simctl boot "$SIM" 2>/dev/null || true
   xcrun simctl uninstall "$SIM" com.LoganShire.Visor 2>/dev/null || true
