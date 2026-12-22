@@ -2,7 +2,9 @@
 // on its computer, one that exists there, typed or pasted. The computer
 // ends its agent, moves its conversation to the new folder's keeping and
 // resumes it there (`POST /api/sessions/<id>/folder`); what it refused the
-// move for (a turn still going, say) is said here, and the sheet stays.
+// move for (a turn still going, say) is said here, and the sheet stays. A
+// move that went ahead without all it could bring (its memory, say) says
+// what didn't come, and the sheet stays until Done.
 
 import SwiftUI
 import VisorClient
@@ -18,6 +20,9 @@ struct WorkingDirectorySheet: View {
     @State private var moving = false
     /// Why the computer refused it, in its words.
     @State private var refused: String?
+    /// Moved there, with what didn't come along, in the computer's words
+    /// (only kept when there is something to say).
+    @State private var moved: (folder: String, warnings: [String])?
 
     private var computer: String { host.record.name.isEmpty ? host.record.address : host.record.name }
     private var wanted: String { path.trimmed }
@@ -32,6 +37,7 @@ struct WorkingDirectorySheet: View {
                         // Typed as it is: no capitals put in for the user.
                         .keyboardTypeURL()
                         .onSubmit(move)
+                        .disabled(moved != nil)
                         .accessibilityIdentifier("folder-edit-path")
                 } footer: {
                     Text("A folder that is already on \(computer). The agent stops, its conversation goes with it and its memory is copied, "
@@ -41,6 +47,14 @@ struct WorkingDirectorySheet: View {
                     Section {
                         HStack { ProgressView().controlSize(.small); Text("Moving…").foregroundColor(.secondary) }
                     }
+                }
+                if let moved {
+                    Section {
+                        Label("Moved to \(moved.folder), but not everything came with it:", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                        ForEach(moved.warnings, id: \.self) { Text($0).font(.callout) }
+                    }
+                    .accessibilityIdentifier("folder-edit-warnings")
                 }
                 if let refused {
                     Section {
@@ -54,14 +68,21 @@ struct WorkingDirectorySheet: View {
             .navigationTitle("Working Directory")
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                        .accessibilityIdentifier("folder-edit-cancel")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Move", action: move)
-                        .disabled(moving || wanted.isEmpty || wanted == session.cwd)
-                        .accessibilityIdentifier("folder-edit-move")
+                if moved == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                            .accessibilityIdentifier("folder-edit-cancel")
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Move", action: move)
+                            .disabled(moving || wanted.isEmpty || wanted == session.cwd)
+                            .accessibilityIdentifier("folder-edit-move")
+                    }
+                } else {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                            .accessibilityIdentifier("folder-edit-done")
+                    }
                 }
             }
         }
@@ -69,8 +90,9 @@ struct WorkingDirectorySheet: View {
         .onAppear { path = session.cwd }
     }
 
-    /// Asks the computer to move the session; gone once it has, the
-    /// refusal shown if it doesn't.
+    /// Asks the computer to move the session; gone once it has (unless
+    /// something didn't come along, which is shown until Done), the refusal
+    /// shown if it doesn't.
     private func move() {
         let folder = wanted
         guard !moving, !folder.isEmpty, folder != session.cwd else { return }
@@ -78,8 +100,8 @@ struct WorkingDirectorySheet: View {
         refused = nil
         Task {
             do {
-                try await host.moveFolder(session.id, to: folder)
-                dismiss()
+                let warnings = try await host.moveFolder(session.id, to: folder)
+                if warnings.isEmpty { dismiss() } else { moved = (folder, warnings) }
             } catch {
                 refused = VisorAgentServer.problem(error)
             }

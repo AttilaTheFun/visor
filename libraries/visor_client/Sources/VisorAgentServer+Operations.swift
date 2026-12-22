@@ -89,6 +89,17 @@ extension VisorAgentServer {
         return reply.sessions ?? []
     }
 
+    /// `POST /api/sessions/<id>/folder`: the sessions, and the warnings a
+    /// move that went ahead carries (what wasn't copied after the
+    /// conversation moved).
+    public func moveFolder(_ session: String, to path: String) async throws -> (sessions: [SessionInfo], warnings: [String]) {
+        var e = Envelope(type: "folder")
+        e.session = session
+        e.path = path
+        let reply = try await call("POST", "/sessions/\(session)/folder", e)
+        return (reply.sessions ?? [], reply.warnings ?? [])
+    }
+
     public func sendMessage(_ session: String, text: String, images: [String]) async throws -> [SessionInfo] {
         try await call("POST", "/sessions/\(session)/send", .send(session: session, text: text, images: images)).sessions ?? []
     }

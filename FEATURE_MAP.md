@@ -117,7 +117,7 @@ flowchart TD
 
     Chat -->|"tap session-title"| Details
     Details -->|"tap details-folder"| WorkingDir
-    WorkingDir -->|"type folder-edit-path ‹folder›, tap folder-edit-move (or tap folder-edit-cancel)"| Details
+    WorkingDir -->|"type folder-edit-path ‹folder›, tap folder-edit-move (or tap folder-edit-cancel; after warnings, tap folder-edit-done)"| Details
     Chat -->|"tap model (no approval waiting)"| Model
     Model -->|"tap all-models"| AllModels
     Chat -.->|"the agent asks for a tool"| Approval
@@ -174,7 +174,7 @@ that opens it directly (see "Driving it" below).
 | Model sheet | a sheet; `all-models` or `approval-Auto Approve` listed | `approval-Auto Approve`, `approval-Manually Approve`, `all-models`, `compact` | `models` |
 | All Models | `model-search` listed | `model-search` | none (`all-models` appears only for a long catalog; the fixture's catalogs are short) |
 | Session details | text "About" | `details-title`, `details-notifications` (the session's notifications, a switch: `set details-notifications 0` mutes it on every device), `details-notify-turn`, `-goal`, `-failed`, `-permission`, `-question`, `-custom` (each kind, shown while it's on), `details-copy-resume`, `details-folder` ("Working Directory…": only for a session on its computer, not archived; never one in the Sessions container, which always runs from its own folder there), `stop-agent`, `start-agent`, `restart-agent`, `details-archive`, `details-end`, `details-done` (a phone's sheet) | `inspector`; `inspector-container` (the chat's session in the Sessions container: no `details-folder`) |
-| Working Directory | a sheet with `folder-edit-path` and `folder-edit-move` | `folder-edit-path` (the folder, on the session's computer: one that exists there), `folder-edit-move`, `folder-edit-cancel`, `folder-edit-error` (what the computer refused the move for, in its words: mid-turn, not a full path, the folder it's in) | none: `inspector`, then `tap details-folder` |
+| Working Directory | a sheet with `folder-edit-path` and `folder-edit-move` | `folder-edit-path` (the folder, on the session's computer: one that exists there), `folder-edit-move`, `folder-edit-cancel`, `folder-edit-error` (what the computer refused the move for, in its words: mid-turn, not a full path, the folder it's in), `folder-edit-warnings` (a move that went ahead, and what didn't come along, such as the memory; then `folder-edit-done` in place of Cancel and Move) | none: `inspector`, then `tap details-folder` |
 | Tool calls | text "Tool calls" | "Done" | none |
 | Attachment preview | a sheet with "Done"; on the iPhone it is Quick Look, whose button is "close" | "Done" ("close" on the iPhone), "Share" | none (the `chat` fixture's two attachments are both labelled "Open the attachment": tap them by `attachment-‹file›`) |
 | Fork, Branch, Side Questions, Subagent | its title: "Fork of …", "Branch of …", "Side Questions", or the subagent's description | the chat's | none |
