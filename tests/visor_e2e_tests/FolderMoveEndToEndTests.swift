@@ -42,14 +42,15 @@ extension EndToEndTests {
     @Test func aNativeSessionMovedToAnotherFolderComesBackThereAfterARestart() async throws {
         setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
         defer { unsetenv("VISOR_AGENT_WRAPPER") }
-        // Both with a space, as a Mac's folders often have.
-        let old = root.appendingPathComponent("work/old project", isDirectory: true).path
+        // With a space, as a Mac's folders often have.
         let new = root.appendingPathComponent("work/new project", isDirectory: true).path
-        for folder in [old, new] { try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true) }
+        try FileManager.default.createDirectory(atPath: new, withIntermediateDirectories: true)
         try await start()
         let session = UUID().uuidString.lowercased()
-        client.send(.start(id: session, agent: .claude, cwd: old, title: "Folder move", skipPermissions: true))
+        client.send(.start(id: session, agent: .claude, cwd: "~", title: "Folder move", skipPermissions: true))
         var record = try #require(await eventually { server.session(session) }, "the session started")
+        // The folder the server gave it: its own, under the Sessions folder.
+        let old = record.info.cwd
         client.send(.subscribe(session: session))
 
         // 1. Its agent under the wrapper in the old folder.
@@ -59,7 +60,9 @@ extension EndToEndTests {
         try #require(!conversation.isEmpty, "the conversation its wrapper said\n\(said)")
         let oldProject = claudeProject(old)
         let newProject = claudeProject(new)
-        try #require(exists(oldProject.appendingPathComponent(conversation + ".jsonl")), "the transcript in the old folder's project\n\(said)")
+        let projects = (try? FileManager.default.subpathsOfDirectory(atPath: root.appendingPathComponent("native-claude/projects").path)) ?? []
+        try #require(exists(oldProject.appendingPathComponent(conversation + ".jsonl")),
+                     "the transcript in the old folder's project, \(oldProject.path): \(projects)\n\(said)")
         // The project's memory, as Claude Code keeps it.
         let memory = oldProject.appendingPathComponent("memory", isDirectory: true)
         try FileManager.default.createDirectory(at: memory, withIntermediateDirectories: true)
