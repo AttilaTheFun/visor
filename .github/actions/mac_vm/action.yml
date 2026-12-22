@@ -44,8 +44,10 @@ runs:
         fi
         # The tool, built by Bazel (cached): the binary itself, not a wrapper.
         bazel build //tools/ci:mac_vm
-        path="$(bazel cquery --output=files //tools/ci:mac_vm 2> /dev/null | grep -m1 '__impl$' ||
-                bazel cquery --output=files //tools/ci:mac_vm 2> /dev/null | head -1)"
+        # Read whole, then picked from: grep -m1 or head on the pipe can stop early and SIGPIPE cquery (pipefail: 141).
+        files="$(bazel cquery --output=files //tools/ci:mac_vm 2> /dev/null)"
+        path="$(printf '%s\n' "$files" | grep '__impl$' | sed -n 1p || true)"
+        [ -n "$path" ] || path="$(printf '%s\n' "$files" | sed -n 1p)"
         [ -n "$path" ] || { echo "::error::no mac-vm built"; exit 1; }
         tool="$(bazel info execution_root)/$path"
         args=()
