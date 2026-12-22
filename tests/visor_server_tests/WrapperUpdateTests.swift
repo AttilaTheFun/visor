@@ -245,6 +245,21 @@ extension ServerTests {
         #expect(startCount("sent") == 2, "once that message's turn has ended")
     }
 
+    /// A permission prompt waiting for the person: never dropped by a move.
+    @Test func aSessionWaitingForApprovalWaits() async throws {
+        let record = try dialIn("asking")
+        hello(record, version: "0.19.0")
+        record.setPendingApproval(ApprovalRequest(id: "p1", tool: "Bash", summary: "Run it"))
+        await settle()
+        #expect(startCount("asking") == 1, "its prompt isn't dropped")
+        turnEnds(record)
+        #expect(startCount("asking") == 1, "not while it waits for the person")
+        record.setPendingApproval(nil)
+        turnBegins(record)
+        turnEnds(record)
+        #expect(startCount("asking") == 2, "once answered and its turn has ended")
+    }
+
     @Test func itWaitsForItsWrapperToSayWhatItIsDoing() async throws {
         let record = try dialIn("untold")
         let stream = try #require(record.process as? WrapperStream)
@@ -440,6 +455,24 @@ extension ServerTests {
         #expect(soon.error?.contains("it was just sent a message: try again when its turn ends") == true, "\(soon.error ?? "")")
         #expect(startCount("target") == 1)
         turnBegins(target)
+        turnEnds(target)
+        let after = await ask("target", from: caller)
+        #expect(after.error == nil, "\(after.error ?? "")")
+        #expect(startCount("target") == 2)
+    }
+
+    @Test func restartAgentRefusesASessionWaitingForApproval() async throws {
+        let caller = try running("asker", version: "0.20.0")
+        let target = try running("target", title: "Target", version: "0.19.0")
+        turnBegins(target)
+        target.setPendingApproval(ApprovalRequest(id: "p1", tool: "Bash", summary: "Run it"))
+        let waiting = await ask("target", from: caller)
+        #expect(waiting.error?.contains("“Target” is waiting for the person's approval: try again once it's answered") == true,
+                "\(waiting.error ?? "")")
+        #expect(startCount("target") == 1, "nothing changed")
+        #expect(target.info.pendingApproval != nil)
+        // Answered, and its turn over.
+        target.setPendingApproval(nil)
         turnEnds(target)
         let after = await ask("target", from: caller)
         #expect(after.error == nil, "\(after.error ?? "")")

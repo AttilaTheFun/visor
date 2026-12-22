@@ -183,6 +183,10 @@ extension VisorServer {
         default:
             return .refused("\(name)'s agent isn't running: try again once it runs.")
         }
+        // Its prompt would go with its agent.
+        guard record.info.pendingApproval == nil else {
+            return .refused("\(name) is waiting for the person's approval: try again once it's answered.")
+        }
         guard !record.info.busy else { return .refused("\(name) is working: try again once its turn has ended.") }
         guard !Self.justSent(record) else { return .refused("\(name): it was just sent a message: try again when its turn ends.") }
         guard record.info.queued.isEmpty, !record.held else {
