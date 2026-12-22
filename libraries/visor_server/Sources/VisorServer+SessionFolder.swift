@@ -10,8 +10,11 @@
 // changed, while its turn isn't idle, while its agent is starting or
 // stopping, while it's archived, during an update's watch
 // (RelaunchWatchLock), and for a folder that isn't one it can be given
-// (FolderMove.checkFolder). A move whose files can't be moved deletes
-// nothing (FolderMove), and its agent comes back where it was.
+// (FolderMove.checkFolder). A move that fails before its transcript has
+// moved changes nothing, and its agent comes back where it was; once the
+// transcript has moved, the move is made, and what couldn't be copied (the
+// memory, the `.claude.json` entry) comes back as warnings, logged and
+// answered with the session.
 
 import Foundation
 import VisorAgent
@@ -43,15 +46,16 @@ extension VisorServer {
     /// (stopping meanwhile; what is said waits), its conversation and what
     /// goes with it moved (FolderMove), its record given the folder and
     /// kept, and its agent made again there on the same conversation,
-    /// started unless it was stopped. What went wrong, or nil once it's
-    /// there. A move that fails leaves the session where it was, its agent
-    /// back there.
-    func moveFolder(_ record: SessionRecord, to path: String) async -> String? {
-        if let refusal = folderChangeRefused(record) { return refusal }
+    /// started unless it was stopped. What went wrong (`problem`), or nil
+    /// once it's there, with what couldn't be copied (`warnings`). A move
+    /// that fails before its transcript has moved leaves the session where
+    /// it was, its agent back there.
+    func moveFolder(_ record: SessionRecord, to path: String) async -> (problem: String?, warnings: [String]) {
+        if let refusal = folderChangeRefused(record) { return (refusal, []) }
         let from = record.info.cwd
         let folder: String
         do { folder = try FolderMove.checkFolder(path, from: from) } catch {
-            return Self.folderProblem(error)
+            return (Self.folderProblem(error), [])
         }
         let id = record.info.id
         let stopped = record.info.agentState == .stopped
@@ -76,30 +80,33 @@ extension VisorServer {
         guard sessions.contains(where: { $0 === record }), !record.info.archived else {
             Self.log("moving \(record.info.title) (\(id)): it ended or was archived meanwhile; not moved")
             release(record)
-            return "“\(record.displayName)” ended or was archived meanwhile: its folder is as it was."
+            return ("“\(record.displayName)” ended or was archived meanwhile: its folder is as it was.", [])
         }
-        let others = sessions.filter { $0 !== record }.map(\.info)
         let move = FolderMove.onThisComputer(target: folder)
         let info = record.info
+        let outcome: FolderMove.Outcome
         do {
-            // Off the main actor: memory merged file by file can take a moment.
-            let (planned, done) = try await Task.detached {
-                let plan = try move.plan(info, resumeID: resume, others: others)
-                let done = try move.apply(plan)
-                return (FolderMove.describe(plan), done)
+            // Off the main actor: memory copied file by file can take a moment.
+            let (planned, applied) = try await Task.detached {
+                let plan = try move.plan(info, resumeID: resume)
+                return (FolderMove.describe(plan), try move.apply(plan))
             }.value
-            for line in planned + done { Self.log("moving \(info.title) (\(id)): \(line.trimmingCharacters(in: .whitespaces))") }
+            outcome = applied
+            for line in planned + outcome.done { Self.log("moving \(info.title) (\(id)): \(line.trimmingCharacters(in: .whitespaces))") }
+            for warning in outcome.warnings { Self.log("moving \(info.title) (\(id)), a warning: \(warning)") }
         } catch {
             let said = Self.folderProblem(error)
             Self.log("moving \(info.title) (\(id)) to \(folder) failed, resuming it in \(from): \(said)")
-            // Nothing was deleted: its agent is made again where it was.
+            // Thrown before its transcript moved: nothing changed, so its
+            // agent is made again where it was, its conversation there.
             resumeAfterFolderChange(record, resume: resume, stopped: stopped)
-            return "Its folder wasn't changed: \(said)"
+            return ("Its folder wasn't changed: \(said)", [])
         }
+        // Its transcript is in the new folder's project: the move is made.
         record.info = FolderMove.moved(record.info, to: folder)
         Self.log("moved \(record.info.title) (\(id)) to \(folder): its record kept, resuming its agent there")
         resumeAfterFolderChange(record, resume: resume, stopped: stopped)
-        return nil
+        return (nil, outcome.warnings)
     }
 
     /// A move's error in words for the person: FolderMoveError's own, or
@@ -126,7 +133,8 @@ extension VisorServer {
     }
 
     /// `POST /api/sessions/<id>/folder {path}`: the session, once its agent
-    /// has started in its new folder. 404 for no such session; 409 with
+    /// has started in its new folder, with `warnings` for what couldn't be
+    /// copied there (the move made all the same). 404 for no such session; 409 with
     /// `error` while it can't move (placed in a container or on a runner,
     /// mid-turn, starting or stopping, archived, an update's watch); 400 for
     /// a folder it can't be given, or a move that failed (its agent back
@@ -137,7 +145,10 @@ extension VisorServer {
             return HTTPResponse(400, Envelope.error("A folder is required.").encoded())
         }
         if let refusal = folderChangeRefused(record) { return HTTPResponse(409, Envelope.error(refusal).encoded()) }
-        if let problem = await moveFolder(record, to: path) { return HTTPResponse(400, Envelope.error(problem).encoded()) }
-        return .json(Envelope.sessions([record.info]).encoded())
+        let moved = await moveFolder(record, to: path)
+        if let problem = moved.problem { return HTTPResponse(400, Envelope.error(problem).encoded()) }
+        var answer = Envelope.sessions([record.info])
+        if !moved.warnings.isEmpty { answer.warnings = moved.warnings }
+        return .json(answer.encoded())
     }
 }

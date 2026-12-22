@@ -1,7 +1,7 @@
 // A native session moved to another working directory mid-life (Session
 // details' Working Directory…, `POST /api/sessions/<id>/folder`), under the
 // real agent-wrapper with fake-claude as its claude: its wrapper ended, its
-// transcript and its project's memory moved to the new folder's project,
+// transcript moved and its project's memory copied to the new folder's project,
 // its record pointed there, and a new wrapper started there on the same
 // conversation. fake-claude resumes a conversation only where Claude Code
 // looks for it (the new folder's project), so each reply being the turn
@@ -80,7 +80,9 @@ extension EndToEndTests {
         #expect(exists(newProject.appendingPathComponent(conversation + ".jsonl")), "the transcript in the new folder's project\n\(said)")
         #expect(!exists(oldProject.appendingPathComponent(conversation + ".jsonl")), "and not in the old one")
         #expect((try? String(contentsOf: newProject.appendingPathComponent("memory/notes.md"), encoding: .utf8)) == "the project's notes",
-                "the memory moved with it")
+                "the memory copied with it")
+        #expect((try? String(contentsOf: memory.appendingPathComponent("notes.md"), encoding: .utf8)) == "the project's notes",
+                "and kept in the old folder's project")
         let moved = try #require(await dialledIn(session), "a new wrapper dialled the driver\n\(said)")
         #expect(moved.pid != first.pid)
         #expect(server.isDialIn(record) && record.info.placement == .host, "under the wrapper, this computer's")

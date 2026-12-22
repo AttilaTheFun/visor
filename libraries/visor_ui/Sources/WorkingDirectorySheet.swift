@@ -34,7 +34,7 @@ struct WorkingDirectorySheet: View {
                         .onSubmit(move)
                         .accessibilityIdentifier("folder-edit-path")
                 } footer: {
-                    Text("A folder that is already on \(computer). The agent stops, its conversation and memory go with it, "
+                    Text("A folder that is already on \(computer). The agent stops, its conversation goes with it and its memory is copied, "
                          + "and it starts again there. The files in either folder stay where they are.")
                 }
                 if moving {

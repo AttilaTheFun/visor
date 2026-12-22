@@ -5,8 +5,9 @@
 // watch and for a folder it can't be given; otherwise its agent ended, its
 // conversation moved to the new folder's project, its record given the
 // folder (kept in the sessions' store) and its agent made again there on
-// the same conversation. A move whose files can't be moved leaves it where
-// it was, its agent back there. A native session under the real
+// the same conversation. A move that fails before its transcript moves
+// leaves it where it was, its agent back there; once the transcript has
+// moved, what can't be copied is answered as warnings, the move made. A native session under the real
 // agent-wrapper, moved and then through a restart of the server, is the
 // end-to-end test's (FolderMoveEndToEndTests).
 
@@ -241,6 +242,7 @@ extension ServerTests {
         // Its conversation, in the new folder's project.
         #expect(exists(project(new) + "conv-1.jsonl"))
         #expect(!exists(project(old) + "conv-1.jsonl"))
+        #expect(Envelope.decode(answer.body)?.warnings == nil, "no warnings: \(answer.body)")
         // Its agent made again there, on the same conversation, and started.
         let resumed = try #require(agents.made.last)
         #expect(resumed.cwd == new && resumed.resume == "conv-1", "\(agents.made.map { ($0.cwd, $0.resume) })")
@@ -275,13 +277,45 @@ extension ServerTests {
         #expect(try stored("S")?.info.cwd == old, "the store as it was")
     }
 
+    /// Once its transcript has moved, a memory that can't be copied (its
+    /// folder in the new project is a file) and a .claude.json that can't be
+    /// read are warnings: the session is in the new folder, resumed there
+    /// with its conversation, and nothing is lost.
+    @Test func whatCantBeCopiedAfterTheTranscriptMovesIsAWarning() async throws {
+        let record = try session()
+        try write("- [Notes](notes.md)\n", project(old) + "memory/MEMORY.md")
+        try write("notes", project(old) + "memory/notes.md")
+        try write("in the way", project(new) + "memory")
+        try write("{not json", ".claude.json")
+        let answer = await post("S", path: new)
+        #expect(answer.status == 200, "\(answer.body)")
+        let reply = try #require(Envelope.decode(answer.body))
+        #expect(reply.sessions?.first?.cwd == new, "\(answer.body)")
+        let warnings = reply.warnings ?? []
+        #expect(warnings.count == 2, "\(warnings)")
+        #expect(warnings.contains { $0.contains("memory wasn't copied") }, "\(warnings)")
+        #expect(warnings.contains { $0.contains(".claude.json") }, "\(warnings)")
+        // Moved and resumed there, on its conversation.
+        #expect(record.info.cwd == new)
+        #expect(record.info.resumeCommand == "cd \(new) && claude --resume conv-1")
+        #expect(exists(project(new) + "conv-1.jsonl"))
+        #expect(!exists(project(old) + "conv-1.jsonl"))
+        let resumed = try #require(agents.made.last)
+        #expect(resumed.cwd == new && resumed.resume == "conv-1", "\(agents.made.map { ($0.cwd, $0.resume) })")
+        #expect(resumed.agent.started)
+        #expect(try stored("S")?.info.cwd == new)
+        // Nothing lost.
+        #expect(exists(project(old) + "memory/notes.md"), "the old memory kept")
+        #expect((try? String(contentsOf: home.appendingPathComponent(".claude.json"), encoding: .utf8)) == "{not json")
+    }
+
     @Test func aStoppedAgentStaysStoppedInItsNewFolder() async throws {
         let record = try session()
         server.stopAgent(record)
         for _ in 0..<200 where record.info.agentState != .stopped || record.held {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
-        let said = await server.moveFolder(record, to: new)
+        let said = await server.moveFolder(record, to: new).problem
         #expect(said == nil, "\(said ?? "")")
         #expect(record.info.cwd == new)
         let made = try #require(agents.made.last)
