@@ -226,7 +226,10 @@ extension FolderMove {
               projects[destination] == nil else { return nil }
         projects[destination] = entry
         config["projects"] = projects
-        try JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .withoutEscapingSlashes]).write(to: claudeConfig, options: .atomic)
+        // Its mode kept (Claude Code makes it its owner's alone): an atomic
+        // write would put it back at the default 0644, readable by anyone.
+        let mode = PrivateFile.mode(of: claudeConfig) ?? 0o600
+        try PrivateFile.save(JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .withoutEscapingSlashes]), to: claudeConfig, mode: mode)
         return ".claude.json: projects[\"\(key)\"] copied to projects[\"\(destination)\"]"
     }
 

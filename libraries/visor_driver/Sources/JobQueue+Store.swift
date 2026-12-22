@@ -7,6 +7,7 @@
 // claim's length from the start, for its runner to renew.
 
 import Foundation
+import VisorSystem
 
 extension JobQueue {
     struct Stored: Codable {
@@ -45,9 +46,9 @@ extension JobQueue {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try encoder.encode(stored).write(to: file, options: .atomic)
-            // Prompts, folders and conversations: this user's alone.
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            // Prompts, folders and conversations: this user's alone, from
+            // the file's first byte (no moment at the default mode).
+            try PrivateFile.save(encoder.encode(stored), to: file)
         } catch {
             log("dispatcher: its jobs couldn't be kept in \(file.path): \(error)")
         }
