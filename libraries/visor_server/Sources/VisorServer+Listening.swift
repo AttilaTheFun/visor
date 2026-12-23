@@ -52,6 +52,7 @@ extension VisorServer {
         keepModelsFresh()
         keepRemindingApprovals()
         keepCodexSignedIn()
+        keepAgentsOnContainerAccount()
         keepWaking()
         resumePending()
         // A super compact the last server went away under carries on.

@@ -92,6 +92,8 @@ extension VisorServer {
                     Task { @MainActor [weak self] in
                         _ = await self?.checkContainerClaudeSignIn(force: true)
                         restart()
+                        // The other sessions' agents too, if it's another account.
+                        self?.moveAgentsOntoContainerAccount()
                     }
                 } else {
                     restart()

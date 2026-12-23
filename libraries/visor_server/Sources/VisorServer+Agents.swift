@@ -515,6 +515,9 @@ extension VisorServer {
                 // directory does not — that is fixed when the process is
                 // made. What waited goes over once the old agent is gone.
                 rebuild(record)
+            } else if moveOntoContainerAccountAtTurnEnd(record) {
+                // Its agent starts again on the Claude account the Sessions
+                // container is signed in to now; what waited goes to it.
             } else if !record.info.queued.isEmpty {
                 // What was said during the turn goes over in the order it
                 // was said, a message at a time (deliverQueued).

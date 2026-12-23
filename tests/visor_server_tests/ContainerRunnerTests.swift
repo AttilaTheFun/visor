@@ -501,6 +501,93 @@ extension ServerTests {
         wrapper.finish()
     }
 
+    /// The container signed in to `account`, as `claude auth login` leaves it.
+    private func signIn(to account: String, token: String = "a") throws {
+        try FileManager.default.createDirectory(at: sessions.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        try Data(#"{"claudeAiOauth":{"accessToken":"\#(token)","accountUuid":"\#(account)","organizationUuid":"org"}}"#.utf8)
+            .write(to: sessions.appendingPathComponent(".claude/.credentials.json"), options: .atomic)
+        server.containerClaudeSignIn = (true, Date())
+    }
+
+    private func starts(of id: String) -> Int { container.all.filter { $0.agent.session == id }.count }
+
+    /// The container signed in to another Claude account: an idle agent
+    /// starts again on it by itself, once, on its conversation. A token
+    /// refreshed on the same account, or a file that can't be read,
+    /// restarts nothing.
+    @Test func anIdleAgentStartsAgainOnAnotherAccount() async throws {
+        try signIn(to: "first")
+        let (_, _, record) = try await placed("acc1")
+        #expect(record.startedOnAccount == "first/org")
+        #expect(starts(of: "acc1") == 1)
+        let conversation = record.move?.resumeOnRunner
+
+        try signIn(to: "first", token: "refreshed")
+        server.moveAgentsOntoContainerAccount()
+        try Data("{".utf8).write(to: sessions.appendingPathComponent(".claude/.credentials.json"))
+        server.moveAgentsOntoContainerAccount()
+        #expect(record.info.agentState == .running && record.notice == nil, "the same account, or not known: left alone")
+
+        try signIn(to: "second")
+        server.moveAgentsOntoContainerAccount()
+        #expect(record.notice?.contains("signed in to another Claude account: this session's agent started again on it") == true)
+        #expect(await eventually { self.starts(of: "acc1") == 2 ? true : nil } == true, "started again")
+        let again = try #require(container.all.last { $0.agent.session == "acc1" })
+        #expect(again.agent.resumeSessionID == conversation, "on the same conversation")
+        #expect(record.startedOnAccount == "second/org")
+        _ = dial(again)
+        #expect(await eventually { record.info.agentState == .running ? true : nil } == true)
+        // Signed in to the first again right away: not moved back and forth.
+        try signIn(to: "first")
+        server.moveAgentsOntoContainerAccount()
+        #expect(record.info.agentState == .running && starts(of: "acc1") == 2)
+    }
+
+    /// A working agent isn't cut short for another account: its session is
+    /// told once, and it starts again when its turn ends, before what waits.
+    @Test func aWorkingAgentStartsAgainOnAnotherAccountWhenItsTurnEnds() async throws {
+        try signIn(to: "first")
+        let (_, _, record) = try await placed("acc2")
+        server.handle(.busy(true), from: record)
+        try signIn(to: "second")
+        server.moveAgentsOntoContainerAccount()
+        let told = record.notice
+        #expect(told?.contains("it starts again on the new one when this turn ends") == true, "\(told ?? "")")
+        record.notice = nil
+        server.moveAgentsOntoContainerAccount()
+        #expect(record.notice == nil, "told once")
+        #expect(record.info.agentState == .running && starts(of: "acc2") == 1, "not cut short")
+        record.enqueue("and then this")
+        server.handle(.busy(false), from: record)
+        #expect(await eventually { self.starts(of: "acc2") == 2 ? true : nil } == true)
+        #expect(record.startedOnAccount == "second/org")
+        #expect(record.info.queued.count == 1, "what waits is the new agent's")
+    }
+
+    /// What an agent runs in the background would end with it: it starts
+    /// again once that has ended.
+    @Test func anAgentWithSomethingInTheBackgroundWaitsForIt() async throws {
+        try signIn(to: "first")
+        let (_, _, record) = try await placed("acc3")
+        record.info.background = [StatusItem(id: "sh1", kind: .shell, label: "a build", running: true)]
+        try signIn(to: "second")
+        server.moveAgentsOntoContainerAccount()
+        #expect(record.notice?.contains("once what it is waiting for has ended") == true)
+        #expect(record.info.agentState == .running && starts(of: "acc3") == 1)
+        record.info.background = []
+        server.moveAgentsOntoContainerAccount()
+        #expect(await eventually { self.starts(of: "acc3") == 2 ? true : nil } == true)
+    }
+
+    /// An agent on agent-proxy's shared token has no account to compare.
+    @Test func anAgentOnTheSharedTokenIsLeftAlone() async throws {
+        let (_, _, record) = try await placed("acc4")
+        #expect(record.startedOnAccount == nil)
+        try signIn(to: "second")
+        server.moveAgentsOntoContainerAccount()
+        #expect(record.info.agentState == .running && record.notice == nil && starts(of: "acc4") == 1)
+    }
+
     /// A session that asks before acting skips prompts in the container,
     /// its sandbox, and asks again once it's back: its own setting kept
     /// with its move, not set back to a default.
