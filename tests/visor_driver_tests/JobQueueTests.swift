@@ -398,15 +398,17 @@ import Testing
         job.workingDirectory = "/w"
         job.driverURL = "http://127.0.0.1:7434"
         // What a runner's agent is never given from the server's own
-        // environment: the admin token, Shireworks' session.
+        // environment: the admin token, Nimbus' session (its older name too).
         setenv("VISOR_ADMIN_TOKEN", "admin", 1)
+        setenv("NIMBUS_SESSION", "lease", 1)
         setenv("SHIREWORKS_SESSION", "lease", 1)
         defer {
             unsetenv("VISOR_ADMIN_TOKEN")
+            unsetenv("NIMBUS_SESSION")
             unsetenv("SHIREWORKS_SESSION")
         }
         let environment = await runner.environment(for: job)
-        #expect(environment["VISOR_ADMIN_TOKEN"] == nil && environment["SHIREWORKS_SESSION"] == nil)
+        #expect(environment["VISOR_ADMIN_TOKEN"] == nil && environment["NIMBUS_SESSION"] == nil && environment["SHIREWORKS_SESSION"] == nil)
         #expect(!(environment["AGENT_JOB"] ?? "").contains("admin"), "nor in its job")
         #expect((environment["AGENT_ID"]) == "u1@http://127.0.0.1:7434")
         #expect((environment["AGENT_DISPATCHER_URL"]) == "http://127.0.0.1:7434")

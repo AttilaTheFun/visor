@@ -1,6 +1,6 @@
 #!/bin/bash
 # agent_protocol end to end, in one step, from your own terminal (a Mac
-# with `sw`, `gh` and python3). It leases a macOS VM and, through
+# with `nimbus`, `gh` and python3). It leases a macOS VM and, through
 # Shireworks' half, a Linux container. Then it runs one native agent
 # (Visor's runner) and one container agent (Shireworks' runner, reaching
 # Visor only through MultiPass), each answering two messages, and keeps
@@ -22,7 +22,7 @@
 # and the proof folder. Every lease is released however it ends.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SW="${SW:-sw}"
+NIMBUS="${NIMBUS:-nimbus}"
 dry_run=0 visor_run="" out=""
 container_half="${SHIREWORKS_CHECKOUT:-$HOME/Developer/shireworks}/tools/e2e/container_half.sh"
 while [ $# -gt 0 ]; do
@@ -34,7 +34,7 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-for tool in "$SW" gh python3; do
+for tool in "$NIMBUS" gh python3; do
     command -v "$tool" > /dev/null || { echo "agent_protocol_e2e: $tool isn't on PATH" >&2; exit 2; }
 done
 [ -f "$container_half" ] || { echo "agent_protocol_e2e: no $container_half (Shireworks' container half): set SHIREWORKS_CHECKOUT, or pull shireworks" >&2; exit 2; }
@@ -67,7 +67,7 @@ finish() {
     fi
     if [ -n "$vm" ]; then
         say "releasing the VM $vm"
-        "$SW" machine release "$vm"
+        "$NIMBUS" machine release "$vm"
     fi
     rm -rf "$work"
     unset token password
@@ -89,16 +89,16 @@ say "MultiPass's source (main)"
 gh api repos/AttilaTheFun/multipass/tarball/main > "$work/multipass.tar.gz"
 
 say "leasing a macOS VM (xcode_27_2, 120 minutes)"
-exports="$("$SW" machine lease macos --config=xcode_27_2 --minutes=120 --label="agent_protocol e2e" --exports)"
+exports="$("$NIMBUS" machine lease macos --config=xcode_27_2 --minutes=120 --label="agent_protocol e2e" --exports)"
 eval "$exports"
-vm="${SHIREWORKS_ID:-${OSS_ID:-}}"
+vm="${NIMBUS_ID:-}"
 [ -n "$vm" ] || { echo "agent_protocol_e2e: the lease named no id" >&2; exit 1; }
 say "VM $vm"
-vm_ssh() { "$SW" machine ssh "$vm" -- "$@"; }
+vm_ssh() { "$NIMBUS" machine ssh "$vm" -- "$@"; }
 
 vm_ssh "rm -rf /tmp/e2e && mkdir -p /tmp/e2e"
 for file in "$work/visor/visor_mac.zip" "$work/multipass.tar.gz" "$HERE/vm_setup.sh" "$HERE/vm_agents.py" "$HERE/window.js"; do
-    "$SW" machine upload "$vm" "$file" "/tmp/e2e/$(basename "$file")"
+    "$NIMBUS" machine upload "$vm" "$file" "/tmp/e2e/$(basename "$file")"
 done
 say "setting the VM up: Visor.app, MultiPass$( [ "$harness" = claude ] && echo ", Claude Code")"
 printf '%s\n%s\n' "$token" "$password" | vm_ssh "bash /tmp/e2e/vm_setup.sh $harness"
@@ -108,7 +108,7 @@ window_frame() { # Visor's window: x y width height (the VM's screen is 1:1)
 }
 shot() { # shot <name>: the screen, then Visor's window cut from it
     local name="$1" x y width height
-    "$SW" machine screenshot "$vm" "$work/screen.png" > /dev/null
+    "$NIMBUS" machine screenshot "$vm" "$work/screen.png" > /dev/null
     read -r x y width height <<< "$(window_frame)" || true
     if [ -n "${height:-}" ] && python3 -I "$HERE/pngcrop.py" "$work/screen.png" "$out/$name.png" "$x" "$y" "$width" "$height" > /dev/null 2>&1; then
         :
@@ -119,7 +119,7 @@ shot() { # shot <name>: the screen, then Visor's window cut from it
 select_row() { # select_row <n>: the nth session in Visor's sidebar (newest first), shown
     local x y width height
     read -r x y width height <<< "$(window_frame)" || true
-    [ -n "${height:-}" ] && "$SW" machine tap "$vm" $(( x + 110 )) $(( y + 135 + 60 * $1 )) > /dev/null || true
+    [ -n "${height:-}" ] && "$NIMBUS" machine tap "$vm" $(( x + 110 )) $(( y + 135 + 60 * $1 )) > /dev/null || true
 }
 
 say "the native agent"

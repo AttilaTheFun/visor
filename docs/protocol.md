@@ -102,7 +102,7 @@ replaces it, and the old one stops working at once. It is compared in
 constant time. Tools that need the admin side (a deploy, a restart, a
 backup, the probes) read it from `$VISOR_ADMIN_TOKEN`, which Visor never
 gives an agent (it is stripped from every agent's environment, and a
-runner's agent's loses `SHIREWORKS_SESSION` too); a native session finds
+runner's agent's loses `NIMBUS_SESSION` too); a native session finds
 it only where its owner's own shell sets it.
 
 - **The menu bar app (and Visor on the Mac):** its hash is kept with the
