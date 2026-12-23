@@ -1017,7 +1017,8 @@ room for one VM at a time runs the admin one alone).
   The default's is written under `container` too, for a release or two, so a
   server rolled back to 0.78 still finds its Sessions container on. Over `PUT /api/settings`:
   `adminContainerEnabled`, `adminContainerCPUs`, `adminContainerMemoryGiB`,
-  `adminContainerIdleMinutes`, as the Sessions container's are.
+  `adminContainerIdleMinutes`, as the Sessions container's are, and
+  `adminContainerGitEmail` ("GitHub as the owner", below).
 - **Its status:** `GET /api/container/admin`, and `POST
   /api/container/admin/start`, `/stop` and `/restart`, as the Sessions
   container's. Its Claude sign-in is its own ("Claude's credential", above);
@@ -1087,7 +1088,13 @@ Sessions container's rules.
   requests are refused, saying why, never sent with the gate's token.
 - **Commits as the owner:** the admin container's agents get the owner's
   name and the account's noreply email as git's identity (GitHub's `/user`);
-  the Sessions container's keep the bot's.
+  the Sessions container's keep the bot's. A check that goes by the commit's
+  email (a contributor agreement's) needs the owner's own address: set it as
+  "Commit email" in Settings › Admin Container (`adminContainerGitEmail` over
+  `PUT /api/settings`, empty for the noreply one). It isn't read from GitHub,
+  as the shared sign-in's scopes don't cover the account's addresses. An
+  agent takes it at its next start, and it's never logged. A commit pushed
+  with it shows it to whoever can read the repository.
 - **Every write in the trail:** each REST call other than a read, each
   GraphQL mutation and each push's ref updates, with GitHub's status, is a
   `githubWrite` line of the trail, naming the sessions placed in the admin

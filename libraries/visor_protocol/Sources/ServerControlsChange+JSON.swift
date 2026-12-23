@@ -20,6 +20,7 @@ extension ServerControlsChange {
         if let adminContainerCPUs { o["adminContainerCPUs"] = adminContainerCPUs.json }
         if let adminContainerMemoryGiB { o["adminContainerMemoryGiB"] = adminContainerMemoryGiB.json }
         if let adminContainerIdleMinutes { o["adminContainerIdleMinutes"] = adminContainerIdleMinutes.json }
+        if let adminContainerGitEmail { o["adminContainerGitEmail"] = .string(adminContainerGitEmail) }
         return .object(o)
     }
 
@@ -36,6 +37,7 @@ extension ServerControlsChange {
         adminContainerCPUs = Amount(json: json, key: "adminContainerCPUs")
         adminContainerMemoryGiB = Amount(json: json, key: "adminContainerMemoryGiB")
         adminContainerIdleMinutes = Amount(json: json, key: "adminContainerIdleMinutes")
+        adminContainerGitEmail = json["adminContainerGitEmail"].string
     }
 }
 

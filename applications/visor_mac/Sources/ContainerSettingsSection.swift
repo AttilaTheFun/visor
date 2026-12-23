@@ -23,6 +23,26 @@ import VisorContainerCore
 import VisorProtocol
 import VisorUI
 
+/// The email the admin container's agents commit with, sent once it's
+/// entered.
+private struct AdminCommitEmailRow: View {
+    var email: String
+    var set: (String) -> Void
+    @State private var typed = ""
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            TextField("Commit email", text: $typed, prompt: Text("GitHub's noreply address"))
+                .onSubmit { if typed != email { set(typed) } }
+                .accessibilityIdentifier("admin-container-git-email")
+            Text("Commits made there are yours. Enter the address your own commits use, if a project checks it. Press Return to "
+                 + "save; agents take it at their next start.")
+                .font(.caption).foregroundColor(.secondary)
+        }
+        .task(id: email) { typed = email }
+    }
+}
+
 @MainActor
 struct ContainerSettingsSection: View {
     var settings: ServerControls.Settings
@@ -53,6 +73,7 @@ struct ContainerSettingsSection: View {
                     .font(.caption).foregroundColor(.secondary)
             }
             resourcesRows
+            if admin { AdminCommitEmailRow(email: settings.adminContainerGitEmail) { send(.adminContainer(gitEmail: $0)) } }
             ForEach(readiness.checks) { check in
                 HStack(alignment: .firstTextBaseline) {
                     Image(systemName: check.ok ? "checkmark.circle.fill" : "xmark.circle")

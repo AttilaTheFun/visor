@@ -256,7 +256,11 @@ extension VisorServer {
         record.startedOnAccount = nil
         // Who it commits as, asked of agent-proxy first (found once, then
         // kept): the guards below see the session as it is once answered.
-        let git = await containerGitIdentityForStart(in: placed)
+        var git = await containerGitIdentityForStart(in: placed)
+        // As the owner, with the address set for their commits, if one is.
+        if placed == .admin, let found = git, let email = settings.adminContainer?.gitEmail {
+            git = ContainerGitIdentity(name: found.name, email: email)
+        }
         // The container's own Claude sign-in, asked first where it isn't
         // known yet (never of the admin container for a session that may not
         // run there: asking starts it). With no old shared token kept,

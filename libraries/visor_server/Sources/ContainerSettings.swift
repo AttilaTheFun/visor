@@ -32,6 +32,12 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// and the proposal is a case-sensitive `/Volumes/Work`), so it's a
     /// setting rather than a decision.
     public var checkouts: String?
+    /// The email the admin container's agents commit with, as the owner:
+    /// the address their own commits use (a contributor agreement's check
+    /// goes by it). Nil for the GitHub account's noreply address. Never
+    /// logged. The Sessions container's agents commit as the gate's bot,
+    /// whatever its own says.
+    public var gitEmail: String?
 
     public init() {}
 
@@ -82,6 +88,16 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         return "\(named)'s idle minutes are \(idleMinutesRange.lowerBound) to \(idleMinutesRange.upperBound)."
     }
 
+    /// Why `gitEmail` can't be set; nil when it can. Never says it.
+    public static func refusal(gitEmail: String) -> String? {
+        let parts = gitEmail.split(separator: "@", omittingEmptySubsequences: false)
+        let plain = gitEmail.unicodeScalars.allSatisfy { $0.value > 0x20 && $0.value != 0x7F && $0 != "<" && $0 != ">" }
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty, plain, gitEmail.utf8.count <= 254 else {
+            return "The admin container's commit email isn't an email address."
+        }
+        return nil
+    }
+
     /// The default memory: half of what's free (and reclaimable) now, so
     /// this Mac's own apps keep the rest, at least
     /// `minimumMemoryGiB` and at most `defaultMemoryCapGiB`; half of all of
@@ -116,7 +132,7 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         return hex.count == 64 && hex.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
     }
 
-    enum CodingKeys: String, CodingKey { case enabled, cpus, memoryGiB, idleMinutes, imageDigest, checkouts }
+    enum CodingKeys: String, CodingKey { case enabled, cpus, memoryGiB, idleMinutes, imageDigest, checkouts, gitEmail }
 
     // Field by field: one missing, or not what it should be, reads as its
     // default (an image digest that isn't one is dropped: the release's
@@ -131,5 +147,7 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         imageDigest = digest.flatMap { Self.isImageDigest($0) ? $0 : nil }
         let folder = ((try? c.decodeIfPresent(String.self, forKey: .checkouts)) ?? nil)?.trimmingCharacters(in: .whitespaces)
         checkouts = folder.flatMap { $0.hasPrefix("/") && $0.count > 1 ? $0 : nil }
+        let email = ((try? c.decodeIfPresent(String.self, forKey: .gitEmail)) ?? nil)?.trimmingCharacters(in: .whitespaces)
+        gitEmail = email.flatMap { Self.refusal(gitEmail: $0) == nil ? $0 : nil }
     }
 }
