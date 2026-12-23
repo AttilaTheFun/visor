@@ -53,8 +53,8 @@ struct ContainerCredentialSection: View {
     }
 }
 
-/// What Settings says of the Sessions container's Claude sign-in (here and
-/// in the Mac app's section).
+/// What Settings says of a container's Claude sign-in (here and in the Mac
+/// app's sections): the Sessions container's, or the `admin` one's.
 public enum ContainerClaudeWords {
     /// The row's word for `signedIn`.
     public static func state(_ signedIn: Bool?) -> String {
@@ -66,12 +66,12 @@ public enum ContainerClaudeWords {
     }
 
     /// What it means, and how to sign in.
-    public static func footer(_ signedIn: Bool?) -> String {
-        switch signedIn {
-        case true?: "The container's agents use its own Claude sign-in. To use another account, send /login in a session in the "
-            + "Sessions container."
-        case false?: "Not signed in: send /login in a session in the Sessions container."
-        case nil: "Unknown while the container is stopped. To sign in, send /login in a session in the Sessions container."
+    public static func footer(_ signedIn: Bool?, admin: Bool = false) -> String {
+        let there = "send /login in a session in the " + (admin ? "admin container." : "Sessions container.")
+        return switch signedIn {
+        case true?: "The container's agents use its own Claude sign-in. To use another account, " + there
+        case false?: "Not signed in: " + there
+        case nil: "Unknown while the container is stopped. To sign in, " + there
         }
     }
 

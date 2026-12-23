@@ -275,10 +275,12 @@ public final class VisorServer {
     /// The Super Compact job running, if one is: one at a time per server
     /// (VisorServer+SuperCompact).
     var superCompaction: SuperCompaction?
-    /// What `claude auth status` in the Sessions container said last, and
-    /// when (VisorServer+ContainerSignedIn).
-    var containerClaudeSignIn: (signedIn: Bool, asked: Date)?
-    /// The container's Claude account watched
+    /// What `claude auth status` in each container said last, and when
+    /// (VisorServer+ContainerSignedIn).
+    var containerClaudeSignIns: [PlacedContainer: (signedIn: Bool, asked: Date)] = [:]
+    /// The same being asked for agents about to start there, once for all.
+    var containerClaudeAsking: [PlacedContainer: Task<Bool?, Never>] = [:]
+    /// The containers' Claude accounts watched
     /// (VisorServer+ContainerAccountChange).
     var accountWatch: Task<Void, Never>?
 

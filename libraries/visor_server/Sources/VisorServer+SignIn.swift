@@ -2,11 +2,11 @@
 // the user is, for when its sign-in expired (it said "Please run /login").
 // The page to sign in at is the session's state until the sign-in ends;
 // the code that page shows comes back as `signIn`. Signed in, the agent is
-// made again on the new sign-in. In a session placed in the Sessions
-// container, the sign-in is the container's own: `claude auth login` runs
-// there (ContainerClaudeSignIn), into its Claude folder on Sessions, never
-// this computer's. A Codex session there signs in Codex there instead
-// (VisorServer+ContainerCodexLogin). The admin container has none yet.
+// made again on the new sign-in. In a session placed in a container, the
+// sign-in is that container's own: `claude auth login` runs there
+// (ContainerClaudeSignIn), into its Claude folder on its own area, never
+// this computer's or the other container's. A Codex session in the Sessions
+// container signs in Codex there instead (VisorServer+ContainerCodexLogin).
 
 import Foundation
 import VisorAgent
@@ -33,15 +33,16 @@ extension VisorServer {
         if arguments == ["cancel"] { return broadcast(record.ephemeralEnvelope, session: record) }
         let signIn: any AgentSignIn
         switch container(of: record) {
-        case .admin:
-            return tell(record, Self.adminSignIn)
-        case .sessions:
-            guard let engine = sessionsContainer, let environment = containerSignInEnvironment(),
+        case let placed?:
+            guard let engine = engine(for: placed), let environment = containerSignInEnvironment(in: placed),
                   let sessions = engine.sharedFolders.first else {
-                return tell(record, "The sign-in could not start: this server has no Sessions container.")
+                return tell(record, "The sign-in could not start: this server has no \(placed == .sessions ? "Sessions" : "admin") container.")
             }
             // Codex's: its device sign-in, its code told in the session.
-            if record.info.agent == .codex { return startContainerCodexSignIn(record, container: engine, sessions: sessions) }
+            if record.info.agent == .codex {
+                guard placed == .sessions else { return tell(record, Self.adminCodexSignIn) }
+                return startContainerCodexSignIn(record, container: engine, sessions: sessions)
+            }
             signIn = ContainerClaudeSignIn(container: engine, environment: environment, arguments: arguments)
         case nil:
             guard let claude = ToolPath.resolve("claude") else {
@@ -56,12 +57,12 @@ extension VisorServer {
         follow(signIn, of: record)
     }
 
-    /// The environment of `claude auth login` in the Sessions container: the
+    /// The environment of `claude auth login` in `placed`: the
     /// agents' own (their Claude folder and agent-proxy's authorities),
     /// without the credential's placeholder, which would stand in for the
-    /// sign-in; nil when it shares no Sessions volume.
-    func containerSignInEnvironment() -> [String: String]? {
-        guard var environment = containerClaudeEnvironment() else { return nil }
+    /// sign-in; nil when it shares no area.
+    func containerSignInEnvironment(in placed: PlacedContainer = .sessions) -> [String: String]? {
+        guard var environment = containerClaudeEnvironment(in: placed) else { return nil }
         environment["CLAUDE_CODE_OAUTH_TOKEN"] = nil
         return environment
     }
@@ -86,14 +87,15 @@ extension VisorServer {
                           record.info.agentState == .running || self.isInContainer(record) else { return }
                     self.restartAgent(record)
                 }
-                // In the Sessions container: its sign-in asked again first, so
-                // the agent starts without the placeholder, on its own.
-                if self.container(of: record) == .sessions {
+                // In a container: its sign-in asked again first, so the
+                // agent starts without the placeholder, on its own.
+                if let placed = self.container(of: record) {
                     Task { @MainActor [weak self] in
-                        _ = await self?.checkContainerClaudeSignIn(force: true)
+                        _ = await self?.checkContainerClaudeSignIn(in: placed, force: true)
                         restart()
-                        // The other sessions' agents too, if it's another account.
-                        self?.moveAgentsOntoContainerAccount()
+                        // The other sessions' agents there too, if it's
+                        // another account than theirs.
+                        self?.moveAgentsOntoContainerAccount(in: placed)
                     }
                 } else {
                     restart()

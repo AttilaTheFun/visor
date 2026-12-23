@@ -516,7 +516,7 @@ extension VisorServer {
                 // made. What waited goes over once the old agent is gone.
                 rebuild(record)
             } else if moveOntoContainerAccountAtTurnEnd(record) {
-                // Its agent starts again on the Claude account the Sessions
+                // Its agent starts again on the Claude account its
                 // container is signed in to now; what waited goes to it.
             } else if !record.info.queued.isEmpty {
                 // What was said during the turn goes over in the order it

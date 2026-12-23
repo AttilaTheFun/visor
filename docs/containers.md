@@ -475,7 +475,10 @@ Start, Stop and Check Again.
 From 0.91 the container signs in to Claude by itself, as Claude Code is
 designed to: `/login` in a session there (below) leaves Claude Code's own
 credentials in the agents' Claude folder on Sessions, which Claude Code
-refreshes itself. Until it has, its agents reach Claude through agent-proxy,
+refreshes itself. The admin container signs in the same way, by `/login` in
+a session there, with credentials of its own in its Claude folder on the
+Admin area: neither container sees the other's, and all of this section
+holds for each. Until it has, its agents reach Claude through agent-proxy,
 which holds a shared token and adds it to their requests on the way out, as
 it does GitHub's token. That token stays kept until it's removed in
 Settings: nothing deletes it on its own.
@@ -483,21 +486,22 @@ Settings: nothing deletes it on its own.
 - **Which one an agent uses:** the container is signed in by itself when
   `<Sessions>/.claude/.credentials.json` is there (at its host's path) and
   `claude auth status` in the container, asked last, said `loggedIn`. The
-  server asks (without the placeholder, only while the container runs, at
-  most once a minute, nothing it prints kept or logged) for Settings, before
-  an agent starts there while it doesn't know yet, and right after `/login`
-  signs in. Not signed in, an agent starts with the placeholder
+  server asks (without the placeholder, at most once a minute, nothing it
+  prints kept or logged) for Settings (only while the container runs), before
+  an agent starts there while it isn't known to be signed in (starting the
+  container, as the agent is about to), and right after `/login` signs in.
+  Not signed in, an agent starts with the placeholder
   (`CLAUDE_CODE_OAUTH_TOKEN=visor-agent-proxy`) and agent-proxy puts the
   shared token on its requests; signed in, it starts without it, sends its
   own bearer, and agent-proxy passes that on as it came. With no old shared
   token kept (removed, or never set), no agent gets the placeholder, since
   agent-proxy would have nothing to put in its place. An agent running keeps
-  what it started with until it starts again (`/login` restarts its own
-  session's agent).
+  what it started with until it starts again ("Another account", below).
 - **Settings:** "Claude sign-in: Signed in", "Not signed in" (send `/login`
   in a session in the container) or, while the container is stopped,
-  "Unknown" (`claudeSignedIn` in `GET /api/container`). While agent-proxy
-  still keeps the old shared token (`claudeCredential`), **Remove the Old
+  "Unknown" (`claudeSignedIn` in `GET /api/container`, and in
+  `GET /api/container/admin` for the admin container's section). While
+  agent-proxy still keeps the old shared token (`claudeCredential`), **Remove the Old
   Shared Claude Token** deletes every account it keeps (`DELETE
   /api/container/claude/<name>`, or `DELETE /api/container/claude` on a
   server before 0.73). Adding a token (Sign In to Claude…), choosing the
@@ -581,27 +585,29 @@ it's removed.
   `update-ca-certificates`), so git and curl take the GitHub gate's leaves
   as Claude Code takes the Anthropic ones. Each is constrained to its own
   names: trusting them trusts nothing else.
-- **`/login`** in a session placed in the Sessions container signs in the
+- **`/login`** in a session placed in a container signs in that
   container itself: `claude auth login` runs there (as the server's own
-  `claude -p` does), with the agents' Claude folder on Sessions
-  (`CLAUDE_CONFIG_DIR`) and without the credential's placeholder. Its page
-  is shown in the session as on this computer, and the code the page gives
+  `claude -p` does), with the agents' Claude folder on Sessions, or on the
+  Admin area in the admin container (`CLAUDE_CONFIG_DIR`), and without the
+  credential's placeholder. Its page is shown in the session as on this computer, and the code the page gives
   is sent back to it (the command reads it from a file under
   `.visor-commands/`, made 0600 and removed after). The credentials are
   Claude Code's own, in that folder; they never pass through the server.
   Signed in, the server asks `claude auth status` again and restarts the
   session's agent without the placeholder; agent-proxy's Anthropic
   interceptor lets a request with a bearer of its own (not the placeholder)
-  go on as it came. In the admin container, `/login` says it has none yet.
-- **Another account.** The container's sign-in is one file for all its
+  go on as it came. A Codex session in the admin container is told there is
+  no Codex sign-in there yet.
+- **Another account.** A container's sign-in is one file for all its
   Claude agents, but a running agent goes on with the account it started
   with. When `/login` (or `claude auth login` there) signs in to another one,
   the server notices within 30 seconds and starts each agent again on it, on
   the same conversation: an idle one at once, a working one when its turn
   ends, one with something running in the background once that has ended. A
   session that has to wait is told so. It compares the account's ids in
-  `.credentials.json`, so a token's refresh restarts nothing. The admin
-  container's agents, and any on agent-proxy's shared token, are left alone.
+  `.credentials.json`, so a token's refresh restarts nothing. An agent that
+  started before its container was signed in by itself, on agent-proxy's
+  shared token, is moved onto the sign-in the same way.
 - **gh in the container** (from 0.71.1): its agents (and the server's own
   `claude -p`) have `GH_TOKEN=visor-agent-proxy`, a placeholder like
   Claude's, so gh sends its requests without a `gh auth login`; it is
@@ -1014,7 +1020,8 @@ room for one VM at a time runs the admin one alone).
   `adminContainerIdleMinutes`, as the Sessions container's are.
 - **Its status:** `GET /api/container/admin`, and `POST
   /api/container/admin/start`, `/stop` and `/restart`, as the Sessions
-  container's. Claude's accounts are agent-proxy's, for both.
+  container's. Its Claude sign-in is its own ("Claude's credential", above);
+  the old shared token agent-proxy keeps is one for both.
 - **No session is placed in it yet:** it starts from Settings and stops after
   its idle minutes. Approval, the moves in and out, and the credentials
   attached to its streams alone follow.

@@ -252,15 +252,20 @@ extension VisorServer {
         guard let move = record.move, !move.agent.isEmpty, let placed = container(of: record) else {
             return .failure(AgentJobRefusal("“\(record.info.title)” isn't placed in a container."))
         }
+        // Not known while it starts: nothing starts it again meanwhile.
+        record.startedOnAccount = nil
         // Who it commits as, asked of agent-proxy first (found once, then
         // kept): the guards below see the session as it is once answered.
         let git = await containerGitIdentityForStart(in: placed)
-        // The Sessions container's own Claude sign-in, asked first where it
-        // isn't known yet (the admin container has none). With no old shared
-        // token kept, agent-proxy has nothing to put in the placeholder's
-        // place, so none is given either way.
-        var signedIn = false
-        if placed == .sessions { signedIn = !hasClaudeCredential ? true : await containerSignedInForStart() }
+        // The container's own Claude sign-in, asked first where it isn't
+        // known yet (never of the admin container for a session that may not
+        // run there: asking starts it). With no old shared token kept,
+        // agent-proxy has nothing to put in the placeholder's place, so none
+        // is given either way.
+        var signedIn = !hasClaudeCredential
+        if !signedIn, record.info.agent == .claude, placed == .sessions || mayRunInAdmin(record.info.id) {
+            signedIn = await containerSignedInForStart(in: placed)
+        }
         guard record.move?.agent == move.agent, container(of: record) == placed else {
             return .failure(AgentJobRefusal("“\(record.info.title)” isn't placed in \(placed.named)."))
         }
@@ -303,9 +308,12 @@ extension VisorServer {
                 request.environment[Self.containerMCPTokenVariable] = token
             }
         }
-        // The Claude account it starts on: another one signed in to later
-        // has it started again (VisorServer+ContainerAccountChange).
-        record.startedOnAccount = signedIn && record.info.agent == .claude ? containerClaudeAccount : nil
+        // The Claude account it starts on, if the container has its own:
+        // another one signed in to later has it started again
+        // (VisorServer+ContainerAccountChange).
+        if record.info.agent == .claude {
+            record.startedOnAccount = (signedIn ? containerClaudeAccount(in: placed) : nil) ?? Self.noAccountOfItsOwn
+        }
         do {
             let run = try await box.startAgent(request)
             containerRunner.started(agent, run: run)

@@ -1,6 +1,6 @@
-// The Sessions container's Claude sign-in changed to another account
+// A container's Claude sign-in changed to another account
 // (docs/containers.md, "Another account"): Claude Code's sign-in there is one
-// file for all its agents, but a running agent goes on with the account it
+// file for all its agents (each container's its own), but a running agent goes on with the account it
 // started with, at its limit or not. So each agent is remembered with the
 // account it started on, and once the file names another, it starts again on
 // that one, on the same conversation, as Restart Agent does:
@@ -12,9 +12,9 @@
 //   told so meanwhile, once.
 // - At most once in `accountMoveInterval`.
 //
-// Only an agent that started on the container's own sign-in is moved: not
-// the admin container's, a native session's, or one on agent-proxy's shared
-// token. The account is compared by the ids Claude Code keeps beside its
+// An agent that started before its container was signed in by itself (on
+// agent-proxy's shared token, or on none) is moved onto the sign-in the same
+// way once there is one. A native session's never is. The account is compared by the ids Claude Code keeps beside its
 // tokens, which a token's refresh leaves as they are. No token is kept, and
 // the ids are never logged or shown.
 
@@ -22,7 +22,10 @@ import Foundation
 import VisorProtocol
 
 extension VisorServer {
-    /// How often the container's sign-in is looked at.
+    /// `startedOnAccount` of an agent whose container wasn't signed in by
+    /// itself when it started.
+    nonisolated static let noAccountOfItsOwn = ""
+    /// How often the containers' sign-ins are looked at.
     nonisolated static let accountLookEvery: Duration = .seconds(30)
     /// How long after an agent started again on another account it is left
     /// alone, whatever the file says.
@@ -37,33 +40,48 @@ extension VisorServer {
         return account + "/" + (oauth["organizationUuid"] as? String ?? "")
     }
 
-    /// The account the Sessions container is signed in to now.
-    var containerClaudeAccount: String? {
-        containerClaudeCredentialsFile.flatMap { try? Data(contentsOf: $0) }.flatMap(Self.claudeAccount(in:))
+    /// The account `placed` is signed in to now.
+    func containerClaudeAccount(in placed: PlacedContainer = .sessions) -> String? {
+        containerClaudeCredentialsFile(in: placed).flatMap { try? Data(contentsOf: $0) }.flatMap(Self.claudeAccount(in:))
     }
 
-    /// The container's sign-in looked at every `accountLookEvery`.
+    /// Each container's sign-in looked at every `accountLookEvery`.
     func keepAgentsOnContainerAccount() {
         accountWatch?.cancel()
         accountWatch = Task { [weak self] in
             while !Task.isCancelled {
-                self?.moveAgentsOntoContainerAccount()
+                for placed in PlacedContainer.allCases {
+                    await self?.askAfterNewClaudeCredentials(in: placed)
+                    self?.moveAgentsOntoContainerAccount(in: placed)
+                }
                 try? await Task.sleep(for: Self.accountLookEvery)
             }
         }
     }
 
-    /// Each agent that started on another account than the container's now:
-    /// started again if it is idle, else its session told that it will be.
-    func moveAgentsOntoContainerAccount() {
-        guard let account = containerClaudeAccount else { return }
-        for record in sessions where startedOnAnotherAccount(record, than: account) {
+    /// `claude auth status` asked in `placed` where an agent there started
+    /// without a sign-in of the container's, and credentials were written
+    /// since it was last asked: `claude auth login` run by hand there.
+    func askAfterNewClaudeCredentials(in placed: PlacedContainer) async {
+        guard sessions.contains(where: { $0.startedOnAccount == Self.noAccountOfItsOwn && container(of: $0) == placed }),
+              !containerSignedInByItself(placed), let file = containerClaudeCredentialsFile(in: placed),
+              let written = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date else { return }
+        if let held = containerClaudeSignIns[placed], written <= held.asked { return }
+        await checkContainerClaudeSignIn(in: placed, force: true)
+    }
+
+    /// Each agent in `placed` that started on another account than its own
+    /// now: started again if it is idle, else its session told that it will
+    /// be.
+    func moveAgentsOntoContainerAccount(in placed: PlacedContainer = .sessions) {
+        guard let account = containerClaudeAccount(in: placed) else { return }
+        for record in sessions where container(of: record) == placed && startedOnAnotherAccount(record, than: account, in: placed) {
             if canStartAgain(record), record.info.queued.isEmpty, !Self.justSent(record) {
-                startOnContainerAccount(record)
+                startOnContainerAccount(record, in: placed)
             } else if record.info.agentState == .running, record.toldOfAccount != account {
                 record.toldOfAccount = account
                 let when = record.info.busy ? "when this turn ends" : "once what it is waiting for has ended"
-                broadcast(record.apply(.notice(Self.dated("The Sessions container is signed in to another Claude account. This session's agent "
+                broadcast(record.apply(.notice(Self.dated("\(placed.Named) is signed in to another Claude account. This session's agent "
                     + "still uses the one before: it starts again on the new one \(when), or now with Restart Agent."))), session: record)
             }
         }
@@ -74,15 +92,16 @@ extension VisorServer {
     /// what waits for it then goes to the new one.
     func moveOntoContainerAccountAtTurnEnd(_ record: SessionRecord) -> Bool {
         // Read only for an agent that could be moved.
-        guard record.startedOnAccount != nil, let account = containerClaudeAccount,
-              startedOnAnotherAccount(record, than: account), canStartAgain(record) else { return false }
-        startOnContainerAccount(record)
+        guard record.startedOnAccount != nil, let placed = container(of: record), let account = containerClaudeAccount(in: placed),
+              startedOnAnotherAccount(record, than: account, in: placed), canStartAgain(record) else { return false }
+        startOnContainerAccount(record, in: placed)
         return true
     }
 
-    private func startedOnAnotherAccount(_ record: SessionRecord, than account: String) -> Bool {
-        guard let started = record.startedOnAccount, started != account else { return false }
-        return !record.info.archived && container(of: record) == .sessions
+    private func startedOnAnotherAccount(_ record: SessionRecord, than account: String, in placed: PlacedContainer) -> Bool {
+        guard !record.info.archived, let started = record.startedOnAccount, started != account else { return false }
+        // From the shared token, only onto a sign-in known to work.
+        return started != Self.noAccountOfItsOwn || containerSignedInByItself(placed)
     }
 
     /// Whether a restart now would cut nothing short.
@@ -92,11 +111,11 @@ extension VisorServer {
             && record.signIn == nil && !isHandingBack(record.info.id) && SessionRecord.backgroundProcesses(record.info.background).isEmpty
     }
 
-    private func startOnContainerAccount(_ record: SessionRecord) {
+    private func startOnContainerAccount(_ record: SessionRecord, in placed: PlacedContainer) {
         record.accountMoved = Date()
-        Self.log("\(record.info.title) (\(record.info.id)): its agent starts again, as the Sessions container is signed in to another Claude account")
-        broadcast(record.apply(.notice(Self.dated("The Sessions container is signed in to another Claude account: this session's agent started "
+        Self.log("\(record.info.title) (\(record.info.id)): its agent starts again, as \(placed.named) is signed in to another Claude account")
+        broadcast(record.apply(.notice(Self.dated("\(placed.Named) is signed in to another Claude account: this session's agent started "
             + "again on it."))), session: record)
-        resumeDriven(record, why: "restarting, on the Sessions container's new Claude account, the agent of")
+        resumeDriven(record, why: "restarting, on \(placed.named)'s new Claude account, the agent of")
     }
 }
