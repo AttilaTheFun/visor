@@ -39,6 +39,9 @@ public struct ServerControls: Equatable, Sendable {
         public var adminContainerCPUs: Int?
         public var adminContainerMemoryGiB: Int?
         public var adminContainerIdleMinutes = 30
+        /// The email the admin container's agents commit with; empty for
+        /// the GitHub account's noreply address.
+        public var adminContainerGitEmail = ""
 
         public init(authentication: String = "password", lan: Bool = false, vpn: Bool = false, sshEnabled: Bool = true,
                     proxyEnabled: Bool = false, publicAddress: String = "", tlsIdentityPath: String = "", detachAgents: Bool = true,

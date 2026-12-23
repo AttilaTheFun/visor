@@ -115,7 +115,7 @@ package enum MCPTools {
       },
       {
         "name": "wake_me",
-        "description": "Has Visor wake this session later: when it's due, `text` is given to this session as a turn of its own, after any turn under way and joined with whatever else waits; nothing is interrupted. Use it rather than waiting or polling inside a turn (for CI, a release run, anything slow): set it, then end your turn, and look again when woken. Once (`in_seconds` from now, 30 s to 7 days, or `at`), or every `every_seconds` (at least 300) for `count` times (default 12, at most 100). At most 10 pending; kept across a restart of Visor, dropped if the session is archived. Answers with its id; `cancel` with that id removes it. Wake-ups due together go over as one turn.",
+        "description": "Has Visor wake this session later: when it's due, `text` is given to this session as a turn of its own, after any turn under way and joined with whatever else waits; nothing is interrupted. Use it rather than waiting or polling inside a turn (for CI, a release run, anything slow): set it, then end your turn, and look again when woken. Once (`in_seconds` from now, 30 s to 7 days, or `at`), or every `every_seconds` (at least 300) for `count` times (default 12, at most 100). At most 10 pending; kept across a restart of Visor or of your agent (which loses the schedules your own tools set, such as cron jobs), dropped if the session is archived. Answers with its id; `cancel` with that id removes it. Wake-ups due together go over as one turn.",
         "inputSchema": {
           "type": "object",
           "properties": {

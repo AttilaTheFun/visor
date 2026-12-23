@@ -694,7 +694,9 @@ later, rather than waiting inside a long turn.
 - A repeating one is set again from when it went over, so a server that was
   down gives one turn, not each it missed.
 - They're kept with the session (`wakeUps` in the store), and dropped when
-  it's archived.
+  it's archived. An agent's own schedules (Claude Code's `CronCreate` and
+  `/loop`) live in its process: a restart of the agent, its container or
+  Visor loses them. A session that needs one to last uses `wake_me`.
 
 A session is always named with its computer's server id (the server also
 takes the session id alone, for scripts from before 0.31).

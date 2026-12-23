@@ -67,6 +67,7 @@ extension VisorServer {
         controls.settings.adminContainerCPUs = admin.cpus
         controls.settings.adminContainerMemoryGiB = admin.memoryGiB
         controls.settings.adminContainerIdleMinutes = admin.idleMinutes
+        controls.settings.adminContainerGitEmail = admin.gitEmail ?? ""
         // Constants for clients that still show "Run agents apart from the
         // server": on, and not theirs to change.
         controls.detachingSet = true
@@ -107,10 +108,14 @@ extension VisorServer {
             next.container = container
         }
         if change.adminContainerEnabled != nil || change.adminContainerCPUs != nil || change.adminContainerMemoryGiB != nil
-            || change.adminContainerIdleMinutes != nil {
+            || change.adminContainerIdleMinutes != nil || change.adminContainerGitEmail != nil {
             var admin = next.adminContainer ?? ContainerSettings()
             if let enabled = change.adminContainerEnabled { admin.enabled = enabled }
             if let problem = applyAdminContainerResources(change, to: &admin) { return problem }
+            if let email = change.adminContainerGitEmail?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                if !email.isEmpty, let problem = ContainerSettings.refusal(gitEmail: email) { return problem }
+                admin.gitEmail = email.isEmpty ? nil : email
+            }
             next.adminContainer = admin
         }
         if next != settings { settings = next }

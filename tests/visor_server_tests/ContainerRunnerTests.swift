@@ -1993,6 +1993,27 @@ extension ServerTests {
         wrapper.finish()
     }
 
+    /// With an address set for the owner's commits, the admin container's
+    /// agents commit with it, still under the owner's name; the Sessions
+    /// container's go on as the bot.
+    @Test func theAdminContainersAgentsCommitWithTheEmailSet() async throws {
+        let admin = adminBeside()
+        let bot = ContainerGitIdentity(name: "a-bot[bot]", email: "2+a-bot[bot]@users.noreply.github.com")
+        server.containerGitIdentity = { container in
+            container == .admin ? ContainerGitIdentity(name: "The Owner", email: "1+owner@users.noreply.github.com") : bot
+        }
+        var settings = server.settings.adminContainer ?? ContainerSettings()
+        settings.gitEmail = "owner@example.com"
+        server.settings.adminContainer = settings
+        let (wrapper, _, first, inAdmin) = try await movedIntoAdmin("gw3", admin)
+        #expect(first.agent.environment["GIT_AUTHOR_EMAIL"] == bot.email)
+        #expect(inAdmin.agent.environment["GIT_AUTHOR_NAME"] == "The Owner")
+        #expect(inAdmin.agent.environment["GIT_AUTHOR_EMAIL"] == "owner@example.com")
+        #expect(inAdmin.agent.environment["GIT_COMMITTER_EMAIL"] == "owner@example.com")
+        server.containerGitIdentity = nil
+        wrapper.finish()
+    }
+
     /// A write the admin container made to GitHub as the owner is a line
     /// of the trail, naming the sessions placed there then (never one alone).
     @Test func anAdminWriteToGitHubIsInTheTrailWithTheSessionsPlacedThen() async throws {

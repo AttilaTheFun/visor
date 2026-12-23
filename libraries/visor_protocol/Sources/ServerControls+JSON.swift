@@ -13,6 +13,7 @@ extension ServerControls.Settings {
         o["adminContainerCPUs"] = adminContainerCPUs.map { JSONValue.number(Double($0)) } ?? .null
         o["adminContainerMemoryGiB"] = adminContainerMemoryGiB.map { JSONValue.number(Double($0)) } ?? .null
         o["adminContainerIdleMinutes"] = .number(Double(adminContainerIdleMinutes))
+        o["adminContainerGitEmail"] = .string(adminContainerGitEmail)
         return .object(o)
     }
 
@@ -30,6 +31,7 @@ extension ServerControls.Settings {
         adminContainerCPUs = json["adminContainerCPUs"].int
         adminContainerMemoryGiB = json["adminContainerMemoryGiB"].int
         adminContainerIdleMinutes = json["adminContainerIdleMinutes"].int ?? defaults.adminContainerIdleMinutes
+        adminContainerGitEmail = json["adminContainerGitEmail"].string ?? ""
     }
 }
 

@@ -169,12 +169,30 @@ extension ServerTests {
         #expect(unreadable.status == 400 && unreadable.body.contains("adminContainerCPUs"), "\(unreadable.body)")
     }
 
+    /// The email its agents commit with: kept and said back, refused when
+    /// it isn't one (without repeating it), and empty for the default.
+    @Test func itsCommitEmailIsSetAndSaid() async throws {
+        let set = await call("PUT", "/api/settings", body: #"{"adminContainerGitEmail":" owner@example.com "}"#)
+        #expect(set.status == 200, "\(set.body)")
+        #expect(parseJSON(set.body).flatMap(ServerControls.init(json:))?.settings.adminContainerGitEmail == "owner@example.com")
+        #expect(ServerSettings.kept(at: VisorServer.settingsURL).adminContainer?.gitEmail == "owner@example.com")
+        for wrong in ["owner", "@example.com", "a@b@c", "a b@example.com", "<a@example.com>"] {
+            let refused = await call("PUT", "/api/settings", body: #"{"adminContainerGitEmail":"\#(wrong)"}"#)
+            #expect(refused.status == 400 && !refused.body.contains(wrong + "\""), "\(refused.body)")
+        }
+        #expect(ServerSettings.kept(at: VisorServer.settingsURL).adminContainer?.gitEmail == "owner@example.com")
+        #expect(await call("PUT", "/api/settings", body: #"{"adminContainerGitEmail":""}"#).status == 200)
+        #expect(ServerSettings.kept(at: VisorServer.settingsURL).adminContainer?.gitEmail == nil)
+    }
+
     @Test func itsChangesRoundTripAsJSON() throws {
-        let change = ServerControlsChange.adminContainer(enabled: true, cpus: .to(3), memoryGiB: .byDefault, idleMinutes: .to(15))
+        let change = ServerControlsChange.adminContainer(enabled: true, cpus: .to(3), memoryGiB: .byDefault, idleMinutes: .to(15),
+                                                         gitEmail: "owner@example.com")
         #expect(ServerControlsChange(json: try #require(parseJSON(change.json.encoded()))) == change)
         var settings = ServerControls.Settings(containerEnabled: true)
         settings.adminContainerEnabled = true
         settings.adminContainerMemoryGiB = 8
+        settings.adminContainerGitEmail = "owner@example.com"
         #expect(ServerControls.Settings(json: settings.json) == settings)
         let before = ServerControls.Settings(json: .object(["containerEnabled": .bool(true)]))
         #expect(!before.adminContainerEnabled && before.adminContainerIdleMinutes == 30, "from a server before it: off")
