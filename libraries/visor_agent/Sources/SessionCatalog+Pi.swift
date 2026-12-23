@@ -2,9 +2,8 @@
 // ~/.pi/agent/sessions/--<cwd, its / and \ and : as -->/ (<stamp>_<id>.jsonl).
 // Its header records the folder the session began in, and `--session-id`
 // loads it by its id from that folder alone: from any other it makes a new
-// session, empty, with the same id (measured). So after a folder is renamed
-// the session is copied into the folder the new name says, with that folder
-// in its header.
+// session, empty, with the same id (measured). So a renamed folder is put
+// right in the file itself, and linked into the folder the name now says.
 
 import ClaudeTranscript
 import Foundation
@@ -137,39 +136,51 @@ extension SessionCatalog {
         return TranscriptAssembler.rows(in: PiLogParser().lines(in: data).compactMap(\.record))
     }
 
-    /// Puts a pi session's history where its folder looks for it: a copy in
-    /// that folder whose header records it. The original is not touched, so a
-    /// failed write loses nothing; `piSession(id:)` finds the newest of the two.
+    /// Puts a pi session's history where its folder looks for it: pi loads a
+    /// session by its id from the folder its header records, so the header
+    /// is given the folder the session is in now, and the file is linked
+    /// into the directory that folder's name points at. One file under two
+    /// names, as Claude's history is adopted, so it does not matter which
+    /// side writes next.
     @discardableResult
     static func adoptPiHistory(id: String, cwd: String) -> Bool {
         guard !id.isEmpty, !cwd.isEmpty, let elsewhere = piSession(id: id) else { return false }
         let folder = piSessions().appendingPathComponent(piProjectDirectoryName(for: cwd), isDirectory: true)
         let wanted = folder.appendingPathComponent(elsewhere.lastPathComponent, isDirectory: false)
-        guard !FileManager.default.fileExists(atPath: wanted.path), let adopted = withHeader(cwd: cwd, of: elsewhere) else { return false }
-        let partial = folder.appendingPathComponent("." + elsewhere.lastPathComponent + ".partial", isDirectory: false)
+        guard !FileManager.default.fileExists(atPath: wanted.path) else { return false }
+        guard rewritePiHeader(of: elsewhere, cwd: cwd) else { return false }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try adopted.write(to: partial)
-            try FileManager.default.moveItem(at: partial, to: wanted)
+            try FileManager.default.linkItem(at: elsewhere, to: wanted)
         } catch {
-            try? FileManager.default.removeItem(at: partial)
-            return false
+            guard (try? FileManager.default.copyItem(at: elsewhere, to: wanted)) != nil else { return false }
         }
         return true
     }
 
-    /// The session's contents with `cwd` in its header; nil when the file has
-    /// no header.
-    private static func withHeader(cwd: String, of file: URL) -> Data? {
-        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+    /// Writes `cwd` into the session's header, in place (a link to the file
+    /// keeps pointing at it, which an atomic replace would break).
+    private static func rewritePiHeader(of file: URL, cwd: String) -> Bool {
+        guard var text = try? String(contentsOf: file, encoding: .utf8) else { return false }
         var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-        guard let first = lines.first, var header = try? JSONSerialization.jsonObject(with: Data(first.utf8)) as? [String: Any],
-              header["type"] as? String == "session" else { return nil }
+        guard let first = lines.first, let object = try? JSONSerialization.jsonObject(with: Data(first.utf8)) as? [String: Any],
+              object["type"] as? String == "session" else { return false }
+        if object["cwd"] as? String == cwd { return true }
+        var header = object
         header["cwd"] = cwd
         guard let data = try? JSONSerialization.data(withJSONObject: header, options: [.sortedKeys]),
-              let written = String(data: data, encoding: .utf8) else { return nil }
+              let written = String(data: data, encoding: .utf8) else { return false }
         lines[0] = Substring(written)
-        return Data(lines.joined(separator: "\n").utf8)
+        text = lines.joined(separator: "\n")
+        guard let handle = try? FileHandle(forWritingTo: file) else { return false }
+        defer { try? handle.close() }
+        do {
+            try handle.truncate(atOffset: 0)
+            try handle.write(contentsOf: Data(text.utf8))
+        } catch {
+            return false
+        }
+        return true
     }
 
     /// The first 256 KB of a session file as text: enough for the header
