@@ -8,9 +8,8 @@
 // and whether its Claude is signed in (its own sign-in, from `/login` in a
 // session there: docs/containers.md, "Claude's credential"), with Remove the
 // old shared Claude token while agent-proxy still keeps one.
-// The admin container has a section of its own, the same but for the Claude
-// row: its own switch, CPUs, memory and
-// status (`/api/container/admin`). Either may be on, or both.
+// The admin container has a section of its own: its own switch, CPUs,
+// memory, Claude sign-in and status (`/api/container/admin`). Either may be on, or both.
 // The switch is off, and can't be turned on, unless this Mac can run it.
 // The readiness is read here, as files and this Mac's own facts: nothing is
 // fetched (the container engine does that when it first starts).
@@ -49,8 +48,8 @@ struct ContainerSettingsSection: View {
                 .disabled(!readiness.canEnable)
                 .accessibilityIdentifier(admin ? "admin-container-enabled" : "container-enabled")
             if admin {
-                Text("A VM of its own, beside the Sessions container or alone. Only sessions you approve will be placed in it; "
-                     + "until approvals arrive, none is.")
+                Text("A VM of its own, beside the Sessions container or alone. Only sessions you move there run in it; "
+                     + "their GitHub and Nimbus calls act as you.")
                     .font(.caption).foregroundColor(.secondary)
             }
             resourcesRows
@@ -64,7 +63,7 @@ struct ContainerSettingsSection: View {
                     }
                 }
             }
-            if !admin { claudeRow }
+            claudeRow
             if !admin { ContainerCodexSignInRow(status: status) }
             Text(imageLine)
                 .font(.caption).foregroundColor(.secondary)
@@ -150,13 +149,14 @@ struct ContainerSettingsSection: View {
                     .foregroundColor(status.claudeSignedIn == true ? .green : .secondary)
                 VStack(alignment: .leading) {
                     Text("Claude sign-in: " + ContainerClaudeWords.state(status.claudeSignedIn))
-                        .accessibilityIdentifier("container-claude-state")
-                    Text(ContainerClaudeWords.footer(status.claudeSignedIn))
+                        .accessibilityIdentifier(admin ? "admin-container-claude-state" : "container-claude-state")
+                    Text(ContainerClaudeWords.footer(status.claudeSignedIn, admin: admin))
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
-                // The old shared token agent-proxy keeps, while it does.
-                if status.claudeCredential == true {
+                // The old shared token agent-proxy keeps for both, while it
+                // does: removed in the Sessions container's section.
+                if !admin, status.claudeCredential == true {
                     Button(ContainerClaudeWords.removeOldToken) { act { try await client.removeContainerClaudeAccounts(status) } }
                         .disabled(busy)
                         .accessibilityIdentifier("container-claude-remove-old")

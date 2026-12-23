@@ -22,14 +22,14 @@ extension VisorServer {
     /// it's on, on a server that has one.
     var claudeRunsInContainer: Bool { sessionsContainer != nil && settings.container?.enabled == true }
 
-    /// The environment of `claude` in the container: its Claude folder on
-    /// Sessions, and the credential's placeholder and agent-proxy's
-    /// authorities (VisorServer+ContainerCredential); nil when it shares no
-    /// Sessions volume.
-    func containerClaudeEnvironment() -> [String: String]? {
-        guard let sessions = sessionsContainer?.sharedFolders.first else { return nil }
+    /// The environment of `claude` in `placed`: its Claude folder on
+    /// its area, and the credential's placeholder and agent-proxy's
+    /// authorities (VisorServer+ContainerCredential); nil when it shares
+    /// none.
+    func containerClaudeEnvironment(in placed: PlacedContainer = .sessions) -> [String: String]? {
+        guard let sessions = engine(for: placed)?.sharedFolders.first else { return nil }
         // No old shared token kept: no placeholder, as for its agents.
-        return Self.containerClaudeEnvironment(sessions: sessions, signedIn: containerSignedInByItself || !hasClaudeCredential)
+        return Self.containerClaudeEnvironment(sessions: sessions, signedIn: containerSignedInByItself(placed) || !hasClaudeCredential)
     }
 
     /// The models asked of Claude Code: in the container while it's on (and

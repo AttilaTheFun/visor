@@ -52,8 +52,8 @@ extension VisorServer {
     }
 
     /// The admin container as `act` leaves it, with the Claude accounts
-    /// (agent-proxy's, the same for both); off, saying why, without an
-    /// engine.
+    /// (agent-proxy's, the same for both) and, while it runs, whether it's
+    /// signed in by itself; off, saying why, without an engine.
     func adminContainerStatus(_ act: (any SessionsContainer) async -> ContainerStatus) async -> ContainerStatus {
         var status: ContainerStatus
         if let engine = adminContainer {
@@ -66,6 +66,9 @@ extension VisorServer {
         status.claudeCredential = !claude.accounts.isEmpty
         status.claudeAccounts = claude.accounts
         status.claudeFailover = claude.failover
+        if status.state == .running, adminContainer != nil {
+            status.claudeSignedIn = await checkContainerClaudeSignIn(in: .admin, running: true).map { $0 && containerSignedInByItself(.admin) }
+        }
         return status
     }
 
@@ -86,7 +89,7 @@ extension VisorServer {
         status.claudeAccounts = claude.accounts
         status.claudeFailover = claude.failover
         if status.state == .running, sessionsContainer != nil {
-            status.claudeSignedIn = await checkContainerClaudeSignIn(running: true).map { $0 && containerSignedInByItself }
+            status.claudeSignedIn = await checkContainerClaudeSignIn(running: true).map { $0 && containerSignedInByItself() }
         }
         status.agents = Self.containerAgents.map(\.rawValue)
         status.moves = Self.containerAgents.map(\.rawValue)

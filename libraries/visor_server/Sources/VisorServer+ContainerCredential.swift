@@ -177,8 +177,7 @@ extension VisorServer {
     /// (ContainerEngine.authoritiesInGuest, which carries them in).
     nonisolated static let containerAuthoritiesInGuest = "/opt/visor/trust/agent-proxy-ca.pem"
 
-    /// What `/login` in a session placed in the admin container is told:
-    /// it has no sign-in of its own yet.
-    nonisolated static let adminSignIn = "This session runs in the admin container, which has no sign-in of its own yet: "
-        + "/login works in sessions on this computer and in the Sessions container."
+    /// What `/login` in a Codex session placed in the admin container is told.
+    nonisolated static let adminCodexSignIn = "The admin container has no Codex sign-in of its own yet: "
+        + "/login in a Codex session works on this computer and in the Sessions container."
 }

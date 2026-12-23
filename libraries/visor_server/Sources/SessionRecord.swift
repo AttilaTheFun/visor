@@ -202,10 +202,11 @@ public final class SessionRecord {
     /// its turn yet (VisorServer+WrapperUpdate).
     var handedOver: ContinuousClock.Instant?
 
-    /// The Claude account its agent started on, in the Sessions container
-    /// signed in by itself; nil otherwise, or not known. With when it was
-    /// last started again for another account, and the one its session was
-    /// told of (VisorServer+ContainerAccountChange).
+    /// The Claude account its agent started on, in a container signed in by
+    /// itself; `VisorServer.noAccountOfItsOwn` where the container wasn't;
+    /// nil for any other agent. With when it was last started again for
+    /// another account, and the one its session was told of
+    /// (VisorServer+ContainerAccountChange).
     var startedOnAccount: String?
     var accountMoved: Date?
     var toldOfAccount: String?
