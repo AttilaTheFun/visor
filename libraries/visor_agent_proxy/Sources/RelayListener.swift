@@ -38,9 +38,13 @@ public final class RelayListener: Sendable {
     private let bodyWithin: TimeInterval
     private let headerTimeout: Double
 
-    /// The most streams at once, in all and of one lease (NCH's review of #414).
-    public static let defaultMaxConnections = 512
-    public static let defaultMaxConnectionsPerLease = 128
+    /// The most streams at once, in all and of one lease (NCH's review of
+    /// #414). The Sessions container's sessions share one lease, and a
+    /// Claude Code agent alone may hold a dozen: 128 were all taken by 11
+    /// agents, and the container had no network. The threads they take stay
+    /// under what a process may have on a Mac.
+    public static let defaultMaxConnections = 1024
+    public static let defaultMaxConnectionsPerLease = 384
     /// The most streams at once still reading the relay's header, named by
     /// no lease yet (NCH's review of #414).
     public static let defaultMaxUnnamed = 64

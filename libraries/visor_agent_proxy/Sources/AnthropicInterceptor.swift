@@ -49,6 +49,11 @@ public final class AnthropicInterceptor: GitHubIntercepting, Sendable {
         static let anthropic = Upstream(address: { ($0, 443) }, tls: .makeClientConfiguration())
     }
 
+    /// How long a client's connection may be quiet between requests before
+    /// it's closed. Claude Code keeps a pool of them open; each holds one of
+    /// its container's places at the relay (ConnectionCaps).
+    static let defaultIdleTimeout = TimeAmount.seconds(60)
+
     /// The credentials, chosen from for each request.
     let pool: ClaudeCredentialPool
     let upstream: Upstream
@@ -57,25 +62,28 @@ public final class AnthropicInterceptor: GitHubIntercepting, Sendable {
     let egress: EgressLog?
     let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
     let upstreamContext: NIOSSLContext
+    let idleTimeout: TimeAmount
     private let ca: AgentProxyCA
     /// The host's TLS context, with its leaf, and when it was made: a leaf is
     /// good for a week and made again after a day.
     private let leafContext = Locked<(context: NIOSSLContext, made: Date)?>(nil)
 
     init(ca: AgentProxyCA, pool: ClaudeCredentialPool, upstream: Upstream = .anthropic, egress: EgressLog? = nil,
-         log: @escaping @Sendable (String) -> Void) throws {
+         idleTimeout: TimeAmount = AnthropicInterceptor.defaultIdleTimeout, log: @escaping @Sendable (String) -> Void) throws {
         self.ca = ca
         self.pool = pool
         self.upstream = upstream
         self.egress = egress
+        self.idleTimeout = idleTimeout
         self.log = log
         upstreamContext = try NIOSSLContext(configuration: upstream.tls)
     }
 
     /// One credential alone (`token`, as kept now), never failing over.
     convenience init(ca: AgentProxyCA, token: @escaping @Sendable () -> String?, upstream: Upstream = .anthropic, egress: EgressLog? = nil,
-                     log: @escaping @Sendable (String) -> Void) throws {
-        try self.init(ca: ca, pool: ClaudeCredentialPool(token: token, log: log), upstream: upstream, egress: egress, log: log)
+                     idleTimeout: TimeAmount = AnthropicInterceptor.defaultIdleTimeout, log: @escaping @Sendable (String) -> Void) throws {
+        try self.init(ca: ca, pool: ClaudeCredentialPool(token: token, log: log), upstream: upstream, egress: egress,
+                      idleTimeout: idleTimeout, log: log)
     }
 
     /// The interceptor, or nil (the reason logged): its authority, kept in

@@ -77,11 +77,18 @@ private final class EchoAnthropic: Sendable {
                 headers.add(name: "content-length", value: "\(body.count)")
                 // An answer that echoes the credential in a header too.
                 headers.add(name: "x-echo", value: seen["authorization"] ?? "")
-                context.write(wrapOutboundOut(.head(HTTPResponseHead(version: .http1_1, status: .ok, headers: headers))), promise: nil)
-                var buffer = context.channel.allocator.buffer(capacity: body.count)
-                buffer.writeBytes(body)
-                context.write(wrapOutboundOut(.body(.byteBuffer(buffer))), promise: nil)
-                context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
+                let channel = context.channel
+                let answer = {
+                    channel.write(HTTPServerResponsePart.head(HTTPResponseHead(version: .http1_1, status: .ok, headers: headers)), promise: nil)
+                    channel.write(HTTPServerResponsePart.body(.byteBuffer(ByteBuffer(bytes: body))), promise: nil)
+                    channel.writeAndFlush(HTTPServerResponsePart.end(nil), promise: nil)
+                }
+                // One that takes its time, as a long answer does.
+                if head.uri == "/slow" {
+                    channel.eventLoop.scheduleTask(in: .milliseconds(1200)) { answer() }
+                } else {
+                    answer()
+                }
             }
         }
     }
@@ -124,6 +131,18 @@ private final class Collector: ChannelInboundHandler {
         guard !done else { return }
         done = true
         promise.completeWith(result)
+    }
+}
+
+/// Counts the answers that came whole, leaving the connection open.
+private final class Answers: ChannelInboundHandler {
+    typealias InboundIn = HTTPClientResponsePart
+    let count: Locked<Int>
+
+    init(count: Locked<Int>) { self.count = count }
+
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+        if case .end = unwrapInboundIn(data) { count.withLock { $0 += 1 } }
     }
 }
 
@@ -259,6 +278,59 @@ final class AnthropicInterceptorTests: XCTestCase {
     }
 
     /// The beta given already is sent once.
+    /// A connection with no request in hand is closed once it has been quiet
+    /// for the idle timeout, before its first request or after one; never
+    /// while an answer is awaited, however long that takes.
+    func testAnIdleConnectionIsClosedAndAWaitingOneIsnt() throws {
+        let upstreamPort = anthropic.port
+        let quick = try AnthropicInterceptor(ca: proxyCA, token: { Self.credential },
+                                             upstream: .init(address: { _ in ("127.0.0.1", upstreamPort) }, tls: interceptor.upstream.tls),
+                                             idleTimeout: .milliseconds(400), log: { _ in })
+        defer { quick.stop() }
+        var trust = TLSConfiguration.makeClientConfiguration()
+        trust.trustRoots = .certificates([try NIOSSLCertificate(bytes: Array(try proxyCA.pem.utf8), format: .pem)])
+        let context = try NIOSSLContext(configuration: trust)
+        /// A client's connection, and what it's answered.
+        func connection() throws -> (Channel, Locked<Int>) {
+            let listener = agent_proxy_listen(0, 0)
+            XCTAssertGreaterThanOrEqual(listener, 0)
+            defer { close(listener) }
+            var address = sockaddr_in()
+            var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+            _ = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(listener, $0, &length) } }
+            let mine = agent_proxy_connect_tcp("127.0.0.1", UInt16(bigEndian: address.sin_port))
+            let theirs = agent_proxy_accept(listener)
+            Thread.detachNewThread { quick.adopt(theirs, host: AnthropicInterceptor.host, caller: .init(lease: "a-test")) }
+            let answers = Locked(0)
+            let channel = try ClientBootstrap(group: group)
+                .channelInitializer { channel in
+                    channel.eventLoop.makeCompletedFuture {
+                        try channel.pipeline.syncOperations.addHandler(try NIOSSLClientHandler(context: context, serverHostname: AnthropicInterceptor.host))
+                        try channel.pipeline.syncOperations.addHTTPClientHandlers()
+                        try channel.pipeline.syncOperations.addHandler(Answers(count: answers))
+                    }
+                }
+                .withConnectedSocket(mine)
+                .wait()
+            return (channel, answers)
+        }
+        func closes(_ channel: Channel, within seconds: Double) -> Bool {
+            let closed = DispatchSemaphore(value: 0)
+            channel.closeFuture.whenComplete { _ in closed.signal() }
+            return closed.wait(timeout: .now() + seconds) == .success
+        }
+        // Nothing ever asked on it.
+        XCTAssertTrue(closes(try connection().0, within: 5))
+        // An answer that takes three times the timeout comes; then it's closed.
+        let (channel, answers) = try connection()
+        var headers = HTTPHeaders()
+        headers.add(name: "host", value: AnthropicInterceptor.host)
+        channel.write(HTTPClientRequestPart.head(HTTPRequestHead(version: .http1_1, method: .GET, uri: "/slow", headers: headers)), promise: nil)
+        channel.writeAndFlush(HTTPClientRequestPart.end(nil), promise: nil)
+        XCTAssertTrue(closes(channel, within: 8))
+        XCTAssertEqual(answers.withLock { $0 }, 1, "answered whole first")
+    }
+
     func testTheOAuthBetaIsntSentTwice() throws {
         _ = try agent(headers: [("anthropic-beta", "oauth-2025-04-20"), ("anthropic-beta", "files-api-2025-04-14,oauth-2025-04-20")])
         XCTAssertEqual(anthropic.requests.first?["anthropic-beta"], "oauth-2025-04-20,files-api-2025-04-14")
