@@ -104,7 +104,7 @@ optional:
   "egressAllow": ["192.168.1.20:8443"],
   "dns": {"tailnetSuffixes": ["ts.net"], "tailnet": ["100.100.100.100"], "fallbacks": ["1.1.1.1"]},
   "dialIns": [{"name": "visor", "port": 7434}],
-  "maxConnections": 512, "maxConnectionsPerLease": 128,
+  "maxConnections": 1024, "maxConnectionsPerLease": 384,
   "egressLog": "…", "caCertificate": "…", "gateRules": "…"
 }
 ```
@@ -116,6 +116,12 @@ optional:
 - The authority's certificate is `<data folder>/agent-proxy/ca.pem` unless
   `caCertificate` says otherwise. A `gate.json` put there replaces the
   standard rules, wholesale (below, under Release proposals on main).
+- `maxConnections` and `maxConnectionsPerLease` are the most connections
+  containers may have open at once, in all and for one container (these are
+  the defaults). Past a container's, each new one is refused (its programs
+  see "connection reset by peer") and the log says `container:<lease> has …
+  streams at once already`. A connection to api.anthropic.com with no
+  request in hand for a minute is closed, so agents' idle ones don't add up.
 - An `agentProxy` that can't be read leaves the rest of the settings as they
   are. agent-proxy then runs with the last good one it kept
   (`agent-proxy/last-good.json`).

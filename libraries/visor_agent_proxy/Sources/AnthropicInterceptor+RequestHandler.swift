@@ -20,6 +20,10 @@ import NIOSSL
 // its own, the refusal dropped. A refusal means Anthropic didn't take the
 // request, so sending it again is safe; no other answer is ever sent again.
 // A 401 marks the account failing; an answer of 2xx clears that.
+//
+// A connection quiet for `idleTimeout` with no request in hand (between two,
+// or before the first) is closed: the client opens another when it needs
+// one. Never while an answer is awaited or streaming, however long.
 
 extension AnthropicInterceptor {
     /// The most of a request's body kept to send again.
@@ -40,7 +44,11 @@ extension AnthropicInterceptor {
 
         let interceptor: AnthropicInterceptor
         let caller: EgressProxy.Caller
-        private var phase = Phase.idle
+        private var phase = Phase.idle {
+            didSet { if phase == .idle { rest() } else { resting?.cancel(); resting = nil } }
+        }
+        /// The connection's close, unless a request comes first.
+        private var resting: Scheduled<Void>?
         private var waiting: [HTTPServerRequestPart] = []
         private var ended = false
         private var upstream: Channel?
@@ -61,9 +69,23 @@ extension AnthropicInterceptor {
             self.caller = caller
         }
 
-        func handlerAdded(context: ChannelHandlerContext) { self.context = context }
+        func handlerAdded(context: ChannelHandlerContext) {
+            self.context = context
+            rest()
+        }
 
-        func handlerRemoved(context: ChannelHandlerContext) { self.context = nil }
+        func handlerRemoved(context: ChannelHandlerContext) {
+            resting?.cancel()
+            resting = nil
+            self.context = nil
+        }
+
+        /// No request in hand: closed after `idleTimeout`.
+        private func rest() {
+            resting?.cancel()
+            guard let channel = context?.channel else { return }
+            resting = channel.eventLoop.scheduleTask(in: interceptor.idleTimeout) { channel.close(promise: nil) }
+        }
 
         func channelRead(context: ChannelHandlerContext, data: NIOAny) {
             let part = unwrapInboundIn(data)
