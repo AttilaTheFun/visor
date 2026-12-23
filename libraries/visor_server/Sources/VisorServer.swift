@@ -278,6 +278,9 @@ public final class VisorServer {
     /// What `claude auth status` in the Sessions container said last, and
     /// when (VisorServer+ContainerSignedIn).
     var containerClaudeSignIn: (signedIn: Bool, asked: Date)?
+    /// The container's Claude account watched
+    /// (VisorServer+ContainerAccountChange).
+    var accountWatch: Task<Void, Never>?
 
     public init(port: UInt16 = Envelope.defaultPort) {
         self.port = port

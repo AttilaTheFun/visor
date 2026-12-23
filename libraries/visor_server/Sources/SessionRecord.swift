@@ -202,6 +202,14 @@ public final class SessionRecord {
     /// its turn yet (VisorServer+WrapperUpdate).
     var handedOver: ContinuousClock.Instant?
 
+    /// The Claude account its agent started on, in the Sessions container
+    /// signed in by itself; nil otherwise, or not known. With when it was
+    /// last started again for another account, and the one its session was
+    /// told of (VisorServer+ContainerAccountChange).
+    var startedOnAccount: String?
+    var accountMoved: Date?
+    var toldOfAccount: String?
+
     /// The ids of the clients' sends taken lately, with when: a send asked
     /// again (its answer lost on the way back) is taken once
     /// (`takeSend`).

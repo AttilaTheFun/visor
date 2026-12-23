@@ -303,6 +303,9 @@ extension VisorServer {
                 request.environment[Self.containerMCPTokenVariable] = token
             }
         }
+        // The Claude account it starts on: another one signed in to later
+        // has it started again (VisorServer+ContainerAccountChange).
+        record.startedOnAccount = signedIn && record.info.agent == .claude ? containerClaudeAccount : nil
         do {
             let run = try await box.startAgent(request)
             containerRunner.started(agent, run: run)

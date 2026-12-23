@@ -93,7 +93,7 @@ extension VisorServer {
     /// turn began since (an idle report it made before it had the message
     /// arrives after the message went): that message may not have begun
     /// its turn yet, so the session counts as working.
-    private static func justSent(_ record: SessionRecord) -> Bool {
+    static func justSent(_ record: SessionRecord) -> Bool {
         guard let sent = record.handedOver else { return false }
         let process = record.process as? HandingBackProcess
         guard let idle = process?.idleSaidAt, let turn = process?.turnSaidAt else { return true }

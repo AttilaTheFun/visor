@@ -593,6 +593,15 @@ it's removed.
   session's agent without the placeholder; agent-proxy's Anthropic
   interceptor lets a request with a bearer of its own (not the placeholder)
   go on as it came. In the admin container, `/login` says it has none yet.
+- **Another account.** The container's sign-in is one file for all its
+  Claude agents, but a running agent goes on with the account it started
+  with. When `/login` (or `claude auth login` there) signs in to another one,
+  the server notices within 30 seconds and starts each agent again on it, on
+  the same conversation: an idle one at once, a working one when its turn
+  ends, one with something running in the background once that has ended. A
+  session that has to wait is told so. It compares the account's ids in
+  `.credentials.json`, so a token's refresh restarts nothing. The admin
+  container's agents, and any on agent-proxy's shared token, are left alone.
 - **gh in the container** (from 0.71.1): its agents (and the server's own
   `claude -p`) have `GH_TOKEN=visor-agent-proxy`, a placeholder like
   Claude's, so gh sends its requests without a `gh auth login`; it is
