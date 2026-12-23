@@ -254,7 +254,7 @@ agent_protocol#9, #10 and #12.
     dial in. An emergency rotation of the signing keys refuses every one
     at once, and restarts each runner's agent on a new job.
   - **Its environment:** a runner's agent is never given the admin token
-    (`VISOR_ADMIN_TOKEN`) or Shireworks' session (`SHIREWORKS_SESSION`)
+    (`VISOR_ADMIN_TOKEN`) or Nimbus' session (`NIMBUS_SESSION`)
     from the runner's own environment (Visor's native runner strips both,
     AgentEnvironment); nor is either in its job.
 - **The runner's own token, on Claim.** Deprecated (19 Nov 2026), with

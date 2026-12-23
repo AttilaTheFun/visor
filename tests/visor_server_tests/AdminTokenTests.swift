@@ -244,9 +244,11 @@ extension ServerTests {
     }
 
     @Test func agentsAreNeverGivenTheAdminToken() {
-        let environment = ["VISOR_ADMIN_TOKEN": "admin", "SHIREWORKS_SESSION": "lease", "PATH": "/usr/bin", "VISOR_SESSION": "A"]
-        #expect(AgentEnvironment.forNativeAgent(environment) == ["SHIREWORKS_SESSION": "lease", "PATH": "/usr/bin", "VISOR_SESSION": "A"])
-        #expect(AgentEnvironment.forRunnerAgent(environment) == ["PATH": "/usr/bin", "VISOR_SESSION": "A"])
+        let sessions = ["NIMBUS_SESSION": "lease", "NIMBUS_SESSION_FOR": "leases", "SHIREWORKS_SESSION": "lease", "SHIREWORKS_SESSION_FOR": "leases"]
+        let plain = ["PATH": "/usr/bin", "VISOR_SESSION": "A"]
+        let environment = plain.merging(sessions) { $1 }.merging(["VISOR_ADMIN_TOKEN": "admin"]) { $1 }
+        #expect(AgentEnvironment.forNativeAgent(environment) == plain.merging(sessions) { $1 })
+        #expect(AgentEnvironment.forRunnerAgent(environment) == plain)
         setenv("VISOR_ADMIN_TOKEN", "admin-of-the-server", 1)
         defer { unsetenv("VISOR_ADMIN_TOKEN") }
         #expect(ToolPath.environment()["VISOR_ADMIN_TOKEN"] == nil, "nor what Visor runs for its native agents")

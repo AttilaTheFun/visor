@@ -71,9 +71,12 @@ if [ -n "${VISOR_CI_PACKAGE:-}" ]; then
 fi
 
 cd "$ROOT"
-if [ "$full" = 1 ]; then
+if [ "$full" = 1 ] && [ "$platform" = linux ]; then
     # Every place the version is committed says the same, MAJOR.MINOR.N
     # with N from 1: what a release builds (//tools/ci/bump_version).
+    # On Linux alone: once is enough for a pull request and main, and a
+    # release's Apple build comes after stamp_android.sh has given Android
+    # its own version_code ("The version" has checked by then).
     echo "::group::The committed version"
     bazel run //tools/ci/bump_version -- --check
     echo "::endgroup::"

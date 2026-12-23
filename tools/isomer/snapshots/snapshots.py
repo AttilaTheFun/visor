@@ -22,15 +22,15 @@ Targets:
                held in portrait, however the phone lies
   android-lab-landscape  the same, held in landscape (references of its own)
   web-desktop  the web client in desktop Safari, on a Mac leased from
-               Shireworks (tools/shireworks/shireworks.sh, with SHIREWORKS_SERVERS
-               and a key or token), driven by safaridriver there
+               Nimbus (its `nimbus` command, with NIMBUS_SERVERS and
+               a key or session), driven by safaridriver there
   macos        the macOS app, on the same lease, its window cropped from the
                machine's screenshot
 
-On an iOS lease of Shireworks' (by hand; CI has no job for it since it
+On an iOS lease of Nimbus' (by hand; CI has no job for it since it
 runs on GitHub's runners alone), the web site built on Linux:
 VISOR_SNAPSHOT_IOS_LEASE names the
-lease it drives (`shireworks.sh simctl`, its screenshots), and
+lease it drives (`nimbus machine simctl`, its screenshots), and
 VISOR_SNAPSHOT_WEB_BASE where the lease's simulator reaches the site,
 served on a Mac slot beside it (serve_site.py), which a lease needs;
 VISOR_SNAPSHOT_WEB_SITE names a site built elsewhere for this harness to
@@ -142,8 +142,8 @@ def bazel_output(target, *flags, suffix=""):
 IOS_LEASE = os.environ.get("VISOR_SNAPSHOT_IOS_LEASE", "")
 WEB_BASE = os.environ.get("VISOR_SNAPSHOT_WEB_BASE", "").rstrip("/")
 WEB_SITE = os.environ.get("VISOR_SNAPSHOT_WEB_SITE", "")
-# Shireworks' REST API, through the script every repository's CI copies.
-SHIREWORKS = ["sh", os.path.join(ROOT, "tools", "shireworks", "shireworks.sh")]
+# Nimbus' command line (in Nimbus.app's Contents/Helpers), from PATH unless named.
+NIMBUS = os.environ.get("NIMBUS", "nimbus")
 
 @functools.lru_cache(None)
 def web_site():
@@ -161,10 +161,10 @@ def web_url(base, screen):
 _simulator = None
 
 def simctl(*arguments):
-    """`xcrun simctl` on the harness's simulator, or `shireworks.sh simctl`
+    """`xcrun simctl` on the harness's simulator, or `nimbus machine simctl`
     on CI's lease (its booted simulator)."""
     if IOS_LEASE:
-        return sh(SHIREWORKS + ["simctl", IOS_LEASE, *arguments])
+        return sh([NIMBUS, "machine", "simctl", IOS_LEASE, *arguments])
     return sh(["xcrun", "simctl", *arguments])
 
 def screenshot(udid, out):
@@ -172,7 +172,7 @@ def screenshot(udid, out):
     unmasked, the island shows or not with whatever the system is doing. A
     lease's screenshots are masked already."""
     if IOS_LEASE:
-        sh(SHIREWORKS + ["screenshot", IOS_LEASE, out])
+        sh([NIMBUS, "job", "screenshot", IOS_LEASE, out])
     else:
         sh(["xcrun", "simctl", "io", udid, "screenshot", "--mask=black", out])
 
@@ -181,7 +181,7 @@ def simulator():
     if _simulator:
         return _simulator
     if IOS_LEASE:
-        # Shireworks holds its status bar still; light, as the harness's own.
+        # Nimbus holds its status bar still; light, as the harness's own.
         simctl("ui", "booted", "appearance", "light")
         _simulator = "booted"
         return _simulator
@@ -428,9 +428,9 @@ class AndroidLabLandscape(AndroidLab):
         # landscape the picture is the check.
         return []
 
-# --- a Mac leased from Shireworks (desktop Safari and the Mac app): through
-# tools/shireworks/shireworks.sh, with this computer's SHIREWORKS_SERVERS and key or
-# token; one lease for the run, its SSH by a key of the run's own, released
+# --- a Mac leased from Nimbus (desktop Safari and the Mac app): through
+# its `nimbus` command, with this computer's NIMBUS_SERVERS and key or
+# session; one lease for the run, its SSH by a key of the run's own, released
 # when it ends
 
 @functools.lru_cache(None)
@@ -439,12 +439,12 @@ def mac_lease():
     atexit.register(lambda: shutil.rmtree(keys, ignore_errors=True))
     key = os.path.join(keys, "key")
     sh(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "visor-snapshots", "-f", key])
-    exports = sh(SHIREWORKS + ["lease", "macos", "--minutes=60", f"--key={key}.pub"]).stdout
+    exports = sh([NIMBUS, "job", "lease", "macos", "--minutes=60", f"--key={key}.pub"]).stdout
     values = dict(line[len("export "):].split("=", 1) for line in exports.splitlines() if line.startswith("export "))
     values = {name: (shlex.split(value) or [""])[0] for name, value in values.items()}
-    lease = {"id": values["SHIREWORKS_ID"], "host": values["SHIREWORKS_HOST"],
-             "sshPort": values["SHIREWORKS_SSH_PORT"], "sshUser": values["SHIREWORKS_SSH_USER"]}
-    atexit.register(lambda: sh(SHIREWORKS + ["release", lease["id"]], check=False))
+    lease = {"id": values["NIMBUS_ID"], "host": values["NIMBUS_HOST"],
+             "sshPort": values["NIMBUS_SSH_PORT"], "sshUser": values["NIMBUS_SSH_USER"]}
+    atexit.register(lambda: sh([NIMBUS, "job", "release", lease["id"]], check=False))
     log("leased a Mac:", lease["id"])
     mac = {"id": lease["id"], "target": f"{lease['sshUser']}@{lease['host']}", "port": str(lease["sshPort"]), "key": key}
     # The dark look, said outright: the lease's image runs dark, and turning a
@@ -465,7 +465,7 @@ def as_user(command):
     return f"sudo -n launchctl asuser $(id -u) {command}"
 
 class WebDesktop:
-    describe = {"app": "Visor Isomer", "device": "Safari, macOS (a Shireworks lease)", "orientation": ""}
+    describe = {"app": "Visor Isomer", "device": "Safari, macOS (a Nimbus lease)", "orientation": ""}
 
     """Desktop Safari on a leased Mac, through safaridriver (WebDriver): a fixed
     window size and a screenshot of the page alone, without Safari's chrome.
@@ -519,7 +519,7 @@ out.join('\\n');"""
 
 class MacOS:
     # Red Visor's Mac app.
-    describe = {"app": "Visor", "device": "macOS (a Shireworks lease)", "orientation": ""}
+    describe = {"app": "Visor", "device": "macOS (a Nimbus lease)", "orientation": ""}
 
     """Visor.app on a leased Mac: the machine's screenshot (its own, taken
     from outside the guest, so no permission in it), cropped to the app's
@@ -556,7 +556,7 @@ class MacOS:
         # screenshot's in pixels is the screen's scale.
         points = next(int(float(row[4])) for row in rows if row[0] == "Window Server")
         whole = out + ".screen.png"
-        sh(SHIREWORKS + ["screenshot", mac_lease()["id"], whole])
+        sh([NIMBUS, "job", "screenshot", mac_lease()["id"], whole])
         pixels = int(sh(["sips", "-g", "pixelWidth", whole]).stdout.split()[-1])
         scale = pixels // points
         sh(["sips", "--cropToHeightWidth", str(height * scale), str(width * scale),

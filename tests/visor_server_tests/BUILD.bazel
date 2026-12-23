@@ -28,8 +28,8 @@ swift_library(
 )
 
 # An .xctest bundle of the Apple system's tests: built anywhere (on Linux too,
-# with rules_applecross), run by hand on a Mac (`bazel test`) or by Shireworks
-# (`tools/shireworks/shireworks.sh xctest`). Not CI's: the rest run on Linux.
+# with rules_applecross), run by hand on a Mac (one leased from
+# Nimbus) by `bazel test`. Not CI's: the rest run on Linux.
 macos_unit_test(
     name = "visor_server_tests",
     minimum_os_version = "15.0",
