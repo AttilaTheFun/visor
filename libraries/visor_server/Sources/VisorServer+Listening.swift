@@ -176,8 +176,9 @@ extension VisorServer {
                 // In the Sessions container while it's on (VisorServer+ContainerClaude).
                 async let claude = refreshClaudeModels()
                 async let codex = CodexHarness.refreshModels()
-                let answers = await (claude, codex)
-                if answers.0 == .changed || answers.1 == .changed { broadcastCatalogs() }
+                async let pi = PiHarness.refreshModels()
+                let answers = await (claude, codex, pi)
+                if answers.0 == .changed || answers.1 == .changed || answers.2 == .changed { broadcastCatalogs() }
                 let again: Duration = soon || answers.0 == .doubted ? .seconds(5 * 60) : .seconds(6 * 60 * 60)
                 soon = false
                 try? await Task.sleep(for: again)

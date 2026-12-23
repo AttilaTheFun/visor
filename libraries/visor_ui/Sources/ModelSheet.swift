@@ -60,7 +60,9 @@ struct ModelSheet: View {
                     ApprovalChoice(title: "Manually Approve",
                                    detail: session.agent == .claude
                                        ? "Edits go through; anything else waits for you here."
-                                       : "The agent works inside its workspace sandbox.",
+                                       : session.agent == .pi
+                                           ? "pi has no approval prompts of its own. Visor adds them, so every tool that is not read-only waits for you here."
+                                           : "The agent works inside its workspace sandbox.",
                                    chosen: !session.skipPermissions) {
                         host.setPermissions(session.id, skip: false)
                     }

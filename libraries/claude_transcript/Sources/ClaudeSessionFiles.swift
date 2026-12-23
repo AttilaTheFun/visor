@@ -54,7 +54,8 @@ public enum ClaudeSessionFiles {
     /// which strips "/private" on a Mac and so names /tmp's directory
     /// "-tmp" where Claude Code has "-private-tmp". Any other path is
     /// given back as it is. The server's folder move (FolderMove) names a
-    /// session's new project by it, as Claude Code will.
+    /// session's new project by it, as Claude Code will, and pi names its
+    /// own session folders the same way.
     public static func realPath(_ path: String) -> String {
         guard path.hasPrefix("/") else { return path }
         var resolved = ""

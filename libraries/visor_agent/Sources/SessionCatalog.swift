@@ -16,6 +16,7 @@ package enum SessionCatalog {
         switch agent {
         case .claude: return claude(cwd: wanted)
         case .codex: return codex(cwd: wanted)
+        case .pi: return pi(cwd: wanted)
         case .unavailable: return []
         }
     }
@@ -39,8 +40,12 @@ package enum SessionCatalog {
     @discardableResult
     static func adoptHistory(agent: AgentKind, id: String, cwd: String) -> Bool {
         // Codex keeps its rollouts in one date tree and resumes by id
-        // alone, so a rename never hides them from `codex resume`.
-        guard agent != .codex, !id.isEmpty, !cwd.isEmpty else { return false }
+        // alone, so a rename never hides them from `codex resume`; pi
+        // resumes from the folder its session header records, so it is its
+        // own (SessionCatalog+Pi).
+        if agent == .codex || agent == .unavailable { return false }
+        if agent == .pi { return adoptPiHistory(id: id, cwd: cwd) }
+        guard !id.isEmpty, !cwd.isEmpty else { return false }
         let files = FileManager.default
         let root = ClaudeSessionFiles.projectsRoot(home: home)
         let target = root.appendingPathComponent(ClaudeSessionFiles.projectDirectoryName(for: cwd), isDirectory: true)
@@ -184,6 +189,7 @@ package enum SessionCatalog {
         switch agent {
         case .claude: entries = claudeTranscript(id: id, cwd: cwd)
         case .codex: entries = codexTranscript(id: id)
+        case .pi: entries = piTranscript(id: id)
         case .unavailable: entries = []
         }
         return Array(entries.suffix(limit))

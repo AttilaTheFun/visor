@@ -30,6 +30,7 @@ public struct SessionFolders: Sendable, Equatable {
         switch agent {
         case .claude: "Claude"
         case .codex: "Codex"
+        case .pi: "Pi"
         case .unavailable: "Unavailable"
         }
     }

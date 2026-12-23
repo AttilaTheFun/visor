@@ -62,7 +62,7 @@ extension VisorServer {
         }
         // A fork or branch too: its wrapper makes the copy (agent-wrapper
         // 0.16's fork_session), and says the copy's id as its session.
-        guard dialsInNatively, !record.driven, [AgentKind.claude, .codex].contains(record.info.agent) else { return false }
+        guard dialsInNatively, !record.driven, [AgentKind.claude, .codex, .pi].contains(record.info.agent) else { return false }
         let resume = record.process.resumeID ?? ""
         // Its rows come over the wrapper's stream from now: its file isn't
         // followed while it dials in.
@@ -152,7 +152,14 @@ extension VisorServer {
         // The folder may have been renamed since this conversation began:
         // its history put where the folder looks now.
         if !move.resume.isEmpty { harnesses.harness(for: info.agent)?.adoptHistory(id: move.resume, cwd: info.cwd) }
-        let tool = info.agent == .codex ? "codex" : "claude"
+        // agent-wrapper's harness vocabulary: Claude Code, Codex and pi.
+        let tool: String
+        switch info.agent {
+        case .codex: tool = "codex"
+        case .claude: tool = "claude"
+        case .pi: tool = "pi"
+        case .unavailable: tool = "claude"
+        }
         var job: [String: Any] = ["agent": agent, "dispatcherURL": driver, "title": info.title, "harness": tool, "workingDirectory": folder,
                                   "driverURL": driver, "skipPermissions": move.skipPermissions, "labels": [String]()]
         if !move.model.isEmpty { job["model"] = move.model }
@@ -183,7 +190,12 @@ extension VisorServer {
         environment["AGENT_TOKEN_FD"] = "0"
         environment["AGENT_IN_CONTAINER"] = ServerPlatform.current.host.inContainer ? "1" : "0"
         let found = ToolPath.resolve(tool)
-        if let found { environment[tool == "codex" ? "AGENT_WRAPPER_CODEX" : "AGENT_WRAPPER_CLAUDE"] = found }
+        let programVariable = switch tool {
+        case "codex": "AGENT_WRAPPER_CODEX"
+        case "pi": "AGENT_WRAPPER_PI"
+        default: "AGENT_WRAPPER_CLAUDE"
+        }
+        if let found { environment[programVariable] = found }
         let logs = HostFolders.dataFolder.appendingPathComponent("wrappers", isDirectory: true)
         try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
         nativeWrappers.place(agent, session: info.id)

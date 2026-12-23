@@ -376,6 +376,9 @@ public final class SessionRecord {
         switch info.agent {
         case .claude: return "cd \(folder) && claude --resume \(id)"
         case .codex: return "cd \(folder) && codex resume \(id)"
+        // pi loads the conversation by its id from its own folder alone,
+        // so the command starts in the folder as the others do.
+        case .pi: return "cd \(folder) && pi --session-id \(id)"
         case .unavailable: return nil
         }
     }
