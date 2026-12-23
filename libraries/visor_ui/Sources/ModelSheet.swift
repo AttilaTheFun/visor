@@ -16,6 +16,14 @@ struct ModelSheet: View {
     @State private var browsingAll = false
 
     private var catalog: AgentCatalog? { host.catalog(for: session.agent) }
+
+    private var manualApprovalDetail: String {
+        switch session.agent {
+        case .claude: "Edits go through; anything else waits for you here."
+        case .pi: "pi has no approval prompts of its own. Visor adds them, so every tool that is not read-only waits for you here."
+        default: "The agent works inside its workspace sandbox."
+        }
+    }
     /// The model chosen; else the one the agent said it ran; else the
     /// provider's default.
     private var currentModel: AgentModel? {
@@ -58,11 +66,7 @@ struct ModelSheet: View {
                         host.setPermissions(session.id, skip: true)
                     }
                     ApprovalChoice(title: "Manually Approve",
-                                   detail: session.agent == .claude
-                                       ? "Edits go through; anything else waits for you here."
-                                       : session.agent == .pi
-                                           ? "pi has no approval prompts of its own. Visor adds them, so every tool that is not read-only waits for you here."
-                                           : "The agent works inside its workspace sandbox.",
+                                   detail: manualApprovalDetail,
                                    chosen: !session.skipPermissions) {
                         host.setPermissions(session.id, skip: false)
                     }

@@ -39,12 +39,12 @@ package enum SessionCatalog {
     /// not duplicated. Returns whether anything was adopted.
     @discardableResult
     static func adoptHistory(agent: AgentKind, id: String, cwd: String) -> Bool {
-        // Codex keeps its rollouts in one date tree and resumes by id
-        // alone, so a rename never hides them from `codex resume`; pi
-        // resumes from the folder its session header records, so it is its
-        // own (SessionCatalog+Pi).
-        if agent == .codex || agent == .unavailable { return false }
-        if agent == .pi { return adoptPiHistory(id: id, cwd: cwd) }
+        // Codex resumes by id alone, so a rename never hides its rollouts.
+        switch agent {
+        case .codex, .unavailable: return false
+        case .pi: return adoptPiHistory(id: id, cwd: cwd)
+        case .claude: break
+        }
         guard !id.isEmpty, !cwd.isEmpty else { return false }
         let files = FileManager.default
         let root = ClaudeSessionFiles.projectsRoot(home: home)

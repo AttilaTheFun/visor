@@ -152,13 +152,10 @@ extension VisorServer {
         // The folder may have been renamed since this conversation began:
         // its history put where the folder looks now.
         if !move.resume.isEmpty { harnesses.harness(for: info.agent)?.adoptHistory(id: move.resume, cwd: info.cwd) }
-        // agent-wrapper's harness vocabulary: Claude Code, Codex and pi.
-        let tool: String
-        switch info.agent {
-        case .codex: tool = "codex"
-        case .claude: tool = "claude"
-        case .pi: tool = "pi"
-        case .unavailable: tool = "claude"
+        let tool = switch info.agent {
+        case .codex: "codex"
+        case .pi: "pi"
+        case .claude, .unavailable: "claude"
         }
         var job: [String: Any] = ["agent": agent, "dispatcherURL": driver, "title": info.title, "harness": tool, "workingDirectory": folder,
                                   "driverURL": driver, "skipPermissions": move.skipPermissions, "labels": [String]()]

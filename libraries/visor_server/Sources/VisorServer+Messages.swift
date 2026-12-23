@@ -232,10 +232,9 @@ extension VisorServer {
         }
         record.setPermissions(skip: skip)
         // Claude's mode is a launch flag: the process restarts (resumed by
-        // session id) once idle. So is pi's — the wrapper passes the gate to
-        // its -e extension in VISOR_APPROVALS at launch (HarnessLaunch.pi) —
-        // so it restarts the same way. Codex spawns per turn and just picks
-        // it up. A driven session's agent is restarted on its runner instead:
+        // session id) once idle. So is pi's: the wrapper hands the gate to
+        // its extension in VISOR_APPROVALS at launch (HarnessLaunch.pi).
+        // Codex spawns per turn and just picks it up. A driven session's agent is restarted on its runner instead:
         // stopped, it would end its job there (resumeDriven).
         if record.info.agent == .claude || record.info.agent == .pi {
             if record.info.busy {
@@ -274,9 +273,8 @@ extension VisorServer {
         saveArchive()
         // Under a wrapper that takes a model change live (protocol 3): sent
         // down, and the harness that runs takes it, mid-turn or not, with
-        // no restart: Codex's model and effort, Claude's model, pi's model.
-        // Claude's and pi's effort is a launch option, so a change of it
-        // still restarts.
+        // no restart: Codex's model and effort, Claude's and pi's model.
+        // Their effort is a launch option, so a change of it still restarts.
         if record.driven, let driven = record.process as? HandingBackProcess, driven.takesModelLive,
            record.info.agent == .codex || ((record.info.agent == .claude || record.info.agent == .pi) && !effortChanged) {
             if modelChanged || effortChanged { driven.changeModel(model, effort: effort) }
