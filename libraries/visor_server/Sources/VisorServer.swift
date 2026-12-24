@@ -26,6 +26,8 @@ public final class VisorServer {
     public internal(set) var clientCount = 0
 
     public internal(set) var listening = false
+    /// It couldn't, when it last tried (`lastError`), though it was to.
+    var couldNotListen = false
 
     public internal(set) var lastError: String?
     /// An update that did not stay up and was rolled back, as the

@@ -42,6 +42,7 @@ extension VisorServer {
             try listen(options)
         } catch {
             listening = false
+            couldNotListen = true
             lastError = "\(error)"
             Self.log("could not listen on \(port): \(error); trying again for \(Self.listenRetries / 2) seconds")
             retryListening(options, for: http)
@@ -194,6 +195,7 @@ extension VisorServer {
     private func listen(_ options: ListeningOptions) throws {
         listener = try ServerPlatform.current.listening.listen(options) { [weak self] stream in self?.accept(stream) }
         listening = true
+        couldNotListen = false
         // The unreadable password's notice stays until it reads.
         if passwordUnreadable == nil { lastError = nil }
         Self.log("listening on \(options.everywhere ? "every interface" : "127.0.0.1"):\(port)\(options.tls == nil ? "" : " with TLS")")
@@ -232,6 +234,7 @@ extension VisorServer {
         socketListener?.stop()
         socketListener = nil
         listening = false
+        couldNotListen = false
         http = nil
     }
 

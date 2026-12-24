@@ -81,9 +81,9 @@ extension VisorServer {
         return controls
     }
 
-    /// A change of the owner's: the settings given set at once (one save,
-    /// one listening again where how it listens changed), then the TLS
-    /// identity's password, then the password. Nil when it was taken;
+    /// A change of the owner's: the TLS identity's password, then the settings
+    /// given set at once (one save, one listening again where how it listens
+    /// changed), then the password. Nil when it was taken;
     /// otherwise why not, and nothing changed.
     public func apply(_ change: ServerControlsChange) -> String? {
         if let authentication = change.authentication, !["password", "none"].contains(authentication) {
@@ -118,8 +118,12 @@ extension VisorServer {
             }
             next.adminContainer = admin
         }
+        // The identity's password first: setting its file listens with both.
+        let newTLSPassword = change.tlsPassword.map { !$0.isEmpty } ?? false
+        if let tlsPassword = change.tlsPassword, newTLSPassword { Self.secrets.set("tlsPassword", tlsPassword) }
+        let sameIdentity = next.tlsIdentityPath == settings.tlsIdentityPath
         if next != settings { settings = next }
-        if let tlsPassword = change.tlsPassword, !tlsPassword.isEmpty { setTLSPassword(tlsPassword) }
+        if newTLSPassword, sameIdentity { listenAgain() }
         if let password, password != self.password {
             self.password = password
             Self.log("the password was changed")
