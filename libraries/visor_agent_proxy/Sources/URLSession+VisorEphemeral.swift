@@ -9,6 +9,15 @@ import FoundationNetworking
 #endif
 
 extension URLSession {
-    /// One ephemeral session for this module's calls.
-    static let visorEphemeral = URLSession(configuration: .ephemeral)
+    /// One ephemeral session for this module's calls, each asked of the
+    /// server afresh. An ephemeral session still caches in memory, and GitHub
+    /// lets an answer be used again for a minute: a check before a write then
+    /// read the state from before the last one (a cancelled run still
+    /// pending, 24 Dec 2026).
+    static let visorEphemeral: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: configuration)
+    }()
 }
