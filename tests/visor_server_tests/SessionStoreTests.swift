@@ -333,6 +333,61 @@ extension ServerTests {
         #expect(try before.rows().filter(\.pinned).map(\.id) == ["alpha", "made"])
     }
 
+    /// Mail waiting for a working agent, in its queue and unread in its
+    /// inbox, is given once after a restart, whichever way it is given; and
+    /// mail read just before one can be read again.
+    @Test(arguments: [true, false]) func testWaitingMailComesOnceAfterARestart(readsInbox: Bool) async throws {
+        let first = launch()
+        for id in ["sender", "worker"] {
+            let info = SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: id, created: 0)
+            first.sessions.append(SessionRecord(info: info, process: StillAgent(), entries: []))
+        }
+        let worker = try #require(first.session("worker"))
+        worker.driven = true
+        worker.info.busy = true
+        let from = RelayEndpoint(server: first.id, serverName: first.hostName, session: "sender", sessionName: "sender")
+        func send(_ text: String) { _ = first.mail(text, from: from, to: worker, messageID: text, here: true) }
+        func inbox(_ server: VisorServer, all: Bool = false) throws -> String {
+            var ask = Envelope(type: "agent")
+            ask.text = all ? "all" : nil
+            let caller = try #require(server.session("worker"))
+            return try #require(server.readInbox(ask, caller: caller).text)
+        }
+        send("Read before")
+        #expect(try inbox(first).contains("Read before"))
+        send("Waiting")
+        #expect(worker.info.queued.count == 1)
+        first.saveArchiveNow()
+        first.stop()
+
+        let again = launch()
+        let back = try #require(again.session("worker"))
+        #expect(back.driven)
+        let turn = AgentMessageMarkers.inboundText(from: "sender", on: first.hostName, body: "Waiting")
+        /// How often the agent has been handed it as a turn, or will be.
+        func turns() -> Int { back.info.queued.count { $0.contains(turn) } + back.unwritten.count { $0.text.contains(turn) } }
+        #expect(turns() == 1)
+        // Its wrapper dials in again.
+        again.handOverInbox(back)
+        #expect(turns() == 1)
+        if readsInbox {
+            back.info.busy = true
+            #expect(try inbox(again).contains("Waiting"))
+            #expect(turns() == 0)
+        } else {
+            back.info.busy = false
+            again.deliverQueued(back)
+            #expect(try inbox(again).hasPrefix("No unread messages. 2 were read"))
+            #expect(turns() == 1)
+        }
+        #expect(back.mailbox.unread == 0)
+        #expect(again.session("sender")?.mailbox.outbox.map(\.state) == [.read, .read])
+        again.handOverInbox(back)
+        #expect(turns() == (readsInbox ? 0 : 1))
+        let everything = try inbox(again, all: true)
+        #expect(everything.contains("Read before") && everything.contains("Waiting"))
+    }
+
     /// 0.73 writes back what it read for every session it didn't touch:
     /// against the file imported before, that's no change, so what 0.74 did
     /// since (a rename, a model, rows, a queued message) stays, and what

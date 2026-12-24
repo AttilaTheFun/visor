@@ -137,7 +137,10 @@ extension VisorServer {
             broadcastSessionsSoon()
         }
         guard !read.messages.isEmpty else {
-            reply.text = all ? "Your inbox is empty." : "No unread messages."
+            // What was given in a turn that was then stopped isn't lost.
+            let lately = caller.mailbox.inbox.count { $0.state == .read && now - $0.changed < 3600 }
+            reply.text = all ? "Your inbox is empty." : "No unread messages." + (lately == 0 ? ""
+                : " \(lately) \(lately == 1 ? "was" : "were") read in the last hour: read_inbox with unread_only false gives the latest again.")
             return reply
         }
         let left = caller.mailbox.unread
