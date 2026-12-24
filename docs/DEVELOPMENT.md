@@ -1582,9 +1582,9 @@ container agents.
     Android for now), the web client is only built. Blue Visor's iPhone
     snapshots have no CI job
     (their Shireworks leases went with Shireworks' runners, 17 Nov 2026).
-  - The site (site/ and blue Visor's web client, .github/actions/site) goes
-    up from main.yml's `site` job when a commit changes it, and from
-    release.yml's when a release is published (or by hand: `run: site`),
+  - The site (site/, .github/actions/site; the web client isn't on it)
+    goes up from main.yml's `site` job when a commit changes it, and from
+    release.yml's by hand (`run: site`),
     on Nimbus' `ci` runner.
   - Other workflows, by hand, on Nimbus' `ci` runner (no job runs on
     GitHub's runners since 20 Dec 2026): `Screenshots` pictures the site's

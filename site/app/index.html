@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Visor's web client is no longer here</title>
+  <link rel="icon" href="../images/icon.png">
+  <link rel="stylesheet" href="../style.css">
+</head>
+<body>
+  <main>
+    <section class="hero">
+      <h1>Visor's web client is no longer here.</h1>
+      <p class="lede">This browser may still keep what it saved: your computers, their passwords and the messages you read.
+        Close any other tab of Visor, then remove it. Nothing on your computers changes.</p>
+      <div class="actions">
+        <button class="button primary" id="clear" type="button">Remove Visor's data from this browser</button>
+        <a class="button" href="../">Visor</a>
+      </div>
+      <p class="fine" id="said" role="status"></p>
+    </section>
+  </main>
+  <script>
+    // What the web client kept, and nothing of the origin's other pages: its settings (localStorage's `visor.`), and
+    // its files in Isomer's store, which holds each app's under the address of its app.wasm.
+    const app = new URL("./app.wasm", location.href).pathname;
+    const database = "isomer-files", store = "files";
+
+    function clearSettings() {
+      const keys = Object.keys(localStorage).filter(key => key.startsWith("visor.") || key === `${database}:${app}`);
+      keys.forEach(key => localStorage.removeItem(key));
+    }
+
+    function clearFiles() {
+      return new Promise((done, failed) => {
+        const opening = indexedDB.open(database);
+        let absent = false;
+        // No such store: none is made.
+        opening.onupgradeneeded = () => { absent = true; opening.transaction.abort(); };
+        opening.onerror = () => absent ? done() : failed(opening.error);
+        opening.onsuccess = () => {
+          const opened = opening.result;
+          if (!opened.objectStoreNames.contains(store)) { opened.close(); return done(); }
+          const change = opened.transaction(store, "readwrite");
+          change.objectStore(store).delete(IDBKeyRange.bound([app], [app, []]));
+          change.oncomplete = () => { opened.close(); done(); };
+          change.onerror = change.onabort = () => { opened.close(); failed(change.error); };
+        };
+      });
+    }
+
+    document.getElementById("clear").addEventListener("click", async () => {
+      const said = document.getElementById("said");
+      try {
+        clearSettings();
+        await clearFiles();
+        said.textContent = "Removed.";
+      } catch (error) {
+        said.textContent = `Not all of it could be removed (${error}). Clear this site's data in the browser's settings.`;
+      }
+    });
+  </script>
+</body>
+</html>

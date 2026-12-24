@@ -5,7 +5,7 @@
 # its clean record (AttilaTheFun/juicebox docs/ci-burn-down.md).
 #
 # `site`, beside it on the same runner: the site (site/) on GitHub Pages, when the commit changes site/ or the site's
-# action (.github/actions/site), with the latest release's web client. A job of its own because Pages' environment
+# action (.github/actions/site). A job of its own because Pages' environment
 # changes the job's OIDC subject, which Nimbus' cache write is granted by.
 name: main
 on:
@@ -79,5 +79,3 @@ jobs:
       - id: site
         if: steps.changes.outputs.site == 'true'
         uses: ./.github/actions/site
-        with:
-          token: ${{ github.token }}

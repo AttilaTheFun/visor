@@ -17,9 +17,8 @@
 # iOS, macOS and Android for now; the web is kept building, not run).
 # --site <file> runs everything, then packs the site as
 # tools/isomer/package_site.sh does (with a .nojekyll, no AppleDouble
-# files) to <file>, an absolute path: visor-isomer-site.tar.gz, which a
-# release carries and its `site` job puts up at app/. A failed check
-# packs nothing.
+# files) to <file>, an absolute path, to serve oneself (no release carries
+# it). A failed check packs nothing.
 #
 # The review (tools/isomer/e2e/run.py --review) is written to the folder
 # given, in the checkout, for the run's `blue-web-review` artifact. The
