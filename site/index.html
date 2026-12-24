@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Visor: your coding agents, from anywhere</title>
-  <meta name="description" content="Visor runs Claude Code and Codex on your computer and brings their sessions to your iPhone, iPad and Mac.">
+  <meta name="description" content="Visor runs Claude Code and Codex on your computer and brings their sessions to your iPhone, iPad, Mac and Android phone.">
   <meta property="og:title" content="Visor">
-  <meta property="og:description" content="Your coding agents, from anywhere: Claude Code and Codex on your computer, their sessions on your iPhone, iPad and Mac.">
+  <meta property="og:description" content="Your coding agents, from anywhere: Claude Code and Codex on your computer, their sessions on your iPhone, iPad, Mac and Android phone.">
   <meta property="og:image" content="images/mac-chat.png">
   <link rel="icon" href="images/icon.png">
   <link rel="stylesheet" href="style.css">
@@ -16,7 +16,8 @@
     <a class="brand" href="#"><img src="images/icon.png" alt="" width="28" height="28"> Visor</a>
     <nav>
       <a href="#features">Features</a>
-      <a href="#install">Install</a>
+      <a href="#get">Get Visor</a>
+      <a href="#install">Set up</a>
       <a href="https://github.com/AttilaTheFun/visor">GitHub</a>
     </nav>
   </header>
@@ -26,11 +27,12 @@
       <h1>Your coding agents, from anywhere.</h1>
       <p class="lede">
         Visor runs Claude Code and Codex on your computer, and brings their sessions
-        to your iPhone, iPad and Mac. Start a session, follow it as it works, answer its questions and
+        to your iPhone, iPad, Mac and Android phone. Start a session, follow it as it works, answer its questions and
         approve what it does, from wherever your devices can reach the computer.
       </p>
       <div class="actions">
         <a class="button primary" id="download" data-visor-download href="https://github.com/AttilaTheFun/visor/releases">Download for Mac</a>
+        <a class="button" href="#get">iPhone and Android</a>
         <a class="button" href="https://github.com/AttilaTheFun/visor">View on GitHub</a>
       </div>
       <p class="fine">Free and open source. Visor Server needs macOS 15, or Linux for the command-line server.</p>
@@ -39,6 +41,33 @@
     <section class="showcase" aria-label="Visor on the Mac and the iPhone">
       <img class="mac" src="images/mac-chat.png" alt="Visor on the Mac: a session's chat beside the list of computers and their sessions">
       <img class="phone" src="images/iphone-chat.png" alt="Visor on the iPhone: the same session's chat">
+    </section>
+
+    <section id="get" class="get">
+      <h2>Get Visor</h2>
+      <div class="grid">
+        <article>
+          <h3>Mac</h3>
+          <p>The app and Visor Server in one, signed and notarized. Needs macOS 15 or later on Apple silicon.</p>
+          <p><a data-visor-download href="https://github.com/AttilaTheFun/visor/releases">Download for Mac</a></p>
+        </article>
+        <article>
+          <h3>iPhone and iPad</h3>
+          <p>Not on the App Store or TestFlight yet. For now you build it from source with Xcode and sign it with your
+             own Apple team. Needs iOS 18 or later.</p>
+          <p><a href="https://github.com/AttilaTheFun/visor#building">How to build it</a></p>
+        </article>
+        <article>
+          <h3>Android</h3>
+          <p>Not on Google Play. The APK comes with each release; Android asks you to allow the install. No push
+             notifications and no SSH there yet. Needs Android 9 or later on a 64-bit ARM phone.</p>
+          <p><a data-visor-apk href="https://github.com/AttilaTheFun/visor/releases">Download the APK</a></p>
+        </article>
+        <article>
+          <h3>Web</h3>
+          <p>Coming back soon.</p>
+        </article>
+      </div>
     </section>
 
     <section id="features" class="features">
@@ -66,7 +95,7 @@
         </article>
         <article>
           <h3>Any way in</h3>
-          <p>A LAN, a VPN, a reverse proxy, a tunnel, or plain SSH to the computer: the server does not care
+          <p>A LAN, a VPN, a reverse proxy, a tunnel, or plain SSH from the iPhone, iPad and Mac: the server does not care
              which, and the app tries them all at once and keeps the fastest.</p>
         </article>
         <article>
@@ -89,7 +118,7 @@
     </section>
 
     <section id="install" class="install">
-      <h2>Install</h2>
+      <h2>Set up</h2>
       <ol class="steps">
         <li>
           <h3>Run Visor Server on your Mac</h3>
@@ -104,9 +133,8 @@
         </li>
         <li>
           <h3>Add the computer to your devices</h3>
-          <p>On the Mac, download <strong>Visor</strong> from the same release. Paste the connection code from the
-             menu bar, or scan its QR code. The iPhone and iPad app is built from source for now
-             (<a href="https://github.com/AttilaTheFun/visor#building">Building</a>).</p>
+          <p><a href="#get">Get Visor</a> on each one. Paste the connection code from the Mac's menu bar, or scan its
+             QR code with the phone's camera.</p>
         </li>
       </ol>
       <div class="other">
@@ -130,7 +158,7 @@
   </footer>
   <script>
     // Download: the newest published Visor release (a v* tag, not a draft or a
-    // pre-release) and its Mac disk image, found here rather than by
+    // pre-release), its Mac disk image and its Android APK, found here rather than by
     // releases/latest, which another release of the repository (the speech
     // models') can take. Without an answer, the links stay on the releases list.
     (async () => {
@@ -139,9 +167,12 @@
         if (!answer.ok) return;
         const release = (await answer.json()).find(r => !r.draft && !r.prerelease && /^v\d+\.\d+\.\d+$/.test(r.tag_name));
         if (!release) return;
-        const dmg = release.assets.find(a => /^Visor-\d+\.\d+\.\d+-macos\.dmg$/.test(a.name));
-        const href = dmg ? dmg.browser_download_url : release.html_url;
-        document.querySelectorAll("[data-visor-download]").forEach(link => { link.href = href; });
+        const point = (links, asset) => {
+          const found = release.assets.find(a => asset.test(a.name));
+          document.querySelectorAll(links).forEach(link => { link.href = found ? found.browser_download_url : release.html_url; });
+        };
+        point("[data-visor-download]", /^Visor-\d+\.\d+\.\d+-macos\.dmg$/);
+        point("[data-visor-apk]", /^Visor-\d+\.\d+\.\d+-android\.apk$/);
       } catch (_) {}
     })();
   </script>
