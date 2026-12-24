@@ -14,6 +14,7 @@ extension SessionCatalog {
         switch agent {
         case .claude: ClaudeSessionFiles.configDirectory()
         case .codex: codexRoot()
+        case .pi: piRoot()
         case .unavailable: nil
         }
     }
@@ -47,9 +48,26 @@ extension SessionCatalog {
             guard let rollout = codexRollout(id: id), let root = agentFolder(.codex),
                   let place = relative(rollout, to: root) else { return [] }
             return [ConversationFile(url: rollout, place: place, folder: false)]
+        case .pi:
+            // One file per session, under the folder pi files it in — named
+            // there for the project's path, so that part of where it goes is
+            // the project's name on the other computer (`--{project}--`, as
+            // destination reads it back).
+            guard let session = piSession(id: id), let root = agentFolder(.pi),
+                  let place = relative(session, to: root) else { return [] }
+            let parts = place.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 3, parts[0] == "sessions", isPiSessionFile(parts[2], id: id) else { return [] }
+            return [ConversationFile(url: session, place: "sessions/--{project}--/\(parts[2])", folder: false)]
         case .unavailable:
             return []
         }
+    }
+
+    /// Whether `id` is shaped as a conversation's id is by `agent`: a UUID
+    /// for Claude and Codex; pi's own rule for pi, whose ids a person may
+    /// name (isPiSessionID).
+    package static func isConversationID(_ id: String, agent: AgentKind) -> Bool {
+        agent == .pi ? isPiSessionID(id) : isConversationID(id)
     }
 
     /// Whether `id` is shaped as a conversation's id is by every agent
@@ -99,17 +117,25 @@ extension SessionCatalog {
     /// credentials, Claude's memory or another conversation, and for one
     /// that would lead out of its folder: a place is the other server's word.
     package static func destination(of place: String, agent: AgentKind, cwd: String, resume: String) -> URL? {
-        guard let root = agentFolder(agent), isConversationID(resume) else { return nil }
+        guard let root = agentFolder(agent), isConversationID(resume, agent: agent) else { return nil }
         let parts = place.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         let digits = { (part: String, count: Int) in part.count == count && part.allSatisfy { $0.isASCII && $0.isNumber } }
         let shaped = switch agent {
         case .claude: parts.count == 3 && parts[0] == "projects" && parts[1] == "{project}" && [resume, resume + ".jsonl"].contains(parts[2])
         case .codex: parts.count == 5 && parts[0] == "sessions" && digits(parts[1], 4) && digits(parts[2], 2) && digits(parts[3], 2)
             && isCodexRollout(parts[4], id: resume)
+        case .pi: parts.count == 3 && parts[0] == "sessions" && parts[1] == "--{project}--" && isPiSessionFile(parts[2], id: resume)
         case .unavailable: false
         }
         guard shaped else { return nil }
-        let resolved = parts.map { $0 == "{project}" ? ClaudeSessionFiles.projectDirectoryName(for: cwd) : $0 }
+        // Each agent names a folder its own way, and pi's is `--<project>--`.
+        let resolved = parts.map { part -> String in
+            switch part {
+            case "{project}": return ClaudeSessionFiles.projectDirectoryName(for: cwd)
+            case "--{project}--": return piProjectDirectoryName(for: cwd)
+            default: return part
+            }
+        }
         guard resolved.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") && !$0.contains("\0") }) else { return nil }
         let url = resolved.reduce(root) { $0.appendingPathComponent($1, isDirectory: false) }
         let inner = url.standardizedFileURL.pathComponents, outer = root.standardizedFileURL.pathComponents

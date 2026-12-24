@@ -4,9 +4,10 @@
 // server compromised or wrong could name `..`, an absolute path, a `/`
 // inside an id, or an archive whose entries lead out. A move takes ids
 // only as plain names (SessionPathName: letters, digits, `-` and `_`), the
-// conversation's id only as one an agent makes (a UUID), a file only as one
-// of the agent's own for that conversation (its place shaped as the agent
-// keeps it, or Claude's memory), and no path of the other server's at all:
+// conversation's id only as one an agent makes (a UUID, or pi's own rule for
+// pi), a file only as one of the agent's own for that conversation (its place
+// shaped as the agent keeps it, or Claude's memory), and no path of the other
+// server's at all:
 // every destination is made here, of the agent, the conversation's id and
 // the session's new folder (VisorServer+MigrationArrival). It writes
 // nothing outside the move's own folder, the agent's place for that
@@ -51,7 +52,7 @@ extension VisorServer {
     /// (SessionCatalog.destination), or Claude's memory, packed with no
     /// place — and within what a move carries (oversized).
     static func unsafeOffer(_ offer: MigrationOffer) -> String? {
-        guard SessionCatalog.isConversationID(offer.resumeID) else {
+        guard SessionCatalog.isConversationID(offer.resumeID, agent: offer.session.agent) else {
             return "its conversation's id, “\(offer.resumeID)”, is not one an agent makes"
         }
         guard isPlainPath(offer.session.cwd) else { return "the session's folder, \(offer.session.cwd), is not a full path" }

@@ -13,12 +13,13 @@ import VisorProtocol
 package enum AgentLog {
     /// The shape a log is written in: which parser reads it.
     package enum Format: Sendable {
-        case claude, codex
+        case claude, codex, pi
 
         func parser() -> any AgentLogParser {
             switch self {
             case .claude: ClaudeLogParser()
             case .codex: CodexRolloutParser()
+            case .pi: PiLogParser()
             }
         }
     }
@@ -29,6 +30,8 @@ package enum AgentLog {
             return ClaudeSessionFiles.locate(sessionID: id, cwd: cwd).map { ($0, .claude) }
         case .codex:
             return SessionCatalog.codexRollout(id: id).map { ($0, .codex) }
+        case .pi:
+            return SessionCatalog.piSession(id: id).map { ($0, .pi) }
         case .unavailable:
             return nil
         }

@@ -97,10 +97,21 @@ if [ -d "$APP/Contents/Frameworks" ]; then
         | xargs -0 -n 1 codesign --force --options runtime --timestamp --sign "$IDENTITY"
 fi
 # A program of its own in the bundle (Visor Server's agent host) is signed
-# the same way, before the app that seals it.
+# the same way, before the app that seals it. agent-wrapper links the Swift
+# back-deployment library the app ships (`@rpath/libswiftCompatibilitySpan.dylib`,
+# in Contents/Frameworks) and comes out of the build with no rpath that finds
+# it: give every helper the app's own Frameworks rpath first, or a system
+# whose Swift runtime lacks the library starts no session's agent.
 if [ -d "$APP/Contents/Helpers" ]; then
-    find "$APP/Contents/Helpers" -type f -perm +111 -print0 \
-        | xargs -0 -n 1 codesign --force --options runtime --timestamp --sign "$IDENTITY"
+    while IFS= read -r -d '' helper; do
+        if load_commands="$(otool -l "$helper" 2>/dev/null)"; then
+            case "$load_commands" in
+                *"path @executable_path/../Frameworks"*) ;;
+                *) install_name_tool -add_rpath @executable_path/../Frameworks "$helper" ;;
+            esac
+        fi
+        codesign --force --options runtime --timestamp --sign "$IDENTITY" "$helper"
+    done < <(find "$APP/Contents/Helpers" -type f -perm +111 -print0)
 fi
 codesign --force --options runtime --timestamp --sign "$IDENTITY" ${ENTITLEMENTS[@]+"${ENTITLEMENTS[@]}"} -r="$REQUIREMENT" "$APP"
 codesign --verify --strict "$APP"

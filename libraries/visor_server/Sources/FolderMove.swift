@@ -151,6 +151,8 @@ public struct FolderMove: Sendable {
             plan.codexRollout = resumeID.flatMap { codexRollout(for: $0) }.flatMap { file in
                 Self.metaFolder(Self.firstLine(file)) == folder ? nil : file.path
             }
+        // Moving pi's session file is not planned here yet.
+        case .pi: break
         // An agent Visor no longer offers keeps no files of its here.
         case .unavailable: break
         }

@@ -31,7 +31,7 @@ extension ServerTests {
         let ori = try JSONDecoder().decode(SessionInfo.self, from: Data(#"{"id":"S","agent":"ori"}"#.utf8))
         #expect(ori.agent == .claude)
         #expect(AgentKind(wire: "openrouter") == .unavailable)
-        #expect(AgentKind.allCases == [.claude, .codex])
+        #expect(AgentKind.allCases == [.claude, .codex, .pi])
         // Off the wire: the session is listed, the retired agent's catalog is not.
         let welcome = """
             {"type":"welcome","host":"Mac","sessions":[{"id":"O","agent":"openrouter","cwd":"/tmp","title":"Old"}],\
