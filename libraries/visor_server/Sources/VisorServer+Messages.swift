@@ -180,7 +180,10 @@ extension VisorServer {
     /// No `text`: drop the lot. With one: drop that message.
     private func performUnqueue(_ envelope: Envelope) {
         guard let record = session(envelope.session) else { return }
+        let mail = record.queuedMail
         record.unqueue(envelope.text)
+        let left = record.queuedMail
+        withdraw(mail.filter { !left.contains($0) }, from: record)
         saveArchive()
         broadcastSessions()
     }
@@ -461,7 +464,11 @@ extension VisorServer {
                 let through = forwarded.hops == 1 ? "" : " through \(forwarded.hops) continuations"
                 to += " (forwarded: \(asked) was carried on as \(target.info.id)\(through), which is the session to write to from now on)"
             }
-            if inbox {
+            if target.driven {
+                reply.text = busy
+                    ? "Queued for \(to), message id \(messageID): it is working, and takes it when its turn ends, or sooner with read_inbox."
+                    : "Sent to \(to), message id \(messageID)."
+            } else if inbox {
                 reply.text = "Delivered to the inbox of \(to), message id \(messageID): its agent is told it has mail"
                     + (busy ? " when its turn ends." : ".")
             } else {

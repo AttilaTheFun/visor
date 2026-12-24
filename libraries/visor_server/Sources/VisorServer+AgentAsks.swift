@@ -43,6 +43,16 @@ extension VisorServer {
         // Visor's MCP server since 0.47 says so with every ask: this
         // session's agent has read_inbox, so messages go to its inbox.
         if envelope.version == "mail", !caller.takesMail { caller.takesMail = true }
+        // Every answer in words of Visor's own tools says what mail waits,
+        // as it does when it is given (a passed-on tool's result is JSON).
+        let answer = reply
+        let reply: (Envelope) -> Void = { [weak self] answered in
+            var answered = answered
+            if let self, let text = answered.text, !["mcp_tools", "mcp_call"].contains(envelope.mode) {
+                answered.text = text + (envelope.mode == "inbox" ? "" : self.waitingMailNote(for: caller))
+            }
+            answer(answered)
+        }
         switch envelope.mode {
         // The shipped agent-wrapper's version read first (once), for each
         // session's wrapper line.

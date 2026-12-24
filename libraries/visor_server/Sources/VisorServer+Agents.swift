@@ -286,12 +286,17 @@ extension VisorServer {
     /// that froze the Mac). A loop, not recursion, and it stops the moment
     /// a message was not taken.
     func deliverQueued(_ record: SessionRecord) {
-        while !record.waits, !record.info.busy, !record.info.archived, let next = record.takeQueuedTurn() {
+        while !record.waits, !record.info.busy, !record.info.archived {
+            let mail = record.queuedMail
+            guard let next = record.takeQueuedTurn() else { return }
             let waiting = record.info.queued.count
             broadcastSessions()
             deliver(next.text, to: record, images: next.images, origin: next.origin)
             // Put back rather than taken: nothing more now.
             if record.info.queued.count > waiting { return }
+            // The mail in it is its agent's now.
+            let left = record.queuedMail
+            markRead(mail.filter { !left.contains($0) }, in: record)
             guard !record.info.queued.isEmpty else { return }
         }
     }

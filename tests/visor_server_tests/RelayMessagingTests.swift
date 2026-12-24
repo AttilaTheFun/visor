@@ -130,8 +130,8 @@ extension ServerTests {
         #expect(sender.mailbox.outbox.map(\.state) == [.delivered])
     }
 
-    /// Mail sent with the inbox's tools to a session a runner's agent runs,
-    /// which has no inbox to read: handed over as an `@@from` turn.
+    /// Mail to a session a wrapper drives, at work: an `@@from` turn that
+    /// waits, unread in its inbox until that turn begins.
     @Test func testMailToASessionARunnerRunsIsATurn() {
         let sender = record("A", "Mini work")
         let moved = record("R", "Reviews", busy: true)
@@ -139,8 +139,73 @@ extension ServerTests {
         here.sessions = [sender, moved]
         let from = RelayEndpoint(server: here.id, serverName: here.hostName, session: "A", sessionName: "Mini work")
         _ = here.mail("Are you there?", from: from, to: moved, messageID: "m1", here: true)
-        #expect(moved.mailbox.inbox.isEmpty)
+        #expect(moved.mailbox.inbox.map(\.state) == [.delivered])
         #expect(moved.info.queued == [AgentMessageMarkers.inboundText(from: "Mini work", on: here.hostName, body: "Are you there?")])
+        // Its turn ends, and the message is the next: read, its sender told.
+        moved.info.busy = false
+        here.deliverQueued(moved)
+        #expect(moved.info.queued.isEmpty)
+        #expect(moved.mailbox.inbox.map(\.state) == [.read])
+        #expect(sender.mailbox.outbox.map(\.state) == [.read])
+        // Idle: a turn at once, and read.
+        moved.info.busy = false
+        _ = here.mail("Still there?", from: from, to: moved, messageID: "m2", here: true)
+        #expect(sender.mailbox.outbox.map(\.state) == [.read, .read])
+    }
+
+    private func asked(_ mode: String, from caller: SessionRecord, text: String? = nil, about id: String? = nil) async -> String {
+        var ask = Envelope(type: "agent")
+        ask.mode = mode
+        ask.text = text
+        ask.messageID = id
+        return await withCheckedContinuation { done in here.answerAgent(ask, caller: caller) { done.resume(returning: $0.text ?? "") } }
+    }
+
+    /// An agent in a long turn: told by Visor's tools that mail waits, it
+    /// reads it with read_inbox, and isn't given it again as a turn.
+    @Test func testAWorkingAgentReadsItsMailBeforeItsTurnEnds() async {
+        let sender = record("A", "Mini work")
+        let working = record("R", "Reviews", busy: true)
+        working.driven = true
+        here.sessions = [sender, working]
+        working.enqueue("The person's words")
+        #expect(!(await asked("outbox", from: working)).contains("waiting for you"))
+        let from = RelayEndpoint(server: here.id, serverName: here.hostName, session: "A", sessionName: "Mini work")
+        // The same words twice are two messages.
+        for id in ["m1", "m2", "m3"] { _ = here.mail(id == "m3" ? "Stop" : "Hello", from: from, to: working, messageID: id, here: true) }
+        #expect(working.info.queued.count == 4)
+        #expect(working.info.unreadMail == 3)
+        let status = await asked("status", from: sender, about: "m1")
+        #expect(status.contains("unread, its agent is working"), Comment(rawValue: status))
+        #expect(await asked("outbox", from: working) == "Your outbox is empty.\n\n[Visor: 3 messages are waiting for you; read them with read_inbox]")
+        // Its wrapper dialing in again hands nothing over twice.
+        here.handOverInbox(working)
+        #expect(working.info.queued.count == 4)
+
+        let inbox = await asked("inbox", from: working)
+        #expect(inbox.contains("Hello") && inbox.contains("Stop"), Comment(rawValue: inbox))
+        #expect(working.info.queued == ["The person's words"], "never given twice")
+        #expect(working.info.unreadMail == 0)
+        #expect(sender.mailbox.outbox.map(\.state) == [.read, .read, .read])
+        #expect(await asked("status", from: sender, about: "m1").hasSuffix(": read"))
+        #expect(await asked("outbox", from: working) == "Your outbox is empty.")
+    }
+
+    /// A message the person takes out of the queue is never the agent's.
+    @Test func testAMessageThePersonUnqueuesIsNotTaken() {
+        let sender = record("A", "Mini work")
+        let working = record("R", "Reviews", busy: true)
+        working.driven = true
+        here.sessions = [sender, working]
+        let from = RelayEndpoint(server: here.id, serverName: here.hostName, session: "A", sessionName: "Mini work")
+        _ = here.mail("Hello", from: from, to: working, messageID: "m1", here: true)
+        var unqueue = Envelope(type: "unqueue")
+        unqueue.session = "R"
+        unqueue.text = working.info.queued.first
+        here.perform(unqueue, from: nil)
+        #expect(working.info.queued.isEmpty)
+        #expect(working.mailbox.inbox.isEmpty)
+        #expect(sender.mailbox.outbox.map(\.state) == [.failed])
     }
 
     @Test func testASessionMovedToARunnerHasItsUnreadInboxHandedOverAsTurns() {
@@ -157,11 +222,11 @@ extension ServerTests {
         moved.info.queued = [Mailbox.notice(unread: 2)]
         moved.driven = true
         here.handOverInbox(moved)
-        #expect(moved.mailbox.unread == 0)
+        #expect(moved.mailbox.unread == 2, "until their turn begins")
         #expect(moved.info.queued == [AgentMessageMarkers.inboundText(from: "Mini work", on: here.hostName, body: "First"),
                                       AgentMessageMarkers.inboundText(from: "Mini work", on: here.hostName, body: "Second")],
                 "no notice: the messages themselves, oldest first")
-        #expect(sender.mailbox.outbox.map(\.state) == [.read, .read], "the sender learns they were read")
+        #expect(sender.mailbox.outbox.map(\.state) == [.delivered, .delivered])
         // Later mail is a turn, and a notice never goes.
         here.notifyMail(moved)
         #expect(!moved.info.queued.contains(where: Mailbox.isNotice))

@@ -121,6 +121,18 @@ extension SessionRecord {
         }
     }
 
+    /// The unread messages of its inbox whose turn (Mailbox.turn) waits in
+    /// the queue, by id: known by their words, one queued turn for each.
+    var queuedMail: [String] {
+        guard mailbox.unread > 0 else { return [] }
+        var turns = info.queued
+        return mailbox.inbox.filter(\.unread).compactMap { message in
+            guard let index = turns.firstIndex(of: Mailbox.turn(of: message)) else { return nil }
+            turns.remove(at: index)
+            return message.id
+        }
+    }
+
     /// Whether these words end the session's goal (`/goal clear`).
     static func clearsGoal(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
