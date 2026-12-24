@@ -38,12 +38,29 @@ extension VisorServer {
         if trusts(socketFile: request.trusted, headers: request.headers) { return true }
         // An agent's token is refused even where nothing is asked.
         if isAgentToken(request.authorization) { return false }
-        if settings.asksNothing { return front?.admits(request.headers) ?? true }
+        if asksNothing(of: request.headers, peer: request.peer) { return true }
+        // Behind a front, its word alone.
+        if settings.asksNothing, front != nil { return false }
         guard let bearer = request.authorization, !bearer.isEmpty else { return false }
         guard passwordThrottle.retryAfter(request.clientAddress) == nil, admits(bearer) else { return false }
         passwordThrottle.succeeded(request.clientAddress)
         return true
     }
+
+    /// Whether a request or an upgrade (its headers, names in lower case;
+    /// `peer`, where it came from) is let in for nothing: the server asks
+    /// nothing, and the front vouches for it, or, with none, it was made to a
+    /// name of this computer's (AskedHost). One made to another name is
+    /// asked for the password, as if the server asked.
+    func asksNothing(of headers: [String: String], peer: String?) -> Bool {
+        guard settings.asksNothing else { return false }
+        if let front { return front.admits(headers) }
+        return AskedHost.isOwn(headers, peer: peer, own: [settings.publicAddress] + settings.frontPaths)
+    }
+
+    /// What a request made to a name the server doesn't know is told.
+    static let unknownName = "This computer asks for no password only at its own addresses, and doesn't know this name. "
+        + "Use its IP address, or set the name in its settings (visor-server address <url>)."
 
     /// Whether `secret` is the password, a token `hello` issued, or the
     /// admin token: each compared in a time that doesn't say how much of
@@ -118,7 +135,9 @@ extension VisorServer {
             response.headers["Retry-After"] = "\(wait)"
             return response
         }
-        if !settings.asksNothing, let bearer = request.authorization, !bearer.isEmpty { wrongPassword(from: request.clientAddress) }
+        let elsewhere = settings.asksNothing && front == nil
+        if !settings.asksNothing || elsewhere, let bearer = request.authorization, !bearer.isEmpty { wrongPassword(from: request.clientAddress) }
+        if elsewhere { return HTTPResponse(403, Envelope.error(Self.unknownName).encoded()) }
         return HTTPResponse(401, "{\"error\":\"wrong password\",\"id\":\"\(id)\"}")
     }
 
@@ -153,6 +172,39 @@ extension VisorServer {
         tokens.removeAll { adminHelloTokens.contains($0) }
         Self.log("admin token replaced: the \(adminHelloTokens.count) hello token(s) handed out to it are gone")
         adminHelloTokens = []
+    }
+
+    /// The password was changed: whoever signed in with the one before is
+    /// signed out, now. Every `hello` token goes (the admin token's holder
+    /// asks for another), and the live channels opened with the password or
+    /// such a token are closed; their clients ask for the new password. Kept:
+    /// clients on the socket file, those a front vouches for, and one that
+    /// showed the admin token itself. No agent signs in here, so sessions go
+    /// on as they are.
+    func endPasswordSignIns() {
+        passwordChanges += 1
+        tokens = []
+        adminHelloTokens = []
+        let ended = connections.values.filter(\.signedInByPassword)
+        for client in ended {
+            // What it said just before isn't taken either.
+            client.authenticated = false
+            client.onMessage = nil
+            client.close()
+        }
+        Self.log("the password changed: \(ended.count) client\(ended.count == 1 ? "" : "s") signed out")
+    }
+
+    /// `respond`, for a request that may be held (a poll): when the password
+    /// has changed since it came, it's answered only if its bearer still
+    /// lets it in.
+    func answeringOnlyIfStillIn(_ request: HTTPRequest, _ respond: @escaping (HTTPResponse) -> Void) -> (HTTPResponse) -> Void {
+        guard request.method == "GET" else { return respond }
+        let changes = passwordChanges
+        return { [weak self] response in
+            guard let self, self.passwordChanges != changes, !self.authorized(request) else { return respond(response) }
+            respond(HTTPResponse(401, "{\"error\":\"wrong password\",\"id\":\"\(self.id)\"}"))
+        }
     }
 
     /// Four short words, easy to type on a phone.

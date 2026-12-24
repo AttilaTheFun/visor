@@ -177,7 +177,7 @@ struct ServerSettingsPane: View {
             }
             Text(controls.password.isEmpty
                  ? "Visor does not serve until a password is set. Every client and every tool on this Mac signs in with it; the connection code carries it."
-                 : "Clients that are already connected stay connected; new logins use the new password.")
+                 : "Changing it signs out every device that uses it. One with an SSH key on this Mac can still come in over SSH: to keep it out, remove its line from ~/.ssh/authorized_keys. Sessions go on.")
                 .font(.caption).foregroundColor(.secondary)
             if let message { Text(message).font(.caption).foregroundColor(.red) }
             Picker("Clients show", selection: Binding(get: { controls.settings.authentication },

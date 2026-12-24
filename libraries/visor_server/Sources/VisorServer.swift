@@ -41,6 +41,7 @@ public final class VisorServer {
                 Self.secrets.set("password", password)
                 // One set meanwhile ends the wait for the kept one.
                 if passwordUnreadable != nil, !password.isEmpty { passwordSetWhileUnreadable() }
+                if !oldValue.isEmpty, password != oldValue { endPasswordSignIns() }
             }
             if listener == nil, !password.isEmpty { start() }
         }
@@ -194,6 +195,9 @@ public final class VisorServer {
     /// Tokens handed out by `hello` to clients the path (or the password)
     /// let in, for the socket's login; new each launch.
     var tokens: [String] = []
+    /// Counts the changes of the password: a request held across one is
+    /// looked at again before it's answered.
+    var passwordChanges = 0
     /// Those of `tokens` handed out to a request the admin token let in (or
     /// one of these): gone when the admin token is rotated or reset.
     var adminHelloTokens: Set<String> = []

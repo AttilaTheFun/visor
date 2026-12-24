@@ -36,16 +36,19 @@ extension VisorServer {
             // The admin token too, as the password or the token (the
             // probes' and tools' login): it is the REST side's admin already.
             let byAdminToken = adminToken.admits(envelope.password) || adminToken.admits(envelope.token)
-            let vouched = settings.asksNothing && (front?.admits(client.headers) ?? true)
+            let vouched = asksNothing(of: client.headers, peer: client.peer)
             guard client.trusted || vouched || byPassword || byToken || byAdminToken else {
                 Self.log("\(describe(client)) was refused: wrong password or token")
                 let showed = !(envelope.password ?? "").isEmpty || !(envelope.token ?? "").isEmpty
-                if !settings.asksNothing, showed { wrongPassword(from: client.clientAddress) }
-                client.sendLast(.error("Wrong password"))
+                // Made to a name the server doesn't know (AskedHost).
+                let elsewhere = settings.asksNothing && front == nil
+                if !settings.asksNothing || elsewhere, showed { wrongPassword(from: client.clientAddress) }
+                client.sendLast(.error(elsewhere ? Self.unknownName : "Wrong password"))
                 return
             }
             if byPassword || byToken || byAdminToken { passwordThrottle.succeeded(client.clientAddress) }
             client.authenticated = true
+            client.signedInByPassword = (byPassword || byToken) && !client.trusted && !vouched && !byAdminToken
             if vouched, let front { client.user = front.person(client.headers).id }
             Self.log("\(describe(client)) signed in\(client.user.map { " as \($0)" } ?? "") (\(signedIn) signed in now)")
             client.send(Envelope.welcome(host: hostName, sessions: sessions.map(\.info), catalogs: catalogs()))

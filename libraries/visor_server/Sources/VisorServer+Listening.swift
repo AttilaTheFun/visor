@@ -259,6 +259,12 @@ extension VisorServer {
         if let end = HTTPServer.headerEnd(received) {
             client.headers = HTTPServer.headers(String(decoding: received[..<end], as: UTF8.self))
         }
+        // Another site's page: its upgrade refused (BrowserOrigin).
+        guard trusted || BrowserOrigin.admits(client.headers, peer: client.peer) else {
+            BrowserOrigin.noteRefused(client.headers)
+            stream.send(Data("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)) { stream.close() }
+            return
+        }
         // The socket file's: as this user, while SSH clients are, or for
         // Visor.app itself.
         client.trusted = trusts(socketFile: trusted, headers: client.headers)

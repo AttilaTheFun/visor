@@ -51,7 +51,14 @@ when it came on the socket file, where no bearer is needed (while
 server is set to
 ask nothing (`authentication: none` in its settings; `visor-server auth
 none`), the path being the proof: a LAN or VPN of one's own, SSH alone,
-or a front that signs users in before requests reach Visor. On the
+or a front that signs users in before requests reach Visor. With no
+front told of, that holds only for a request made to a name of this
+computer's (`Host`, and a loopback front's `X-Forwarded-Host`): an IP
+address, a name of one word, one under `.local`, `.lan`, `.internal`,
+`.home.arpa`, `.localhost` or `.ts.net`, or the host of an address set in
+the settings (`address`, `front`). A website can point any other name at
+this computer (DNS rebinding), so there the password is asked, and without
+it the answer is 403, saying so. On the
 client, how it proves itself is apart from how it reaches the server: an
 authenticator (none, the password, or a fork's own — a company's SSO
 whose token goes in a header) gives the headers every request carries. Nothing else about the path is
@@ -79,6 +86,20 @@ set; from any other address the header is never read. Clients `tailscale
 serve` relays arrive on loopback, so the LAN and VPN switches don't
 apply to them: serving to the tailnet is the owner's own choice to open
 the server to it.
+
+Changing the password signs out whoever used the one before, at once:
+every `hello` token goes, the live channels opened with the password or a
+token are closed, and a poll held meanwhile is answered 401. Clients on the
+socket file, those a front vouches for and the admin token itself stay in;
+sessions and their agents are not touched. A device whose SSH key is in the
+computer's `authorized_keys` still comes in over SSH, by its key: its line
+there is removed apart.
+
+A browser is answered only for a page served at the server's own address
+(`Origin`, against `Host`, or a loopback front's
+`X-Forwarded-Host`): any other site's request, preflight or upgrade is
+refused with 403 and no CORS headers. A request without `Origin` (the apps,
+the tools) is not a browser page's, and is asked for the password alone.
 
 No agent's token is ever taken here, on any route (401, saying so),
 even where the server asks nothing: not a native session's (below,
@@ -126,7 +147,7 @@ it only where its owner's own shell sets it.
   too). Those handed out to a request the admin token let in (or one of
   those tokens) go when the admin token is rotated or reset, so the old
   token's holder keeps no way in through them; those the password led to
-  stay.
+  stay. Changing the password ends them all, whoever they were handed to.
 - **The command-line server's environment:** it unsets `VISOR_ADMIN_TOKEN`
   from its own environment as soon as it has read it, so nothing it starts
   (an agent's host, git, a tool) inherits it; a relaunch (an update) is

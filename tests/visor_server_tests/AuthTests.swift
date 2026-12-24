@@ -539,6 +539,214 @@ extension ServerTests {
         #expect(code.paths == (server.ownAddresses.filter { $0 != code.host }))
         #expect((ConnectionCode(parsing: code.encoded)?.paths) == code.paths)
     }
+
+    /// The password changed: whoever had the one before is out at once. The
+    /// `hello` tokens go, and the live channels the password or a token
+    /// opened are closed; the socket file's and the admin token's stay.
+    @Test func testANewPasswordSignsEveryoneOut() throws {
+        server.password = "pearl-grove"
+        let admins = try #require(server.createAdminToken())
+        let token = server.issueToken()
+        let adminToken = server.issueToken(byAdmin: true)
+        func connect(trusted: Bool = false, _ login: (inout Envelope) -> Void) throws -> (PeerStream, ClientConnection) {
+            let stream = PeerStream(from: "192.168.1.66")
+            server.accept(stream)
+            stream.arrive(Self.upgrade())
+            let client = try #require(server.connections.values.first { !$0.authenticated })
+            client.trusted = trusted
+            var envelope = Envelope(type: "login")
+            login(&envelope)
+            server.handle(envelope, from: client)
+            #expect(client.authenticated)
+            return (stream, client)
+        }
+        let byPassword = try connect { $0.password = "pearl-grove" }
+        let byToken = try connect { $0.token = token }
+        let byAdminsToken = try connect { $0.token = adminToken }
+        let admin = try connect { $0.password = admins }
+        let local = try connect(trusted: true) { $0.password = "pearl-grove" }
+
+        // The same password again changes nothing.
+        server.password = "pearl-grove"
+        #expect(!byPassword.0.closed)
+        #expect(server.route(request("/api/sessions", bearer: token)).status == 200)
+
+        server.password = "amber-birch"
+        for (stream, client) in [byPassword, byToken, byAdminsToken] {
+            #expect(stream.closed)
+            #expect(!client.authenticated)
+        }
+        #expect(!admin.0.closed)
+        #expect(!local.0.closed)
+        #expect(server.connections.count == 2)
+        for old in ["pearl-grove", token, adminToken] {
+            #expect(server.route(request("/api/sessions", bearer: old)).status == 401)
+        }
+        #expect(server.route(request("/api/sessions", bearer: "amber-birch")).status == 200)
+        #expect(server.route(request("/api/sessions", bearer: admins)).status == 200)
+    }
+
+    /// A poll held when the password changes is answered 401, with nothing
+    /// of the server's in it; one by the admin token as ever.
+    @Test func testAHeldPollIsNotAnsweredAfterANewPassword() throws {
+        server.password = "pearl-grove"
+        let admins = try #require(server.createAdminToken())
+        var answers: [String: HTTPResponse] = [:]
+        var held: [(HTTPResponse) -> Void] = []
+        for bearer in ["pearl-grove", admins] {
+            held.append(server.answeringOnlyIfStillIn(request("/api/sessions", bearer: bearer)) { answers[bearer] = $0 })
+        }
+        server.password = "amber-birch"
+        for answer in held { answer(HTTPResponse(200, "sessions")) }
+        #expect(answers["pearl-grove"]?.status == 401)
+        #expect(answers["pearl-grove"]?.body.contains("sessions") == false)
+        #expect(answers[admins]?.status == 200)
+    }
+
+    /// A browser says which site's page asks: one at the server's own address
+    /// is answered; another's never, whatever password
+    /// it has. The apps say none, and are asked for the password alone.
+    @Test func testOnlyTheServersOwnPageIsAnswered() {
+        server.password = "pearl-grove"
+        #expect(server.http != nil, "the REST side is served")
+        func call(_ method: String = "GET", origin: String?, host: String = "192.168.1.20:7433", from: String = "192.168.1.66", more: String = "") -> String {
+            let stream = PeerStream(from: from)
+            server.accept(stream)
+            stream.arrive("\(method) /api/hello HTTP/1.1\r\nHost: \(host)\r\nAuthorization: Bearer pearl-grove\r\n"
+                + (origin.map { "Origin: \($0)\r\n" } ?? "") + more + "\r\n")
+            return String(decoding: stream.sent, as: UTF8.self)
+        }
+        let own = "http://192.168.1.20:7433"
+        let allowed = call(origin: own)
+        #expect(allowed.hasPrefix("HTTP/1.1 200 "))
+        #expect(allowed.contains("\r\nAccess-Control-Allow-Origin: \(own)\r\n"))
+        #expect(allowed.contains("\r\nVary: Origin\r\n"))
+        #expect(call("OPTIONS", origin: own).hasPrefix("HTTP/1.1 204 "))
+        let app = call(origin: nil)
+        #expect(app.hasPrefix("HTTP/1.1 200 "))
+        #expect(!app.contains("Access-Control-Allow-Origin"))
+        // Served by a front.
+        #expect(call(origin: "https://visor.example.com", host: "visor.example.com:443").hasPrefix("HTTP/1.1 200 "))
+        let front = "X-Forwarded-Host: visor.example.com\r\n"
+        #expect(call(origin: "https://visor.example.com", host: "127.0.0.1:7433", from: "127.0.0.1", more: front).hasPrefix("HTTP/1.1 200 "))
+        #expect(call(origin: "https://visor.example.com", more: front).hasPrefix("HTTP/1.1 403 "), "only a front here may say so")
+
+        for other in ["https://example.com", "null", "file://", "https://attilathefun.github.io", "http://192.168.1.20", "http://192.168.1.20:9999",
+                      "http://192.168.1.20:7433.example.com"] {
+            for method in ["GET", "OPTIONS"] {
+                let refused = call(method, origin: other)
+                #expect(refused.hasPrefix("HTTP/1.1 403 "), "\(method) from \(other)")
+                #expect(!refused.contains("Access-Control-Allow"), "\(method) from \(other)")
+            }
+        }
+    }
+
+    /// The live channel's upgrade, which a browser lets any page try.
+    @Test func testOnlyTheServersOwnPageOpensTheLiveChannel() {
+        server.password = "pearl-grove"
+        func open(_ origin: String?) -> String {
+            let stream = PeerStream(from: "192.168.1.66")
+            server.accept(stream)
+            stream.arrive(Self.upgrade(origin: origin))
+            return String(decoding: stream.sent, as: UTF8.self)
+        }
+        #expect(open(nil).hasPrefix("HTTP/1.1 101 "))
+        #expect(open("http://visor").hasPrefix("HTTP/1.1 101 "))
+        let kept = server.connections.count
+        #expect(open("https://example.com").hasPrefix("HTTP/1.1 403 "))
+        #expect(open("https://attilathefun.github.io").hasPrefix("HTTP/1.1 403 "))
+        #expect(open("null").hasPrefix("HTTP/1.1 403 "))
+        #expect(server.connections.count == kept)
+    }
+
+    /// Set to ask nothing, the server still wants its password of a request
+    /// made to a name that isn't this computer's: a website can point one of
+    /// its own here once its page is open, and that page's reads carry no
+    /// `Origin`, its other requests one that matches `Host`.
+    @Test func testAskingNothingIsForThisComputersOwnNamesAlone() {
+        server.password = "pearl-grove"
+        server.settings.authentication = "none"
+        server.settings.publicAddress = "https://visor.example.com/mini"
+        func sent(_ start: String, host: String?, from: String, more: String) -> String {
+            let stream = PeerStream(from: from)
+            server.accept(stream)
+            stream.arrive("\(start) HTTP/1.1\r\n" + (host.map { "Host: \($0)\r\n" } ?? "") + more + "\r\n")
+            return String(decoding: stream.sent, as: UTF8.self)
+        }
+        func call(_ host: String?, origin: Bool = false, from: String = "192.168.1.66", more: String = "") -> String {
+            sent("GET /api/sessions", host: host, from: from, more: more + (origin ? "Origin: http://\(host ?? "")\r\n" : ""))
+        }
+        /// Whether the live channel's login is taken with no password.
+        func opens(_ host: String, origin: Bool, password: String? = nil) -> Bool {
+            let known = Set(server.connections.keys)
+            let upgrade = "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+            _ = sent("GET /", host: host, from: "192.168.1.66", more: upgrade + (origin ? "Origin: http://\(host)\r\n" : ""))
+            guard let client = server.connections.first(where: { !known.contains($0.key) })?.value else { return false }
+            var login = Envelope(type: "login")
+            login.password = password
+            server.handle(login, from: client)
+            return client.authenticated
+        }
+        let own = ["192.168.1.20:7433", "100.64.0.11:7433", "[fd7a:115c:a1e0::1]:7433", "[fe80::1%25en0]:7433", "127.0.0.1:7433", "localhost:7433",
+                   "studio:7433", "Studio-Mac.local:7433", "studio-mac.local.", "studio.tail1234.ts.net", "visor.example.com", "visor.example.com:443"]
+        for host in own {
+            for origin in [false, true] {
+                #expect(call(host, origin: origin).hasPrefix("HTTP/1.1 200 "), "\(host), origin \(origin)")
+                #expect(opens(host, origin: origin), "\(host), origin \(origin)")
+            }
+        }
+        #expect(call(nil).hasPrefix("HTTP/1.1 200 "), "no browser's")
+        for host in ["evil.example:7433", "evil.example", "[evil.example]:7433", "evil.example:80:80", "192.168.1.20.evil.example:7433", "1.2.3.256:7433", "evil-ts.net", "notlocal.example.", "x.visor.example.com"] {
+            for origin in [false, true] {
+                let refused = call(host, origin: origin)
+                #expect(refused.hasPrefix("HTTP/1.1 403 "), "\(host), origin \(origin)")
+                #expect(refused.contains("doesn't know this name"), "\(host), origin \(origin)")
+                #expect(!opens(host, origin: origin), "\(host), origin \(origin)")
+            }
+        }
+        // The password still lets it in, and nothing it is told gives it away.
+        #expect(call("evil.example", more: "Authorization: Bearer pearl-grove\r\n").hasPrefix("HTTP/1.1 200 "))
+        #expect(opens("evil.example", origin: false, password: "pearl-grove"))
+        #expect(call("evil.example", from: "192.168.1.67", more: "Authorization: Bearer wrong\r\n").hasPrefix("HTTP/1.1 403 "))
+        // A front on this computer says what it was asked at.
+        #expect(call("127.0.0.1:7433", from: "127.0.0.1", more: "X-Forwarded-Host: visor.example.com\r\n").hasPrefix("HTTP/1.1 200 "))
+        #expect(call("127.0.0.1:7433", from: "127.0.0.1", more: "X-Forwarded-Host: evil.example\r\n").hasPrefix("HTTP/1.1 403 "))
+        // One told of vouches for its own requests, whatever their name.
+        server.front = FrontTrust(trust: .listener)
+        #expect(call("evil.example").hasPrefix("HTTP/1.1 200 "))
+    }
+
+    /// The apps' own requests, by the headers that arrive from each (seen on
+    /// 24 Dec 2026: iOS and macOS 27, Android 13, Linux; direct, and through
+    /// SSH, whose forwarded port comes from loopback): the system adds some,
+    /// never `Origin`, and each gets in.
+    @Test(arguments: [
+        ("the iPhone, iPad and Mac apps", "Accept: */*\r\nAccept-Encoding: gzip, deflate\r\nAccept-Language: en-US\r\nUser-Agent: Visor/1\r\n",
+         "Connection: keep-alive\r\n", "Sec-WebSocket-Extensions: permessage-deflate\r\n"),
+        ("the Android app", "", "Accept-Encoding: gzip\r\nConnection: Keep-Alive\r\nUser-Agent: Dalvik/2.1.0\r\n", ""),
+        ("the Linux app", "Accept: */*\r\nAccept-Encoding: gzip\r\nAccept-Language: en\r\nUser-Agent: Visor/1\r\n", "", ""),
+    ])
+    func testEachAppsRequestsGetIn(app: String, both: String, rest: String, upgrade: String) {
+        server.password = "pearl-grove"
+        for peer in ["192.168.1.66", "127.0.0.1"] {
+            func sent(_ text: String) -> String {
+                let stream = PeerStream(from: peer)
+                server.accept(stream)
+                stream.arrive(text)
+                return String(decoding: stream.sent, as: UTF8.self)
+            }
+            let head = "Host: 192.168.1.20:7433\r\nAuthorization: Bearer pearl-grove\r\n" + both
+            #expect(sent("GET /api/hello HTTP/1.1\r\n" + head + rest + "\r\n").hasPrefix("HTTP/1.1 200 "), "\(app) from \(peer)")
+            #expect(sent("GET / HTTP/1.1\r\n" + head + upgrade + "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                + "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n").hasPrefix("HTTP/1.1 101 "), "\(app) from \(peer)")
+        }
+    }
+
+    /// A live channel's upgrade, as a browser at `origin` or an app asks it.
+    private static func upgrade(origin: String? = nil) -> String {
+        "GET / HTTP/1.1\r\nHost: visor\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+            + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n" + (origin.map { "Origin: \($0)\r\n" } ?? "") + "\r\n"
+    }
 }
 }
 
@@ -556,11 +764,13 @@ private final class PeerStream: ByteStream {
     var sent = Data()
     private var reader: (@MainActor (Data?) -> Void)?
 
+    private(set) var closed = false
+
     init(from address: String) { remoteAddress = address }
 
     func receive(_ chunk: @escaping @MainActor (Data?) -> Void) { reader = chunk }
     func send(_ data: Data, sent: (@MainActor () -> Void)?) { self.sent.append(data); sent?() }
-    func close() {}
+    func close() { closed = true }
     func arrive(_ text: String) { reader?(Data(text.utf8)) }
 }
 
