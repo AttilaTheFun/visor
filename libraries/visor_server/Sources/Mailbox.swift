@@ -25,6 +25,13 @@ struct Mailbox: Codable, Equatable {
         text.hasPrefix("[Visor: you have ") && text.hasSuffix(" in your inbox; read them with read_inbox]")
     }
 
+    /// The turn a message is handed over as to a session a wrapper drives:
+    /// `@@from` its sender, then its words.
+    static func turn(of message: MailMessage) -> String {
+        let name = message.from.sessionName.isEmpty ? message.from.session : message.from.sessionName
+        return AgentMessageMarkers.inboundText(from: name, on: message.from.serverName, body: message.text)
+    }
+
     /// A message delivered to this session, once: one already here (the
     /// same id, carried twice) stays as it is.
     mutating func receive(_ message: MailMessage) {
@@ -71,6 +78,15 @@ struct Mailbox: Codable, Equatable {
             }
         }
         return (messages, newlyRead)
+    }
+
+    /// These of the inbox's messages marked read: those that weren't.
+    mutating func read(_ ids: [String], at now: Double) -> [MailMessage] {
+        inbox.indices.filter { inbox[$0].unread && ids.contains(inbox[$0].id) }.map { index in
+            inbox[index].state = .read
+            inbox[index].changed = now
+            return inbox[index]
+        }
     }
 
     /// Waiting, then delivered, then read; failing or expiring ends a

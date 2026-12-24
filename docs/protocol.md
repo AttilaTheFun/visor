@@ -718,6 +718,16 @@ name, id and computer:
 those unread are marked read, and a sender on the same server sees it in its
 outbox.
 
+A session a wrapper drives (every one an agent runs in now) gets each message
+as a turn of its own instead, beginning `@@from <session> on <computer>`, once
+the turn under way ends. Until then the message is unread in its inbox as
+well: `read_inbox` gives it, and takes that turn out of the queue. It is
+marked read when its turn begins or `read_inbox` gives it. An answer of
+Visor's own tools ends, while any waits, with
+`[Visor: <n> message(s) are waiting for you; read them with read_inbox]`, so
+an agent in a long turn learns of them. One the person takes out of the queue
+(`unqueue`) leaves the inbox, `failed` in the outbox of a sender here.
+
 ### Turns of mail
 
 The server hands an agent every input itself, and tags the turn each starts

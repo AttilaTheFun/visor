@@ -82,6 +82,13 @@ in the transcript and the agent can be notified."
   startup, so not headless). It isn't worth managed settings on every Mac
   and container for one agent of two.
 
+- **Sessions a wrapper drives** (24 Dec 2026) are handed each message as an
+  `@@from` turn, not a notice, and it waits in the queue while the agent
+  works. It is in the inbox meanwhile, unread, so `read_inbox` finds it (and
+  takes the turn out of the queue), `message_status` says what it waits for,
+  and Visor's own tools say in their answers that mail waits. An agent that
+  calls none of them learns of it when its turn ends.
+
 ## The MCP tools
 
 - `send_message(session, server, text)`: as now; the message goes in the

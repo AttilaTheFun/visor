@@ -26,12 +26,14 @@ extension VisorServer {
         // The sender's copy, when the sender is here; one on another
         // server keeps its own.
         if here, let source = session(sender.session) { source.mailbox.send(message) }
-        // A written message, or any message to a session run by a runner's
-        // agent, which has none of Visor's tools (no inbox to read): handed
-        // over as a turn beginning `@@from`, which it answers in kind.
-        if marked || target.driven {
-            let name = sender.sessionName.isEmpty ? sender.session : sender.sessionName
-            deliver(AgentMessageMarkers.inboundText(from: name, on: sender.serverName, body: text), to: target, origin: .mail)
+        // To a session a wrapper drives: a turn beginning `@@from`, and in
+        // its inbox until that turn begins, so an agent at work can read it
+        // sooner.
+        if target.driven {
+            target.mailbox.receive(message)
+            handOver(message, to: target)
+        } else if marked {
+            deliver(Mailbox.turn(of: message), to: target, origin: .mail)
         } else if target.takesMail {
             target.mailbox.receive(message)
             notifyMail(target)
@@ -51,52 +53,85 @@ extension VisorServer {
         deliver(Mailbox.notice(unread: target.mailbox.unread), to: target, origin: .mail)
     }
 
-    /// A session a runner's agent now runs, which has no inbox to read: the
-    /// messages waiting unread in it handed over as turns beginning `@@from`,
-    /// as new ones are, and marked read (their senders told); a notice of
-    /// them waiting in its queue dropped.
-    func handOverInbox(_ record: SessionRecord) {
-        record.dropQueued(where: Mailbox.isNotice)
+    /// An unread message in a driven session's inbox, as a turn beginning
+    /// `@@from`. Read once the turn begins; while it waits in the queue,
+    /// unread, and read_inbox gives it instead (readInbox).
+    private func handOver(_ message: MailMessage, to record: SessionRecord) {
+        deliver(Mailbox.turn(of: message), to: record, origin: .mail)
+        if !record.queuedMail.contains(message.id) { markRead([message.id], in: record) }
+    }
+
+    /// Messages of the session's inbox its agent now has, and their senders
+    /// told: in the outbox of one here, by a receipt to another server.
+    func markRead(_ ids: [String], in record: SessionRecord) {
+        guard !ids.isEmpty else { return }
         let now = Date().timeIntervalSince1970
-        var handed = 0
-        while record.mailbox.unread > 0 {
-            let read = record.mailbox.read(unreadOnly: true, count: 50, at: now)
-            guard !read.newlyRead.isEmpty else { break }
-            for message in read.messages where read.newlyRead.contains(message.id) {
-                let name = message.from.sessionName.isEmpty ? message.from.session : message.from.sessionName
-                deliver(AgentMessageMarkers.inboundText(from: name, on: message.from.serverName, body: message.text), to: record,
-                        origin: .mail)
-                if isThisServer(message.from.server) {
-                    session(message.from.session)?.mailbox.update(sent: message.id, to: .read, at: now)
-                } else {
-                    sendReadReceipt(for: message, at: now)
-                }
-                handed += 1
-            }
-        }
-        guard handed > 0 else { return }
-        Self.log("\(record.info.title): \(handed) unread message\(handed == 1 ? "" : "s") handed over as turns, its runner's agent having no inbox")
+        tellRead(record.mailbox.read(ids, at: now), at: now)
         saveArchive()
         broadcastSessionsSoon()
     }
 
-    /// read_inbox: the inbox's messages, oldest first, each headed with who
-    /// sent it and how to answer; those unread are marked read, and a
-    /// sender here learns it in its outbox. `text` "all" asks for the read
-    /// ones too; `rows`, how many (1 to 50, 10 by default).
-    func readInbox(_ ask: Envelope, caller: SessionRecord) -> Envelope {
-        var reply = Envelope(type: "agent_result")
-        reply.id = ask.id
-        let all = ask.text == "all"
-        let now = Date().timeIntervalSince1970
-        let read = caller.mailbox.read(unreadOnly: !all, count: max(1, min(ask.rows ?? 10, 50)), at: now)
-        for message in read.messages where read.newlyRead.contains(message.id) {
+    private func tellRead(_ messages: [MailMessage], at now: Double) {
+        for message in messages {
             if isThisServer(message.from.server) {
                 session(message.from.session)?.mailbox.update(sent: message.id, to: .read, at: now)
             } else {
                 sendReadReceipt(for: message, at: now)
             }
         }
+    }
+
+    /// Messages the person took out of the session's queue: its agent isn't
+    /// given them any more, and a sender here learns why.
+    func withdraw(_ ids: [String], from record: SessionRecord) {
+        let now = Date().timeIntervalSince1970
+        for id in ids {
+            guard let index = record.mailbox.inbox.firstIndex(where: { $0.id == id }) else { continue }
+            let message = record.mailbox.inbox.remove(at: index)
+            guard isThisServer(message.from.server) else { continue }
+            session(message.from.session)?.mailbox.update(sent: id, to: .failed,
+                                                          problem: "taken out of the session's queue before its agent read it", at: now)
+        }
+    }
+
+    /// What an answer to an agent ends with while messages wait for it: its
+    /// turn may be long, and it is told of them otherwise only at its end.
+    func waitingMailNote(for caller: SessionRecord) -> String {
+        let unread = caller.mailbox.unread
+        guard unread > 0 else { return "" }
+        return "\n\n[Visor: \(unread) message\(unread == 1 ? " is" : "s are") waiting for you; read \(unread == 1 ? "it" : "them") with read_inbox]"
+    }
+
+    /// A session a runner's agent now runs: the messages waiting unread in
+    /// its inbox handed over as turns beginning `@@from`, as new ones are,
+    /// but for those whose turn waits in its queue already; a notice of
+    /// them waiting there dropped.
+    func handOverInbox(_ record: SessionRecord) {
+        record.dropQueued(where: Mailbox.isNotice)
+        let queued = Set(record.queuedMail)
+        let waiting = record.mailbox.inbox.filter { $0.unread && !queued.contains($0.id) }
+        guard !waiting.isEmpty else { return }
+        for message in waiting { handOver(message, to: record) }
+        Self.log("\(record.info.title): \(waiting.count) unread message\(waiting.count == 1 ? "" : "s") handed over as turns")
+        saveArchive()
+        broadcastSessionsSoon()
+    }
+
+    /// read_inbox: the inbox's messages, oldest first, each headed with who
+    /// sent it and how to answer; those unread are marked read, and a
+    /// sender here learns it in its outbox. One that waits in the queue as a
+    /// turn is taken out of it: the agent has it now. `text` "all" asks for the read
+    /// ones too; `rows`, how many (1 to 50, 10 by default).
+    func readInbox(_ ask: Envelope, caller: SessionRecord) -> Envelope {
+        var reply = Envelope(type: "agent_result")
+        reply.id = ask.id
+        let all = ask.text == "all"
+        let now = Date().timeIntervalSince1970
+        let queued = Set(caller.queuedMail)
+        let read = caller.mailbox.read(unreadOnly: !all, count: max(1, min(ask.rows ?? 10, 50)), at: now)
+        let newlyRead = read.messages.filter { read.newlyRead.contains($0.id) }
+        for message in newlyRead where queued.contains(message.id) { caller.unqueue(Mailbox.turn(of: message)) }
+        tellRead(newlyRead, at: now)
         if !read.newlyRead.isEmpty {
             saveArchive()
             broadcastSessionsSoon()
@@ -138,7 +173,10 @@ extension VisorServer {
         reply.id = ask.id
         reply.messageID = key
         let to = "“\(message.to.sessionName.isEmpty ? message.to.session : message.to.sessionName)” (\(message.to.session)) on \(message.to.serverName)"
-        reply.text = "Message \(message.id) to \(to): \(Self.describe(message))"
+        // Here, and waiting as a turn: when it goes over.
+        let waits = isThisServer(message.to.server) && message.state == .delivered && session(message.to.session)?.queuedMail.contains(key) == true
+        reply.text = "Message \(message.id) to \(to): "
+            + (waits ? "unread, its agent is working: it takes it when its turn ends, or sooner with read_inbox" : Self.describe(message))
         return reply
     }
 
@@ -194,7 +232,7 @@ extension VisorServer {
     private static func describe(_ message: MailMessage) -> String {
         switch message.state {
         case .waiting: "waiting for a Visor client connected to both computers to carry it"
-        case .delivered: "in their inbox, unread"
+        case .delivered: "delivered, not known to be read"
         case .read: "read"
         case .failed: "not taken" + (message.problem.map { ": \($0)" } ?? "")
         case .expired: "expired: no Visor client carried it within a day"
