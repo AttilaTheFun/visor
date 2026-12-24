@@ -725,7 +725,9 @@ well: `read_inbox` gives it, and takes that turn out of the queue. It is
 marked read when its turn begins or `read_inbox` gives it. An answer of
 Visor's own tools ends, while any waits, with
 `[Visor: <n> message(s) are waiting for you; read them with read_inbox]`, so
-an agent in a long turn learns of them. One the person takes out of the queue
+an agent in a long turn learns of them. With none unread, `read_inbox` says
+how many were read in the last hour, for a turn stopped just after it read
+them. One the person takes out of the queue
 (`unqueue`) leaves the inbox, `failed` in the outbox of a sender here.
 
 ### Turns of mail

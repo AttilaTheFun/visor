@@ -100,7 +100,8 @@ extension ServerTests {
         #expect(b.mailbox.unread == 0)
         #expect(a.mailbox.outbox.map(\.state) == [.read, .read], "the sender sees it read")
         let again = await asked("inbox", from: "B")
-        #expect(again.text == "No unread messages.")
+        #expect(again.text == "No unread messages. 2 were read in the last hour: read_inbox with unread_only false gives the latest again.",
+                "a turn stopped just after it read them can find them")
         let everything = await asked("inbox", from: "B", text: "all")
         #expect(everything.text?.contains("Is the API done?") == true, "the read ones too")
 
