@@ -22,13 +22,6 @@ extension VisorServer {
     /// Whether the server serves TLS itself.
     public var servesTLS: Bool { tlsIdentity != nil }
 
-    /// The TLS identity's password, kept with the secrets; set, the
-    /// server listens again with it.
-    public func setTLSPassword(_ password: String) {
-        Self.secrets.set("tlsPassword", password)
-        listenAgain()
-    }
-
     /// The address clients take: the proxy's when one is on, else the
     /// first address of a path that is on — a VPN's before the LAN's,
     /// as it reaches the computer from more places — with the scheme and
@@ -92,9 +85,10 @@ extension VisorServer {
     }
 
     /// Settings changed in a way that changes how the server listens: it
-    /// listens again.
+    /// listens again, or for the first time where it couldn't as it was set
+    /// before (an identity whose password was wrong).
     public func listenAgain() {
-        guard listening else { return }
+        guard listening || couldNotListen else { return }
         stopListening()
         start()
     }
