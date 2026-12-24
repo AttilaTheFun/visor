@@ -124,7 +124,7 @@ Android. `import Foundation` needs no dependency: the platform's, or
 Isomer's Swift SDK's.
 
 Blue Visor, the same client on Isomer, is built here too: the web client
-(applications/visor_web, at https://attilathefun.github.io/visor/app/),
+(applications/visor_web, not published),
 Android (applications/visor_android) and Linux
 (applications/visor_client_linux). docs/isomer.md says how.
 

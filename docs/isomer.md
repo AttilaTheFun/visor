@@ -33,11 +33,8 @@ frameworks) until 4 Nov 2026. One release ships red and blue.
   `cameraCapture` where SwiftUI is Isomer's and visor's own libraries
   elsewhere.
 - **applications/visor_web**: the browser. index.html implements the
-  bridges over WebSocket, fetch and localStorage. Served at
-  https://attilathefun.github.io/visor/app/: a release carries the site
-  (`tools/isomer/package_site.sh`, attached to its draft) and
-  release.yml's `site` job puts it up beside the site when the release is
-  published.
+  bridges over WebSocket, fetch and localStorage. Not published:
+  `tools/isomer/package_site.sh` packs it for a server of one's own.
 - **applications/visor_android**: VisorServices.kt implements the bridges
   over an SSL socket (a small RFC 6455 client of its own), HttpURLConnection
   and SharedPreferences.
@@ -54,7 +51,7 @@ builds with the default; the tools below pass `-c opt` themselves.
 
     bazel build -c opt //applications/visor_web:visor_web_site
     bazel build -c opt //applications/visor_android:visor_android_apk
-    tools/isomer/package_site.sh    # visor-isomer-site.tar.gz, for a release
+    tools/isomer/package_site.sh    # visor-isomer-site.tar.gz, to serve oneself
 
 ## Rules
 
