@@ -23,7 +23,8 @@ extension VisorServer {
         }
     }
 
-    func route(_ request: HTTPRequest, respond: @escaping (HTTPResponse) -> Void) {
+    func route(_ request: HTTPRequest, respond answer: @escaping (HTTPResponse) -> Void) {
+        let respond = answeringOnlyIfStillIn(request, answer)
         let path = Self.apiPath(request.path.split(separator: "?").first.map(String.init) ?? request.path)
         let parts = path.split(separator: "/").map(String.init)
         if request.method == "POST", parts.count == 2, parts[0] == "migration", authorized(request) {

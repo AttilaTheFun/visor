@@ -2028,8 +2028,8 @@ Bugs seen and not yet fixed are in docs/KNOWN_ISSUES.md.
   lists them with descriptions); Codex lists none.
   `/remote-control` is not one: headless Claude answers that it "isn't
   available in this environment".
-- The web client's cache is in memory (an IndexedDB `MessageStorage`
-  would persist it).
+- The web client's message cache is `messages.sqlite` in the browser's
+  IndexedDB (`isomer-files`): it stays until the site's data is cleared.
 - Codex plan updates are not mapped to the tasks checklist.
 - The first "earlier" page after a resume can be short (in-memory rows
   before the window), then 50 a page.

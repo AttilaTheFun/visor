@@ -13,6 +13,9 @@ final class ClientConnection {
     /// socket file an SSH client, or Visor.app, reaches) and is let in
     /// there (VisorServer.trusts): its login needs no password.
     var trusted = false
+    /// Whether its login showed the password, or a token `hello` gave: it
+    /// goes when the password changes (VisorServer.endPasswordSignIns).
+    var signedInByPassword = false
     /// The client id its login gave (a Visor client's own), for the log.
     var clientID: String?
     /// The address it came from, where the system says (never on the

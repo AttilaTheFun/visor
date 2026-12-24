@@ -1,7 +1,7 @@
 // A small HTTP/1.1 server for the REST side of the protocol: one request
 // per connection is all the clients need. JSON in and out, a bearer
-// password, CORS for the web client (including Chrome's private-network
-// preflight). Connections come to it from the one listener (FrontDoor)
+// password, CORS for a page of the server's own address alone (BrowserOrigin; including
+// Chrome's private-network preflight). Connections come to it from the one listener (FrontDoor)
 // with the bytes that have arrived. Read and written here over the
 // system's bytes.
 
@@ -33,10 +33,17 @@ public final class HTTPServer {
             request.trusted = trusted
             request.peer = trusted ? nil : stream.remoteAddress
             exchange.answered = true
+            // A page of another site: refused before anything is looked at
+            // (never on the socket file, which no browser reaches).
+            guard trusted || BrowserOrigin.admits(request.headers, peer: request.peer) else {
+                BrowserOrigin.noteRefused(request.headers)
+                return self.write(HTTPResponse(403, "{\"error\":\"this web page isn't Visor's\"}"), to: stream, origin: nil)
+            }
+            let origin = request.headers["origin"]
             if request.method == "OPTIONS" {
-                self.write(HTTPResponse(204), to: stream)
+                self.write(HTTPResponse(204), to: stream, origin: origin)
             } else {
-                self.handler(request) { [weak self] response in self?.write(response, to: stream) }
+                self.handler(request) { [weak self] response in self?.write(response, to: stream, origin: origin) }
             }
         }
         // What has arrived may already be the whole request.
@@ -82,7 +89,9 @@ public final class HTTPServer {
         return HTTPRequest(method: String(requestLine[0]), path: String(requestLine[1]), headers: headers, body: body)
     }
 
-    private func write(_ response: HTTPResponse, to stream: any ByteStream) {
+    /// `origin`: the web page's address the answer is for, let in; nil for
+    /// no browser, or one refused, whose page can't read the answer.
+    private func write(_ response: HTTPResponse, to stream: any ByteStream, origin: String?) {
         let reason = [200: "OK", 202: "Accepted", 204: "No Content", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found",
                       405: "Method Not Allowed", 409: "Conflict", 410: "Gone", 413: "Content Too Large", 429: "Too Many Requests",
                       500: "Internal Server Error", 503: "Service Unavailable"][response.status] ?? "OK"
@@ -90,9 +99,13 @@ public final class HTTPServer {
         var head = "HTTP/1.1 \(response.status) \(reason)\r\n"
         head += "Content-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n"
         for (name, value) in response.headers.sorted(by: { $0.key < $1.key }) { head += "\(name): \(value)\r\n" }
-        head += "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
-        head += "Access-Control-Allow-Headers: Authorization, Content-Type\r\nAccess-Control-Allow-Private-Network: true\r\n"
-        head += "Access-Control-Max-Age: 600\r\n\r\n"
+        head += "Vary: Origin\r\n"
+        if let origin {
+            head += "Access-Control-Allow-Origin: \(origin)\r\nAccess-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
+            head += "Access-Control-Allow-Headers: Authorization, Content-Type\r\nAccess-Control-Allow-Private-Network: true\r\n"
+            head += "Access-Control-Max-Age: 600\r\n"
+        }
+        head += "\r\n"
         stream.send(Data(head.utf8) + body) { stream.close() }
     }
 }
