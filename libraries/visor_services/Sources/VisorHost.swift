@@ -38,6 +38,11 @@ public enum VisorHost {
     /// panel): not a sandboxed host that reads the files the person picks
     /// and writes none. An exported session is shared from there instead.
     public static var savesFiles = true
+    /// Whether the host is a page in a browser, where what is kept can be
+    /// read by the other pages of its site: it holds passwords only while
+    /// the page is open, and keeps messages only when asked to
+    /// (`VisorPreferences.keepsMessages`).
+    public static var inBrowser = false
     /// What the host does to forget everything it keeps, where it can, and
     /// quit: Settings' Forget Everything (its keychain items, its computers
     /// and its settings). Nil where the host has none, as every host has

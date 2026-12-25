@@ -43,7 +43,7 @@ extension VisorServer {
                 // Made to a name the server doesn't know (AskedHost).
                 let elsewhere = settings.asksNothing && front == nil
                 if !settings.asksNothing || elsewhere, showed { wrongPassword(from: client.clientAddress) }
-                client.sendLast(.error(elsewhere ? Self.unknownName : "Wrong password"))
+                client.sendLast(.error(elsewhere && !BrowserOrigin.isWebClient(client.headers) ? Self.unknownName : "Wrong password"))
                 return
             }
             if byPassword || byToken || byAdminToken { passwordThrottle.succeeded(client.clientAddress) }

@@ -157,6 +157,7 @@ public func installBridgedVisorServices() {
         installVisorServices(socket: SocketAdapter(bridge: socket, dropsInBackground: settings.get(key: "host.socketsDropInBackground") == "1"), http: HTTPAdapter(bridge: http), settings: SettingsAdapter(bridge: settings),
                              deviceName: hostDeviceName(settings), appVersion: settings.get(key: "host.appVersion"),
                              platformName: settings.get(key: "host.platform"))
+        VisorHost.inBrowser = settings.get(key: "host.browser") == "1"
     }
     if let network = injected(.network, as: (any NetworkBridge).self) {
         onHostMainActor { VisorHost.network = NetworkAdapter(bridge: network) }

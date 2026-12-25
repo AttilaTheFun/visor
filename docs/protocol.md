@@ -98,7 +98,11 @@ there is removed apart.
 A browser is answered only for a page served at the server's own address
 (`Origin`, against `Host`, or a loopback front's
 `X-Forwarded-Host`): any other site's request, preflight or upgrade is
-refused with 403 and no CORS headers. A request without `Origin` (the apps,
+refused with 403 and no CORS headers. One site besides is answered: the
+published web client's, `https://attilathefun.github.io`. A browser can't
+tell that site's pages apart, so from there the password is always asked
+(401 without it, and the live channel's login refused), where the server
+asks nothing and behind a front too. A request without `Origin` (the apps,
 the tools) is not a browser page's, and is asked for the password alone.
 
 No agent's token is ever taken here, on any route (401, saying so),

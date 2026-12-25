@@ -493,7 +493,7 @@ public final class AgentServerConnection: Identifiable {
     /// path, SSH is the way in: its paths that fit (the LAN's, the
     /// tailnet's) before any other, the rest only when SSH does not
     /// answer. A device without SSH (a browser) skips SSH paths.
-    func pathsToTry() -> [String] {
+    public func pathsToTry() -> [String] {
         // Standing alone: the address it was added at, and no other. At its
         // socket file (this Mac's own server): there alone.
         if isolated || record.isSocketFile { return [record.address] }

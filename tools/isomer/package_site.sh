@@ -26,6 +26,8 @@ SITE="$(bazel cquery -c opt --output=files //applications/visor_web:visor_web_si
 cp -RL "$SITE"/. "$WORK"/
 chmod -R u+w "$WORK"
 touch "$WORK/.nojekyll"
+# Isomer's page for an app that shows a web view: it does as any window around it says.
+rm -f "$WORK/webview.html"
 python3 tools/isomer/e2e/run.py "$WORK"
 # No AppleDouble files (._*): macOS's tar writes a file's extended
 # attributes as one beside it, which a Linux tar unpacks as files.

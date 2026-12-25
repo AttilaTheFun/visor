@@ -75,6 +75,10 @@ CATALOGS = [{"agent": "claude", "available": True, "defaultModel": "opus", "mode
 WELCOME = {"type": "welcome", "host": "Stub", "sessions": SESSIONS, "catalogs": CATALOGS, "revision": REVISION}
 
 
+# --password <words>: asked for by every request under /api/.
+PASSWORD = sys.argv[sys.argv.index("--password") + 1] if "--password" in sys.argv else ""
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -109,6 +113,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.answer({"type": "error", "error": "this road carries no WebSocket"}, 501)
             return self.websocket()
         path, _, query = self.path.partition("?")
+        if PASSWORD and path.startswith("/api/") and self.headers.get("Authorization") not in ("Bearer " + PASSWORD, "Bearer stub-token"):
+            return self.answer({"error": "wrong password", "id": "stub-server"}, 401)
         since = dict(part.split("=", 1) for part in query.split("&") if "=" in part).get("since")
         if path == "/api/hello":
             STATS["hellos"] += 1

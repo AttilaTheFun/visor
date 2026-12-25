@@ -51,9 +51,10 @@ extension VisorServer {
     /// `peer`, where it came from) is let in for nothing: the server asks
     /// nothing, and the front vouches for it, or, with none, it was made to a
     /// name of this computer's (AskedHost). One made to another name is
-    /// asked for the password, as if the server asked.
+    /// asked for the password, as if the server asked; so is one from the
+    /// published web client's site, front or none (BrowserOrigin.webClient).
     func asksNothing(of headers: [String: String], peer: String?) -> Bool {
-        guard settings.asksNothing else { return false }
+        guard settings.asksNothing, !BrowserOrigin.isWebClient(headers) else { return false }
         if let front { return front.admits(headers) }
         return AskedHost.isOwn(headers, peer: peer, own: [settings.publicAddress] + settings.frontPaths)
     }
@@ -137,7 +138,7 @@ extension VisorServer {
         }
         let elsewhere = settings.asksNothing && front == nil
         if !settings.asksNothing || elsewhere, let bearer = request.authorization, !bearer.isEmpty { wrongPassword(from: request.clientAddress) }
-        if elsewhere { return HTTPResponse(403, Envelope.error(Self.unknownName).encoded()) }
+        if elsewhere, !BrowserOrigin.isWebClient(request.headers) { return HTTPResponse(403, Envelope.error(Self.unknownName).encoded()) }
         return HTTPResponse(401, "{\"error\":\"wrong password\",\"id\":\"\(id)\"}")
     }
 

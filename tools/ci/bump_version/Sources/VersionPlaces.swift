@@ -46,7 +46,7 @@ struct VersionPlaces {
         Place(file: "applications/visor_disk_utility/Info.plist", pattern: #"<key>CFBundleShortVersionString</key>\s*<string>([^<]*)</string>"#, isCode: false),
         Place(file: "applications/visor_android/BUILD.bazel", pattern: #"(?m)^ *version_name = "([^"]*)","#, isCode: false),
         Place(file: "applications/visor_android/BUILD.bazel", pattern: #"(?m)^ *version_code = ([0-9]+),"#, isCode: true),
-        Place(file: "applications/visor_web/index.html", pattern: #""host\.appVersion": "([^"]*)""#, isCode: false),
+        Place(file: "applications/visor_web/page/main.js", pattern: #""host\.appVersion": "([^"]*)""#, isCode: false),
     ]
 
     let root: URL

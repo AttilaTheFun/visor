@@ -181,7 +181,7 @@ def main():
                if f.endswith(".apk") and "_unsigned" not in f)
     sh(phone.a + ["install", "-r", os.path.join(ROOT, apk)], check=True)
     sh_shell(phone.a, "wm", "dismiss-keyguard")
-    index = open(os.path.join(ROOT, "applications", "visor_web", "index.html")).read()
+    index = open(os.path.join(ROOT, "applications", "visor_web", "page", "main.js")).read()
     version = (re.search(r'"host.appVersion": "([^"]+)"', index) or [None, "?"])[1]
     commit = sh(["git", "rev-parse", "HEAD"]).stdout.strip()
     target = "android-lab-flow" if lab else "android-flow"
