@@ -82,7 +82,7 @@ sys.exit(0 if builds else 1)' "$builds" || { echo "$me: no builds were signed" >
     if [ "$kind" = release ]; then
         echo "Verified by $run (its tests, and the proof as its \`proof\` artifact)."
     else
-        echo "Built by $run, with no tests or proof: to release this commit, propose it as a release, which verifies it."
+        echo "Built by $run. A pre-release: to release this commit, propose it as a release (release.yml, \`run: release\`)."
     fi
 } > "$work/notes.md"
 

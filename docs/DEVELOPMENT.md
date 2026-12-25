@@ -1573,7 +1573,8 @@ container agents.
     release isn't published and Production once it is (Logan, 25 Dec 2026).
     That job makes the draft a pre-release, downloads every file and
     compares it with its own, then marks it a full release, so an
-    unfinished draft can't be published as the latest.
+    unfinished draft can't be published as the latest. `run: prerelease`
+    does the same and leaves it a pre-release.
   - Until the Mac Studio (Logan, 5 Nov 2026: Visor is iOS, macOS and
     Android for now), the web client is only built. Blue Visor's iPhone
     snapshots have no CI job
