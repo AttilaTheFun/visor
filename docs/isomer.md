@@ -84,13 +84,12 @@ builds with the default; the tools below pass `-c opt` themselves.
 
 visor's CI (.github/workflows/ci.yml), on GitHub's own runners alone,
 builds blue on every pull request and every commit to main. Until the Mac
-Studio (Logan, 5 Nov 2026), Visor is iOS, macOS and Android, with Android
-the only client on Isomer: the web client is kept building but not run.
-- `blue-web` (verify's, on GitHub's x86_64 Ubuntu in Swift's image,
-  tools/ci/container_blue_web.sh --build-only): the web client built.
-  Without `--build-only`, by hand, the script goes on to its tests, then
-  the end-to-end test, the transcript layout and the composer checks in
-  headless Chromium (Playwright's arm64 build, pinned: an arm64 Linux).
+Studio (Logan, 5 Nov 2026), Visor is iOS, macOS and Android, and since
+0.103 the web, those two on Isomer.
+- The web client (verify's and a release's, tools/ci/container_blue_web.sh):
+  built, its tests run, then the end-to-end, storage, transcript layout and
+  composer checks in headless Chromium. `--build-only`, by hand, builds it
+  and stops there.
 - The APK (arm64) is built in the `container` job's build, on GitHub's
   x86_64 Ubuntu (tools/ci/container_build.sh). The emulator flow and the
   Android transcript and composer checks are in the local CI for now.
