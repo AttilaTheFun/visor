@@ -150,15 +150,15 @@ extension View {
         #endif
     }
 
-    /// The detail column's width, on its stack's root; not on Android, where
-    /// with it the first session opened in a wide window kept "Nothing
-    /// selected" under its title (AttilaTheFun/isomer#741: out again with
-    /// Isomer's fix).
-    @ViewBuilder func detailColumnWidth(min: CGFloat, ideal: CGFloat) -> some View {
+    /// A bar over the detail whatever it shows, on Android: "Nothing
+    /// selected" had none, and the first session opened in a wide window,
+    /// which has one, kept the empty pane under its title
+    /// (AttilaTheFun/isomer#741: out again with Isomer's fix).
+    @ViewBuilder func detailBar() -> some View {
         #if os(Android)
-        self
+        toolbarTitleDisplayMode(.inline)
         #else
-        navigationSplitViewColumnWidth(min: min, ideal: ideal)
+        self
         #endif
     }
 
