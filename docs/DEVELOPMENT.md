@@ -1319,7 +1319,7 @@ container agents.
   checks in Chromium (tools/ci/container_blue_web.sh), and builds the Mac's
   .xctest bundles (`macos_unit_test` under tests/, not the manual ones:
   tools/ci/build_mac_tests.sh) and runs each with `xcrun xctest`
-  (tools/ci/mac_tests_run.sh) in a macOS VM leased from Nimbus. A test whose
+  (tools/ci/mac_tests_run.sh) in juicebox, the job's own container. A test whose
   server listens takes `ServerTestCase.freePort()`.
 - Tests no CI job runs, and why:
   - `//tests/visor_server_tests:visor_server_tests`: the server's Apple
@@ -1449,9 +1449,11 @@ container agents.
     (tools/ci/propose_release.sh, attach_release.sh). No agent makes a draft
     or a tag; Logan's Release publishes the draft, which makes the tag.
     What an agent may start: docs/agent-proxy.md.
-  - **What needs a real Mac** (the Mac's tests, the iPhone and Mac pictures,
-    a release's Apple builds, the signed apps opened) runs in a macOS VM
-    leased from Nimbus for that step (.github/actions/mac_vm). Android's
+  - **What needs a real Mac** (a release's Apple builds, the signed apps
+    opened) runs in a macOS VM leased from Nimbus for that step
+    (.github/actions/mac_vm). The Mac's tests and the iPhone's and the Mac's
+    pictures run in juicebox, Apple's macOS in the runner's own container;
+    `APPLE_PROOF: vm` in release.yml puts them back in a VM. Android's
     pictures are taken in the runner itself, which is the phone (Waydroid).
   - **Release builds: rules_applecross, not Xcode** (pinned). A release's
     iPhone app, Visor.app and Visor Disk Utility are built with
@@ -1766,17 +1768,18 @@ Android), and each script names its pictures as the proof's parts are
 named, so `proof_make.sh` is unchanged. A walk that stops (an element not
 found) leaves its screens to launches of their own, and fails the test.
 
-- The iPhone (`tools/ci/proof_ios.sh <apps> <out> portrait|landscape`, on
-  an `xcode-27` Mac): the app on an iPhone 17 simulator of iOS 27.2, made
+- The iPhone (`tools/ci/proof_ios.sh <apps> <out> portrait|landscape`, in
+  juicebox, or in a macOS VM when release.yml's `APPLE_PROOF` says `vm`): the app on an iPhone 17 simulator of iOS 27.2, made
   for the run, its status bar held still, keyboard suggestions off and the
   light look. GitHub rolls a new image out over days, and the older one had
   iOS 27.0 alone, whose pictures differ from 27.2's in most screens: where
   the image hasn't got 27.2, it is downloaded. No XCUITest: its launches
   made the proof take 26 minutes and, on a slow runner, fail. On its side
   the app turns itself (its `fixture.orientation` setting, which its
-  delegate answers with landscapeRight alone), and the picture, the
+  delegate answers with landscapeRight alone; the question's and the
+  models' sheets open only once the scene has turned), and the picture, the
   device's upright frame, is turned to stand.
-- The Mac (`tools/ci/proof_mac.sh`, on another `xcode-27` Mac):
+- The Mac (`tools/ci/proof_mac.sh`, in juicebox, scroll bars always shown):
   Visor.app, signed ad hoc as its build left it, opened on each of the
   fixture's screens in the light look and pictured cropped to its window.
   Not through the driver yet: Isomer's Mac launcher takes no launch
