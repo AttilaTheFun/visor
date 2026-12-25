@@ -32,6 +32,10 @@ build --ios_minimum_os=18.0
 build --minimum_os_version=15.0
 build --host_macos_minimum_os=15.0
 
+# An action's whole message in the log, however long: past 1 MB, Bazel's
+# default, it prints none of it (a linker's list of duplicate symbols).
+common --experimental_ui_max_stdouterr_bytes=-1
+
 # swift_ffi's macro plugin (isomer's, for blue Visor's bridges) is built by
 # the Xcode Swift toolchain; loaded inside the sandbox it can't reach the
 # Swift runtime's dylibs, so Swift compiles run local.
@@ -136,6 +140,10 @@ build:ci_device --ios_signing_cert_name=-
 # Launched with ISO_DRIVER=<a hub's URL> the app dials out to it; without,
 # to `iso hub` on its machine. docs/DEVELOPMENT.md, "Driving the client".
 build:drive --@isomer//drive:headful
+# The driver's SwiftProtobuf built in the app's configuration (isomer's
+# BUILD.bazel): without this it is a second build of it, and Visor.app,
+# which links SwiftProtobuf itself, fails to link: every symbol twice.
+build:drive --@isomer//:swift_protobuf_in_app_configuration
 # The client headless (//applications/visor_headless) and its driver tests
 # (//tests/feature_map_tests): built for Isomer's headless host on the
 # building machine (a Linux container), nothing drawn. Not in the same
