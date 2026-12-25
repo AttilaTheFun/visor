@@ -1310,12 +1310,24 @@ container agents.
   scratch; a `VisorServer()` built over the real archive KILLS every agent
   it lists as an orphan (it has: "claude exited 143").
   `RealFileIndexTests` indexes a real file when `--test_env=VISOR_REAL_FILE=…`.
-  CI's `linux` job runs `//tests:linux`. Its `test` job builds the Mac's
+  CI runs `//tests:linux` in `pr.yml`, `main.yml` and `release.yml` (verify
+  and release), and the headless screens (`//tests/feature_map_tests/...`)
+  with it. `release.yml` alone also runs the web client's tests and its
+  checks in Chromium (tools/ci/container_blue_web.sh), and builds the Mac's
   .xctest bundles (`macos_unit_test` under tests/, not the manual ones:
   tools/ci/build_mac_tests.sh) and runs each with `xcrun xctest`
-  (tools/ci/mac_tests_run.sh) on one of GitHub's own Macs (`xcode-27`),
-  which a public repository has for free. A test whose server listens takes
-  `ServerTestCase.freePort()`.
+  (tools/ci/mac_tests_run.sh) in a macOS VM leased from Nimbus. A test whose
+  server listens takes `ServerTestCase.freePort()`.
+- Tests no CI job runs, and why:
+  - `//tests/visor_server_tests:visor_server_tests`: the server's Apple
+    system (apple/) needs a Mac. The rest of the bundle runs on Linux.
+  - `//tests/ios_probe:visor_probe` and `:visor_probe_device`: they look at
+    the iPhone app against a real Visor Server, whose address and password
+    they are given, on a simulator or a phone, a case at a time.
+  - `tools/isomer/uitests/android_flow.py`, `composer_android.py` and
+    `transcript_layout_android.py`: they need an Android emulator or a phone
+    lent by the device lab. The web's composer and layout checks cover the
+    same views in CI.
 - Test end to end, on Linux (in `//tests:linux`): `bazel test
   //tests/visor_e2e_tests` runs a real server, its client at the socket
   file, the real agent-wrapper and `fake-claude`, with no model and no
@@ -1494,8 +1506,8 @@ container agents.
     tests on Linux
     (`//tests:linux`, and the headless screens), those that need a Mac
     (`test`: their bundles built and run on an `xcode-27` Mac), tries the
-    command-line server on Linux (tools/ci/linux_tests.sh), builds blue
-    Visor's web client (tools/ci/container_blue_web.sh `--build-only`) and
+    command-line server on Linux (tools/ci/linux_tests.sh), builds and tests
+    blue Visor's web client (tools/ci/container_blue_web.sh) and
     makes the proof below, and keeps the `proof` artifact (for a day: every
     upload of ci.yml keeps its artifact one day, the repository's own
     default too, as Actions storage is shared and fills); `prerelease`
