@@ -79,6 +79,7 @@ site="$(bazel info -c opt execution_root 2>/dev/null)/$(bazel cquery -c opt --ou
 step "End to end" python3 tools/isomer/e2e/run.py --review "$review" "$site"
 step "Page scripts" sh -c "cd applications/visor_web/page && node --test"
 step "Kept in the browser" node tools/isomer/e2e/privacy_check.js "$site"
+step "Loading" node tools/isomer/e2e/loading_check.js "$site"
 step "Layout" node tools/isomer/e2e/transcript_layout_check.js "$site"
 step "Composer" node tools/isomer/e2e/composer_check.js "$site"
 if [ -n "$pack" ] && [ "$failed" -eq 0 ]; then
