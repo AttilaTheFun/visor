@@ -52,7 +52,7 @@ jobs:
     env:
       RELEASE: ${{ inputs.run == 'release' && 'true' || 'false' }}
       # Where the Mac's tests and the iPhone's and the Mac's pictures run: juicebox, or vm (a macOS VM, as before).
-      APPLE_PROOF: juicebox
+      APPLE_PROOF: vm
       # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
       VISOR_GIT_AUTH: "1"
       GH_TOKEN: ${{ github.token }}
