@@ -18,7 +18,7 @@ there's no separate client app for the Mac). Settings' `settings-forget-everythi
 (Forget Everything…) shows only where a host offers it
 (VisorHost.forgetEverything), which none does today. In a browser alone
 (VisorHost.inBrowser) Settings has `settings-keep-messages` and
-`settings-remove-data`, and no voice models, and an alert asks for a
+`settings-remove-data`, and no voice models, and a sheet asks for a
 computer's password each time the page opens.
 
 How to read it:

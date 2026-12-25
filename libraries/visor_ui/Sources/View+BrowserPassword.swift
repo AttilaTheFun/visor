@@ -15,75 +15,67 @@ struct BrowserPassword: ViewModifier {
     /// Said wherever a password is typed in a browser.
     static let note = "Visor doesn't keep it in this browser. If the browser offers to save it, choose not to."
     let store: VisorStore
-    @State private var password = ""
-    /// The computers it was put off for, until the page opens again.
-    @State private var putOff: Set<String> = []
-    /// Those a password was given for: asked again, it wasn't taken, or no longer is.
-    @State private var tried: Set<String> = []
+    @State private var ask = BrowserPasswordAsk()
 
-    private var asking: AgentServerConnection? {
-        guard VisorHost.inBrowser, !store.addingServer else { return nil }
-        return store.servers.first { $0.state.wantsAuthentication && !putOff.contains($0.id) }
-    }
-
-    func body(content: Content) -> some View {
-        content.sheet(isPresented: Binding(get: { asking != nil }, set: { if !$0 { putOffAsking() } })) {
-            // A sheet, not an alert: a browser saw no click on an alert's
-            // field before Isomer 0.77.
-            NavigationStack {
-                Form {
-                    Section {
-                        TitledField(title: "Password") {
-                            PasswordField("Password", text: $password)
-                                .accessibilityIdentifier("password")
-                        }
-                    } footer: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if wasTried { Text("The computer doesn't accept that password.") }
-                            Text("Sent to \(addresses)")
-                            Text(BrowserPassword.note)
-                        }
-                    }
-                    Section {
-                        Button("Sign In", action: signIn)
-                            .disabled(password.isEmpty)
-                            .accessibilityIdentifier("sign-in")
-                    }
-                }
-                .insetGroupedForm()
-                .onSubmit(signIn)
-                .navigationTitle("Password for \(name)")
-                .toolbarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Not Now", action: putOffAsking) }
-                }
-            }
+    /// The computers, as they stand: none but in a browser, or while one is being added.
+    private var computers: [BrowserPasswordAsk.Computer] {
+        guard VisorHost.inBrowser, !store.addingServer else { return [] }
+        return store.servers.map {
+            .init(id: $0.id, name: $0.record.name.isEmpty ? $0.record.address : $0.record.name,
+                  addresses: $0.pathsToTry(), asks: $0.state.wantsAuthentication)
         }
     }
 
-    private var wasTried: Bool { asking.map { tried.contains($0.id) } ?? false }
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: computers, initial: true) { _, now in ask.follow(now) }
+            .sheet(isPresented: Binding(get: { ask.asked != nil }, set: { if !$0 { ask.notNow(computers) } })) {
+                // A sheet, not an alert: a browser saw no click on an alert's
+                // field before Isomer 0.77.
+                NavigationStack {
+                    Form {
+                        Section {
+                            TitledField(title: "Password") {
+                                PasswordField("Password", text: typed(turn: ask.turn))
+                                    .id(ask.turn)
+                                    .accessibilityIdentifier("password")
+                            }
+                        } footer: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                if ask.refused { Text("The computer doesn't accept that password.") }
+                                // Where the password goes, always said: a browser's
+                                // pages of one host share what it keeps, so another
+                                // of them could change a computer's address and
+                                // leave its name.
+                                Text("Sent to \(ask.asked?.addresses.joined(separator: " or ") ?? "")")
+                                Text(BrowserPassword.note)
+                            }
+                        }
+                        Section {
+                            Button("Sign In", action: signIn)
+                                .disabled(ask.typed.isEmpty)
+                                .accessibilityIdentifier("sign-in")
+                        }
+                    }
+                    .insetGroupedForm()
+                    .onSubmit(signIn)
+                    .navigationTitle("Password for \(ask.asked?.name ?? "")")
+                    .toolbarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Not Now") { ask.notNow(computers) } }
+                    }
+                }
+            }
+    }
 
-    private func putOffAsking() {
-        if let host = asking { putOff.insert(host.id) }
-        password = ""
+    private func typed(turn: Int) -> Binding<String> {
+        Binding(get: { ask.typed }, set: { ask.type($0, turn: turn) })
     }
 
     private func signIn() {
-        guard let host = asking, !password.isEmpty else { return }
-        let typed = password
-        password = ""
-        tried.insert(host.id)
-        host.update { $0.secret = typed }
+        guard let (id, password) = ask.signIn(computers), let host = store.servers.first(where: { $0.id == id }) else { return }
+        host.update { $0.secret = password }
         host.connect()
-    }
-
-    /// Where the password goes, always said: a browser's pages of one host
-    /// share what it keeps, so another of them could change a computer's
-    /// address and leave its name.
-    private var addresses: String { asking?.pathsToTry().joined(separator: " or ") ?? "" }
-
-    private var name: String {
-        guard let record = asking?.record else { return "" }
-        return record.name.isEmpty ? record.address : record.name
+        ask.follow(computers)
     }
 }

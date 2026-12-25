@@ -39,8 +39,7 @@ extension VisorServer {
         // An agent's token is refused even where nothing is asked.
         if isAgentToken(request.authorization) { return false }
         if asksNothing(of: request.headers, peer: request.peer) { return true }
-        // Behind a front, its word alone.
-        if settings.asksNothing, front != nil { return false }
+        guard takesPassword(from: request.headers) else { return false }
         guard let bearer = request.authorization, !bearer.isEmpty else { return false }
         guard passwordThrottle.retryAfter(request.clientAddress) == nil, admits(bearer) else { return false }
         passwordThrottle.succeeded(request.clientAddress)
@@ -57,6 +56,14 @@ extension VisorServer {
         guard settings.asksNothing, !BrowserOrigin.isWebClient(headers) else { return false }
         if let front { return front.admits(headers) }
         return AskedHost.isOwn(headers, peer: peer, own: [settings.publicAddress] + settings.frontPaths)
+    }
+
+    /// Whether a password is looked at in a request with these headers that
+    /// isn't let in for nothing: always, but behind a front that vouches for
+    /// its own, whose word alone counts there; and there too from the
+    /// published web client's site, which no front's word lets in.
+    func takesPassword(from headers: [String: String]) -> Bool {
+        !settings.asksNothing || front == nil || BrowserOrigin.isWebClient(headers)
     }
 
     /// What a request made to a name the server doesn't know is told.
@@ -136,9 +143,8 @@ extension VisorServer {
             response.headers["Retry-After"] = "\(wait)"
             return response
         }
-        let elsewhere = settings.asksNothing && front == nil
-        if !settings.asksNothing || elsewhere, let bearer = request.authorization, !bearer.isEmpty { wrongPassword(from: request.clientAddress) }
-        if elsewhere, !BrowserOrigin.isWebClient(request.headers) { return HTTPResponse(403, Envelope.error(Self.unknownName).encoded()) }
+        if takesPassword(from: request.headers), let bearer = request.authorization, !bearer.isEmpty { wrongPassword(from: request.clientAddress) }
+        if settings.asksNothing, front == nil, !BrowserOrigin.isWebClient(request.headers) { return HTTPResponse(403, Envelope.error(Self.unknownName).encoded()) }
         return HTTPResponse(401, "{\"error\":\"wrong password\",\"id\":\"\(id)\"}")
     }
 

@@ -754,7 +754,52 @@ extension ServerTests {
         }
         server.front = FrontTrust(trust: .listener)
         #expect(sent("GET /api/sessions", more: "").hasPrefix("HTTP/1.1 401 "), "behind a front")
+        #expect(sent("GET /api/sessions", more: bearer).hasPrefix("HTTP/1.1 200 "), "behind a front, with the password")
         #expect(!opens(password: nil), "behind a front")
+        #expect(opens(password: "pearl-grove"), "behind a front, with the password")
+    }
+
+    /// Behind a front that vouches for its own, wrong passwords are counted
+    /// all the same: from the web client's site, by request and by login, and
+    /// from anyone's login that the front doesn't vouch for. Those it vouches
+    /// for come in still, from the same address (the front's) too.
+    @Test func testWrongPasswordsAreCountedBehindAFront() {
+        server.password = "pearl-grove"
+        server.settings.authentication = "none"
+        server.front = FrontTrust(trust: .token(header: "X-Front", value: "vouched"))
+        let site = "https://attilathefun.github.io"
+        func call(_ bearer: String?, from address: String, _ more: [String: String]) -> HTTPResponse {
+            var made = request("/api/sessions", bearer: bearer, from: address)
+            made.headers.merge(more) { $1 }
+            return server.route(made)
+        }
+        func login(_ password: String?, from address: String, _ headers: [String: String]) -> Bool {
+            let client = ClientConnection(stream: PeerStream(from: address))
+            client.headers = headers
+            var envelope = Envelope(type: "login")
+            envelope.password = password
+            server.handle(envelope, from: client)
+            return client.authenticated
+        }
+        // The front's word doesn't let the site in, nor stop the counting.
+        let page = ["origin": site, "x-front": "vouched"]
+        #expect(call("pearl-grove", from: "192.168.1.60", page).status == 200)
+        #expect(login("pearl-grove", from: "192.168.1.60", page))
+        for _ in 0..<PasswordThrottle.allowed { #expect(call("wrong", from: "192.168.1.61", page).status == 401) }
+        #expect(call("pearl-grove", from: "192.168.1.61", page).status == 429)
+        for _ in 0..<PasswordThrottle.allowed { #expect(!login("wrong", from: "192.168.1.62", page)) }
+        #expect(!login("pearl-grove", from: "192.168.1.62", page), "locked out")
+        #expect(server.passwordThrottle.retryAfter("192.168.1.62") == 300)
+        // Without the front's word and from no page: no password over REST, and at the login it counts.
+        #expect(call("pearl-grove", from: "192.168.1.63", [:]).status == 401)
+        for _ in 0..<PasswordThrottle.allowed { #expect(!login("wrong", from: "192.168.1.63", [:])) }
+        #expect(!login("pearl-grove", from: "192.168.1.63", [:]), "locked out")
+        // The front's own, from an address locked out.
+        let vouched = ["x-front": "vouched"]
+        for address in ["192.168.1.61", "192.168.1.62", "192.168.1.63"] {
+            #expect(call(nil, from: address, vouched).status == 200)
+            #expect(login(nil, from: address, vouched))
+        }
     }
 
     /// The apps' own requests, by the headers that arrive from each (seen on
