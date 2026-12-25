@@ -12,8 +12,8 @@
   <main>
     <section class="hero">
       <h1>Visor's web client is no longer here.</h1>
-      <p class="lede">This browser may still keep what it saved: your computers, their passwords and the messages you read.
-        Close any other tab of Visor, then remove it. Nothing on your computers changes.</p>
+      <p class="lede">This browser may still keep what it saved: your computers, their passwords and the messages you read,
+        those from the client's first address too. Close any other tab of Visor, then remove it. Nothing on your computers changes.</p>
       <div class="actions">
         <button class="button primary" id="clear" type="button">Remove Visor's data from this browser</button>
         <a class="button" href="../">Visor</a>
@@ -23,43 +23,71 @@
   </main>
   <script>
     // What the web client kept, and nothing of the origin's other pages: its settings (localStorage's `visor.`), and
-    // its files in Isomer's store, which holds each app's under the address of its app.wasm.
-    const app = new URL("./app.wasm", location.href).pathname;
+    // its files in Isomer's store, which holds each app's under the address of its app.wasm: here, and the client's
+    // first address (0.35 and 0.36).
+    const apps = [new URL("./app.wasm", location.href).pathname, "/visor_isomer/app.wasm"];
     const database = "isomer-files", store = "files";
+    const said = document.getElementById("said"), button = document.getElementById("clear");
 
-    function clearSettings() {
-      const keys = Object.keys(localStorage).filter(key => key.startsWith("visor.") || key === `${database}:${app}`);
-      keys.forEach(key => localStorage.removeItem(key));
-    }
+    const settings = () => Object.keys(localStorage)
+      .filter(key => key.startsWith("visor.") || apps.some(app => key === `${database}:${app}`));
 
-    function clearFiles() {
+    /** Isomer's store, or null where there is none: none is made. */
+    function openFiles() {
       return new Promise((done, failed) => {
         const opening = indexedDB.open(database);
         let absent = false;
-        // No such store: none is made.
         opening.onupgradeneeded = () => { absent = true; opening.transaction.abort(); };
-        opening.onerror = () => absent ? done() : failed(opening.error);
+        opening.onerror = () => absent ? done(null) : failed(opening.error);
         opening.onsuccess = () => {
           const opened = opening.result;
-          if (!opened.objectStoreNames.contains(store)) { opened.close(); return done(); }
-          const change = opened.transaction(store, "readwrite");
-          change.objectStore(store).delete(IDBKeyRange.bound([app], [app, []]));
-          change.oncomplete = () => { opened.close(); done(); };
-          change.onerror = change.onabort = () => { opened.close(); failed(change.error); };
+          if (opened.objectStoreNames.contains(store)) return done(opened);
+          opened.close();
+          done(null);
         };
       });
     }
 
-    document.getElementById("clear").addEventListener("click", async () => {
-      const said = document.getElementById("said");
+    /** What `use` asks of each app's files, once the change is finished. */
+    async function withFiles(mode, use) {
+      const opened = await openFiles();
+      if (!opened) return [];
       try {
-        clearSettings();
-        await clearFiles();
+        return await new Promise((done, failed) => {
+          const change = opened.transaction(store, mode);
+          const asked = apps.map(app => use(change.objectStore(store), IDBKeyRange.bound([app], [app, []])));
+          change.oncomplete = () => done(asked.map(request => request.result));
+          change.onerror = change.onabort = () => failed(change.error);
+        });
+      } finally { opened.close(); }
+    }
+
+    /** Whether anything of the client's is still here. */
+    async function anythingKept() {
+      if (settings().length) return true;
+      return (await withFiles("readonly", (files, app) => files.count(app))).some(count => count > 0);
+    }
+
+    // Looked for as the page opens, for whoever removed it before the page
+    // knew the first address. A browser that can't say keeps the button.
+    async function look() {
+      const kept = await anythingKept().catch(() => true);
+      button.hidden = !kept;
+      if (!kept) said.textContent = "Nothing of Visor's is in this browser.";
+    }
+
+    button.addEventListener("click", async () => {
+      try {
+        settings().forEach(key => localStorage.removeItem(key));
+        await withFiles("readwrite", (files, app) => files.delete(app));
+        if (await anythingKept()) throw new Error("some of it is still here: is Visor open in another tab?");
+        button.hidden = true;
         said.textContent = "Removed.";
       } catch (error) {
-        said.textContent = `Not all of it could be removed (${error}). Clear this site's data in the browser's settings.`;
+        said.textContent = `Not all of it could be removed (${error.message || error}). Clear this site's data in the browser's settings.`;
       }
     });
+    look();
   </script>
 </body>
 </html>
