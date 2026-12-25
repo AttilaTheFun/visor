@@ -39,7 +39,7 @@ if (launch.get("screen")) launchOverrides["fixture.screen"] = launch.get("screen
 // What the client tells the servers it reports to: this page's name,
 // build and system. The build is the release's (MODULE.bazel's and
 // the apps' plists'), bumped with them.
-const host = { "host.deviceName": "Web", "host.appVersion": "0.103.1", "host.platform": "web", "host.browser": "1" };
+const host = { "host.deviceName": "Web", "host.appVersion": "0.104.1", "host.platform": "web", "host.browser": "1" };
 const settings = {
   get(key) { return key in host ? host[key] : key in launchOverrides ? launchOverrides[key] : stored.get(key); },
   set(key, value) {
