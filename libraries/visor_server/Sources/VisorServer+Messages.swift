@@ -49,7 +49,9 @@ extension VisorServer {
                 client.sendLast(.error(elsewhere && !BrowserOrigin.isWebClient(client.headers) ? Self.unknownName : "Wrong password"))
                 return
             }
-            if byPassword || byToken || byAdminToken { passwordThrottle.succeeded(client.clientAddress) }
+            // One let in for nothing gives its address no second chance at the
+            // password, whatever it shows: it wasn't held to a lockout.
+            if !vouched, byPassword || byToken || byAdminToken { passwordThrottle.succeeded(client.clientAddress) }
             client.authenticated = true
             client.signedInByPassword = (byPassword || byToken) && !client.trusted && !vouched && !byAdminToken
             if vouched, let front { client.user = front.person(client.headers).id }

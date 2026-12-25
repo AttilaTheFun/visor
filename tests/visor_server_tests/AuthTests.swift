@@ -799,6 +799,13 @@ extension ServerTests {
         for address in ["192.168.1.61", "192.168.1.62", "192.168.1.63"] {
             #expect(call(nil, from: address, vouched).status == 200)
             #expect(login(nil, from: address, vouched))
+            #expect(login("pearl-grove", from: address, vouched))
+        }
+        // Which leaves the address locked out for all that needs the password.
+        #expect(call("pearl-grove", from: "192.168.1.61", page).status == 429)
+        for address in ["192.168.1.61", "192.168.1.62", "192.168.1.63"] {
+            #expect(!login("pearl-grove", from: address, page), "still locked out")
+            #expect(!login("pearl-grove", from: address, ["x-front": "guessed"]), "still locked out")
         }
     }
 
