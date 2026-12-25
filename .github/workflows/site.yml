@@ -1,0 +1,43 @@
+# Visor's site (site/) on GitHub Pages, with the web client of the latest release at app/ (.github/actions/site), on
+# Nimbus' `ci` runner: when a commit on main changes the site, when a release is published, and by hand.
+#
+# A workflow of its own, so that only a job that deploys is in the `pages` group: as a job of every push, it cancelled
+# a deploy that was waiting for a runner (25 Dec 2026). Whatever starts it, it puts up main's site and the newest
+# release's web client, so a run that a newer one replaces in the queue loses nothing.
+name: site
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/actions/site/**"]
+  release:
+    types: [published]
+  workflow_dispatch:
+concurrency:
+  group: pages
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  site:
+    # Visor's own releases (v*), not the speech models' and no pre-release.
+    if: github.event_name != 'release' || (startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease)
+    runs-on: [self-hosted, ci]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Whether the commit was deployed before (.github/actions/site).
+      deployments: read
+      pages: write
+      id-token: write
+    # Its environment lets main and tags `v*` deploy.
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page_url }}
+    steps:
+      # Main's, on a release too: its site can be newer than the release's commit.
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+      - id: site
+        uses: ./.github/actions/site
