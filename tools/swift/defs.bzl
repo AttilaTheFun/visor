@@ -3,8 +3,7 @@
 # The Swift 6 language mode, where the compiler checks data-race safety, and
 # warnings as errors. Every Swift target here passes these as its `copts`.
 # They hold for an Apple build against Apple's SwiftUI; a build against
-# Isomer's (the web, Android, Linux, or a feature compiled against
-# Isomer's frameworks: isomer's own labels) compiles it by Isomer's rules.
+# Isomer's (the web, Android, Linux) compiles it by Isomer's rules.
 _STRICT = [
     "-swift-version",
     "6",
@@ -15,7 +14,6 @@ STRICT_SWIFT = select({
     "@platforms//os:wasi": [],
     "@platforms//os:android": [],
     "@platforms//os:linux": [],
-    "@isomer//apple/compiled:feature_on": [],
     "//conditions:default": _STRICT,
 })
 

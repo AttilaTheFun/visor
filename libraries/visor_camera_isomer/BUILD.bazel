@@ -14,7 +14,6 @@ swift_library(
     # (a plain `bazel build //...` here) has no Isomer cameraCapture for it to
     # call, and its wrapper would call itself.
     target_compatible_with = select({
-        "@isomer//apple/compiled:feature_on": [],
         "@platforms//os:wasi": [],
         "@platforms//os:android": [],
         "@platforms//os:linux": [],
@@ -27,13 +26,10 @@ swift_library(
 )
 
 # The seam's library: Isomer's camera (above) where SwiftUI is Isomer's (the
-# web, Android, Linux, and a feature compiled against Isomer's
-# frameworks on an Apple platform); visor's own where it is Apple's (red
-# Visor).
+# web, Android, Linux); visor's own where it is Apple's (red Visor).
 alias(
     name = "visor_camera_isomer",
     actual = select({
-        "@isomer//apple/compiled:feature_on": ":isomer_camera",
         "@platforms//os:wasi": ":isomer_camera",
         "@platforms//os:android": ":isomer_camera",
         "@platforms//os:linux": ":isomer_camera",

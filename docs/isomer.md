@@ -18,10 +18,8 @@ frameworks) until 4 Nov 2026. One release ships red and blue.
   and `//:camera` choose per configuration (Foundation needs no dependency
   since isomer 0.71: the platform's, or Isomer's Swift SDK's): Apple's (and
   visor's own pasteboard and camera) where SwiftUI is Apple's; Isomer's on
-  the web, Android and Linux, and in a feature compiled against
-  Isomer's frameworks (`@isomer//apple/compiled:feature_on`). Blue's
-  targets change platform, or enter that configuration, themselves: nothing
-  is set on the command line.
+  the web, Android and Linux. Blue's targets change platform themselves:
+  nothing is set on the command line.
 - **libraries/visor_services_ffi**: the client's services (socket, HTTP,
   settings and the rest a host gives) as swift_ffi interfaces a host
   implements across a boundary: `SocketBridge`, `HttpBridge`,
