@@ -11,24 +11,20 @@ its rules, and its local CI, end-to-end and snapshot harnesses
 
 This repo is public. Every change to `main` goes through a pull request:
 `main` is protected, direct pushes are rejected, and CI's required check,
-`container` (on GitHub's own Ubuntu runner: the rules, then the Linux
-client and the Android app built, and the client's screens walked
-headless through Isomer's driver, FEATURE_MAP.md's
-`//tests/feature_map_tests`), must pass on main's head before a pull
-request can merge; each commit on main runs the same. No Mac runs at a
-pull request (Logan, 13 Nov 2026): for a change to Apple code, run
-`container-apple` by hand on its branch (`gh workflow run ci.yml --ref
-<branch> -f run=container-apple`: the iPhone and Mac apps, libraries and
-servers built on GitHub's `xcode-27` Mac), and verify builds them all. CI runs on GitHub's runners and cache alone,
-none of Shireworks'. The
-rest of the tests and the proof run by hand (`run: verify`), and every
-release proposal runs them (docs/DEVELOPMENT.md, CI). Run the tests
+`pr` (on Nimbus' runner: the rules, the Linux client and the Android app
+built, the Linux tests, and the client's screens walked headless through
+Isomer's driver, FEATURE_MAP.md's `//tests/feature_map_tests`), must pass on
+main's head before a pull request can merge; each commit on main runs much
+the same. Its Apple step builds the iPhone and Mac apps too, but doesn't fail
+the check: for a change to Apple code, read that step's log. The Mac's tests
+and the proof run by hand (release.yml, `run: verify`), and every release
+runs them (docs/DEVELOPMENT.md, CI). Run the tests
 that touch your change before you push. Keep each pull request to one focused change, and say in it how the
 change was verified.
 
 ## Rules
 
-CI's rules step (tools/check_rules.py, in the `container` job) checks the ones that must hold:
+CI's rules step (tools/check_rules.py, in the `pr` job) checks the ones that must hold:
 signing material, the strict Swift copts, `nonisolated(unsafe)` and
 `@unchecked Sendable`, Combine, networking in visor_client and visor_ui,
 platform checks in the server library, scripts that lost their executable
@@ -53,7 +49,7 @@ and can be checked goes there too.
   its version. Every place (MODULE.bazel, each app's Info.plist, Android's
   version_name and versionCode MAJOR×1,000,000 + MINOR×1,000 + BUILD, the
   web client's) is moved with `bazel run //tools/ci/bump_version --
-  <version>` and checked with `-- --check` (the PR container job runs it,
+  <version>` and checked with `-- --check` (the `pr` job runs it,
   and it fails once the committed version is published, naming the next
   line's `.1`, so the first change after a publish says so at once);
   a proposal of a version already released or tagged at another commit
@@ -63,9 +59,8 @@ and can be checked goes there too.
   and Android's versionCode MAJOR×100,000,000 + MINOR×100,000 + run
   (stamp_android.sh), stamped in the checkout, never committed.
   A branch in development may pin a revision of something not yet
-  released; a release may not: CI's `pins` job (tools/released_pins.sh)
-  fails on main's commits until every pin is a released version, and
-  Reviews holds the release until it passes.
+  released; a release may not: its job stops at its pins step
+  (tools/released_pins.sh) until every pin is a released version.
 - Every Swift target is built in the Swift 6 language mode with warnings
   as errors: `copts = STRICT_SWIFT` (tools/swift/defs.bzl), which a new
   target takes too. (It holds for Apple builds against Apple's SwiftUI;
