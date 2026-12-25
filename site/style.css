@@ -72,6 +72,7 @@ h3 { font-size: 19px; margin: 0 0 6px; }
   border: 1px solid var(--line); background: var(--surface); color: var(--text); font-weight: 600;
 }
 .button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.button[hidden] { display: none; }
 button.button { font-family: inherit; font-size: inherit; line-height: inherit; cursor: pointer; }
 .button:hover { text-decoration: none; filter: brightness(1.06); }
 .fine { color: var(--muted); font-size: 14px; margin: 0; }
