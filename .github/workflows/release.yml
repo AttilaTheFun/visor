@@ -88,15 +88,15 @@ jobs:
         run: bazel test --test_output=errors //tests:linux
       - name: The client's screens, headless
         run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
-      - name: Blue Visor's web client
+      # Its tests, and the end-to-end, storage, layout and composer checks in Chromium (Node and Chrome are the image's).
+      - name: Blue Visor's web client, checked
         if: env.RELEASE != 'true'
-        run: tools/ci/container_blue_web.sh review --build-only
+        run: tools/ci/container_blue_web.sh review
       - name: The command-line server's tests (SwiftPM)
         run: |
           bazel shutdown || true
           tools/ci/linux_tests.sh
-      # A release's web client: its tests, and the end-to-end, layout and composer checks in Chromium (Node and Chrome are the image's).
-      # Then packed as an asset of the release, which the site puts up (.github/actions/site).
+      # A release's web client: the same tests and checks, then packed as an asset of the release, which the site puts up (.github/actions/site).
       - name: Blue Visor's web client, checked (a release's)
         if: env.RELEASE == 'true'
         run: tools/ci/container_blue_web.sh review --site "$PWD/.ci/web/Visor-Web-$VERSION.tar.gz"
@@ -167,6 +167,8 @@ jobs:
         timeout-minutes: 15
         run: |
           juicebox-ci up
+          # Bazel's caches are under /var/cache, which only root can make there (juicebox#211: from ci:21 it's there).
+          juicebox-ci run --root --timeout 60 -- /bin/sh -c 'mkdir -p /private/var/cache && chown 501:20 /private/var/cache'
           juicebox-ci run --timeout 780 -- tools/ci/container_build.sh
       - if: always()
         run: juicebox-ci down || true
