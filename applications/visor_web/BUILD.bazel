@@ -32,9 +32,14 @@ swift_library(
     ],
 )
 
+# The small one is what index.html shows while the app loads: the large one
+# would come late on a slow line.
 filegroup(
     name = "icons",
-    srcs = ["//artwork/app-icon:Visor-1024.png"],
+    srcs = [
+        "//artwork/app-icon:Visor-1024.png",
+        "//artwork/app-icon:Visor-160.png",
+    ],
 )
 
 isomer_web_app(
@@ -43,6 +48,7 @@ isomer_web_app(
     # At the site's root, where Isomer gives each import the build's `?v=`:
     # a browser never runs one build's page with another's app.
     extra_pages = [
+        "page/loading.js",
         "page/main.js",
         "page/storage.js",
     ],

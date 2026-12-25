@@ -26,8 +26,10 @@ const kept = await openKept(window.indexedDB);
 const place = { kept, storage: localStorage, database: window.indexedDB, wasmPath: new URL("./app.wasm", document.baseURI).pathname };
 await clean(place).catch((error) => showError("What Visor kept in this browser couldn't all be removed (" + error + "). Clear this site's data in the browser's settings."));
 const stored = makeSettings(kept);
-// The app is loaded only now.
-const [{ boot }, { Dependencies }] = await Promise.all([import("./runtime/boot.js"), import("./app_bridge.js")]);
+// The app is loaded only now. What can't be loaded is said (loading.js), and
+// the page goes no further.
+const [{ boot }, { Dependencies }] = await Promise.all([import("./runtime/boot.js"), import("./app_bridge.js")])
+  .catch((error) => { window.visorLoading.failed(error); return new Promise(() => {}); });
 
 // Settings: held by the page, and the few that may be kept in the browser (storage.js).
 // The snapshot tests' fixture switch, from the page's URL
@@ -142,4 +144,4 @@ const dependencies = {
   settings: Dependencies.settingsBridge(() => settings),
 };
 boot({ canvas: document.getElementById("canvas"), wasmURL: "./app.wasm", bundleIdentifier: FILES_KEY, rendererName: "react", dependencies, documentScroll: true })
-  .catch((error) => { document.body.insertAdjacentHTML("beforeend", '<pre id="error"></pre>'); document.getElementById("error").textContent = String(error); });
+  .then(({ container }) => window.visorLoading.done(container), (error) => window.visorLoading.failed(error));

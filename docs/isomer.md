@@ -139,6 +139,12 @@ the browser: what earlier versions stored removed, the password typed in
 found nowhere afterwards, and no opening inside another page. Its unit tests
 are `node --test` in applications/visor_web/page.
 
+`tools/isomer/e2e/loading_check.js <site> [<folder>]` checks what the page
+shows until the app draws (page/loading.js): nothing for the first second,
+then "Loading Visor…", gone once the app is there; and, when a file doesn't
+come, that it couldn't be loaded, with a Try again that works. Given a folder,
+it leaves pictures of both there, light and dark.
+
 `tools/isomer/uitests/android_flow.py --review <dir>` is the Android UI test:
 on the emulator (or a leased lab phone, `ANDROID_SERIAL`), in portrait and
 in landscape, it does what a reader does on the snapshot fixture (the
