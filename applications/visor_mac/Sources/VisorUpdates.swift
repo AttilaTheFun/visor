@@ -22,6 +22,7 @@ import Foundation
 import Security
 import Observation
 import ShireworksKit
+import VisorServer
 import VisorUpdateInstall
 
 @MainActor
@@ -104,17 +105,18 @@ enum VisorUpdates {
         // Only for the sessions whose turn a relaunch would cut (in a
         // container, or on the old host path): a native agent under
         // agent-wrapper goes on, and redials. At most `quietCeiling`, then
-        // it goes ahead. The wait is said in the menu bar and Settings.
-        let since = Date()
+        // it goes ahead. The wait is said in the menu bar and Settings and, as
+        // it begins and as it ends, in the server's log.
+        let since = Date(), until = since.addingTimeInterval(quietCeiling)
+        var log = UpdateWaitLog(version: offer.version, since: since, until: until)
         while true {
             let waiting = await LocalServer.shared.turnsAtRisk()
-            if waiting.isEmpty { break }
-            if Date().timeIntervalSince(since) >= quietCeiling {
-                NSLog("Visor update %@: installing past its half-hour wait; cut short and nudged when back: %@", offer.version,
-                      waiting.joined(separator: ", "))
+            if waiting.isEmpty || Date() >= until {
+                ServerPlatform.current.log(log.ended(at: Date(), stillWorking: waiting.count))
                 break
             }
-            UpdateWait.shared.waiting(version: offer.version, since: since, until: since.addingTimeInterval(quietCeiling), for: waiting)
+            if let line = log.waiting(for: waiting.count) { ServerPlatform.current.log(line) }
+            UpdateWait.shared.waiting(version: offer.version, since: since, until: until, for: waiting)
             try? await Task.sleep(for: quietCheck)
         }
         UpdateWait.shared.done()
