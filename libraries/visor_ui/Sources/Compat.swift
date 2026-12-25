@@ -150,6 +150,18 @@ extension View {
         #endif
     }
 
+    /// The detail column's width, on its stack's root; not on Android, where
+    /// with it the first session opened in a wide window kept "Nothing
+    /// selected" under its title (AttilaTheFun/isomer#741: out again with
+    /// Isomer's fix).
+    @ViewBuilder func detailColumnWidth(min: CGFloat, ideal: CGFloat) -> some View {
+        #if os(Android)
+        self
+        #else
+        navigationSplitViewColumnWidth(min: min, ideal: ideal)
+        #endif
+    }
+
     /// The system's preview of a file (Quick Look: pictures zoom, videos
     /// play, documents open), where the system has one; nothing elsewhere.
     @ViewBuilder func filePreview(_ file: Binding<URL?>) -> some View {
