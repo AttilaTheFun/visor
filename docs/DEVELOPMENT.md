@@ -80,8 +80,8 @@ fails when the copy differs from what the protos make.
    BUILD.bazel: change them to your own. Visor is one id on the iPhone and
    the Mac, `com.LoganShire.Visor`, in every build; which build it is, its
    Info.plist's `BuildVariant` says (tools/variant, AttilaTheFun/applications'
-   docs/VARIANTS.md): Alpha by default, `--config=prod` a release's
-   Production. Your Apple team id is not in
+   docs/VARIANTS.md): Alpha by default, `--config=prod` every build CI
+   signs. Your Apple team id is not in
    the repository: put it in `.bazelrc.user` at the workspace root (not
    checked in), `common --repo_env=VISOR_TEAM_ID=<team>`; without it
    device builds use the placeholder `YOUR_TEAM_ID` (tools/signing). No
@@ -1566,30 +1566,14 @@ container agents.
     alone). A branch's builds are experiments only (Logan, 12 Nov 2026):
     nothing publishes them.
   - **Released**: Logan's Release in Reviews publishes a proposed
-    release's draft, which makes its tag. Production comes from the tag:
-    `release-apple` (an `xcode-27` Mac, `--config=apple_cross_mac`) and
-    `release-android` (Ubuntu)
-    build the tag's commit with `--config=prod` and the tag's version
-    (never the Alphas stamped again). `release` checks the commit is on
-    main and that a `verify` run of it passed and kept its proof
-    (tools/ci/verified_run.sh), gives Visor.app its Linux programs, and
-    signs them in its `Sign` step as the alpha's are, the iPhone app with
-    its production (ad hoc) profiles and Visor.app with its disk image
-    (`Visor-<version>-macos.dmg`), signed, notarized and stapled. Android
-    never holds Apple's back (New Container Helper, 15 Nov 2026):
-    `release` signs Apple's whatever `release-android`'s result
-    (tools/ci/promote_release.sh), and `release-android-result` turns the
-    run red afterwards if the APK wasn't made. Re-run failed jobs then
-    signs the APK alone: Apple's, Production already, are left as they
-    are, and only the APK and builds.json are attached again.
-    `release-launch` opens the signed Visor.app on an `xcode-27` Mac
-    (tools/ci/launch_check) and `release-assets` waits for it, then
-    attaches the Production builds to the release in
-    place of the Alphas, under the same names, with the disk image and
-    builds.json, then that proof (tools/ci/release_proof.sh). A
-    pre-release is never released: its commit is proposed as a release,
-    which verifies it (releases: docs/RELEASE_PROCESS.md in
-    AttilaTheFun/reviews).
+    release's draft, which makes its tag. Nothing runs then: what the draft
+    holds is what people get. There is one build for each platform, built
+    with `--config=prod` and signed once by release.yml's `release` job
+    (tools/ci/sign_builds.sh); Applications calls it an Alpha while its
+    release isn't published and Production once it is (Logan, 25 Dec 2026).
+    That job makes the draft a pre-release, downloads every file and
+    compares it with its own, then marks it a full release, so an
+    unfinished draft can't be published as the latest.
   - Until the Mac Studio (Logan, 5 Nov 2026: Visor is iOS, macOS and
     Android for now), the web client is only built. Blue Visor's iPhone
     snapshots have no CI job

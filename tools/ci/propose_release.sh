@@ -1,9 +1,9 @@
 #!/bin/bash
 # A proposal's draft release (docs/CI_POLICY.md in AttilaTheFun/reviews),
-# made by CI's alpha job once it has signed the commit's Alphas: tag
+# made by CI's release job once it has signed the commit's builds: tag
 # v<version> on the commit (named, not made: a draft's tag is made only when
 # Logan presses Release in Reviews), marked pre-release for a `prerelease`
-# run, its notes naming the Alphas and, for a `release` run, the run that
+# run, its notes naming the builds and, for a `release` run, the run that
 # verified it. A run again on the same commit (the same version) brings the
 # same draft up to date rather than making a second. No agent makes a draft
 # or a tag: the run's token does (contents: write). Only curl and Python:
@@ -11,7 +11,7 @@
 #
 #   tools/ci/propose_release.sh prerelease|release <version> <builds.json>
 #
-# <builds.json>: the signed Alphas, as tools/ci/sign_builds.sh --out
+# <builds.json>: the signed builds, as tools/ci/sign_builds.sh --out
 # describes them (release_assets.sh): their lines name them in the notes.
 #
 #   GH_TOKEN           the job's token (contents: write)
@@ -70,14 +70,14 @@ print(json.dumps([r for p in sys.argv[1:] for r in json.load(open(p))]))' "$work
 {
     echo "$title proposed: $version, of ${GITHUB_SHA:0:7}."
     echo
-    echo "Alphas, in Applications:"
+    echo "Builds, in Applications:"
     # A line each: the app, its version and bundle id, its variant, and
     # its file among the draft's assets.
     python3 -I -c 'import json, sys
 builds = json.load(open(sys.argv[1]))
 for b in builds:
     print("- %s %s (%s), %s for %s: %s" % (b.get("app"), b.get("version"), b.get("bundleID"), b.get("variant"), b.get("platform"), b.get("file")))
-sys.exit(0 if builds else 1)' "$builds" || { echo "$me: no Alphas were signed" >&2; exit 1; }
+sys.exit(0 if builds else 1)' "$builds" || { echo "$me: no builds were signed" >&2; exit 1; }
     echo
     if [ "$kind" = release ]; then
         echo "Verified by $run (its tests, and the proof as its \`proof\` artifact)."
