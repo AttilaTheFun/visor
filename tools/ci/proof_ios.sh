@@ -1,7 +1,7 @@
 #!/bin/bash
-# The iPhone's part of the proof (ci.yml's verify), in one orientation, on
-# one of GitHub's own Macs (`xcode-27`): the app, built on another
-# `xcode-27` Mac by the proof's build job for Apple silicon's simulator with Isomer's driver in it
+# The iPhone's part of the proof (release.yml), in one orientation, in
+# juicebox or on a Mac with Xcode: the app, built by the
+# step before for Apple silicon's simulator with Isomer's driver in it
 # (--config=drive: never a release's), on an iPhone 17 of iOS 27.2 (the
 # runtime the pictures it is compared with were taken on: GitHub rolls a
 # new image out over days, and its runners' older one had iOS 27.0 alone,
@@ -34,8 +34,8 @@
 #   PROOF_BAZEL         the Bazel to build and run the test (default: bazel)
 #   VISOR_PROOF_SETTLE_SECONDS
 #                       how long the test gives a screen to hold still
-#                       before its picture (its default, 5, if unset: a
-#                       slower simulator's sheets and turns take longer)
+#                       before its picture (default 30: juicebox takes
+#                       several seconds a picture, and two alike are wanted)
 #
 # Fails when the test fails (a screen that never showed) or a screen has no
 # picture.
@@ -149,6 +149,13 @@ fi
 app="$(find "$work/ipa/Payload" -maxdepth 1 -name '*.app' | sed -n 1p)"
 [ -n "$app" ] || { echo "$me: no app in visor_ios.ipa's Payload" >&2; exit 1; }
 xcrun simctl install "$udid" "$app"
+# Booted isn't at rest: a new simulator does its first start's work now (a
+# wallpaper gallery drawn, assets fetched), and the home screen answers when
+# most of it is over, 4 s on a Mac VM and up to 3 minutes in juicebox
+# (docs/burndown.md there, S46). The test's launches give up after 2.
+asked="$(date +%s)"
+xcrun simctl launch "$udid" com.apple.springboard > /dev/null
+echo "The home screen answered after $(($(date +%s) - asked)) s"
 # What pictured it: Xcode's version on a Mac; agent-sim's on Linux.
 if command -v xcodebuild > /dev/null; then
     xcode="$(xcodebuild -version | tr '\n' ' ' | sed 's/ *$//')"
@@ -174,7 +181,7 @@ start="$(date +%s)"
 (cd "$ROOT" && "$BAZEL" test --test_output=streamed --test_env=ISOMER_SIMULATOR="$udid" ${DEVELOPER_DIR:+--test_env=DEVELOPER_DIR} \
     --test_env=ISOMER_PROOF="$proof" --test_env=VISOR_PROOF_SCREENS="$SCREENS" \
     --test_env=VISOR_PROOF_ORIENTATION="$orientation" \
-    ${VISOR_PROOF_SETTLE_SECONDS:+--test_env=VISOR_PROOF_SETTLE_SECONDS} "$TEST") || status=1
+    --test_env=VISOR_PROOF_SETTLE_SECONDS="${VISOR_PROOF_SETTLE_SECONDS:-30}" "$TEST") || status=1
 echo "The screens took $(($(date +%s) - start)) s"
 logs="$(cd "$ROOT" && "$BAZEL" info bazel-testlogs 2> /dev/null)/tests/feature_map_tests/feature_map_proof_ios"
 cp -R "$logs/." "$out/logs/" 2> /dev/null || true

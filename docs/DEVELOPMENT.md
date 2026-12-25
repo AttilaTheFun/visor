@@ -1872,17 +1872,18 @@ Android), and each script names its pictures as the proof's parts are
 named, so `proof_make.sh` is unchanged. A walk that stops (an element not
 found) leaves its screens to launches of their own, and fails the test.
 
-- The iPhone (`tools/ci/proof_ios.sh <apps> <out> portrait|landscape`, on
-  an `xcode-27` Mac): the app on an iPhone 17 simulator of iOS 27.2, made
+- The iPhone (`tools/ci/proof_ios.sh <apps> <out> portrait|landscape`, in
+  juicebox, or in a macOS VM when release.yml's `APPLE_PROOF` says `vm`): the app on an iPhone 17 simulator of iOS 27.2, made
   for the run, its status bar held still, keyboard suggestions off and the
   light look. GitHub rolls a new image out over days, and the older one had
   iOS 27.0 alone, whose pictures differ from 27.2's in most screens: where
   the image hasn't got 27.2, it is downloaded. No XCUITest: its launches
   made the proof take 26 minutes and, on a slow runner, fail. On its side
   the app turns itself (its `fixture.orientation` setting, which its
-  delegate answers with landscapeRight alone), and the picture, the
+  delegate answers with landscapeRight alone; the question's and the
+  models' sheets open only once the scene has turned), and the picture, the
   device's upright frame, is turned to stand.
-- The Mac (`tools/ci/proof_mac.sh`, on another `xcode-27` Mac):
+- The Mac (`tools/ci/proof_mac.sh`, in juicebox, scroll bars always shown):
   Visor.app, signed ad hoc as its build left it, opened on each of the
   fixture's screens in the light look and pictured cropped to its window.
   Not through the driver yet: Isomer's Mac launcher takes no launch

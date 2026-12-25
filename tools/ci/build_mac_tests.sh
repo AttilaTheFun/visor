@@ -39,5 +39,6 @@ while read -r label path rest; do
     cp -L "$root/$path" "$stage/tests/$name.zip"
     echo "$name" >> "$stage/tests/tests.txt"
 done < "$stage/bundles"
+mkdir -p "$(dirname "$archive")"
 tar -czf "$archive" -C "$stage/tests" .
 cat "$stage/tests/tests.txt" >&2
