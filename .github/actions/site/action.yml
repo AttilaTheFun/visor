@@ -1,4 +1,5 @@
-# The site (site/) on GitHub Pages: a static page, put up as it is. Compiled output never goes into git. Its pictures
+# The site (site/) on GitHub Pages: a static page, put up as it is, with the web client of the latest release at app/
+# (its Visor-Web asset; site/app/ stands in where a release has none). Compiled output never goes into git. Its pictures
 # come from the Screenshots workflow's artifacts. Used by main.yml (each commit on main) and release.yml (by hand).
 # The job calling it needs `pages: write` and `id-token: write`, and the github-pages environment, which lets main and
 # tags `v*` deploy (Settings > Environments > github-pages). Pages names a deployment by its commit: one of a commit
@@ -13,6 +14,22 @@ runs:
   using: composite
   steps:
     - uses: actions/configure-pages@v5
+    - name: The web client of the latest release
+      shell: bash --noprofile --norc -eo pipefail {0}
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # The newest published v* release: "latest" can be another of the repository's (the speech models').
+        tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+          --jq '[.[] | select((.draft or .prerelease) | not) | .tag_name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))][0] // ""')"
+        [ -n "$tag" ] || { echo "::error::no published release"; exit 1; }
+        asset="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name | select(startswith("Visor-Web-"))')"
+        if [ -z "$asset" ]; then echo "$tag has no web client: site/app/ stays as it is"; exit 0; fi
+        gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$RUNNER_TEMP/web"
+        rm -rf site/app && mkdir site/app
+        tar -xzf "$RUNNER_TEMP/web/$asset" -C site/app
+        [ -f site/app/index.html ] && [ -f site/app/app.wasm ] || { echo "::error::$asset isn't the web client"; exit 1; }
+        echo "$asset at app/"
     # GNU tar, as upload-pages-artifact packs it (links followed).
     - name: The site, packed
       shell: bash --noprofile --norc -eo pipefail {0}

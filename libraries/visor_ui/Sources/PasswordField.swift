@@ -1,7 +1,8 @@
 import AgentUI
 import SwiftUI
 
-/// A password field: SecureField where there is one, a plain field elsewhere.
+/// A password field: SecureField where there is one, a plain field elsewhere
+/// (masked by the web client's page), which a phone's keyboard leaves as typed.
 struct PasswordField: View {
     let title: String
     @Binding var text: String
@@ -16,6 +17,8 @@ struct PasswordField: View {
         SecureField(title, text: $text)
         #else
         TextField(title, text: $text)
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
         #endif
     }
 }

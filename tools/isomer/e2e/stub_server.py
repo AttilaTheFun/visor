@@ -19,7 +19,7 @@ hold. (Visor 0.19's web client died on the first real session whose tokens
 passed 2^31: `Int(Double)` traps out of range.) The names in SESSIONS are
 what run.py looks for on the page.
 """
-import base64, hashlib, http.server, json, os, struct, sys, threading, time
+import base64, hashlib, http.server, json, os, struct, sys, threading, time, zlib
 
 # The list's revision, and a state's: a counter a server keeps from its
 # start, so it is kept small here. (Past 2^31 a wasm32 client reads it as
@@ -56,10 +56,16 @@ LONG_LINES = [
 ]
 # "Pictures"' transcript: four phone screenshots in one of your messages,
 # wider together than it (a carousel within its width, the words still
-# there), and two in another, which fit (a row on its side, the trailing). Their sizes only: a
-# thumbnail's frame is reserved from its size before its bytes arrive, which
-# the stub does not serve.
+# there), and two in another, which fit (a row on its side, the trailing). A
+# thumbnail's frame is reserved from its size before its bytes arrive; each is
+# `picture`, one colour that nothing else on the page has (privacy_check.js).
 SHOT = {"width": 1179, "height": 2556}
+def picture(colour):
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    rows = (b"\0" + bytes(colour) * SHOT["width"]) * SHOT["height"]
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", SHOT["width"], SHOT["height"], 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+PICTURE = picture((230, 20, 200))
 PICTURES = [
     {"id": "pics-1", "role": "user", "text": "Four screenshots of the sign-in screen.",
      "images": [f"/Users/stub/shots/four-{i}.png" for i in range(1, 5)], "imageSizes": [SHOT] * 4},
@@ -73,6 +79,10 @@ CATALOGS = [{"agent": "claude", "available": True, "defaultModel": "opus", "mode
                          "limits": [{"name": "5-hour", "used": 7.5, "resets": NOW + 4_000_000_000},
                                     {"name": "Credits", "left": 9_000_000_000, "total": 10_000_000_000, "unit": "credits"}]}}]
 WELCOME = {"type": "welcome", "host": "Stub", "sessions": SESSIONS, "catalogs": CATALOGS, "revision": REVISION}
+
+
+# --password <words>: asked for by every request under /api/.
+PASSWORD = sys.argv[sys.argv.index("--password") + 1] if "--password" in sys.argv else ""
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -109,6 +119,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.answer({"type": "error", "error": "this road carries no WebSocket"}, 501)
             return self.websocket()
         path, _, query = self.path.partition("?")
+        if PASSWORD and path.startswith("/api/") and self.headers.get("Authorization") not in ("Bearer " + PASSWORD, "Bearer stub-token"):
+            return self.answer({"error": "wrong password", "id": "stub-server"}, 401)
         since = dict(part.split("=", 1) for part in query.split("&") if "=" in part).get("since")
         if path == "/api/hello":
             STATS["hellos"] += 1
@@ -156,6 +168,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             # One empty page whose revision and generation are past 2^31 too.
             return self.answer({"type": "transcript", "session": path.split("/")[3], "revision": 6_000_000_000,
                                 "generation": 3_000_000_000, "reset": True, "messages": []})
+        if path == "/api/file":
+            return self.answer({"type": "file", "text": base64.b64encode(PICTURE).decode()})
+        if path == "/stub/picture":
+            # One to attach, of another colour.
+            attached = picture((20, 200, 230))
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(attached)))
+            self.end_headers()
+            self.wfile.write(attached)
+            return
         if path == "/api/folders":
             return self.answer({"type": "folders", "folders": []})
         if path.startswith("/api/"):
@@ -165,6 +188,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         if length: self.rfile.read(length)
+        # A file attached: where it was put.
+        if self.path == "/api/file": return self.answer({"type": "file", "path": "/Users/stub/uploads/attached.png"})
         self.answer({"type": "ok"})
 
     # --- The live channel: login -> welcome, ping -> pong, subscribe -> ephemeral.

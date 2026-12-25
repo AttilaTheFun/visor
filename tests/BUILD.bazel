@@ -12,14 +12,16 @@
 # check of a build Shireworks hands over
 # (visor_update_install_tests, with a fake cp, codesign and spctl), and
 # Visor end to end with a replayed Claude (visor_e2e_tests: a server, its
-# client, agent-wrapper and fake-claude, no tokens), and voice input's speech
-# models' pins and check (visor_speech_models_tests).
+# client, agent-wrapper and fake-claude, no tokens), voice input's speech
+# models' pins and check (visor_speech_models_tests), and which computer a
+# browser's password goes to (visor_browser_password_tests).
 test_suite(
     name = "linux",
     tests = [
         "//tests/claude_transcript_tests",
         "//tests/fake_claude:fake_claude_tests",
         "//tests/message_cache_tests",
+        "//tests/visor_browser_password_tests",
         "//tests/visor_client_proto_tests",
         "//tests/visor_agent_proxy_tests",
         "//tests/visor_agent_proxy_tests:relay_client_tests",

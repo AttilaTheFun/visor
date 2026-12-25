@@ -23,9 +23,12 @@ extension VisorServer {
         if !client.authenticated {
             guard envelope.type == "login" else { client.send(.error("Log in first")); return }
             client.clientID = envelope.client
+            let vouched = asksNothing(of: client.headers, peer: client.peer)
             // An address locked out for wrong passwords is told so, whatever
-            // it shows (PasswordThrottle).
-            if !client.trusted, let wait = passwordThrottle.retryAfter(client.clientAddress) {
+            // it shows (PasswordThrottle); but not one let in for nothing: a
+            // front's clients may share its address, and one's wrong
+            // passwords don't shut the others out.
+            if !client.trusted, !vouched, let wait = passwordThrottle.retryAfter(client.clientAddress) {
                 Self.log("\(describe(client)) was refused: its address is locked out for wrong passwords")
                 client.sendLast(.error(Self.lockedOut(retryAfter: wait)))
                 return
@@ -36,17 +39,19 @@ extension VisorServer {
             // The admin token too, as the password or the token (the
             // probes' and tools' login): it is the REST side's admin already.
             let byAdminToken = adminToken.admits(envelope.password) || adminToken.admits(envelope.token)
-            let vouched = asksNothing(of: client.headers, peer: client.peer)
             guard client.trusted || vouched || byPassword || byToken || byAdminToken else {
                 Self.log("\(describe(client)) was refused: wrong password or token")
                 let showed = !(envelope.password ?? "").isEmpty || !(envelope.token ?? "").isEmpty
                 // Made to a name the server doesn't know (AskedHost).
                 let elsewhere = settings.asksNothing && front == nil
-                if !settings.asksNothing || elsewhere, showed { wrongPassword(from: client.clientAddress) }
-                client.sendLast(.error(elsewhere ? Self.unknownName : "Wrong password"))
+                // Each was compared, so each wrong one counts, behind a front too.
+                if showed { wrongPassword(from: client.clientAddress) }
+                client.sendLast(.error(elsewhere && !BrowserOrigin.isWebClient(client.headers) ? Self.unknownName : "Wrong password"))
                 return
             }
-            if byPassword || byToken || byAdminToken { passwordThrottle.succeeded(client.clientAddress) }
+            // One let in for nothing gives its address no second chance at the
+            // password, whatever it shows: it wasn't held to a lockout.
+            if !vouched, byPassword || byToken || byAdminToken { passwordThrottle.succeeded(client.clientAddress) }
             client.authenticated = true
             client.signedInByPassword = (byPassword || byToken) && !client.trusted && !vouched && !byAdminToken
             if vouched, let front { client.user = front.person(client.headers).id }

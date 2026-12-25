@@ -631,7 +631,7 @@ extension ServerTests {
         #expect(call(origin: "https://visor.example.com", host: "127.0.0.1:7433", from: "127.0.0.1", more: front).hasPrefix("HTTP/1.1 200 "))
         #expect(call(origin: "https://visor.example.com", more: front).hasPrefix("HTTP/1.1 403 "), "only a front here may say so")
 
-        for other in ["https://example.com", "null", "file://", "https://attilathefun.github.io", "http://192.168.1.20", "http://192.168.1.20:9999",
+        for other in ["https://example.com", "null", "file://", "http://attilathefun.github.io", "https://attilathefun.github.io:8443", "https://attilathefun.github.io.example.com", "https://other.github.io", "http://192.168.1.20", "http://192.168.1.20:9999",
                       "http://192.168.1.20:7433.example.com"] {
             for method in ["GET", "OPTIONS"] {
                 let refused = call(method, origin: other)
@@ -654,7 +654,7 @@ extension ServerTests {
         #expect(open("http://visor").hasPrefix("HTTP/1.1 101 "))
         let kept = server.connections.count
         #expect(open("https://example.com").hasPrefix("HTTP/1.1 403 "))
-        #expect(open("https://attilathefun.github.io").hasPrefix("HTTP/1.1 403 "))
+        #expect(open("https://attilathefun.github.io.example.com").hasPrefix("HTTP/1.1 403 "))
         #expect(open("null").hasPrefix("HTTP/1.1 403 "))
         #expect(server.connections.count == kept)
     }
@@ -714,6 +714,99 @@ extension ServerTests {
         // One told of vouches for its own requests, whatever their name.
         server.front = FrontTrust(trust: .listener)
         #expect(call("evil.example").hasPrefix("HTTP/1.1 200 "))
+    }
+
+    /// The published web client's site is answered, and let in for its
+    /// password alone: where nothing is asked too, and behind a front,
+    /// whose word a browser sends for any page of that site.
+    @Test func testTheWebClientsSiteAlwaysNeedsThePassword() {
+        server.password = "pearl-grove"
+        let site = "https://attilathefun.github.io"
+        func sent(_ start: String, more: String) -> String {
+            let stream = PeerStream(from: "192.168.1.66")
+            server.accept(stream)
+            stream.arrive("\(start) HTTP/1.1\r\nHost: 192.168.1.20:7433\r\nOrigin: \(site)\r\n\(more)\r\n")
+            return String(decoding: stream.sent, as: UTF8.self)
+        }
+        func opens(password: String?) -> Bool {
+            let known = Set(server.connections.keys)
+            let upgraded = sent("GET /", more: "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n")
+            #expect(upgraded.hasPrefix("HTTP/1.1 101 "))
+            guard let client = server.connections.first(where: { !known.contains($0.key) })?.value else { return false }
+            var login = Envelope(type: "login")
+            login.password = password
+            server.handle(login, from: client)
+            return client.authenticated
+        }
+        let bearer = "Authorization: Bearer pearl-grove\r\n"
+        for asks in ["password", "none"] {
+            server.settings.authentication = asks
+            let preflight = sent("OPTIONS /api/sessions", more: "Access-Control-Request-Private-Network: true\r\n")
+            #expect(preflight.hasPrefix("HTTP/1.1 204 "), "\(asks)")
+            #expect(preflight.contains("\r\nAccess-Control-Allow-Origin: \(site)\r\n"), "\(asks)")
+            let refused = sent("GET /api/sessions", more: "")
+            #expect(refused.hasPrefix("HTTP/1.1 401 "), "\(asks): its page asks for the password")
+            #expect(refused.contains("\r\nAccess-Control-Allow-Origin: \(site)\r\n"), "\(asks): and can read that")
+            #expect(sent("GET /api/sessions", more: bearer).hasPrefix("HTTP/1.1 200 "), "\(asks)")
+            #expect(!opens(password: nil), "\(asks)")
+            #expect(!opens(password: "wrong"), "\(asks)")
+            #expect(opens(password: "pearl-grove"), "\(asks)")
+        }
+        server.front = FrontTrust(trust: .listener)
+        #expect(sent("GET /api/sessions", more: "").hasPrefix("HTTP/1.1 401 "), "behind a front")
+        #expect(sent("GET /api/sessions", more: bearer).hasPrefix("HTTP/1.1 200 "), "behind a front, with the password")
+        #expect(!opens(password: nil), "behind a front")
+        #expect(opens(password: "pearl-grove"), "behind a front, with the password")
+    }
+
+    /// Behind a front that vouches for its own, wrong passwords are counted
+    /// all the same: from the web client's site, by request and by login, and
+    /// from anyone's login that the front doesn't vouch for. Those it vouches
+    /// for come in still, from the same address (the front's) too.
+    @Test func testWrongPasswordsAreCountedBehindAFront() {
+        server.password = "pearl-grove"
+        server.settings.authentication = "none"
+        server.front = FrontTrust(trust: .token(header: "X-Front", value: "vouched"))
+        let site = "https://attilathefun.github.io"
+        func call(_ bearer: String?, from address: String, _ more: [String: String]) -> HTTPResponse {
+            var made = request("/api/sessions", bearer: bearer, from: address)
+            made.headers.merge(more) { $1 }
+            return server.route(made)
+        }
+        func login(_ password: String?, from address: String, _ headers: [String: String]) -> Bool {
+            let client = ClientConnection(stream: PeerStream(from: address))
+            client.headers = headers
+            var envelope = Envelope(type: "login")
+            envelope.password = password
+            server.handle(envelope, from: client)
+            return client.authenticated
+        }
+        // The front's word doesn't let the site in, nor stop the counting.
+        let page = ["origin": site, "x-front": "vouched"]
+        #expect(call("pearl-grove", from: "192.168.1.60", page).status == 200)
+        #expect(login("pearl-grove", from: "192.168.1.60", page))
+        for _ in 0..<PasswordThrottle.allowed { #expect(call("wrong", from: "192.168.1.61", page).status == 401) }
+        #expect(call("pearl-grove", from: "192.168.1.61", page).status == 429)
+        for _ in 0..<PasswordThrottle.allowed { #expect(!login("wrong", from: "192.168.1.62", page)) }
+        #expect(!login("pearl-grove", from: "192.168.1.62", page), "locked out")
+        #expect(server.passwordThrottle.retryAfter("192.168.1.62") == 300)
+        // Without the front's word and from no page: no password over REST, and at the login it counts.
+        #expect(call("pearl-grove", from: "192.168.1.63", [:]).status == 401)
+        for _ in 0..<PasswordThrottle.allowed { #expect(!login("wrong", from: "192.168.1.63", [:])) }
+        #expect(!login("pearl-grove", from: "192.168.1.63", [:]), "locked out")
+        // The front's own, from an address locked out.
+        let vouched = ["x-front": "vouched"]
+        for address in ["192.168.1.61", "192.168.1.62", "192.168.1.63"] {
+            #expect(call(nil, from: address, vouched).status == 200)
+            #expect(login(nil, from: address, vouched))
+            #expect(login("pearl-grove", from: address, vouched))
+        }
+        // Which leaves the address locked out for all that needs the password.
+        #expect(call("pearl-grove", from: "192.168.1.61", page).status == 429)
+        for address in ["192.168.1.61", "192.168.1.62", "192.168.1.63"] {
+            #expect(!login("pearl-grove", from: address, page), "still locked out")
+            #expect(!login("pearl-grove", from: address, ["x-front": "guessed"]), "still locked out")
+        }
     }
 
     /// The apps' own requests, by the headers that arrive from each (seen on

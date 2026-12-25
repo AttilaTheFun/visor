@@ -1,5 +1,6 @@
 import SwiftUI
 import VisorClient
+import VisorServices
 
 /// An authenticator's rows in the sign-in form: what gets the credential
 /// the record keeps (`secret`). The password's is a password field; a
@@ -21,6 +22,9 @@ public struct PasswordAuthenticatorUI: AgentServerAuthenticatorUI {
         AnyView(TitledField(title: "Password (if asked)") {
             PasswordField("Only if the computer asks", text: secret)
                 .accessibilityIdentifier("password")
+            if VisorHost.inBrowser {
+                Text(BrowserPassword.note).font(.footnote).foregroundColor(.secondary)
+            }
         })
     }
 }

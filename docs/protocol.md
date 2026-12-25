@@ -73,7 +73,8 @@ the address they came from (an IPv6 one by its /64, but a tailnet's,
 fd7a:115c:a1e0::/48, by itself): the fifth within a minute locks that
 address out for five minutes, when everything it asks with a bearer is
 answered `429` with `Retry-After` (seconds) and the socket's `login` an
-`error` saying when to try again, whatever it shows. Only that address:
+`error` saying when to try again, whatever it shows; what is let in for
+nothing still is. Only that address:
 a stranger on the network can't lock out the owner. This computer
 (loopback, so a front on it too, but for a client it names: below) and
 the socket file are never counted; a right password, token or admin
@@ -98,7 +99,12 @@ there is removed apart.
 A browser is answered only for a page served at the server's own address
 (`Origin`, against `Host`, or a loopback front's
 `X-Forwarded-Host`): any other site's request, preflight or upgrade is
-refused with 403 and no CORS headers. A request without `Origin` (the apps,
+refused with 403 and no CORS headers. One site besides is answered: the
+published web client's, `https://attilathefun.github.io`. A browser can't
+tell that site's pages apart, so from there the password is always asked
+(401 without it, and the live channel's login refused), where the server
+asks nothing and behind a front too (over REST, the one case where a password is
+taken there; a wrong one counts as any other). A request without `Origin` (the apps,
 the tools) is not a browser page's, and is asked for the password alone.
 
 No agent's token is ever taken here, on any route (401, saying so),

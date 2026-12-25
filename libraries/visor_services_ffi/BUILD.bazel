@@ -17,7 +17,6 @@ swift_library(
     # build //...` there): its adapters hold the host's objects, made by its
     # bridge generator without Sendable, and are compiled by Isomer's rules.
     target_compatible_with = select({
-        "@isomer//apple/compiled:feature_on": [],
         "@platforms//os:wasi": [],
         "@platforms//os:android": [],
         "@platforms//os:linux": [],

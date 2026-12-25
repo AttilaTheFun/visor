@@ -1,5 +1,5 @@
 // Which websites a browser may reach the server from. A browser says in
-// `Origin` which site's page is asking; a page of any other site is refused,
+// `Origin` which site's page is asking; a page of any site but the server's own and the web client's is refused,
 // the REST side's requests (their preflight too) and the live channel's
 // upgrade alike, before any credential is looked at. The apps and tools send
 // no `Origin`, and are asked for the password alone, as ever.
@@ -8,14 +8,24 @@ import Foundation
 import VisorSystem
 
 enum BrowserOrigin {
+    /// The site Visor's web client is published on. Its other pages are of
+    /// the same origin, and a browser can't tell them apart, so a request
+    /// from it is let in for its password alone, never for nothing
+    /// (`isWebClient`, VisorServer.asksNothing).
+    static let webClient = "https://attilathefun.github.io"
+
     /// Whether a request, or an upgrade, with these headers (names in lower
-    /// case) may be answered: one that names no origin, or the
-    /// server's own (a web client served beside it by a front).
+    /// case) may be answered: one that names no origin, the
+    /// server's own (a web client served beside it by a front), or the
+    /// published web client's.
     /// `peer`: the address the connection came from.
     static func admits(_ headers: [String: String], peer: String?) -> Bool {
         guard let origin = headers["origin"]?.lowercased() else { return true }
-        return isOwn(origin, headers: headers, peer: peer)
+        return origin == webClient || isOwn(origin, headers: headers, peer: peer)
     }
+
+    /// Whether it comes from the published web client's site.
+    static func isWebClient(_ headers: [String: String]) -> Bool { headers["origin"]?.lowercased() == webClient }
 
     /// Whether `origin` is the address the request itself was made to:
     /// `Host`, or, from a front on this computer, the `X-Forwarded-Host` it

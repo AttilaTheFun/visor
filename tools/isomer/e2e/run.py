@@ -36,8 +36,11 @@ SHIM = """<script>
   window.WebSocket = function (url, protocols) { return new RealSocket(String(url).replace("wss://%(stub)s", "ws://" + local), protocols); };
   window.WebSocket.prototype = RealSocket.prototype;
   for (const k of ["CONNECTING", "OPEN", "CLOSING", "CLOSED"]) window.WebSocket[k] = RealSocket[k];
-  if (!localStorage.getItem("visor.hosts")) localStorage.setItem("visor.hosts", JSON.stringify([
-    { name: "Stub", id: "stub-computer", address: "%(stub)s", provider: "tailscale", everConnected: true, secret: "" }]));
+  // The computer, kept as the client keeps it (page/storage.js), whose own open waits for this one.
+  const opening = indexedDB.open("visor-web", 1);
+  opening.onupgradeneeded = () => opening.result.createObjectStore("settings").put(JSON.stringify([
+    { name: "Stub", id: "stub-computer", address: "%(stub)s", provider: "tailscale", everConnected: true, secret: "" }]), "hosts");
+  opening.onsuccess = () => opening.result.close();
 })();
 </script>""" % {"stub": STUB}
 
@@ -61,7 +64,7 @@ def write_review(review, site, results):
     """The e2e as a UI test for the review server's store: a manifest per
     orientation (target web-e2e), an item per road with its last screen and
     its recording."""
-    page = open(os.path.join(site, "index.html")).read()
+    page = open(os.path.join(site, "main.js")).read()
     version = (re.search(r'"host.appVersion": "([^"]+)"', page) or [None, "?"])[1]
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     for orientation, roads in results.items():

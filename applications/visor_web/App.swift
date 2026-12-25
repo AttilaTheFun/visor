@@ -3,8 +3,10 @@
 // injects the socket and settings services before the app boots.
 
 import AgentUI
+import MessageCache
 import SwiftUI
 import VisorClient
+import VisorServices
 import VisorServicesFFI
 import VisorUI
 
@@ -15,6 +17,11 @@ struct VisorWebApp: App {
 
     init() {
         installBridgedVisorServices()
+        onHostMainActor {
+            // In a browser, no message is written down unless that was asked for.
+            guard VisorHost.inBrowser, !VisorPreferences.shared.keepsMessages else { return }
+            AgentServerConnection.cache = .inMemory()
+        }
         _store = State(initialValue: VisorStore())
     }
 

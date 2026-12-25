@@ -571,7 +571,7 @@ KINDS = {"web-mobile": WebMobile, "red-ios": RedIOS, "android": Android, "androi
 def blue_version():
     """The version blue reports (the web client's, as every blue build here
     carries the same)."""
-    with open(os.path.join(ROOT, "applications", "visor_web", "index.html")) as f:
+    with open(os.path.join(ROOT, "applications", "visor_web", "page", "main.js")) as f:
         found = re.search(r'"host.appVersion": "([^"]+)"', f.read())
     return found.group(1) if found else "?"
 

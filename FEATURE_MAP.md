@@ -16,7 +16,10 @@ here.
 Visor.app shows this tree on iOS and on macOS alike (Logan, 24 Nov 2026:
 there's no separate client app for the Mac). Settings' `settings-forget-everything`
 (Forget Everything…) shows only where a host offers it
-(VisorHost.forgetEverything), which none does today.
+(VisorHost.forgetEverything), which none does today. In a browser alone
+(VisorHost.inBrowser) Settings has `settings-keep-messages` and
+`settings-remove-data`, and no voice models, and a sheet asks for a
+computer's password each time the page opens.
 
 How to read it:
 

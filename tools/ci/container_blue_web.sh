@@ -17,8 +17,8 @@
 # iOS, macOS and Android for now; the web is kept building, not run).
 # --site <file> runs everything, then packs the site as
 # tools/isomer/package_site.sh does (with a .nojekyll, no AppleDouble
-# files) to <file>, an absolute path, to serve oneself (no release carries
-# it). A failed check packs nothing.
+# files) to <file>, an absolute path: a release's asset, which the site
+# (site/, .github/actions/site) puts up at app/. A failed check packs nothing.
 #
 # The review (tools/isomer/e2e/run.py --review) is written to the folder
 # given, in the checkout, for the run's `blue-web-review` artifact. The
@@ -77,11 +77,19 @@ step "Test" bazel test -c opt --test_output=errors //applications/visor_web/...
 # The site by its full path: the image makes no bazel-out link in the checkout.
 site="$(bazel info -c opt execution_root 2>/dev/null)/$(bazel cquery -c opt --output=files //applications/visor_web:visor_web_site 2>/dev/null)"
 step "End to end" python3 tools/isomer/e2e/run.py --review "$review" "$site"
+step "Page scripts" sh -c "cd applications/visor_web/page && node --test"
+step "Kept in the browser" node tools/isomer/e2e/privacy_check.js "$site"
 step "Layout" node tools/isomer/e2e/transcript_layout_check.js "$site"
 step "Composer" node tools/isomer/e2e/composer_check.js "$site"
 if [ -n "$pack" ] && [ "$failed" -eq 0 ]; then
     work="$(mktemp -d)"
-    cp -RL "$site"/. "$work"/ && chmod -R u+w "$work" && touch "$work/.nojekyll"
+    # Never webview.html, the Isomer page for an app that shows a web view: it does as any window around it says.
+    cp -RL "$site"/. "$work"/ && chmod -R u+w "$work" && touch "$work/.nojekyll" && rm -f "$work/webview.html"
+    # A release says its own version ($VERSION).
+    if [ -n "${VERSION:-}" ]; then
+        sed -i "s/\"host.appVersion\": \"[^\"]*\"/\"host.appVersion\": \"$VERSION\"/" "$work/main.js"
+        grep -q "\"host.appVersion\": \"$VERSION\"" "$work/main.js" || { echo "::error::no version in main.js"; failed=1; }
+    fi
     mkdir -p "$(dirname "$pack")"
     step "Packed" tar -czf "$pack" -C "$work" .
     rm -rf "$work"

@@ -115,12 +115,14 @@ struct VisorSettingsView: View {
             if let account = VisorAccounts.current { AccountSection(account: account) }
             notifications
             appearance
-            VoiceSettingsSection()
+            // A browser runs no speech model.
+            if !VisorHost.inBrowser { VoiceSettingsSection() }
             Section {
                 LabeledContent("Visor", value: VisorHost.appVersion.isEmpty ? "Development build" : VisorHost.appVersion)
             } header: {
                 Text("About")
             }
+            if VisorHost.inBrowser { BrowserSection() }
             if let forget = VisorHost.forgetEverything { forgetEverything(forget) }
         }
         .navigationTitle("Settings")

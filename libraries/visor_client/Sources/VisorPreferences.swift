@@ -25,12 +25,27 @@ public final class VisorPreferences {
     /// Told when `notificationsOn` changes: the store tells each computer again.
     @ObservationIgnored var onMutedChange: (() -> Void)?
 
+    /// In a browser, whether messages and drafts are kept there once the page
+    /// is closed: off unless asked. On, they are kept from the next time the
+    /// page opens; off, the page removes them and starts again.
+    public var keepsMessages: Bool {
+        didSet {
+            guard keepsMessages != oldValue else { return }
+            VisorHost.settings?.set(key: Self.keepsMessagesKey, value: keepsMessages ? "1" : "")
+        }
+    }
+
+    /// Removes all Visor keeps in this browser; the page starts again.
+    public func removeFromBrowser() { VisorHost.settings?.set(key: "host.removeAll", value: "1") }
+
+    static let keepsMessagesKey = "keepMessages"
     static let appearanceKey = "appearance"
     static let notificationsKey = "notifications.on"
 
     init() {
         let settings = VisorHost.settings
         appearance = VisorAppearance(rawValue: settings?.get(key: Self.appearanceKey) ?? "") ?? .system
+        keepsMessages = settings?.get(key: Self.keepsMessagesKey) == "1"
         notificationsOn = settings?.get(key: Self.notificationsKey) != "false"
     }
 

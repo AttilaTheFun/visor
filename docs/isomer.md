@@ -18,10 +18,8 @@ frameworks) until 4 Nov 2026. One release ships red and blue.
   and `//:camera` choose per configuration (Foundation needs no dependency
   since isomer 0.71: the platform's, or Isomer's Swift SDK's): Apple's (and
   visor's own pasteboard and camera) where SwiftUI is Apple's; Isomer's on
-  the web, Android and Linux, and in a feature compiled against
-  Isomer's frameworks (`@isomer//apple/compiled:feature_on`). Blue's
-  targets change platform, or enter that configuration, themselves: nothing
-  is set on the command line.
+  the web, Android and Linux. Blue's targets change platform themselves:
+  nothing is set on the command line.
 - **libraries/visor_services_ffi**: the client's services (socket, HTTP,
   settings and the rest a host gives) as swift_ffi interfaces a host
   implements across a boundary: `SocketBridge`, `HttpBridge`,
@@ -32,9 +30,19 @@ frameworks) until 4 Nov 2026. One release ships red and blue.
   the defaults of `//:pasteboard` and `//:camera`, Isomer's `Clipboard` and
   `cameraCapture` where SwiftUI is Isomer's and visor's own libraries
   elsewhere.
-- **applications/visor_web**: the browser. index.html implements the
-  bridges over WebSocket, fetch and localStorage. Not published:
+- **applications/visor_web**: the browser. page/main.js implements the
+  bridges over WebSocket, fetch and the settings page/storage.js holds.
   `tools/isomer/package_site.sh` packs it for a server of one's own.
+  What a browser keeps for one page of a site, the site's other pages can
+  read, so storage.js keeps the computers' names and addresses and the
+  person's choices, and nothing else, in a database of the client's own
+  (IndexedDB's `visor-web`), not in localStorage, which they all share.
+  Passwords and tokens are held only while the page is open, and messages,
+  drafts and the sessions' list too, unless Settings' Keep Messages in This
+  Browser is on. A new settings key isn't kept until it is added to its list. The password's field is a text
+  field, masked by index.html's style: a browser offers to save what goes in
+  a password field. index.html's policy (CSP) runs the site's own scripts
+  alone, so no inline script or handler works there.
 - **applications/visor_android**: VisorServices.kt implements the bridges
   over an SSL socket (a small RFC 6455 client of its own), HttpURLConnection
   and SharedPreferences.
@@ -126,6 +134,11 @@ while nothing changed; `/stub/stats` proves the polls happened); and no shim
 and nothing saved, when the page, served by the stub itself, must find the
 server at its own origin. `run.py --review <dir>` also runs it in a
 landscape window and records each road, writing `ui-test` manifests.
+
+`tools/isomer/e2e/privacy_check.js <site>` checks what the page leaves in
+the browser: what earlier versions stored removed, the password typed in
+found nowhere afterwards, and no opening inside another page. Its unit tests
+are `node --test` in applications/visor_web/page.
 
 `tools/isomer/uitests/android_flow.py --review <dir>` is the Android UI test:
 on the emulator (or a leased lab phone, `ANDROID_SERIAL`), in portrait and

@@ -19,5 +19,11 @@ swift_library(
         "//libraries/visor_speech_models",
         "@swiftpkg_agent_ui//:AgentUI",
         "@swiftpkg_agent_ui//:NavigationUI",
-    ],
+    ] + select({
+        # DroppedFile.swift's: Apple's own on Apple's platforms, the Swift
+        # SDK's on the web and Android, and named on Linux, where SwiftUI
+        # doesn't bring it since isomer 0.73.
+        "@platforms//os:linux": ["@isomer//frameworks/core_transferable"],
+        "//conditions:default": [],
+    }),
 )
