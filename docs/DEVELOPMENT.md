@@ -834,6 +834,9 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   up", "rolled back", "was quit", launchctl's word) go to
   `visor-relaunch.log` in Visor's logs (AppLifecycle), not to
   `Visor-server.log`: look there for how an update or a restart ended.
+  The wait before one (VisorUpdates: up to half an hour, for the turns a
+  relaunch would cut) is in `Visor-server.log`: "update <version>: waits
+  for …" as it begins, "installs …" as it ends (UpdateWaitLog).
   From 0.71.1 (historical): an update that 0.71.1's server agent
   installed is watched by that agent's own watch (ServerAgentWatch, its
   script 0.71.1's), which asks only 7433. On a Mac with no password yet the

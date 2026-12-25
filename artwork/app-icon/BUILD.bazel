@@ -10,8 +10,10 @@ filegroup(
 
 # The compiled macOS .icns (what actool writes beside Assets.car for the Mac
 # apps, kept for anything that wants a flat icon file) and the 1024 px PNG
-# (the web's favicon and touch icon).
+# (the web's favicon and touch icon), and the same at 160 px (what the web
+# client's page shows while the app loads).
 exports_files([
     "Visor.icns",
     "Visor-1024.png",
+    "Visor-160.png",
 ])
