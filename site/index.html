@@ -53,9 +53,10 @@
         </article>
         <article>
           <h3>iPhone and iPad</h3>
-          <p>Not on the App Store or TestFlight yet. For now you build it from source with Xcode and sign it with your
-             own Apple team. Needs iOS 18 or later.</p>
-          <p><a href="https://github.com/AttilaTheFun/visor#building">How to build it</a></p>
+          <p>Not on the App Store or TestFlight yet. The signed IPA comes with each release: sign it again with your own
+             Apple developer account to install it. Or build it from source with Xcode. Needs iOS 18 or later.</p>
+          <p><a data-visor-ipa href="https://github.com/AttilaTheFun/visor/releases">Download the IPA</a> ·
+             <a href="https://github.com/AttilaTheFun/visor#building">How to build it</a></p>
         </article>
         <article>
           <h3>Android</h3>
@@ -65,7 +66,9 @@
         </article>
         <article>
           <h3>Web</h3>
-          <p>Coming back soon.</p>
+          <p>Nothing to install: Visor in a browser, on a computer or a phone. It keeps no password, so it asks for your
+             computer's each time you open it. It reaches a computer that has an HTTPS address, such as Tailscale's.</p>
+          <p><a href="app/">Open Visor</a></p>
         </article>
       </div>
     </section>
@@ -158,7 +161,7 @@
   </footer>
   <script>
     // Download: the newest published Visor release (a v* tag, not a draft or a
-    // pre-release), its Mac disk image and its Android APK, found here rather than by
+    // pre-release), its Mac disk image, its Android APK and its IPA, found here rather than by
     // releases/latest, which another release of the repository (the speech
     // models') can take. Without an answer, the links stay on the releases list.
     (async () => {
@@ -173,6 +176,7 @@
         };
         point("[data-visor-download]", /^Visor-\d+\.\d+\.\d+-macos\.dmg$/);
         point("[data-visor-apk]", /^Visor-\d+\.\d+\.\d+-android\.apk$/);
+        point("[data-visor-ipa]", /^Visor-\d+\.\d+\.\d+-ios\.ipa$/);
       } catch (_) {}
     })();
   </script>
