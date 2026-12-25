@@ -1412,22 +1412,50 @@ container agents.
 - agent_ui changes: commit+push there, put the revision in
   third_party/swift_packages/Package.swift, `swift package resolve` in that
   folder (updates Package.resolved), then build here.
-- CI (ci.yml) follows Reviews' policy (AttilaTheFun/reviews
-  docs/CI_POLICY.md; Logan, 7 Nov 2026: automated CI only builds), with
-  one exception: the client's screens, walked headless through Isomer's
-  driver (FEATURE_MAP.md, `//tests/feature_map_tests`), run before and
-  after every merge (Logan, 15 Nov 2026: "run all our tests headlessly
-  from containers pre and post merge"). It runs on GitHub's own standard
-  runners and cache alone, as every public app repository's (Logan, 15
-  Nov 2026): no Shireworks runner, lease, cache, files or signing service;
-  no paid larger runner. The header of ci.yml has it whole.
-  - **Release builds: rules_applecross, not Xcode** (pinned). A
-    proposal's and a release's iPhone app and Visor.app (`alpha-apple`,
-    `release-apple`) are built with rules_applecross's toolchain, not
-    Xcode's own Swift, on GitHub's `xcode-27` Mac (`--config=apple_cross_mac`
-    in .bazelrc: swift.org's Swift 6.4.2 and LLVM's ld64.lld compile and
-    link; the Mac's Xcode 27.2 gives the SDKs, actool, ibtool and the macro
-    plugins; MODULE.bazel gives a Mac no ported tools, which it never runs),
+- CI is one job before a merge, one after it and one for a release (Logan,
+  2026-12-12), each doing every platform in one runner of Nimbus' (local/ci:
+  Linux, with juicebox's macOS). No job runs on GitHub's runners (Logan, 20
+  Dec 2026). The workflows' headers and comments have the details.
+  - **A pull request** (pr.yml) runs `pr`, main's required check: the rules
+    (tools/check_rules.py), then, unless only documentation changed, the
+    Linux client and blue Visor's APK built, `//tests:linux`, the client's
+    screens walked headless (`bazel test --config=headless
+    //tests/feature_map_tests/...`), the protos' Swift checked, and the
+    command-line server built with SwiftPM. A newer push cancels the run
+    before. A fork's pull request reaches no Nimbus runner: it has no build
+    until a branch here carries it.
+  - **Apple code at a pull request**: the job's last step builds the iPhone
+    and Mac apps, Visor Disk Utility and the Mac's test bundles in juicebox
+    (tools/ci/container_build.sh, which builds the platform's targets where
+    it runs). It doesn't fail the job until juicebox has its record, so **a
+    green `pr` doesn't say the Apple apps build**: for a change to Apple
+    code, read that step's log. It builds without `--config=drive`, so what
+    only the proof's apps link is first built by a verify.
+  - **Each commit on main** (main.yml) runs `main`: much the same, writing
+    main's part of Nimbus' Bazel cache, which the others read. Nothing is
+    published.
+  - **By hand** (`gh workflow run release.yml --ref main -f run=…`): `verify`
+    runs the tests on Linux and on a Mac, checks the web client in Chromium
+    (tools/ci/container_blue_web.sh) and makes the proof below, compared
+    with the release before's, kept as the `proof` artifact for a day.
+    `release`, on main alone, does that and the rest: the version and the
+    pins (tools/ci/version_from_tags.sh, tools/released_pins.sh), the
+    Alphas and Production built, signed and notarized with the keys Nimbus'
+    secret service gives that job alone (tools/ci/sign_builds.sh), the
+    signed Mac apps opened, and a draft release with every asset
+    (tools/ci/propose_release.sh, attach_release.sh). No agent makes a draft
+    or a tag; Logan's Release publishes the draft, which makes the tag.
+    What an agent may start: docs/agent-proxy.md.
+  - **What needs a real Mac** (the Mac's tests, the iPhone and Mac pictures,
+    a release's Apple builds, the signed apps opened) runs in a macOS VM
+    leased from Nimbus for that step (.github/actions/mac_vm). Android's
+    pictures are taken in the runner itself, which is the phone (Waydroid).
+  - **Release builds: rules_applecross, not Xcode** (pinned). A release's
+    iPhone app, Visor.app and Visor Disk Utility are built with
+    rules_applecross's toolchain, not Xcode's own Swift
+    (`--config=apple_cross_mac` in .bazelrc: swift.org's Swift 6.4.2 and
+    LLVM's ld64.lld compile and link; the Mac's Xcode 27.2 gives the SDKs,
+    actool, ibtool and the macro plugins),
     because of the 18–19 Nov 2026 crash: 0.62.1,
     the first built by Xcode 27.2 (Apple's Swift 6.4.2, on GitHub's
     `xcode-27` Mac), aborted at launch on macOS 27.0 in
@@ -1446,154 +1474,8 @@ container agents.
     crash report's exception, `asi` and faulting frames, a running but
     silent app's main thread, and the app's log; an app signed otherwise
     than the one before it on the same Mac waits on a keychain dialog for
-    the items that one left). CI runs it on the signed Visor.app before a proposal
-    (`alpha-launch`) and before a release's assets are attached
-    (`release-launch`).
-  - **Where**: Linux and Android on GitHub's x86_64 `ubuntu-24.04`, in
-    Swift's image (`swift:6.4.0-noble`, by digest) with what
-    tools/ci/job_tools.sh adds (Bazelisk, the Linux client's libraries,
-    clang), Bazel's tree on the runner's second disk (Google's Android SDK
-    and NDK tools are x86_64, and GitHub's arm runners have no Rosetta);
-    the Apple targets on GitHub's `xcode-27` Macs with their own Xcode
-    (27.2 where the image has it; a proposal's and a release's apps with
-    rules_applecross's Swift, above): Apple's SDKs may not be
-    redistributed, so CI never builds them on Linux (`apple_on_linux` is a
-    builder's own). tools/ci/container_build.sh builds the platform's apps
-    where it runs. Visor's Linux programs (`linux-programs`) build on
-    GitHub's arm64 Ubuntu in Visor's agent image (by digest).
-  - **Caches**: Bazel's settings are tools/ci/ci_bazel.sh's
-    (.github/actions/bazel_cache): GitHub's cache (actions/cache) holds
-    the disk and repository caches, outside the checkout (Bazel 9 refuses
-    a repository contents cache inside it), with no `bazel-*` links in the
-    checkout (`--experimental_convenience_symlinks=ignore`), written by
-    main's builds alone (.github/actions/bazel_cache_save). BuildBuddy's
-    remote cache (`--config=buildbuddy` in .bazelrc, with no key) is turned
-    on with the `BUILDBUDDY_API_KEY` secret in every job, before a merge
-    and after it, each reading and writing (Logan, 2026-11-23: outside
-    contributors' runs wait for his approval), in a file of the job's own
-    in its home (mode 600, the key unset once written). main's and a
-    release's runs, which alone sign, use the default instance; a pull
-    request's or a branch's its own, `visor-unreviewed`, so nothing
-    unreviewed lands by mistake where a signed build reads.
-  - **A pull request** runs `container`, main's required check (the rules,
-    tools/check_rules.py; the Linux client and blue Visor's APK built; the
-    client's screens walked headless, `bazel test --config=headless
-    //tests/feature_map_tests/...`; the command-line server built with
-    SwiftPM). A diff of documentation alone checks the rules and stops
-    there; a newer push cancels the run before. A fork's pull request runs
-    it too, with no secret and writing no cache. **No Mac at a pull
-    request** (Logan, 13 Nov 2026: Apple runners for release verification
-    alone, as they are the bottleneck): `container-apple` on an `xcode-27`
-    Mac (the iPhone and Mac apps, the Mac's test bundles, libraries and
-    servers) runs by hand on a branch that touches Apple code (`gh workflow
-    run ci.yml --ref <branch> -f run=container-apple`), and `verify` builds
-    and tests them all.
-  - **Each commit on main** runs `populate`: the merged tree built as the
-    pull request's Linux jobs build it and its screens walked headless,
-    into GitHub's cache and BuildBuddy's; nothing published.
-    `populate-apple`, the same for the Apple apps, runs **nightly** (06:00Z,
-    on main) and by hand (`-f run=populate`), not at each push: GitHub gives
-    a public repository's account 5 macOS runners in all, and a populate on
-    every merge held one while a prerelease waited (25 Nov 2026). A
-    `container-apple` by hand, and verify's Apple jobs, read the last
-    night's cache.
-  - **By hand on main** (`gh workflow run ci.yml --ref main -f run=…`, or
-    the gh tools' run_dispatch; a container agent's goes through
-    agent-proxy's GitHub gate, `run` one of verify, prerelease and release,
-    at most 4 an hour (a soft limit, reset when agent-proxy restarts), each
-    a line of its log; on its own branch, `run: verify` alone:
-    docs/agent-proxy.md, "Release proposals on main"): `verify` runs the
-    tests on Linux
-    (`//tests:linux`, and the headless screens), those that need a Mac
-    (`test`: their bundles built and run on an `xcode-27` Mac), tries the
-    command-line server on Linux (tools/ci/linux_tests.sh), builds and tests
-    blue Visor's web client (tools/ci/container_blue_web.sh) and
-    makes the proof below, and keeps the `proof` artifact (for a day: every
-    upload of ci.yml keeps its artifact one day, the repository's own
-    default too, as Actions storage is shared and fills); `prerelease`
-    builds and signs the commit's Alphas and proposes a draft pre-release;
-    `release` verifies first, with the pins (tools/released_pins.sh), then
-    does as `prerelease` and proposes a draft release naming its run. A
-    proposal's version comes from the repository's releases and tags
-    (tools/ci/version_from_tags.sh: one past the line's highest, the same
-    again for the same commit). The iPhone app and Visor.app are built on
-    an `xcode-27` Mac (`alpha-apple`) with rules_applecross's Swift
-    (`--config=apple_cross_mac`, above), optimized, with `--config=alpha`
-    and `--config=ci_device` (the iPhone's a device build signed ad hoc
-    with a placeholder profile; Visor.app signed ad hoc asking for push,
-    `app.ci.entitlements`), with the update settings from the
-    `VISOR_UPDATE_APP_GROUP` and `VISOR_UPDATE_APPLICATIONS_BUNDLE_IDS`
-    secrets. The `alpha` job, on Ubuntu, builds Visor for Android (arm64,
-    `--config=alpha`) with the same version (tools/ci/stamp_android.sh:
-    its versionName and versionCode), gives Visor.app Visor's Linux
-    programs (tools/ci/mac_app_linux_programs.sh), and signs every build
-    in its `Sign` step (tools/ci/sign_builds.sh), the one step the GitHub
-    environment `release`'s secrets reach (deployments from main and `v*`
-    tags alone; Logan, 15 Nov 2026: a public repository signs with keys in
-    its GitHub secrets), with the signers copied byte for byte from
-    AttilaTheFun/shireworks: the iPhone app with its development profiles
-    and Visor.app with Developer ID, notarized and stapled, on Linux
-    (tools/ci/apple_sign.sh and apple_profiles.py: `APPLE_DEVELOPMENT_P12`
-    and `_PASSWORD`, `APPLE_DEVELOPER_ID_P12` and `_PASSWORD`,
-    `APPLE_NOTARY_KEY`, `_KEY_ID` and `_ISSUER`, `APPLE_PROFILES`), the
-    APK with its private release key (never Isomer's public debug key;
-    tools/ci/android_sign.sh: `ANDROID_SIGNING_KEYSTORE` and
-    `ANDROID_SIGNING_PASSWORD`, the JDK Visor's Bazel pins and
-    @android_build_tools' apksigner), its certificate checked against the
-    workflow's `VISOR_ANDROID_PIN`. The draft is CI's
-    (tools/ci/propose_release.sh, the run's token): no agent makes a draft
-    or a tag. Before it, `alpha-launch` opens the signed Visor.app on an
-    `xcode-27` Mac (tools/ci/launch_check), and `alpha-propose` proposes
-    only once it passed. The signed builds are attached to the draft
-    (`Visor-<version>-ios.ipa`, `-macos.zip`, `-android.apk` and
-    `builds.json`: tools/ci/attach_release.sh), which is what Applications
-    lists (AttilaTheFun/applications' docs/RELEASE_ASSETS.md). Visor Disk
-    Utility (applications/visor_disk_utility) is built, signed, notarized
-    and released beside Visor.app as its own asset,
-    `Visor-Disk-Utility-<version>-macos.zip` (no disk image), with its own
-    builds.json line (tools/ci/sign_builds.sh); `alpha-launch` and
-    `release-launch` check it's signed and opens
-    (tools/ci/mac_app_opens.sh). Nothing else: the separate Mac client
-    app retired (Logan, 24 Nov 2026), so no release carries its .zip, icon
-    or builds.json line. Every release, drafts included,
-    still carries builds.json, with Visor's lines (iOS and macOS, their
-    `urlSchemes` naming `visor`) and Visor Disk Utility's, and each app's
-    icon, `Visor-<version>-icon.png` and
-    `Visor-Disk-Utility-<version>-icon.png`, which Shireworks'
-    Applications tab is drawn from. The agent
-    image of that version follows when tools/containers/ changed
-    (`agent-image`, built with buildah on GitHub's arm64 Ubuntu, arm64
-    alone). A branch's builds are experiments only (Logan, 12 Nov 2026):
-    nothing publishes them.
-  - **Released**: Logan's Release in Reviews publishes a proposed
-    release's draft, which makes its tag. Production comes from the tag:
-    `release-apple` (an `xcode-27` Mac, `--config=apple_cross_mac`) and
-    `release-android` (Ubuntu)
-    build the tag's commit with `--config=prod` and the tag's version
-    (never the Alphas stamped again). `release` checks the commit is on
-    main and that a `verify` run of it passed and kept its proof
-    (tools/ci/verified_run.sh), gives Visor.app its Linux programs, and
-    signs them in its `Sign` step as the alpha's are, the iPhone app with
-    its production (ad hoc) profiles and Visor.app with its disk image
-    (`Visor-<version>-macos.dmg`), signed, notarized and stapled. Android
-    never holds Apple's back (New Container Helper, 15 Nov 2026):
-    `release` signs Apple's whatever `release-android`'s result
-    (tools/ci/promote_release.sh), and `release-android-result` turns the
-    run red afterwards if the APK wasn't made. Re-run failed jobs then
-    signs the APK alone: Apple's, Production already, are left as they
-    are, and only the APK and builds.json are attached again.
-    `release-launch` opens the signed Visor.app on an `xcode-27` Mac
-    (tools/ci/launch_check) and `release-assets` waits for it, then
-    attaches the Production builds to the release in
-    place of the Alphas, under the same names, with the disk image and
-    builds.json, then that proof (tools/ci/release_proof.sh). A
-    pre-release is never released: its commit is proposed as a release,
-    which verifies it (releases: docs/RELEASE_PROCESS.md in
-    AttilaTheFun/reviews).
-  - Until the Mac Studio (Logan, 5 Nov 2026: Visor is iOS, macOS and
-    Android for now), the web client is only built. Blue Visor's iPhone
-    snapshots have no CI job
-    (their Shireworks leases went with Shireworks' runners, 17 Nov 2026).
+    the items that one left). A release's job runs it on the
+    signed Visor.app, Alpha and Production, before it makes the draft.
   - The site (site/, with the newest release's web client at app/) goes up
     from site.yml, on Nimbus' `ci` runner: when a commit on main changes
     it, when a release is published, and by hand.
@@ -1601,9 +1483,7 @@ container agents.
     GitHub's runners since 20 Dec 2026): `Screenshots` pictures the site's
     images (tools/ci/hosted_screenshots.sh), the Mac's in juicebox and the
     iPhone's in a leased macOS VM; `CI` builds Visor's agent image
-    (buildah) or the e2e container tool (in juicebox). A fork's pull request
-    reaches no Nimbus runner, so it has no build until a branch here carries
-    it.
+    (buildah) or the e2e container tool (in juicebox).
   - main is strict: a pull request merges once its CI is green on main's
     head. One that touches a path CODEOWNERS gives Logan is his to merge;
     any other its agent squash-merges.
