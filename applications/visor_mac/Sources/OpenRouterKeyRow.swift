@@ -18,7 +18,8 @@ struct OpenRouterKeyRow: View {
     var body: some View {
         VStack(alignment: .leading) {
             HStack(alignment: .firstTextBaseline) {
-                Text(words).foregroundColor(inTrouble ? .red : .primary).accessibilityIdentifier("openrouter-standing")
+                Text(words).fixedSize(horizontal: false, vertical: true).foregroundColor(inTrouble ? .red : .primary)
+                    .accessibilityIdentifier("openrouter-standing")
                 Spacer()
                 if isKept {
                     Button("Remove") { remove() }.disabled(busy).accessibilityIdentifier("openrouter-key-remove")

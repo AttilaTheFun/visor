@@ -33,7 +33,7 @@ enum OwnerOpenRouter {
         }
     }
 
-    private static let turnedDown = "OpenRouter turns the key down: paste a new one, or remove it"
+    private static let turnedDown = "the key is turned down: paste a new one, or remove it"
 
     /// What OpenRouter says of `key`.
     private static func status(_ key: String) async throws(OpenRouterKeyStatus.Refusal) -> OpenRouterKeyStatus {
