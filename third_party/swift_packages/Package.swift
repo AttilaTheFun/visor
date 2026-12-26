@@ -16,6 +16,9 @@ let package = Package(
         .package(url: "https://github.com/AttilaTheFun/isomer.git", exact: "0.80.1"),
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
+            // 0.57.6: the picture viewer scrolls when zoomed, its bar clear of
+            // the picture (agent_ui#124), and the messages on a Mac stay whole as the
+            // box grows by a line (agent_ui#125);
             // 0.57.5: the transcript stays in sight on Android beside a
             // sidebar (agent_ui#123);
             // 0.57.4: the transcript follows a tool call that joins the
@@ -38,7 +41,7 @@ let package = Package(
             // visor#560), the composer's suggestions in a 320 pt window
             // (agent_ui#106) and the composer centred in its pane on a Mac
             // (agent_ui#107).
-            exact: "0.57.5"
+            exact: "0.57.6"
         ),
         // agent_protocol: its services' Swift (VisorDriver, the native
         // runner) and agent-wrapper (the Mac app's Helpers), by release.
