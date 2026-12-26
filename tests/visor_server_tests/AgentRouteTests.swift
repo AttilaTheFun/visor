@@ -126,7 +126,7 @@ extension ServerTests {
         #expect(AgentCatalog.choices(in: server.catalogs()).allSatisfy { $0.route == nil }, "offered no more")
         _ = server.startsNativeAgent(record)
         #expect(hosting.starts.withLock { $0.isEmpty })
-        #expect(record.error?.contains("Ori Claude can't start on this computer") == true, "\(record.error ?? "nothing said")")
+        #expect(record.notice?.contains("Ori Claude can't start on this computer") == true, "\(record.notice ?? "nothing said")")
         #expect(server.session(record.info.id) === record && record.info.route == .ori && record.info.resumeCommand?.contains("conv-1") == true)
         server.agentRoutes = installed
         _ = server.startsNativeAgent(record)
