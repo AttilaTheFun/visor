@@ -74,10 +74,12 @@ let package = Package(
         // (`mcpServers`; agent_protocol#38): Nimbus's for the Sessions
         // container's Codex; 0.19.0: Codex's goal met as a row, and its
         // command refusals as notices (agent_protocol#39); 0.20.0: Claude's
-        // goal met as a row, from its log (agent_protocol#40, #41).
+        // goal met as a row, from its log (agent_protocol#40, #41); 0.21.0:
+        // Claude Code and Codex started through OpenRouter's Ori
+        // (`ori-claude`, `ori-codex`; agent_protocol#47).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.20.0"
+            exact: "0.21.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
