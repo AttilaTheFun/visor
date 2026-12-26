@@ -1074,6 +1074,22 @@ Sessions container's rules.
   signs in or out of it; signing out there signs the admin container out
   within a minute. It never reaches the guest, a file, an environment or a
   log; what's said of it is "present, scope ok" or why not.
+- **A personal token instead** (0.105, optional): a classic personal access
+  token of the owner's, pasted in Settings › Admin Container on the Mac
+  itself (over no API), for repositories whose organization doesn't allow
+  the shared sign-in's app. While one is kept it is the credential of every
+  GitHub request from the admin container, and of no other.
+  - Taken only once GitHub says it is the signed-in account's, with the
+    `repo` and `workflow` scopes, and when it ends (asked of the owner where
+    GitHub names no end). A fine-grained one is refused: it gives an outside
+    collaborator nothing.
+  - Kept in the data-protection keychain or not at all.
+  - Ended, turned down by GitHub or unreadable, it is never passed over for
+    the shared sign-in: requests are refused, or fail as GitHub answers.
+    Remove goes back to the shared sign-in.
+  - The owner's devices are told 14 and 3 days before it ends, and once it
+    has. Admin Sessions says which credential is used and until when, and
+    each write in the trail names it ("shireworks" or "personal token").
 - **No gate rules:** whatever its scopes allow goes on (pushes to any ref,
   `.github/` files, pull request reviews and merges): the owner's decision of
   2026-12-06. The owner relies on instructions: agents there ask before each

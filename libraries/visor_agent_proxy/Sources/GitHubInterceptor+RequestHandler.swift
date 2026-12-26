@@ -65,6 +65,8 @@ extension GitHubInterceptor {
         /// The admin container's request in hand, if it's a write: given to
         /// the admin trail once GitHub has answered it.
         private var pendingWrite: AdminGitHubWrite?
+        /// The owner's credential the request in hand went on with.
+        private var credential: AdminGitHub.Credential?
 
         init(interceptor: GitHubInterceptor, host: String, caller: EgressProxy.Caller) {
             self.interceptor = interceptor
@@ -84,6 +86,7 @@ extension GitHubInterceptor {
                 ended = false
                 decision = nil
                 pendingWrite = nil
+                credential = nil
                 reading = Self.reading(given, host: host, admin: admin)
                 phase = .reading
                 if case .nothing = reading { decide(context) }
@@ -192,6 +195,10 @@ extension GitHubInterceptor {
                     switch result {
                     case .success(.forward(let repository, let token, let rewrite)):
                         handler.value.forward(context, repository: repository, token: token, rewrite: rewrite)
+                    case .success(.owner(let repository, let credential)):
+                        handler.value.credential = credential
+                        handler.value.pendingWrite?.credential = credential.name
+                        handler.value.forward(context, repository: repository, token: credential.token, rewrite: nil)
                     case .success(.anonymous(let repository)):
                         // Logged as what it became: an allowed read with no token configured goes on as an anonymous one.
                         handler.value.decision = .anonymous(repository: repository)
@@ -339,6 +346,7 @@ extension GitHubInterceptor {
                 write.status = Int(status.code)
                 interceptor.admin?.wrote(write)
             }
+            if let credential { interceptor.admin?.answered(credential, Int(status.code)) }
             if status == .unauthorized, !token.isEmpty, !admin {
                 // GitHub turned the token down: the next request asks again.
                 let tokens = interceptor.tokens

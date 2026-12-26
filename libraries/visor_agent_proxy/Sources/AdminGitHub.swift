@@ -2,8 +2,10 @@
 // (docs/containers.md, "GitHub as the owner"). A stream whose lease is the
 // admin container's (`visor-admin`, proven by the relay: the PROXY header
 // written on this computer and that lease's own relay token) is sent on to
-// GitHub's hosts with the owner's token, which the host gives (`token`: on
-// the Mac, the shared sign-in's, read from the data protection keychain),
+// GitHub's hosts with the owner's credential, which the host gives
+// (`credential`: on the Mac, the personal access token the owner pasted
+// there, else the shared sign-in's token, both from the data protection
+// keychain),
 // past every gate rule: whatever the token's scopes allow (the owner's
 // decision, 6 Dec 2026). No other lease ever gets it. Without it the admin
 // container's requests are refused, saying why, and never sent with the
@@ -19,15 +21,37 @@ public struct AdminGitHub: Sendable {
     /// The admin container's lease, as its relay names it.
     public static let lease = "visor-admin"
 
-    /// The owner's token now, or why there is none (thrown: said to the
-    /// client and in the log; never the token, its length or its start).
-    public let token: @Sendable () async throws -> String
+    /// A token of the owner's, and what the trail calls it ("shireworks",
+    /// "personal token"; empty: not said).
+    public struct Credential: Sendable {
+        public let token: String
+        public let name: String
+
+        public init(token: String, name: String) {
+            self.token = token
+            self.name = name
+        }
+    }
+
+    /// The owner's credential now, or why there is none (thrown: said to
+    /// the client and in the log; never the token, its length or its start).
+    public let credential: @Sendable () async throws -> Credential
     /// Each write the admin container made, once GitHub has answered it.
     public let wrote: @Sendable (AdminGitHubWrite) -> Void
+    /// Each answer of GitHub's to a request that went on with a credential:
+    /// its status (401: GitHub turned the token down).
+    public let answered: @Sendable (Credential, Int) -> Void
 
-    public init(token: @escaping @Sendable () async throws -> String, wrote: @escaping @Sendable (AdminGitHubWrite) -> Void) {
-        self.token = token
+    public init(credential: @escaping @Sendable () async throws -> Credential, wrote: @escaping @Sendable (AdminGitHubWrite) -> Void,
+                answered: @escaping @Sendable (Credential, Int) -> Void = { _, _ in }) {
+        self.credential = credential
         self.wrote = wrote
+        self.answered = answered
+    }
+
+    /// One token, not named in the trail.
+    public init(token: @escaping @Sendable () async throws -> String, wrote: @escaping @Sendable (AdminGitHubWrite) -> Void) {
+        self.init(credential: { Credential(token: try await token(), name: "") }, wrote: wrote)
     }
 
     /// Why the owner's token can't be had.
@@ -67,6 +91,8 @@ public struct AdminGitHubWrite: Equatable, Sendable {
     /// document couldn't be read (logged all the same).
     public var mutations: [String] = []
     public var refs: [RefUpdate] = []
+    /// The credential it went on with, by name (AdminGitHub.Credential).
+    public var credential = ""
     /// GitHub's answer's status.
     public var status: Int = 0
 
@@ -98,7 +124,7 @@ public struct AdminGitHubWrite: Equatable, Sendable {
             }
             what = "push \(repository): " + (updates.isEmpty ? "no refs" : updates.joined(separator: ", "))
         }
-        return what + " → \(status)"
+        return what + " → \(status)" + (credential.isEmpty ? "" : " (\(credential))")
     }
 
     static func isZero(_ sha: String) -> Bool { !sha.isEmpty && sha.allSatisfy { $0 == "0" } }

@@ -11,6 +11,7 @@
 // other items stay there for now.
 
 import Foundation
+import VisorAgentProxyHost
 import VisorServer
 import VisorServerApple
 
@@ -33,6 +34,14 @@ enum MacSecrets {
     static let protectedNames: Set<String> = [MacAppKey.name, VisorServer.adminTokenSecret,
                                               AgentProxySettings.secretKey(AgentProxySettings.relayTokenName(lease: AgentProxySettings.adminLease)),
                                               AgentProxySettings.secretKey(AgentProxySettings.adminNimbusKeyName)]
+
+    /// The owner's personal GitHub token for the admin container: in the
+    /// data-protection keychain or nowhere, so never through `make`'s
+    /// store, which falls back to the login keychain.
+    static func personalGitHubToken() -> PersonalGitHubTokenStore {
+        let (store, why) = KeychainSecrets.dataProtection(service: MacPlaces.serverService, bundleID: MacPlaces.own)
+        return PersonalGitHubTokenStore(store, why: why)
+    }
 
     /// The server's secrets, the app key protected where it can be.
     static func make() -> any SecretStore {
