@@ -6,7 +6,7 @@ load("@rules_swift//swift:swift.bzl", "swift_binary")
 #   bazel run //tools/mac_screenshots -- <screen> <out.png> [dark|light]
 #
 # It shows a window and captures it, so it is run where a window may be
-# shown (CI's Mac: .github/workflows/screenshots.yml), never on a Mac
+# shown (CI's Mac: .github/workflows/by-hand.yml), never on a Mac
 # someone is using.
 swift_binary(
     name = "mac_screenshots",

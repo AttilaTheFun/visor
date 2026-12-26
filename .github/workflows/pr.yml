@@ -2,8 +2,8 @@
 # doing every platform in one runner; "fewer bigger jobs"). One job, `pr`, the required check, for each pull request
 # from a branch of this repository, on Nimbus' `ci` runner (local/ci: Linux, juicebox's macOS), its Bazel cache read
 # and written (pull requests' own partition, reading main's: Nimbus' ci.cacheWrite). No job runs on GitHub's runners
-# (Logan, 20 Dec 2026): a fork's pull request reaches no Nimbus runner, so it has no build until a branch of this
-# repository carries it.
+# (Logan, 20 Dec 2026), and a fork's pull request reaches no Nimbus runner: GitHub counts its skipped `pr` as passed, so
+# nobody merges one directly. A branch of this repository carries it, and that branch's `pr` must be green.
 # In order: the rules; then, unless it changes documentation alone, every platform built (Linux's client and the
 # command-line server, blue Visor's Android APK; the Apple apps, test bundles and libraries in juicebox), the
 # tests that run on Linux, the client's screens walked headless, the protos' Swift checked. The Apple step doesn't fail the
