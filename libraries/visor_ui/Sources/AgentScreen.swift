@@ -186,6 +186,7 @@ struct AgentScreen: View {
             if inspector || screen == "models" {
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    await VisorFixture.standing()
                     var still = Transaction()
                     still.disablesAnimations = true
                     withTransaction(still) {

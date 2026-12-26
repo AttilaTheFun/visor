@@ -18,7 +18,16 @@ final class PushDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCen
         // Before the root view's `.shireworks()` starts Shireworks Kit,
         // which leaves an app's own delegate in place.
         UNUserNotificationCenter.current().delegate = self
+        if VisorFixture.orientation == "landscape" { VisorFixture.stands = { Self.onItsSide } }
         return true
+    }
+
+    /// Whether the scene has turned on its side, its turn over. (The scene's
+    /// own word: the window is already wider than tall a while before it.)
+    private static var onItsSide: Bool {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow), let scene = window.windowScene else { return false }
+        return scene.effectiveGeometry.interfaceOrientation.isLandscape && window.rootViewController?.transitionCoordinator == nil
     }
 
     /// The ways the app turns: on its side alone for the fixture's pictures
