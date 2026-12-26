@@ -117,6 +117,22 @@ extension ServerTests {
         #expect(server.routeRefusal(AgentRoute(rawValue: "later"), for: .claude) != nil)
     }
 
+    /// Its program removed since: the session and its conversation stay,
+    /// it says why it can't start, and starts again once it's back.
+    @Test func aSessionWhoseRouteIsRemovedWaitsForIt() {
+        let installed = server.agentRoutes
+        let record = session(.claude, route: .ori)
+        server.agentRoutes = { _ in [] }
+        #expect(AgentCatalog.choices(in: server.catalogs()).allSatisfy { $0.route == nil }, "offered no more")
+        _ = server.startsNativeAgent(record)
+        #expect(hosting.starts.withLock { $0.isEmpty })
+        #expect(record.error?.contains("Ori Claude can't start on this computer") == true, "\(record.error ?? "nothing said")")
+        #expect(server.session(record.info.id) === record && record.info.route == .ori && record.info.resumeCommand?.contains("conv-1") == true)
+        server.agentRoutes = installed
+        _ = server.startsNativeAgent(record)
+        #expect(hosting.starts.withLock { $0.count } == 1)
+    }
+
     @Test func aRoutesPlanIsNotTheAgentsAccount() {
         let record = session(.claude, route: .ori)
         server.handle(.plan("API key", subscription: false), from: record)
