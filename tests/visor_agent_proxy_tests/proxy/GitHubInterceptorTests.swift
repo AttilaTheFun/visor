@@ -944,7 +944,8 @@ final class GitHubInterceptorTests: XCTestCase {
     /// GitHub's shows in how it stands; ended, nothing goes on, and never
     /// with the shared sign-in's; removed, the sign-in's again.
     func testAPersonalTokenIsTheAdminContainersAloneAndNeverPassedOver() throws {
-        let store = PersonalGitHubTokenStore(MemorySecrets())
+        let secrets = MemorySecrets()
+        let store = PersonalGitHubTokenStore { (secrets, "") }
         let writes = Locked<[AdminGitHubWrite]>([])
         let clock = Locked(Date())
         let admin = AdminGitHub(credential: { try await store.credential(now: clock.withLock { $0 }) { "gho_signin" } },

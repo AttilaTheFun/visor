@@ -39,8 +39,10 @@ enum MacSecrets {
     /// data-protection keychain or nowhere, so never through `make`'s
     /// store, which falls back to the login keychain.
     static func personalGitHubToken() -> PersonalGitHubTokenStore {
-        let (store, why) = KeychainSecrets.dataProtection(service: MacPlaces.serverService, bundleID: MacPlaces.own)
-        return PersonalGitHubTokenStore(store, why: why)
+        PersonalGitHubTokenStore {
+            let (store, why) = KeychainSecrets.dataProtection(service: MacPlaces.serverService, bundleID: MacPlaces.own)
+            return (store, why)
+        }
     }
 
     /// The server's secrets, the app key protected where it can be.

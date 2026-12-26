@@ -24,6 +24,8 @@ public final class PersonalGitHubTokenStore: Sendable {
     }
 
     private struct State {
+        /// The protected store, once there is one.
+        var store: (any SecretStore)?
         var kept: Kept?
         var read = Date.distantPast
         /// How often in a row GitHub turned it down.
@@ -41,21 +43,31 @@ public final class PersonalGitHubTokenStore: Sendable {
     /// could have GitHub limit the owner's account.
     static func pause(after refusals: Int) -> TimeInterval { min(60 * Double(1 << min(max(refusals, 1) - 1, 6)), 3600) }
 
-    private let store: (any SecretStore)?
-    private let why: String
+    private let find: @Sendable () -> (store: (any SecretStore)?, why: String)
     private let state = Mutex(State())
 
-    /// `store` is the protected one; nil, and why, for a build that has none.
-    public init(_ store: (any SecretStore)?, why: String = "") {
-        self.store = store
-        self.why = why
+    /// `find` gives the protected store, or why there's none now: asked
+    /// again at each use until there is one, so a keychain that didn't
+    /// answer at launch needs no restart.
+    public init(_ find: @escaping @Sendable () -> (store: (any SecretStore)?, why: String)) {
+        self.find = find
     }
+
+    private func protected(_ state: inout State) -> (store: (any SecretStore)?, why: String) {
+        if let store = state.store { return (store, "") }
+        let found = find()
+        state.store = found.store
+        return found
+    }
+
+    /// Nothing known of the token any more; the store stays.
+    private static func forget(_ state: inout State) { state = State(store: state.store) }
 
     /// As the keychain has it, asked again each minute.
     func kept(now: Date = Date()) -> Kept {
         state.withLock { state in
             if let kept = state.kept, abs(now.timeIntervalSince(state.read)) < 60 { return kept }
-            let kept = read()
+            let kept = read(&state)
             // A failure to read is asked again at the next request.
             if case .unreadable = kept { state.kept = nil } else { state.kept = kept }
             state.read = now
@@ -63,9 +75,10 @@ public final class PersonalGitHubTokenStore: Sendable {
         }
     }
 
-    private func read() -> Kept {
+    private func read(_ state: inout State) -> Kept {
         // Not known to be none: a token kept by a build that can read it.
-        guard let store else { return .unreadable(why) }
+        let (found, why) = protected(&state)
+        guard let store = found else { return .unreadable(why) }
         switch store.lookup(Self.secret) {
         case .absent: return .none
         case .unreadable(let why): return .unreadable(why)
@@ -79,23 +92,24 @@ public final class PersonalGitHubTokenStore: Sendable {
 
     /// `token` kept in place of any before it, and read back.
     public func keep(_ token: PersonalGitHubToken) throws(PersonalGitHubToken.Refusal) {
-        guard let store else { throw .init(description: "This build of Visor can't keep it safely: \(why).") }
         guard let data = try? JSONEncoder().encode(token) else { throw .init(description: "The token couldn't be kept.") }
         let text = String(decoding: data, as: UTF8.self)
-        let done = state.withLock { state in
+        let problem: String? = state.withLock { state in
+            let (found, why) = protected(&state)
+            guard let store = found else { return "Visor can't keep it safely: \(why)." }
             store.set(Self.secret, text)
-            state = State()
-            return store.lookup(Self.secret) == .found(text)
+            Self.forget(&state)
+            return store.lookup(Self.secret) == .found(text) ? nil : "The keychain didn't keep the token."
         }
-        guard done else { throw .init(description: "The keychain didn't keep the token.") }
+        if let problem { throw .init(description: problem) }
     }
 
     /// Back to the shared sign-in. False when the keychain still has it.
     public func remove() -> Bool {
-        guard let store else { return false }
-        return state.withLock { state in
+        state.withLock { state in
+            guard let store = protected(&state).store else { return false }
             store.set(Self.secret, nil)
-            state = State()
+            Self.forget(&state)
             return store.lookup(Self.secret) == .absent
         }
     }
@@ -120,6 +134,23 @@ public final class PersonalGitHubTokenStore: Sendable {
             return AdminGitHub.Credential(token: token.token, name: PersonalGitHubToken.name)
         case .unreadable(let why):
             throw AdminGitHub.Unavailable("the keychain didn't say whether a personal token is kept: \(why)")
+        }
+    }
+
+    /// The credential as it is kept, for what is known of its account
+    /// already: never sent on the strength of this, so it takes no request's
+    /// turn to ask GitHub again. `turnedDown`: GitHub isn't to be asked with
+    /// it now. Nil where there's none to use.
+    public func known(now: Date = Date(), signIn: @Sendable () async throws -> String) async -> (credential: AdminGitHub.Credential, turnedDown: Bool)? {
+        switch kept(now: now) {
+        case .none:
+            guard let token = try? await signIn() else { return nil }
+            return (AdminGitHub.Credential(token: token, name: Self.signInName), false)
+        case .token(let token):
+            guard !token.hasEnded(now) else { return nil }
+            return (AdminGitHub.Credential(token: token.token, name: PersonalGitHubToken.name), state.withLock { $0.turnedDown })
+        case .unreadable:
+            return nil
         }
     }
 
@@ -174,9 +205,8 @@ public final class PersonalGitHubTokenStore: Sendable {
     /// noted with the token. Read and noted in one go, so a token removed
     /// meanwhile isn't written back.
     public func warning(now: Date = Date()) -> String? {
-        guard let store else { return nil }
         let told: (due: Int, token: PersonalGitHubToken)? = state.withLock { state in
-            guard case .token(var token) = read(), let due = token.warningDue(now) else { return nil }
+            guard let store = protected(&state).store, case .token(var token) = read(&state), let due = token.warningDue(now) else { return nil }
             // The ones before it are no news any more.
             token.warned = PersonalGitHubToken.warnings.filter { $0 >= due }
             guard let data = try? JSONEncoder().encode(token) else { return nil }

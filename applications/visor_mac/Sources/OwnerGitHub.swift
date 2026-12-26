@@ -117,14 +117,18 @@ enum OwnerGitHub {
     private static let accountHeld = Mutex<(for: String, account: Account)?>(nil)
 
     /// The owner's account: nil without the token or an answer from GitHub.
+    /// What is held already is said while GitHub turns the token down, too;
+    /// GitHub isn't asked then.
     static func ownerAccount() async -> Account? {
-        guard let token = try? await credential().token else { return nil }
-        return await account(of: token)
+        guard let known = await personal.known(signIn: { try await token() }) else { return nil }
+        return await account(of: known.credential.token, asking: !known.turnedDown)
     }
 
-    /// The account `token` is of, as GitHub says.
-    private static func account(of token: String) async -> Account? {
+    /// The account `token` is of, as GitHub says, or said before; not
+    /// `asking`, only the latter.
+    private static func account(of token: String, asking: Bool = true) async -> Account? {
         if let kept = accountHeld.withLock({ $0 }), kept.for == token { return kept.account }
+        guard asking else { return nil }
         guard let (data, response) = try? await user(token) else { return nil }
         // Counted with the proxy's requests, where it is the personal token.
         personal.answered(AdminGitHub.Credential(token: token, name: PersonalGitHubToken.name), status: response.statusCode)
