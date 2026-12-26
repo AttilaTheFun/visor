@@ -491,6 +491,16 @@ public final class VisorServer {
     /// whom (the Mac's shared sign-in, asked of the app: OwnerGitHub); nil
     /// where this server can't say. Said in `GET /api/admin-sessions`.
     @ObservationIgnored public var ownerGitHub: (@Sendable () async -> OwnerGitHubStanding)?
+    /// The computer's apps, for an admin session's mac_app
+    /// (VisorServer+AdminApps); nil where this server can't reach them.
+    @ObservationIgnored public var computerApps: (any ComputerApps)?
+    /// Those being reopened now, by name: one at a time each.
+    @ObservationIgnored var reopeningApps: Set<String> = []
+    /// How long an app asked to quit, then one opened, is waited for (in
+    /// seconds), and how often it's looked at.
+    static var appQuitWait: TimeInterval = 60
+    static var appOpenWait: TimeInterval = 20
+    static var appLook: Duration = .milliseconds(500)
     @ObservationIgnored public var containerGitIdentity: (@Sendable (PlacedContainer) async -> ContainerGitIdentity?)? {
         didSet { if let containerGitIdentity { containerGitIdentityGiven(containerGitIdentity) } }
     }
