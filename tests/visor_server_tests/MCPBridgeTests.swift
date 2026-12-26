@@ -154,14 +154,17 @@ extension ServerTests {
 
     /// mac_app is listed only where the owner named apps for this agent.
     @Test func testMacAppIsListedOnlyWithAppsNamed() async {
-        for (named, last) in [([], "restart_agent"), (["halo", "atlas"], "mac_app")] {
+        for (named, last) in [([], "restart_agent"),
+                              ([AdminAppName("halo", reopen: .always), AdminAppName("atlas"), AdminAppName("orbit", reopen: .ifNotRunning)], "mac_app")] {
             let server = FakeServer(), said = Said()
             let bridge = MCPBridge(link: server, output: said, approvals: false, contained: false, passesOn: false, apps: { named })
             await bridge.handle(#"{"jsonrpc":"2.0","id":50,"method":"tools/list"}"#)
             let tools = await said.answer(50)?["result"]["tools"].array ?? []
             #expect(tools.last?["name"].string == last && tools.count == Self.own.count + (named.isEmpty ? 0 : 1))
             guard !named.isEmpty else { continue }
-            #expect(tools.last?["inputSchema"]["properties"]["app"]["enum"].array?.compactMap(\.string) == named)
+            #expect(tools.last?["inputSchema"]["properties"]["app"]["enum"].array?.compactMap(\.string) == named.map(\.name))
+            let words = tools.last?["description"].string ?? ""
+            #expect(words.contains("allows it for: halo.") && words.contains("never asked to quit: orbit."), "\(words)")
             await bridge.handle(call(51, "mac_app", #"{"app":"halo","action":"show","path":"/bin/sh"}"#))
             _ = await said.answer(51)
             let asked = server.state.withLock { $0.calls.last }

@@ -31,7 +31,7 @@ package actor MCPBridge {
     private let timing: MCPTiming
     /// The computer's apps this agent may name to mac_app, asked at each
     /// list of the tools: none, and it isn't offered.
-    private let apps: (@Sendable () async -> [String])?
+    private let apps: (@Sendable () async -> [AdminAppName])?
     /// The passed-on tools as the server last listed them: what the tools'
     /// list answers with at once, kept through a look that fails. Nil until
     /// a look has come back.
@@ -47,7 +47,7 @@ package actor MCPBridge {
     private var asking: [String: MCPAsking] = [:]
 
     package init(link: any MCPServerLink, output: any MCPOutput, approvals: Bool, contained: Bool, passesOn: Bool = true,
-                 timing: MCPTiming = MCPTiming(), apps: (@Sendable () async -> [String])? = nil) {
+                 timing: MCPTiming = MCPTiming(), apps: (@Sendable () async -> [AdminAppName])? = nil) {
         self.apps = apps
         self.link = link
         self.output = output

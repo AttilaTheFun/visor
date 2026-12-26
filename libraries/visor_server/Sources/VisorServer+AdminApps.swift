@@ -12,10 +12,10 @@ import VisorProtocol
 extension VisorServer {
     /// The names an agent `agent` of `session` may give mac_app: none
     /// (so no tool) but for an admin session's, where the owner named any.
-    package func adminAppNames(session: String, agent: String) -> [String] {
+    package func adminAppNames(session: String, agent: String) -> [AdminAppName] {
         guard computerApps != nil, adminMover(session: session, agent: agent) != nil else { return [] }
         do {
-            return try AdminApp.load(AdminApp.file(in: VisorServer.settingsURL.deletingLastPathComponent())).map(\.name)
+            return try AdminApp.load(AdminApp.file(in: VisorServer.settingsURL.deletingLastPathComponent())).map { AdminAppName($0.name, reopen: $0.reopen) }
         } catch {
             Self.log("admin: \(error)")
             return []
@@ -96,11 +96,20 @@ extension VisorServer {
     }
 
     private func reopen(_ app: AdminApp, _ computer: any ComputerApps) async -> (ok: Bool, text: String) {
+        guard app.reopen != .never else {
+            return (false, "\(app.name) may only be shown: the computer's owner hasn't allowed reopening it (admin-apps.json).")
+        }
         guard reopeningApps.insert(app.name).inserted else { return (false, "\(app.name) is being reopened already.") }
         defer { reopeningApps.remove(app.name) }
         let before = await computer.state(of: app.bundle, agent: app.agent)
         guard let version = before.version else { return (false, "\(app.name) isn't installed on this computer.") }
-        if before.running {
+        if app.reopen == .ifNotRunning {
+            // Any process of the app's counts, its background agent too, and
+            // it's asked again right before the app is opened.
+            guard !before.running, await !computer.state(of: app.bundle, agent: nil).running else {
+                return (false, "\(app.name) is running, and the computer's owner lets it be opened only while it isn't: it is left as it is.")
+            }
+        } else if before.running {
             guard await computer.quit(app.bundle, agent: app.agent) else {
                 return (false, "\(app.name) couldn't be asked to quit: it is left as it is.")
             }

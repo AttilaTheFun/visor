@@ -1150,7 +1150,7 @@ Nimbus' admin key in place of the ordinary credential.
   goes as one), a header or the key. Settings › Admin Sessions shows them
   under "Nimbus as Admin".
 
-### The computer's apps (0.105)
+### The computer's apps (0.106)
 
 An admin session can look at, and reopen, the apps of the Mac that its owner
 names, with the tool `mac_app`. Visor names none itself: they are listed in
@@ -1161,19 +1161,23 @@ running when it was first written gets the tool when it next starts.
 ```json
 [{"name": "halo", "bundle": "com.example.Halo",
   "agent": "com.example.Halo.agent", "repository": "example/halo",
-  "health": "http://127.0.0.1:8080/health"}]
+  "health": "http://127.0.0.1:8080/health", "reopen": "ifNotRunning"}]
 ```
 
 `name` is what agents call it, and `bundle` its bundle identifier. The rest
 may be left out: `agent`, its background agent's launchd label;
 `repository`, where its releases are published; `health`, an address of its
-own on 127.0.0.1 that answers 200 while it is well.
+own on 127.0.0.1 that answers 200 while it is well; `reopen`, what may be done
+with it: nothing while it's left out or `false` (it's only shown), `true`, or
+`"ifNotRunning"`. Quitting an app can end work that others count on, such as a
+server in the same process, so the owner allows it for each app.
 
 - **`show`:** whether the app and its background agent run, since when, the
   installed and the newest published version (read with the shared GitHub
   sign-in), and whether it answers. Not in the trail.
-- **`reopen`:** asks the app to quit if it runs, waits up to a minute, and
-  opens it. One that doesn't quit is left as it is, never forced. Its
+- **`reopen`:** with `true`, asks the app to quit if it runs, waits up to a
+  minute, and opens it. With `"ifNotRunning"`, only opens it, and is refused
+  while any process of it runs. One that doesn't quit is left as it is, never forced. Its
   background agent isn't restarted. Each one, and each refused, is a
   `macApp` line of the trail.
 - **Who:** only an agent the server started in the admin container, as for
