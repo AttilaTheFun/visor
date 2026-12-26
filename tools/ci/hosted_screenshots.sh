@@ -1,6 +1,6 @@
 #!/bin/bash
 # The site's pictures (site/), on a Mac with a desktop session whose shell
-# may picture the screen (juicebox, or a Nimbus macOS VM; screenshots.yml):
+# may picture the screen (juicebox, or a Nimbus macOS VM; by-hand.yml):
 # Visor's window on the Mac on the screenshot fixture (tools/mac_screenshots, in an app
 # of its own opened as apps are, so it comes to the front with its window
 # key, then pictured by its own `screencapture` of its window), and the
