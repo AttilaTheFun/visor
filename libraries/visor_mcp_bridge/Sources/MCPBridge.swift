@@ -29,6 +29,9 @@ package actor MCPBridge {
     /// none of them listed, watched or called.
     private let passesOn: Bool
     private let timing: MCPTiming
+    /// The computer's apps this agent may name to mac_app, asked at each
+    /// list of the tools: none, and it isn't offered.
+    private let apps: (@Sendable () async -> [String])?
     /// The passed-on tools as the server last listed them: what the tools'
     /// list answers with at once, kept through a look that fails. Nil until
     /// a look has come back.
@@ -44,7 +47,8 @@ package actor MCPBridge {
     private var asking: [String: MCPAsking] = [:]
 
     package init(link: any MCPServerLink, output: any MCPOutput, approvals: Bool, contained: Bool, passesOn: Bool = true,
-                 timing: MCPTiming = MCPTiming()) {
+                 timing: MCPTiming = MCPTiming(), apps: (@Sendable () async -> [String])? = nil) {
+        self.apps = apps
         self.link = link
         self.output = output
         self.approvals = approvals
@@ -72,7 +76,14 @@ package actor MCPBridge {
         case "notifications/cancelled":
             asking[params["requestId"].encoded()]?.cancel("cancelled")
         case "tools/list":
-            guard passesOn else { return listTools(id, []) }
+            guard passesOn else {
+                guard let apps else { return listTools(id, []) }
+                Task {
+                    let names = await apps()
+                    listTools(id, names.isEmpty ? [] : [MCPTools.macApp(names)])
+                }
+                return
+            }
             if let proxied { return listTools(id, proxied) }
             // The first list: looked at once, within `look`; Visor's own
             // alone if that fails, the rest said when a look finds them.
@@ -216,6 +227,7 @@ package actor MCPBridge {
         if mode == "wakeMe" { fields["text"] = .string(JSONValue.object(arguments).encoded()) }
         // move_into_admin's hours, as given: the server checks them.
         if mode == "moveIntoAdmin" { fields["hours"] = given("hours") }
+        if mode == "macApp" { for name in ["app", "action"] { fields[name] = given(name) } }
         // read_inbox's read messages too: said to the server as `text`.
         if mode == "inbox", let unreadOnly = arguments["unread_only"], unreadOnly.bool == false || unreadOnly.string == "false" {
             fields["text"] = .string("all")

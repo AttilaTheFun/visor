@@ -34,7 +34,26 @@ package enum MCPTools {
     static let modes = ["list_sessions": "sessions", "send_message": "send", "read_messages": "read", "message_status": "status",
                         "read_inbox": "inbox", "read_outbox": "outbox", "notify": "notify", "wake_me": "wakeMe", "wake_ups": "wakeUps",
                         "release_admin": "releaseAdmin",
-                        "move_into_admin": "moveIntoAdmin", "move_out_of_admin": "moveOutOfAdmin", "restart_agent": "restartAgent"]
+                        "move_into_admin": "moveIntoAdmin", "move_out_of_admin": "moveOutOfAdmin", "restart_agent": "restartAgent",
+                        "mac_app": "macApp"]
+
+    /// mac_app, for an admin session where the owner named apps (`names`):
+    /// not in the list else.
+    static func macApp(_ names: [String]) -> JSONValue {
+        let app: [String: JSONValue] = ["type": .string("string"), "enum": .array(names.map(JSONValue.string)), "description": .string("Which app.")]
+        let action: [String: JSONValue] = ["type": .string("string"), "enum": .array([.string("show"), .string("reopen")]),
+                                           "description": .string("show: how it is now. reopen: quit it if it runs, then open it.")]
+        return .object([
+            "name": .string("mac_app"),
+            "description": .string("Looks at or reopens an app on the computer Visor runs on (\(names.joined(separator: ", "))); admin sessions only. "
+                + "show says whether the app and its background agent run, the installed and the newest published version, and whether the app "
+                + "answers: use it freely. reopen asks the app to quit, waits up to a minute, never forces it, and opens it again; its background "
+                + "agent isn't restarted. Ask the owner before reopen, unless the owner has already given a standing OK for that kind; each one is "
+                + "in the admin trail. It installs nothing."),
+            "inputSchema": .object(["type": .string("object"), "properties": .object(["app": .object(app), "action": .object(action)]),
+                                    "required": .array([.string("app"), .string("action")])]),
+        ])
+    }
 
     /// The session tools, every agent's.
     static let sessions: [JSONValue] = parseJSON(#"""

@@ -18,6 +18,9 @@ public struct AdminAuditEntry: Codable, Hashable, Sendable {
         /// admin key: its `session` the one whose token made it (exact), its
         /// `detail` the tools and the status, never their arguments.
         case nimbusCall
+        /// An app of the computer's an admin session reopened, or was
+        /// refused (mac_app): its `detail` says what came of it.
+        case macApp
     }
 
     /// When (seconds since 1970).

@@ -152,6 +152,24 @@ extension ServerTests {
         #expect(plainNames == ["list_sessions", "send_message", "read_messages", "message_status", "read_inbox", "read_outbox", "notify", "wake_me", "wake_ups", "release_admin", "move_into_admin", "move_out_of_admin", "restart_agent"], "no approve unless asked for")
     }
 
+    /// mac_app is listed only where the owner named apps for this agent.
+    @Test func testMacAppIsListedOnlyWithAppsNamed() async {
+        for (named, last) in [([], "restart_agent"), (["halo", "atlas"], "mac_app")] {
+            let server = FakeServer(), said = Said()
+            let bridge = MCPBridge(link: server, output: said, approvals: false, contained: false, passesOn: false, apps: { named })
+            await bridge.handle(#"{"jsonrpc":"2.0","id":50,"method":"tools/list"}"#)
+            let tools = await said.answer(50)?["result"]["tools"].array ?? []
+            #expect(tools.last?["name"].string == last && tools.count == Self.own.count + (named.isEmpty ? 0 : 1))
+            guard !named.isEmpty else { continue }
+            #expect(tools.last?["inputSchema"]["properties"]["app"]["enum"].array?.compactMap(\.string) == named)
+            await bridge.handle(call(51, "mac_app", #"{"app":"halo","action":"show","path":"/bin/sh"}"#))
+            _ = await said.answer(51)
+            let asked = server.state.withLock { $0.calls.last }
+            #expect(asked?["mode"] == .string("macApp") && asked?["app"] == .string("halo") && asked?["action"] == .string("show"))
+            #expect(asked?["path"] == nil, "nothing else goes on")
+        }
+    }
+
     /// An agent on a runner (VisorDriver's DrivenMCP): Visor's own tools
     /// only. The computer's passed-on ones aren't asked for, listed, looked
     /// at again or called, whatever the server would say.
