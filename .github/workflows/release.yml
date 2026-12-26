@@ -8,10 +8,14 @@
 # as a shadow, not failing the job.
 #
 # `run: verify`: the tests and the proof (its pictures compared with the release before's), kept as the `proof`
-# artifact. `run: release`: those, then the Alphas and the same builds as Production (an Alpha signed with its
-# BuildVariant set: Manager, 2026-12-12), both signed and notarized with the keys Nimbus' secret service releases to
-# this job alone (its grant names this file, the job `release`, refs/heads/main and workflow_dispatch: Nimbus'
-# docs/secrets.md), the Mac app opened, and a draft release with every asset, which Logan releases in Reviews.
+# artifact. `run: release`: those, then one build for each platform, signed once and notarized with the keys Nimbus'
+# secret service releases to this job alone (its grant names this file, the job `release`, refs/heads/main and
+# workflow_dispatch: Nimbus' docs/secrets.md), the Mac app opened, and a draft release with every asset, which Logan
+# releases in Reviews. Applications calls a build an Alpha while its release isn't published and Production once it is
+# (Logan, 2026-12-25), so nothing runs when he publishes: what the draft holds is what people get. It's a pre-release
+# until every file on it, downloaded, is the one this job made, so an unfinished draft can't be published as the latest.
+#
+# `run: prerelease`: the same, but its draft stays a pre-release: a build to try, or a trial of this job.
 #
 # Publishing the draft puts its web client up (site.yml).
 name: release
@@ -19,9 +23,9 @@ on:
   workflow_dispatch:
     inputs:
       run:
-        description: "verify: the tests and the proof. release: verify, then the Alphas and Production signed, and a draft release."
+        description: "verify: the tests and the proof, on any branch. release: those, then the builds signed, and a draft release. prerelease: the same, its draft kept a pre-release."
         type: choice
-        options: [verify, release]
+        options: [verify, prerelease, release]
         default: verify
       apple_proof:
         description: "Where the Mac's tests and the iPhone's and the Mac's pictures run: juicebox, in the job's container, or vm, a macOS VM as before."
@@ -52,7 +56,8 @@ jobs:
       # Nimbus' cache write (main's partition) and its secret service (the signing keys), by the job's OIDC token.
       id-token: write
     env:
-      RELEASE: ${{ inputs.run == 'release' && 'true' || 'false' }}
+      # A release's run or a pre-release's: they differ only in the last step.
+      RELEASE: ${{ (inputs.run == 'release' || inputs.run == 'prerelease') && 'true' || 'false' }}
       # Where the Mac's tests and the iPhone's and the Mac's pictures run: juicebox, or vm (a macOS VM, as before).
       APPLE_PROOF: ${{ inputs.apple_proof }}
       # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
@@ -65,17 +70,11 @@ jobs:
           fetch-tags: true
           # Nothing of the job's token goes into the macOS VM with the folder (the mac_vm action).
           persist-credentials: false
-      - name: The job's tools
-        run: tools/ci/job_tools.sh
-      - uses: ./.github/actions/nimbus_bazel
-        with:
-          cache-write: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
-
-      # ---- A release's version and pins -------------------------------------------------------------------------
+      # Before anything is installed or built: a version already published, or its line, ends the run here.
       - name: The version
         if: env.RELEASE == 'true'
         run: |
-          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::a release is of main alone"; exit 1; }
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::a release is of main alone (on a branch: run: verify)"; exit 1; }
           tools/ci/version_from_tags.sh applications/visor_ios/Info.plist applications/visor_ios/Widget/Info.plist \
             applications/visor_mac/Info.plist applications/visor_disk_utility/Info.plist
           version="$(sed -n '/CFBundleShortVersionString/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' applications/visor_ios/Info.plist)"
@@ -83,6 +82,13 @@ jobs:
           tools/ci/check_version_line.sh "$version"
           tools/ci/stamp_android.sh "$version"
           echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: The job's tools
+        run: tools/ci/job_tools.sh
+      - uses: ./.github/actions/nimbus_bazel
+        with:
+          cache-write: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
+
+      # ---- A release's pins ---------------------------------------------------------------------------------------
       # Every dependency pinned to a released version (a release's alone).
       - name: The pins
         if: env.RELEASE == 'true'
@@ -155,7 +161,7 @@ jobs:
           PROOF_ANDROID_SERIAL="$serial" tools/ci/proof_android.sh .ci/proof-apps/android .ci/parts/part-android-landscape landscape
 
       # ---- A release's Apple builds, and with APPLE_PROOF=vm the Mac's tests and the pictures (a macOS VM) --------
-      # A release's build settings, which the Alphas are built with: the update check's app group and Applications'
+      # A release's build settings, which its builds are built with: the update check's app group and Applications'
       # bundle ids (UpdateKit), the team (shared sign-in) and the GitHub App's client id. Identifiers, not keys: the
       # repository's variables.
       - name: A release's Apple build settings
@@ -198,7 +204,7 @@ jobs:
             fi
             if [ "$RELEASE" = true ]; then
               cat .ci/release.bazelrc >> .bazelrc.user
-              VISOR_CI_PACKAGE=.ci/packages tools/ci/container_build.sh --config=alpha --config=ci_device --compilation_mode=opt \
+              VISOR_CI_PACKAGE=.ci/packages tools/ci/container_build.sh --config=prod --config=ci_device --compilation_mode=opt \
                 --config=apple_cross_mac //applications/visor_ios //applications/visor_mac //applications/visor_disk_utility || failed=1
               tools/ci/mac_app_signed.sh .ci/packages/visor_mac.zip com.apple.security.device.audio-input \
                 com.apple.developer.aps-environment keychain-access-groups || failed=1
@@ -250,7 +256,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-      # ---- A release: Linux programs, Android, both variants signed, the Mac app opened, the draft ---------------
+      # ---- A release: Linux programs, Android, the builds signed, the Mac app opened, the draft --------------------
       # Visor's own Linux programs (static, Swift's Static Linux SDK), sealed into the Mac's app with its container's
       # manifest, before it is signed.
       - name: Visor's Linux programs into Visor.app
@@ -259,45 +265,53 @@ jobs:
           tools/ci/linux_programs.sh "$RUNNER_TEMP/linux-programs.tar"
           bazel run //tools/container_manifest -- --image "$VISOR_AGENT_IMAGE" --out "$RUNNER_TEMP/container.json"
           tools/ci/mac_app_linux_programs.sh .ci/packages/visor_mac.zip "$RUNNER_TEMP/linux-programs.tar" "$RUNNER_TEMP/container.json"
-      - name: Android's Alpha and Production
+      - name: Android's build
         if: env.RELEASE == 'true'
         run: |
-          VISOR_CI_PACKAGE=.ci/android-alpha tools/ci/container_build.sh --config=alpha --compilation_mode=opt //applications/visor_android:visor_android_apk
-          VISOR_CI_PACKAGE=.ci/android-production tools/ci/container_build.sh --config=prod --compilation_mode=opt //applications/visor_android:visor_android_apk
-      # The keys, from Nimbus' secret service, into a tmpfs folder for this step alone; then each variant signed:
-      # the Alphas (development .ipa), and the same Apple builds as Production (their BuildVariant set; the .ipa as
-      # production, the Mac's notarized with its disk image), with Android's own Production build.
-      - name: Both variants signed
+          VISOR_CI_PACKAGE=.ci/android tools/ci/container_build.sh --config=prod --compilation_mode=opt //applications/visor_android:visor_android_apk
+      # The keys, from Nimbus' secret service, into a tmpfs folder for this step alone; then each build signed once,
+      # as Production: the .ipa for Logan's devices, Visor.app notarized with its disk image, Disk Utility, the APK.
+      - name: The builds signed
         if: env.RELEASE == 'true'
         run: |
           # The keystore is password-less (Nimbus keeps no empty secret): signed with an empty password.
           keys="$(/opt/nimbus/bin/nimbus job secrets-fetch apple-developer-id-p12 apple-notary-key apple-notary-key-id \
             apple-notary-issuer apple-development-p12 apple-profiles-6 android-visor-keystore | tail -1)"
           trap 'rm -rf "$keys"' EXIT
-          tools/ci/sign_builds.sh --keys "$keys" --variant Alpha --out .ci/assets --ipa-kind development \
+          tools/ci/sign_builds.sh --keys "$keys" --out .ci/assets --ipa-kind production --dmg \
             --android-pin "$VISOR_ANDROID_PIN" .ci/packages/*.ipa .ci/packages/visor_mac.zip .ci/packages/visor_disk_utility.zip \
-            .ci/android-alpha/*.apk
-          tools/ci/sign_builds.sh --keys "$keys" --variant Production --out .ci/assets --ipa-kind production --dmg \
-            --android-pin "$VISOR_ANDROID_PIN" .ci/packages/*.ipa .ci/packages/visor_mac.zip .ci/packages/visor_disk_utility.zip \
-            .ci/android-production/*.apk
-      # macOS accepts them: Visor.app opened for real, each variant (tools/ci/launch_check), and Disk Utility's.
+            .ci/android/*.apk
+      # macOS accepts them: Visor.app opened for real (tools/ci/launch_check), and Disk Utility's.
       - name: The signed Mac apps opened (a macOS VM)
         if: env.RELEASE == 'true'
         uses: ./.github/actions/mac_vm
         with:
           run: |
             rm -f .bazelrc.user
-            for app in .ci/assets/Visor-[0-9]*-macos.zip .ci/assets/Visor-[0-9]*-macos-alpha.zip; do
-              bazel run //tools/ci/launch_check -- "$PWD/$app"
-            done
-            for app in .ci/assets/Visor-Disk-Utility-*-macos.zip .ci/assets/Visor-Disk-Utility-*-macos-alpha.zip; do
-              tools/ci/mac_app_opens.sh "$app"
-            done
+            bazel run //tools/ci/launch_check -- "$(ls "$PWD"/.ci/assets/Visor-[0-9]*-macos.zip)"
+            tools/ci/mac_app_opens.sh .ci/assets/Visor-Disk-Utility-*-macos.zip
+      # Still a pre-release: the next step marks a complete one a full release.
       - name: The draft
         if: env.RELEASE == 'true'
         run: |
-          tools/ci/propose_release.sh release "$VERSION" .ci/assets/builds.json
+          # Its line again: a release may have been published since this run began.
+          tools/ci/check_version_line.sh "$VERSION"
+          tools/ci/propose_release.sh prerelease "$VERSION" .ci/assets/builds.json
           tools/ci/proof_version.sh .ci/proof/proof "$VERSION" .ci/assets/proof.zip
           [ ! -f .ci/proof/proof/proof-diff.json ] || cp .ci/proof/proof/proof-diff.json .ci/assets/
           tools/ci/attach_release.sh "v$VERSION" .ci/assets
           tools/ci/attach_release.sh --extra "v$VERSION" .ci/web
+      # Every file downloaded again and the same as this job's, none missing and no other; then a release's is
+      # proposed (a pre-release's stays one).
+      - name: The draft, checked, and a release's proposed
+        if: env.RELEASE == 'true'
+        env:
+          KIND: ${{ inputs.run }}
+        run: |
+          . tools/ci/gh_ready.sh
+          made="$(mktemp -d "$RUNNER_TEMP/made.XXXXXX")" downloaded="$(mktemp -d "$RUNNER_TEMP/downloaded.XXXXXX")"
+          cp .ci/assets/* .ci/web/* "$made/"
+          rm -f "$made"/builds.lines*
+          gh release download "v$VERSION" -R "$GITHUB_REPOSITORY" -D "$downloaded"
+          diff -r "$made" "$downloaded" || { echo "::error::the draft isn't what this job made: it stays a pre-release"; exit 1; }
+          [ "$KIND" != release ] || tools/ci/propose_release.sh release "$VERSION" .ci/assets/builds.json
