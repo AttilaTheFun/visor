@@ -88,6 +88,21 @@ enum OwnerGitHub {
         }
     }
 
+    /// The newest version `repository` has published (its latest release's
+    /// tag, never a draft or a prerelease), read with the shared sign-in,
+    /// which follows no redirect: a renamed repository's isn't known.
+    static func publishedVersion(of repository: String) async throws -> String {
+        var request = URLRequest(url: URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!)
+        request.setValue("Bearer " + (try await token()), forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 15
+        let (data, response) = try await URLSession.visorEphemeral.data(for: request, delegate: NoRedirects())
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200, let release = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tag = release["tag_name"] as? String else { throw AdminGitHub.Unavailable("GitHub answered \(status)") }
+        return tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+    }
+
     // MARK: Who the admin container commits as
 
     /// The owner's account as GitHub says it with the token: its login and
@@ -137,11 +152,6 @@ enum OwnerGitHub {
         let (data, response) = try await URLSession.visorEphemeral.data(for: request, delegate: NoRedirects())
         guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
         return (data, response)
-    }
-
-    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                        newRequest request: URLRequest) async -> URLRequest? { nil }
     }
 
     // MARK: The personal token, from Settings on this Mac

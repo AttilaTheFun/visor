@@ -659,6 +659,42 @@ it's removed.
   is no user to be `@me`. Name the App: `gh pr list --author
   app/logan-shire-agent` (`app/<slug>`). (Found in the same test.)
 
+## OpenRouter's key (0.106)
+
+A harness that runs on OpenRouter needs a key, which no agent sees. The owner
+types it in Settings › Sessions Container on the Mac: Visor asks OpenRouter
+about it first (`GET /api/v1/key`), refuses one that can manage other keys,
+and keeps it in the data-protection keychain or not at all
+(`agent-proxy/openrouter/key`: OpenRouterKeyStore). No API sets or reads it.
+
+In the Sessions container, `http://openrouter.agent.internal` is agent-proxy's
+own (OpenRouterGateway). It speaks plain HTTP, since the stream never leaves
+the Mac, and sends each request on to openrouter.ai over TLS with the key in
+place of what the agent sent.
+
+- **Who:** streams the relay proves to be the Sessions container's. The admin
+  container's are refused.
+- **What:** `GET` of `/api/v1/key`, `/api/v1/models`, `/api/v1/models/user` and
+  `/api/v1/ori/launch-settings`; `POST` to `/api/v1/messages`,
+  `/api/v1/messages/count_tokens` and `/api/v1/responses`. Any other method or
+  path, however written, is refused. The key's status comes back without the
+  account's ids.
+- **Sent on:** without the agent's credentials, cookies and proxy headers.
+  Redirects aren't followed. Answers stream; the key is masked in their
+  headers and in an error's body.
+- **Turned down (401):** the key rests a minute, longer each time, then one
+  request asks again; the session and Settings say so. Only a request whose
+  answer shows whether the key is good asks (not the list of models, say).
+- **No credit (402), or a spending limit reached (403):** passed on, in words.
+  A key's own limit, once spent, is a 403.
+- **Logged:** a line of the egress log each, route `openrouter`: method, path
+  and whether it went on.
+
+Any agent in the Sessions container can spend with it, so make a key for this
+alone, with a spending limit at OpenRouter; Settings shows the limit and what
+is spent, and says when there's no limit. An agent directly on a Mac uses that
+Mac's own OpenRouter sign-in.
+
 ## MCP in the container (0.72.1)
 
 Logan, 25 Nov 2026: "oss should not exist anymore. we can install gh in the
@@ -1149,6 +1185,40 @@ Nimbus' admin key in place of the ordinary credential.
   the tools' names and Nimbus' status. Never the arguments (a secret's value
   goes as one), a header or the key. Settings › Admin Sessions shows them
   under "Nimbus as Admin".
+
+### The computer's apps (0.106)
+
+An admin session can look at, and reopen, the apps of the Mac that its owner
+names, with the tool `mac_app`. Visor names none itself: they are listed in
+`admin-apps.json` in the data folder, which no container sees. Without that
+file no agent has the tool. It is read at each call; an agent that was
+running when it was first written gets the tool when it next starts.
+
+```json
+[{"name": "halo", "bundle": "com.example.Halo",
+  "agent": "com.example.Halo.agent", "repository": "example/halo",
+  "health": "http://127.0.0.1:8080/health", "reopen": "ifNotRunning"}]
+```
+
+`name` is what agents call it, and `bundle` its bundle identifier. The rest
+may be left out: `agent`, its background agent's launchd label;
+`repository`, where its releases are published; `health`, an address of its
+own on 127.0.0.1 that answers 200 while it is well; `reopen`, what may be done
+with it: nothing while it's left out or `false` (it's only shown), `true`, or
+`"ifNotRunning"`. Quitting an app can end work that others count on, such as a
+server in the same process, so the owner allows it for each app.
+
+- **`show`:** whether the app and its background agent run, since when, the
+  installed and the newest published version (read with the shared GitHub
+  sign-in), and whether it answers. Not in the trail.
+- **`reopen`:** with `true`, asks the app to quit if it runs, waits up to a
+  minute, and opens it. With `"ifNotRunning"`, only opens it, and is refused
+  while any process of it runs, its background agent alone too. One that doesn't quit is left as it is, never forced. Its
+  background agent isn't restarted. Each one, and each refused, is a
+  `macApp` line of the trail.
+- **Who:** only an agent the server started in the admin container, as for
+  `move_into_admin`. It gives a name from the list, never a path or a
+  command. Nothing is installed.
 
 ### The admin area
 

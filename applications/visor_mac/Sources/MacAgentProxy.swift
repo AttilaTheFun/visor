@@ -164,7 +164,8 @@ enum MacAgentProxy {
             }
             folded = await Task.detached {
                 AgentProxyHost.start(settings, places: places, secrets: secrets, version: version, agentSession: session,
-                                     agentTokenCheck: check, admin: admin, adminMCP: adminCalls, log: log)
+                                     agentTokenCheck: check, admin: admin, adminMCP: adminCalls,
+                                     openRouter: OwnerOpenRouter.store.credential, log: log)
             }.value
             watchdog.cancel()
         } else {
@@ -177,6 +178,7 @@ enum MacAgentProxy {
         // The admin container's agents commit as the owner (OwnerGitHub);
         // the Sessions container's as the gate's bot.
         server.ownerGitHub = { await OwnerGitHub.standing() }
+        server.computerApps = MacComputerApps()
         warnOfPersonalToken(server)
         server.containerGitIdentity = { container in
             container == .admin ? await OwnerGitHub.gitIdentity() : await MacAgentProxy.gitIdentity()
@@ -195,6 +197,7 @@ enum MacAgentProxy {
         ServerPlatform.current.log("agent-proxy: its settings changed: started again")
         folded = AgentProxyHost.start(settings, places: places, secrets: ServerPlatform.current.secrets, version: VisorMacApp.bundleVersion,
                                       agentSession: agentSession, agentTokenCheck: agentTokenCheck, admin: adminGitHub, adminMCP: adminMCP,
+                                      openRouter: OwnerOpenRouter.store.credential,
                                       log: { ServerPlatform.current.log("agent-proxy: \($0)") })
     }
 

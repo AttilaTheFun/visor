@@ -102,15 +102,18 @@ public enum AgentProxyHost {
         /// again until it can be (LateInterceptor); none without a relay.
         let interceptor: LateInterceptor<GitHubInterceptor>?
         let anthropic: LateInterceptor<AnthropicInterceptor>?
+        /// OpenRouter's, for the Sessions container; none without a key's store.
+        let openRouter: OpenRouterGateway?
         /// Whether each listener configured is listening.
         public let complete: Bool
 
         init(relay: RelayListener?, nativeMCP: NativeMCPProxy?, interceptor: LateInterceptor<GitHubInterceptor>?,
-             anthropic: LateInterceptor<AnthropicInterceptor>?, complete: Bool) {
+             anthropic: LateInterceptor<AnthropicInterceptor>?, openRouter: OpenRouterGateway?, complete: Bool) {
             self.relay = relay
             self.nativeMCP = nativeMCP
             self.interceptor = interceptor
             self.anthropic = anthropic
+            self.openRouter = openRouter
             self.complete = complete
         }
 
@@ -119,6 +122,7 @@ public enum AgentProxyHost {
             nativeMCP?.stop()
             interceptor?.stop { $0.stop() }
             anthropic?.stop { $0.stop() }
+            openRouter?.stop()
         }
 
         /// Who the Sessions container's agents commit as: the GitHub App's
@@ -142,11 +146,14 @@ public enum AgentProxyHost {
     /// VisorServer.passThroughTokenCheck), before `agentSession` is waited
     /// on. `admin`: the owner's GitHub, for the admin container's streams
     /// alone (AdminGitHub: the Mac's shared sign-in); none: they're refused.
+    /// `openRouter`: the owner's OpenRouter key, for the Sessions container's
+    /// alone; none: OpenRouter has no name there.
     public static func start(_ settings: AgentProxySettings, places: Places, secrets: any SecretStore, version: String,
                              agentSession: (@Sendable (String) async -> String?)? = nil,
                              agentTokenCheck: (@Sendable (String) -> Bool)? = nil,
                              admin: AdminGitHub? = nil,
                              adminMCP: AdminMCPCallers? = nil,
+                             openRouter: OpenRouterCredential? = nil,
                              log: @escaping @Sendable (String) -> Void) -> Running? {
         guard settings.relayPort != nil || settings.mcp != nil else {
             log("agentProxy has neither `mcp` nor `relayPort`: nothing to serve")
@@ -158,9 +165,11 @@ public enum AgentProxyHost {
         var interceptor: LateInterceptor<GitHubInterceptor>?
         var anthropic: LateInterceptor<AnthropicInterceptor>?
         var failed = false
+        var gateway: OpenRouterGateway?
         if let port = settings.relayPort {
             log("the relay listener: its token, GitHub's and Anthropic's interception and its keychain items, then port \(port)")
-            (relay, interceptor, anthropic) = startRelay(settings, port: port, places: places, secrets: secrets, store: store, admin: admin, log: log)
+            (relay, interceptor, anthropic, gateway) = startRelay(settings, port: port, places: places, secrets: secrets, store: store,
+                                                                  admin: admin, openRouter: openRouter, log: log)
             failed = relay == nil
         }
         var nativeMCP: NativeMCPProxy?
@@ -174,19 +183,20 @@ public enum AgentProxyHost {
         let serving = [relay == nil ? nil : "the relay listener", nativeMCP == nil ? nil : "the MCP pass-through"].compactMap { $0 }
         log((version.isEmpty ? "" : "\(version), ") + "pid \(getpid()): agent-proxy serves " + (serving.isEmpty ? "nothing" : serving.joined(separator: " and "))
             + (failed ? ", not all it was asked for" : ""))
-        return Running(relay: relay, nativeMCP: nativeMCP, interceptor: interceptor, anthropic: anthropic, complete: !failed)
+        return Running(relay: relay, nativeMCP: nativeMCP, interceptor: interceptor, anthropic: anthropic, openRouter: gateway, complete: !failed)
     }
 
     /// The relay listener, its egress proxy, GitHub's and Anthropic's
     /// interception and DNS.
     private static func startRelay(_ settings: AgentProxySettings, port: Int, places: Places, secrets: any SecretStore,
-                                   store: ProxySecretStore, admin: AdminGitHub?, log: @escaping @Sendable (String) -> Void)
-        -> (RelayListener?, LateInterceptor<GitHubInterceptor>?, LateInterceptor<AnthropicInterceptor>?) {
+                                   store: ProxySecretStore, admin: AdminGitHub?, openRouter: OpenRouterCredential?,
+                                   log: @escaping @Sendable (String) -> Void)
+        -> (RelayListener?, LateInterceptor<GitHubInterceptor>?, LateInterceptor<AnthropicInterceptor>?, OpenRouterGateway?) {
         let maxConnections = settings.maxConnections ?? RelayListener.defaultMaxConnections
         let maxConnectionsPerLease = settings.maxConnectionsPerLease ?? RelayListener.defaultMaxConnectionsPerLease
         if let problem = RelayListener.capsProblem(maxConnections: maxConnections, maxConnectionsPerLease: maxConnectionsPerLease) {
             log("agentProxy: \(problem): no relay listener")
-            return (nil, nil, nil)
+            return (nil, nil, nil, nil)
         }
         // Made first, then read: a KeptSecret keeps what it read for a
         // minute, so one asked before the token was made would refuse every
@@ -269,15 +279,20 @@ public enum AgentProxyHost {
         let initial = dialIns(settings, log: log)
         // The pass-through's own, as it was started (a port changed takes a restart, as the pass-through's does).
         let own = passThroughDialIn(settings).map { [$0] } ?? []
+        let gateway = openRouter.flatMap {
+            OpenRouterGateway.make(lease: AgentProxySettings.sessionsLease, credential: $0, egress: egress, log: log)
+        }
         let settingsFile = places.settingsFile
         let leaseTokens = relayTokens
         guard let relay = RelayListener(port: port, relayTokens: { leaseTokens[$0]?.value }, proxy: proxy, dns: resolver,
                                         dialIns: { ((try? configured(at: settingsFile)).flatMap { $0 }.map { Self.dialIns($0, log: nil) } ?? initial) + own },
+                                        openRouter: gateway,
                                         maxConnections: maxConnections, maxConnectionsPerLease: maxConnectionsPerLease, log: log) else {
             log("loopback port \(port) can't be had for the relay listener (another listener on it?)")
             interceptor.stop { $0.stop() }
             anthropic.stop { $0.stop() }
-            return (nil, nil, nil)
+            gateway?.stop()
+            return (nil, nil, nil, nil)
         }
         relay.start()
         let listed = policy.ranges + policy.destinations.sorted().map { destination in
@@ -288,7 +303,7 @@ public enum AgentProxyHost {
             + (initial + own).map { ", \($0.host):\($0.port) to loopback port \($0.hostPort)" }.joined()
             + (githubToken.isSet || app() != nil ? ""
                 : "; no auth token for GitHub (agent-proxy secret-set github-token, or github-app/key and github-app/id): what needs one is refused"))
-        return (relay, interceptor, anthropic)
+        return (relay, interceptor, anthropic, gateway)
     }
 
     /// How often an interceptor that couldn't be made is made again.
@@ -395,6 +410,10 @@ public enum AgentProxyHost {
             }
             guard given.name != DialIn.passThroughName else {
                 log?("dial-in \(given.name):\(given.port) passed over: \(given.name).\(DialIn.domain) is the MCP pass-through's own")
+                return nil
+            }
+            guard given.name != OpenRouterGateway.name else {
+                log?("dial-in \(given.name):\(given.port) passed over: \(given.name).\(DialIn.domain) is OpenRouter's")
                 return nil
             }
             if let address = given.address, !DialIn.isAddress(address) {
