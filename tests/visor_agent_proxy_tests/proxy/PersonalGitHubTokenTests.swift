@@ -3,6 +3,7 @@
 // its end.
 
 import Foundation
+import Synchronization
 import Testing
 import VisorAgentProxy
 @testable import VisorAgentProxyHost
@@ -65,7 +66,7 @@ private final class Unanswering: SecretStore {
 
     @Test func whileOneIsKeptTheSignInIsNeverUsed() async throws {
         let secrets = MemorySecrets()
-        let store = PersonalGitHubTokenStore(secrets)
+        let store = PersonalGitHubTokenStore { (secrets, "") }
         func name(_ now: Date) async throws -> String { try await store.credential(now: now) { "gho_signin" }.name }
         #expect(try await name(now) == "shireworks" && store.standing(now: now) == nil)
         try store.keep(token(days: 30))
@@ -98,7 +99,7 @@ private final class Unanswering: SecretStore {
 
     /// Not known to be none: refused, never the sign-in's instead.
     @Test func anUnreadableKeychainOrNoneIsNoFallback() async {
-        for store in [PersonalGitHubTokenStore(Unanswering()), PersonalGitHubTokenStore(nil, why: "signed ad hoc")] {
+        for store in [PersonalGitHubTokenStore { (Unanswering(), "") }, PersonalGitHubTokenStore { (nil, "signed ad hoc") }] {
             await #expect(throws: AdminGitHub.Unavailable.self) { try await store.credential { "gho_signin" } }
             #expect(store.standing()?.acting == false)
             #expect(throws: PersonalGitHubToken.Refusal.self) { try store.keep(token(days: 30)) }
@@ -107,8 +108,41 @@ private final class Unanswering: SecretStore {
         #expect(AgentProxySettings.importableName("admin/github/personal-token") == nil, "set in Settings alone, where it is checked")
     }
 
+    /// The account's name is asked for as an agent starts: that takes no
+    /// request's turn to ask GitHub again, and says GitHub isn't to be asked.
+    @Test func knowingItTakesNoTurn() async throws {
+        let secrets = MemorySecrets()
+        let store = PersonalGitHubTokenStore { (secrets, "") }
+        #expect(await store.known(now: now) { "gho_signin" }?.credential.name == "shireworks")
+        #expect(await store.known(now: now) { throw AdminGitHub.Unavailable("signed out") } == nil)
+        try store.keep(token(days: 30))
+        let sent = try await store.credential(now: now) { "gho_signin" }
+        #expect(await store.known(now: now) { "gho_signin" }?.turnedDown == false)
+        store.answered(sent, status: 401, now: now)
+        let again = now.addingTimeInterval(60)
+        for _ in 0..<3 {
+            let known = await store.known(now: again) { "gho_signin" }
+            #expect(known?.turnedDown == true && known?.credential.token == "ghp_personal")
+        }
+        #expect(try await store.credential(now: again) { "gho_signin" }.name == "personal token", "the turn is still there")
+        #expect(await store.known(now: now.addingTimeInterval(30 * 86400)) { "gho_signin" } == nil, "ended: never the sign-in's")
+    }
+
+    /// A keychain that didn't answer at launch is asked again: no restart.
+    @Test func aStoreNotThereAtFirstIsFoundLater() async throws {
+        let secrets = MemorySecrets(), there = Mutex(false)
+        let store = PersonalGitHubTokenStore { there.withLock { $0 } ? (secrets, "") : (nil, "it didn't answer") }
+        await #expect(throws: AdminGitHub.Unavailable.self) { try await store.credential(now: now) { "gho_signin" } }
+        #expect(throws: PersonalGitHubToken.Refusal.self) { try store.keep(token(days: 30)) }
+        there.withLock { $0 = true }
+        #expect(try await store.credential(now: now) { "gho_signin" }.name == "shireworks")
+        try store.keep(token(days: 30))
+        #expect(try await store.credential(now: now) { "gho_signin" }.name == "personal token")
+    }
+
     @Test func theOwnerIsToldOnceAtEachStep() throws {
-        let store = PersonalGitHubTokenStore(MemorySecrets())
+        let secrets = MemorySecrets()
+        let store = PersonalGitHubTokenStore { (secrets, "") }
         #expect(store.warning(now: now) == nil)
         try store.keep(token(days: 20))
         func warned(_ day: Double) -> Bool { store.warning(now: now.addingTimeInterval(day * 86400)) != nil }
