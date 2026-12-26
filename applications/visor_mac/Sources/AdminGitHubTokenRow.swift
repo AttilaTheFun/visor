@@ -23,7 +23,7 @@ struct AdminGitHubTokenRow: View {
     var body: some View {
         VStack(alignment: .leading) {
             HStack(alignment: .firstTextBaseline) {
-                Text(words).foregroundColor(standing?.acting == false ? .red : .primary)
+                Text(words).fixedSize(horizontal: false, vertical: true).foregroundColor(standing?.acting == false ? .red : .primary)
                     .accessibilityIdentifier("admin-github-credential")
                 Spacer()
                 if personal {

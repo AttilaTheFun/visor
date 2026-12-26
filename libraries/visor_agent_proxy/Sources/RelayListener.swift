@@ -32,6 +32,7 @@ public final class RelayListener: Sendable {
     private let dns: DNSForwarder?
     private let mcp: (any MCPAnswering)?
     private let dialIns: @Sendable () -> [DialIn]
+    private let openRouter: OpenRouterGateway?
     private let log: @Sendable (String) -> Void
     private let caps: ConnectionCaps
     private let headTimeout: Int
@@ -66,12 +67,14 @@ public final class RelayListener: Sendable {
     /// `dns`: what answers `POST /dns-query` (none: 404). `mcp`: what
     /// `/mcp/<name>` reaches (none: 404). `dialIns`: the
     /// servers' ports a CONNECT to `<name>.agent.internal` reaches, as they
-    /// are now (DialIn). `maxConnections` and `maxConnectionsPerLease`:
+    /// are now (DialIn). `openRouter`: what answers
+    /// `openrouter.agent.internal` (none: a name like any other, refused).
+    /// `maxConnections` and `maxConnectionsPerLease`:
     /// the streams carried at once; `maxUnnamed`: those still reading their
     /// header; `headerTimeout`: the seconds the header may take in all;
     /// `headTimeout`: the seconds the request's head may take.
     public convenience init?(port: Int, relayToken: @escaping @Sendable () -> String?, proxy: EgressProxy, dns: DNSForwarder? = nil,
-                             mcp: (any MCPAnswering)? = nil, dialIns: @escaping @Sendable () -> [DialIn] = { [] },
+                             mcp: (any MCPAnswering)? = nil, dialIns: @escaping @Sendable () -> [DialIn] = { [] }, openRouter: OpenRouterGateway? = nil,
                              maxConnections: Int = RelayListener.defaultMaxConnections,
                              maxConnectionsPerLease: Int = RelayListener.defaultMaxConnectionsPerLease,
                              maxUnnamed: Int = RelayListener.defaultMaxUnnamed,
@@ -79,7 +82,7 @@ public final class RelayListener: Sendable {
                              headerTimeout: Double = RelayListener.defaultHeaderTimeout,
                              bodyWithin: TimeInterval = RelayListener.defaultBodyWithin,
                              log: @escaping @Sendable (String) -> Void) {
-        self.init(port: port, relayTokens: { _ in relayToken() }, proxy: proxy, dns: dns, mcp: mcp, dialIns: dialIns,
+        self.init(port: port, relayTokens: { _ in relayToken() }, proxy: proxy, dns: dns, mcp: mcp, dialIns: dialIns, openRouter: openRouter,
                   maxConnections: maxConnections, maxConnectionsPerLease: maxConnectionsPerLease, maxUnnamed: maxUnnamed,
                   headTimeout: headTimeout, headerTimeout: headerTimeout, bodyWithin: bodyWithin, log: log)
     }
@@ -88,7 +91,7 @@ public final class RelayListener: Sendable {
     /// lease's token as held now; nil or empty: that lease is let in by
     /// none): a stream naming a lease is let in only with that lease's.
     public init?(port: Int, relayTokens: @escaping @Sendable (String) -> String?, proxy: EgressProxy, dns: DNSForwarder? = nil,
-                 mcp: (any MCPAnswering)? = nil, dialIns: @escaping @Sendable () -> [DialIn] = { [] },
+                 mcp: (any MCPAnswering)? = nil, dialIns: @escaping @Sendable () -> [DialIn] = { [] }, openRouter: OpenRouterGateway? = nil,
                  maxConnections: Int = RelayListener.defaultMaxConnections,
                  maxConnectionsPerLease: Int = RelayListener.defaultMaxConnectionsPerLease,
                  maxUnnamed: Int = RelayListener.defaultMaxUnnamed,
@@ -105,6 +108,7 @@ public final class RelayListener: Sendable {
         self.dns = dns
         self.mcp = mcp
         self.dialIns = dialIns
+        self.openRouter = openRouter
         self.caps = ConnectionCaps(total: maxConnections, perLease: maxConnectionsPerLease, unnamed: maxUnnamed)
         self.headTimeout = max(headTimeout, 1)
         self.headerTimeout = max(headerTimeout, 0.1)
@@ -182,7 +186,9 @@ public final class RelayListener: Sendable {
         }
         let caller = EgressProxy.Caller(lease: lease, agent: EgressProxy.agent(in: request))
         let absolute = request.method == "CONNECT" ? nil : EgressProxy.absolute(request.path)
-        if request.method == "CONNECT", let destination = EgressProxy.destination(request.path), DialIn.isOwn(destination.host) {
+        if request.method == "CONNECT", let openRouter, let destination = EgressProxy.destination(request.path), OpenRouterGateway.takes(destination) {
+            open(openRouter, stream, request, to: destination, caller: caller)
+        } else if request.method == "CONNECT", let destination = EgressProxy.destination(request.path), DialIn.isOwn(destination.host) {
             dialIn(stream, request, to: destination, caller: caller)
         } else if request.method == "CONNECT", let destination = EgressProxy.destination(request.path) {
             proxy.tunnel(stream, request, to: destination, caller: caller)
@@ -215,6 +221,28 @@ public final class RelayListener: Sendable {
                         _ outcome: EgressLog.Outcome, agent: String? = nil) {
         proxy.egress?.record(EgressLog.Entry(host: destination.host.lowercased(), port: Int(destination.port), lease: caller.lease,
                                              agentClaimed: agent ?? caller.agent, route: route, outcome: outcome))
+    }
+
+    /// A CONNECT to OpenRouter's gateway: opened for its one lease.
+    private func open(_ gateway: OpenRouterGateway, _ stream: Int32, _ request: HTTPRequest, to destination: EgressProxy.Destination,
+                      caller: EgressProxy.Caller) {
+        guard caller.lease == gateway.lease else {
+            log("relay: \(caller.session) CONNECT \(destination.host):\(destination.port) refused: not that container's")
+            record(caller, destination, .openRouter, .refused)
+            HTTPRequest.reply(stream, "403 Forbidden", "Refused: \(destination.host) isn't this container's to use.")
+            close(stream)
+            return
+        }
+        log("relay: \(caller.session) CONNECT \(destination.host):\(destination.port) opened")
+        record(caller, destination, .openRouter, .opened)
+        HTTPRequest.send(stream, Data("HTTP/1.1 200 Connection Established\r\n\r\n".utf8))
+        // A client waits for that before its first request.
+        guard request.body.isEmpty else {
+            close(stream)
+            return
+        }
+        agent_proxy_set_receive_timeout(stream, 0)
+        gateway.adopt(stream, caller: caller)
     }
 
     /// A CONNECT to a server on this computer by the agent proxy's name for

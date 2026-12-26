@@ -87,6 +87,7 @@ struct ContainerSettingsSection: View {
             }
             claudeRow
             if !admin { ContainerCodexSignInRow(status: status) }
+            if !admin { OpenRouterKeyRow() }
             Text(imageLine)
                 .font(.caption).foregroundColor(.secondary)
                 .textSelection(.enabled)
