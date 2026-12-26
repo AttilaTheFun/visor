@@ -1,7 +1,7 @@
 # The site (site/) on GitHub Pages: a static page, put up as it is, with the web client of the latest release at app/
 # (its Visor-Web asset; site/app/ stands in where a release has none). Compiled output never goes into git. Its pictures
-# come from the Screenshots workflow's artifacts. Used by main.yml (each commit on main) and release.yml (by hand).
-# The job calling it needs `pages: write` and `id-token: write`, and the github-pages environment, which lets main and
+# come from the Screenshots workflow's artifacts. Used by site.yml.
+# The job calling it needs `pages: write`, `id-token: write` and `deployments: read`, and the github-pages environment, which lets main and
 # tags `v*` deploy (Settings > Environments > github-pages). Pages names a deployment by its commit: one of a commit
 # already deployed reports success and changes nothing; deploy from a later commit on main then.
 name: site
@@ -13,6 +13,19 @@ outputs:
 runs:
   using: composite
   steps:
+    # Pages would say success and change nothing. This run's own deployment, made as its job started, has no success yet.
+    - name: This commit not deployed before
+      shell: bash --noprofile --norc -eo pipefail {0}
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        ids="$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=github-pages&sha=$GITHUB_SHA&per_page=100" --jq '.[].id')"
+        for id in $ids; do
+          states="$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=100" --jq '.[].state')"
+          if grep -qx success <<< "$states"; then
+            echo "::error::$GITHUB_SHA is on Pages already (deployment $id): deploy again from a later commit on main"; exit 1
+          fi
+        done
     - uses: actions/configure-pages@v5
     - name: The web client of the latest release
       shell: bash --noprofile --norc -eo pipefail {0}

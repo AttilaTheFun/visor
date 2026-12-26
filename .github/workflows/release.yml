@@ -12,17 +12,15 @@
 # this job alone (its grant names this file, the job `release`, refs/heads/main and workflow_dispatch: Nimbus'
 # docs/secrets.md), the Mac app opened, and a draft release with every asset, which Logan releases in Reviews.
 #
-# `run: site` puts the site (site/) on GitHub Pages by hand (.github/actions/site); main.yml does when it changes.
-# A job of its own: Pages' environment changes the job's OIDC subject, which Nimbus' secret service and cache write
-# are granted by.
+# Publishing the draft puts its web client up (site.yml).
 name: release
 on:
   workflow_dispatch:
     inputs:
       run:
-        description: "verify: the tests and the proof. release: verify, then the Alphas and Production signed, and a draft release. site: the site deployed."
+        description: "verify: the tests and the proof. release: verify, then the Alphas and Production signed, and a draft release."
         type: choice
-        options: [verify, release, site]
+        options: [verify, release]
         default: verify
 concurrency:
   group: release-${{ github.run_id }}
@@ -39,7 +37,6 @@ env:
   VISOR_AGENT_IMAGE: ghcr.io/attilathefun/visor-agent@sha256:90f62c3080dc8209cf4c2b4815bbcfe85f6bc4224552c5626960358a35d8ff8f
 jobs:
   release:
-    if: inputs.run != 'site'
     runs-on: [self-hosted, ci-android]
     timeout-minutes: 360
     permissions:
@@ -246,23 +243,3 @@ jobs:
           [ ! -f .ci/proof/proof/proof-diff.json ] || cp .ci/proof/proof/proof-diff.json .ci/assets/
           tools/ci/attach_release.sh "v$VERSION" .ci/assets
           tools/ci/attach_release.sh --extra "v$VERSION" .ci/web
-
-  # The site, by hand (`run: site`).
-  site:
-    if: inputs.run == 'site'
-    runs-on: [self-hosted, ci]
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.site.outputs.page_url }}
-    concurrency:
-      group: pages
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@v5
-      - id: site
-        uses: ./.github/actions/site

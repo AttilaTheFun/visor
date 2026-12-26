@@ -27,10 +27,24 @@
        in one of those, and what it keeps for this site any page of it can ask for. By their prompts
        (PasswordField's callers): an alert's fields have no other mark. */
     :is(input[placeholder="Password"], input[placeholder="Only if the computer asks"]):not(:placeholder-shown) { -webkit-text-security: disc; }
+    /* Until the app draws, or can't be loaded (page/loading.js). Shown only
+       after a second, so a start that takes less has nothing flash by. */
+    #loading { position: fixed; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; box-sizing: border-box; text-align: center; font: 17px/1.4 system-ui, sans-serif; color: light-dark(#5c5c61, #a5a5aa); animation: appear 0.3s 1s both; }
+    #loading.failed { animation: none; }
+    #loading img { width: 80px; height: 80px; }
+    #loading p { margin: 0; max-width: 340px; text-wrap: balance; }
+    #loading a { color: light-dark(#0066cc, #4da3ff); }
+    #loading small { max-width: 340px; font-size: 13px; overflow-wrap: anywhere; }
+    @keyframes appear { from { opacity: 0; } }
   </style>
 </head>
 <body>
+  <div id="loading" role="status">
+    <img src="./assets/Visor-160.png" alt="">
+    <p>Loading Visor…</p>
+  </div>
   <canvas id="canvas"></canvas>
+  <script src="./loading.js"></script>
   <script type="module" src="./main.js"></script>
 </body>
 </html>

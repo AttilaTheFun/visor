@@ -87,12 +87,15 @@ jobs:
       - name: Apple (juicebox; not failing the job until it has its record)
         if: steps.changes.outputs.code == 'true'
         continue-on-error: true
-        # A juicebox that hangs (its darlingserver gone: juicebox#175) ends here, still not failing the job: 2-3 times its usual 5-6 minutes.
+        # A juicebox that hangs (its darlingserver gone: juicebox#175) ends here, still not failing the job: about twice its usual 7-9 minutes.
         timeout-minutes: 15
         run: |
           juicebox-ci up
           # Bazel's caches are under /var/cache, which only root can make there (juicebox#211: from ci:21 it's there).
           juicebox-ci run --root --timeout 60 -- /bin/sh -c 'mkdir -p /private/var/cache && chown 501:20 /private/var/cache'
           juicebox-ci run --timeout 780 -- tools/ci/container_build.sh
+          # The Mac app with Isomer's driver, as verify's pictures have it: its link can break alone (#822). About 2.5
+          # minutes more from a clean start.
+          juicebox-ci run --timeout 780 -- tools/ci/container_build.sh --config=drive --macos_cpus=arm64 //applications/visor_mac
       - if: always()
         run: juicebox-ci down || true

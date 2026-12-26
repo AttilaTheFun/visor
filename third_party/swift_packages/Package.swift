@@ -12,11 +12,8 @@ let package = Package(
     platforms: [.iOS("18.0"), .macOS("15.0")],
     dependencies: [
         // Isomer's Swift (SwiftUI and the frameworks beneath it off Apple's
-        // platforms; Foundation is in Isomer's Swift SDKs since 0.56), by
-        // its release's tag: its own dependencies are by revision and branch,
-        // so SwiftPM won't take it by version (tools/released_pins.sh allows
-        // this one).
-        .package(url: "https://github.com/AttilaTheFun/isomer.git", revision: "v0.78.1"),
+        // platforms; Foundation is in Isomer's Swift SDKs since 0.56).
+        .package(url: "https://github.com/AttilaTheFun/isomer.git", exact: "0.80.1"),
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
             // 0.57.5: the transcript stays in sight on Android beside a

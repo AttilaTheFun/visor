@@ -1,12 +1,8 @@
 # Visor's post-merge job (Logan, 2026-12-12: one pre-merge, one post-merge and one release job per repository): each
 # commit on main, built and tested as a pull request is (pr.yml), on Nimbus' `ci` runner, writing main's partition of
 # Nimbus' Bazel cache, which pull requests and releases read. It replaces populate, populate-nimbus and the nightly
-# populate-apple. Nothing published but the site. The Apple step (juicebox) doesn't fail the job until juicebox has
-# its clean record (AttilaTheFun/juicebox docs/ci-burn-down.md).
-#
-# `site`, beside it on the same runner: the site (site/) on GitHub Pages, when the commit changes site/ or the site's
-# action (.github/actions/site). A job of its own because Pages' environment
-# changes the job's OIDC subject, which Nimbus' cache write is granted by.
+# populate-apple. Nothing published (the site is site.yml's). The Apple step (juicebox) doesn't fail the job until
+# juicebox has its clean record (AttilaTheFun/juicebox docs/ci-burn-down.md).
 name: main
 on:
   push:
@@ -47,37 +43,15 @@ jobs:
         run: bazel shutdown || true
       - name: Apple (juicebox; not failing the job until it has its record)
         continue-on-error: true
-        # A juicebox that hangs (its darlingserver gone: juicebox#175) ends here, still not failing the job: 2-3 times its usual 5-6 minutes.
+        # A juicebox that hangs (its darlingserver gone: juicebox#175) ends here, still not failing the job: about twice its usual 7-9 minutes.
         timeout-minutes: 15
         run: |
           juicebox-ci up
           # Bazel's caches are under /var/cache, which only root can make there (juicebox#211: from ci:21 it's there).
           juicebox-ci run --root --timeout 60 -- /bin/sh -c 'mkdir -p /private/var/cache && chown 501:20 /private/var/cache'
           juicebox-ci run --timeout 780 -- tools/ci/container_build.sh
+          # The Mac app with Isomer's driver, as verify's pictures have it: its link can break alone (#822). About 2.5
+          # minutes more from a clean start.
+          juicebox-ci run --timeout 780 -- tools/ci/container_build.sh --config=drive --macos_cpus=arm64 //applications/visor_mac
       - if: always()
         run: juicebox-ci down || true
-
-  site:
-    runs-on: [self-hosted, ci]
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.site.outputs.page_url }}
-    concurrency:
-      group: pages
-      cancel-in-progress: true
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 2
-      # The commit's own changes (a pull request's merge, against main before it).
-      - id: changes
-        run: |
-          if git diff --name-only HEAD^1 HEAD | grep -E '^(site/|\.github/actions/site/)' > /dev/null; then echo "site=true"; else echo "site=false"; fi >> "$GITHUB_OUTPUT"
-      - id: site
-        if: steps.changes.outputs.site == 'true'
-        uses: ./.github/actions/site
