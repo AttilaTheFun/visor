@@ -105,9 +105,15 @@ extension VisorServer {
         guard let version = before.version else { return (false, "\(app.name) isn't installed on this computer.") }
         if app.reopen == .ifNotRunning {
             // Any process of the app's counts, its background agent too, and
-            // it's asked again right before the app is opened.
-            guard !before.running, await !computer.state(of: app.bundle, agent: nil).running else {
-                return (false, "\(app.name) is running, and the computer's owner lets it be opened only while it isn't: it is left as it is.")
+            // both are asked again right before the app is opened. The system
+            // doesn't list a plain program as an app, so launchd is asked of
+            // the agent; one it can't say of counts as running.
+            var running = before.running
+            if !running { running = await computer.state(of: app.bundle, agent: nil).running }
+            let agentRunning = app.agent == nil ? false : await computer.state(of: app.bundle, agent: app.agent).agentRunning
+            guard !running, agentRunning == false else {
+                let what = running ? "is running" : (agentRunning == true ? "has" : "may have") + " its background agent running"
+                return (false, "\(app.name) \(what), and the computer's owner lets it be opened only while it isn't running: it is left as it is.")
             }
         } else if before.running {
             guard await computer.quit(app.bundle, agent: app.agent) else {

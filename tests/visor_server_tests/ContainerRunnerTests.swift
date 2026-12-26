@@ -2041,7 +2041,7 @@ extension ServerTests {
         }
         #expect(server.adminAppNames(session: "ap1", agent: agent).isEmpty, "no file: no tool")
         #expect(await ask("halo", "show", agent: agent).text.contains("has named no apps"))
-        try Data(#"[{"name":"halo","bundle":"com.example.Halo","agent":"com.example.Halo.agent","repository":"o/halo","health":"http://127.0.0.1:1/x","reopen":true},{"name":"atlas","bundle":"com.example.Atlas"},{"name":"orbit","bundle":"com.example.Orbit","reopen":"ifNotRunning"}]"#.utf8)
+        try Data(#"[{"name":"halo","bundle":"com.example.Halo","agent":"com.example.Halo.agent","repository":"o/halo","health":"http://127.0.0.1:1/x","reopen":true},{"name":"atlas","bundle":"com.example.Atlas"},{"name":"orbit","bundle":"com.example.Orbit","agent":"com.example.Orbit.agent","reopen":"ifNotRunning"}]"#.utf8)
             .write(to: file)
         #expect(server.adminAppNames(session: "ap1", agent: agent)
             == [AdminAppName("halo", reopen: .always), AdminAppName("atlas"), AdminAppName("orbit", reopen: .ifNotRunning)])
@@ -2084,7 +2084,14 @@ extension ServerTests {
         #expect(await ask("atlas", "show", agent: agent).ok)
         let running = await ask("orbit", "reopen", agent: agent)
         #expect(!running.ok && running.text.contains("is running") && apps.asked.isEmpty, "\(running.text)")
-        apps.state.withLock { $0.app.running = false }
+        // Its background agent alone running counts, and so does one not known of.
+        for state in [true, nil] {
+            apps.state.withLock { $0.app.running = false; $0.app.agentRunning = state }
+            let left = await ask("orbit", "reopen", agent: agent)
+            #expect(!left.ok && left.text.contains("its background agent running") && apps.asked.isEmpty, "\(left.text)")
+            #expect(server.adminPlacements.recent(100).last?.detail == "not done: " + left.text)
+        }
+        apps.state.withLock { $0.app.running = false; $0.app.agentRunning = false }
         #expect(await ask("orbit", "reopen", agent: agent).ok && apps.asked == ["open com.example.Orbit"])
         wrapper.finish()
         adminWrapper.finish()

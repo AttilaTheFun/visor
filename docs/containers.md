@@ -1177,7 +1177,7 @@ server in the same process, so the owner allows it for each app.
   sign-in), and whether it answers. Not in the trail.
 - **`reopen`:** with `true`, asks the app to quit if it runs, waits up to a
   minute, and opens it. With `"ifNotRunning"`, only opens it, and is refused
-  while any process of it runs. One that doesn't quit is left as it is, never forced. Its
+  while any process of it runs, its background agent alone too. One that doesn't quit is left as it is, never forced. Its
   background agent isn't restarted. Each one, and each refused, is a
   `macApp` line of the trail.
 - **Who:** only an agent the server started in the admin container, as for
