@@ -1314,9 +1314,9 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_agent_protocol",
-              "commit": "1f677a6fec2f8fd52da8ed21263f294633c1bee5",
+              "commit": "d2f0c4325cea87ea70a65c14930116d7416f94ad",
               "remote": "https://github.com/AttilaTheFun/agent_protocol.git",
-              "version": "0.20.0",
+              "version": "0.21.0",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
