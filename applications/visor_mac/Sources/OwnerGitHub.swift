@@ -111,7 +111,10 @@ enum OwnerGitHub {
     /// The account `token` is of, as GitHub says.
     private static func account(of token: String) async -> Account? {
         if let kept = accountHeld.withLock({ $0 }), kept.for == token { return kept.account }
-        guard let (data, response) = try? await user(token), response.statusCode == 200,
+        guard let (data, response) = try? await user(token) else { return nil }
+        // Counted with the proxy's requests, where it is the personal token.
+        personal.answered(AdminGitHub.Credential(token: token, name: PersonalGitHubToken.name), status: response.statusCode)
+        guard response.statusCode == 200,
               let found = account(fromUser: data) else {
             ServerPlatform.current.log("agent-proxy: github: the owner's account couldn't be read: the admin container commits with no identity")
             return nil

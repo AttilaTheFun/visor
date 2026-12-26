@@ -1085,7 +1085,9 @@ Sessions container's rules.
     collaborator nothing.
   - Kept in the data-protection keychain or not at all.
   - Ended, turned down by GitHub or unreadable, it is never passed over for
-    the shared sign-in: requests are refused, or fail as GitHub answers.
+    the shared sign-in: requests are refused. One GitHub turned down isn't
+    sent again for a minute, then once, twice as long each time (an hour at
+    most), so a revoked one doesn't get the account limited.
     Remove goes back to the shared sign-in.
   - The owner's devices are told 14 and 3 days before it ends, and once it
     has. Admin Sessions says which credential is used and until when, and

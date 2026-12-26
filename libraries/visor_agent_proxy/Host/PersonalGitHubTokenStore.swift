@@ -26,9 +26,20 @@ public final class PersonalGitHubTokenStore: Sendable {
     private struct State {
         var kept: Kept?
         var read = Date.distantPast
-        /// Whether GitHub turned it down when it last answered.
-        var turnedDown = false
+        /// How often in a row GitHub turned it down.
+        var refusals = 0
+        /// Not sent before this, once turned down.
+        var retry = Date.distantPast
+        /// Whether one request was let through since, to ask again.
+        var asking = false
+        var turnedDown: Bool { refusals > 0 }
     }
+
+    /// How long a token GitHub turned down isn't sent: a minute, doubled
+    /// each time it is turned down again, an hour at most. One request then
+    /// asks whether it is good again. A revoked one sent at every request
+    /// could have GitHub limit the owner's account.
+    static func pause(after refusals: Int) -> TimeInterval { min(60 * Double(1 << min(max(refusals, 1) - 1, 6)), 3600) }
 
     private let store: (any SecretStore)?
     private let why: String
@@ -97,6 +108,15 @@ public final class PersonalGitHubTokenStore: Sendable {
             return AdminGitHub.Credential(token: try await signIn(), name: Self.signInName)
         case .token(let token):
             guard !token.hasEnded(now) else { throw AdminGitHub.Unavailable(Self.ended(token)) }
+            let may = state.withLock { state in
+                guard state.turnedDown else { return true }
+                guard now >= state.retry else { return false }
+                // This one asks; the others wait for its answer.
+                state.asking = true
+                state.retry = now.addingTimeInterval(Self.pause(after: 1))
+                return true
+            }
+            guard may else { throw AdminGitHub.Unavailable(Self.down) }
             return AdminGitHub.Credential(token: token.token, name: PersonalGitHubToken.name)
         case .unreadable(let why):
             throw AdminGitHub.Unavailable("the keychain didn't say whether a personal token is kept: \(why)")
@@ -107,13 +127,23 @@ public final class PersonalGitHubTokenStore: Sendable {
     public static let signInName = "shireworks"
 
     /// GitHub's answer to a request made with `credential`.
-    public func answered(_ credential: AdminGitHub.Credential, status: Int) {
+    public func answered(_ credential: AdminGitHub.Credential, status: Int, now: Date = Date()) {
         guard credential.name == PersonalGitHubToken.name else { return }
         state.withLock { state in
             // An answer to one replaced meanwhile says nothing of this one.
             guard case .token(let token)? = state.kept, token.token == credential.token else { return }
             // GitHub's own trouble (5xx) says nothing of the token.
-            if status < 500 { state.turnedDown = status == 401 }
+            guard status < 500 else { return }
+            guard status == 401 else {
+                state.refusals = 0
+                state.asking = false
+                return
+            }
+            // Requests sent together count once.
+            guard !state.turnedDown || state.asking else { return }
+            state.asking = false
+            state.refusals += 1
+            state.retry = now.addingTimeInterval(Self.pause(after: state.refusals))
         }
     }
 
@@ -127,12 +157,14 @@ public final class PersonalGitHubTokenStore: Sendable {
         case .token(let token):
             let down = state.withLock { $0.turnedDown }
             let said = token.hasEnded(now) ? Self.ended(token)
-                : down ? "GitHub turns the personal token down: paste a new one, or remove it, in Settings › Admin Container on the Mac"
+                : down ? Self.down
                 : "present, scope ok"
             return OwnerGitHubStanding(acting: !down && !token.hasEnded(now), login: token.login, said: said,
                                        credential: PersonalGitHubToken.name, until: token.endDay)
         }
     }
+
+    private static let down = "GitHub turns the personal token down: paste a new one, or remove it, in Settings › Admin Container on the Mac"
 
     private static func ended(_ token: PersonalGitHubToken) -> String {
         "the personal token ended on \(token.endDay): paste a new one, or remove it, in Settings › Admin Container on the Mac"

@@ -73,11 +73,20 @@ private final class Unanswering: SecretStore {
         #expect(store.standing(now: now)?.acting == true && store.standing(now: now)?.until == token(days: 30).endDay)
         await #expect(throws: AdminGitHub.Unavailable.self) { try await name(now.addingTimeInterval(30 * 86400)) }
         #expect(store.standing(now: now.addingTimeInterval(30 * 86400))?.acting == false)
-        // GitHub turns it down: said, and it stays the one sent.
+        // GitHub turns it down: said, and for a while nothing is sent, neither
+        // it nor the sign-in's; then one request asks again.
         let sent = try await store.credential(now: now) { "gho_signin" }
-        store.answered(sent, status: 401)
+        store.answered(sent, status: 401, now: now)
+        store.answered(sent, status: 401, now: now)
         #expect(store.standing(now: now)?.acting == false)
-        #expect(try await name(now) == "personal token")
+        await #expect(throws: AdminGitHub.Unavailable.self) { try await name(now.addingTimeInterval(59)) }
+        let again = now.addingTimeInterval(60)
+        #expect(try await name(again) == "personal token", "two sent together were one refusal")
+        await #expect(throws: AdminGitHub.Unavailable.self, "one asks, the others wait") { try await name(again) }
+        store.answered(sent, status: 401, now: again)
+        await #expect(throws: AdminGitHub.Unavailable.self) { try await name(again.addingTimeInterval(119)) }
+        #expect(try await name(again.addingTimeInterval(120)) == "personal token", "twice as long")
+        #expect(PersonalGitHubTokenStore.pause(after: 50) == 3600)
         store.answered(sent, status: 502)
         #expect(store.standing(now: now)?.acting == false, "GitHub's own trouble says nothing of it")
         store.answered(sent, status: 200)
