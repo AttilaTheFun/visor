@@ -435,6 +435,8 @@ public final class VisorServer {
 
     /// The agents the server serves; a host assigns its own before start.
     public var harnesses: AgentHarnesses = .standard
+    /// The other ways a harness's agent can be started here; a test says its own.
+    @ObservationIgnored var agentRoutes: (any AgentHarness) -> [AgentRouteCatalog] = { $0.routes }
     /// The MCP servers passed on to the sessions' agents, and each
     /// session's conversation with them.
     let mcpProxy = MCPProxy()

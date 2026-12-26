@@ -56,6 +56,8 @@ public protocol AgentHarness: AnyObject, Sendable {
 public extension AgentHarness {
     /// Installed on the login shell's PATH.
     var available: Bool { ToolPath.resolve(tool) != nil }
+    /// The other ways its agent can be started here (AgentRoute).
+    var routes: [AgentRouteCatalog] { RouteModels.catalogs(of: kind, tool: tool) }
     var commands: [SlashCommand] { [] }
     func readAccount() async -> AgentAccount? { nil }
     func forkPoint(row: String, id: String, cwd: String) -> String? { nil }

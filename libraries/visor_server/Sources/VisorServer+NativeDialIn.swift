@@ -138,6 +138,7 @@ extension VisorServer {
             return holdNative(record, "Its agent can't start under agent-wrapper here: there is no driver or no agent-wrapper.")
         }
         let info = record.info
+        if let refusal = routeRefusal(info.route, for: info.agent) { return holdNative(record, refusal) }
         let agent = NativeWrappers.key(move.agent)
         let folder = (info.cwd as NSString).expandingTildeInPath
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
@@ -153,7 +154,7 @@ extension VisorServer {
         // its history put where the folder looks now.
         if !move.resume.isEmpty { harnesses.harness(for: info.agent)?.adoptHistory(id: move.resume, cwd: info.cwd) }
         let tool = info.agent == .codex ? "codex" : "claude"
-        var job: [String: Any] = ["agent": agent, "dispatcherURL": driver, "title": info.title, "harness": tool, "workingDirectory": folder,
+        var job: [String: Any] = ["agent": agent, "dispatcherURL": driver, "title": info.title, "harness": info.route?.harness(of: info.agent) ?? tool, "workingDirectory": folder,
                                   "driverURL": driver, "skipPermissions": move.skipPermissions, "labels": [String]()]
         if !move.model.isEmpty { job["model"] = move.model }
         if !move.effort.isEmpty { job["effort"] = move.effort }
@@ -184,6 +185,10 @@ extension VisorServer {
         environment["AGENT_IN_CONTAINER"] = ServerPlatform.current.host.inContainer ? "1" : "0"
         let found = ToolPath.resolve(tool)
         if let found { environment[tool == "codex" ? "AGENT_WRAPPER_CODEX" : "AGENT_WRAPPER_CLAUDE"] = found }
+        // The wrapper finds a route's program on its PATH.
+        if let route = info.route.flatMap({ ToolPath.resolve($0.rawValue) }) {
+            environment["PATH"] = ToolPath.searchPath(environment["PATH"] ?? "", then: [(route as NSString).deletingLastPathComponent], separator: ":")
+        }
         let logs = HostFolders.dataFolder.appendingPathComponent("wrappers", isDirectory: true)
         try? FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
         nativeWrappers.place(agent, session: info.id)

@@ -98,11 +98,15 @@ public final class ClaudeHarness: AgentHarness {
     /// once: it is `doubted`, to be asked again soon, and taken if it
     /// still says so.
     public static func refreshModels() async -> ModelRefresh {
-        guard let executable = ToolPath.resolve("claude") else { return .unchanged }
-        let parsed = await Command.ask(executable, modelsArguments, saying: [modelsRequest], environment: ToolPath.environment()) { line in
+        take(await askModels(by: nil))
+    }
+
+    /// The models as Claude Code says them now, by `route` where there's one.
+    static func askModels(by route: AgentRoute?) async -> ModelList? {
+        guard let command = RouteModels.command("claude", modelsArguments, by: route) else { return nil }
+        return await Command.ask(command.executable, command.arguments, saying: [modelsRequest], environment: command.environment) { line in
             models(inLine: line)
         }
-        return take(parsed)
     }
 
     /// `claude`'s arguments for the models' `initialize`, wherever it runs

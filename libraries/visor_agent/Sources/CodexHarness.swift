@@ -43,20 +43,24 @@ public final class CodexHarness: AgentHarness {
     /// Asks Codex for its models: `codex app-server`, `initialize`, then
     /// `model/list`, then the process is ended — no thread is started.
     public static func refreshModels() async -> ModelRefresh {
-        guard let executable = ToolPath.resolve("codex") else { return .unchanged }
-        let parsed = await Command.ask(executable, ["app-server"], saying: [
-            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"visor","version":"1"}}}"#,
-            #"{"jsonrpc":"2.0","method":"initialized","params":{}}"#,
-            #"{"jsonrpc":"2.0","id":2,"method":"model/list","params":{}}"#,
-        ], environment: ToolPath.environment()) { line -> ModelList? in
-            guard let object = JSON.object(line), object["id"] as? Int == 2, let result = object["result"] as? [String: Any] else { return nil }
-            return parse(models: result["data"] as? [[String: Any]] ?? [])
-        }
-        guard let parsed, !parsed.models.isEmpty else { return .unchanged }
+        guard let parsed = await askModels(by: nil), !parsed.models.isEmpty else { return .unchanged }
         return asked.withLock { asked in
             let changed = asked != parsed
             asked = parsed
             return changed ? .changed : .unchanged
+        }
+    }
+
+    /// The models as Codex says them now, by `route` where there's one.
+    static func askModels(by route: AgentRoute?) async -> ModelList? {
+        guard let command = RouteModels.command("codex", ["app-server"], by: route) else { return nil }
+        return await Command.ask(command.executable, command.arguments, saying: [
+            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"visor","version":"1"}}}"#,
+            #"{"jsonrpc":"2.0","method":"initialized","params":{}}"#,
+            #"{"jsonrpc":"2.0","id":2,"method":"model/list","params":{}}"#,
+        ], environment: command.environment) { line -> ModelList? in
+            guard let object = JSON.object(line), object["id"] as? Int == 2, let result = object["result"] as? [String: Any] else { return nil }
+            return parse(models: result["data"] as? [[String: Any]] ?? [])
         }
     }
 

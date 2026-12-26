@@ -42,6 +42,7 @@ extension Envelope {
         e.token = value["token"].string
         e.prompt = value["prompt"].string
         e.resume = value["resume"].string
+        e.route = value["route"].string.map(AgentRoute.init(rawValue:))
         e.path = value["path"].string
         e.exists = value["exists"].bool
         e.mode = value["mode"].string
@@ -125,7 +126,7 @@ extension Envelope {
         if let entry { o["entry"] = entry.json }
         if let approval { o["approval"] = approval.json }
         putBool("allow", allow)
-        put("token", token); put("prompt", prompt); put("resume", resume); put("path", path)
+        put("token", token); put("prompt", prompt); put("resume", resume); put("route", route?.rawValue); put("path", path)
         putBool("exists", exists)
         put("mode", mode); put("data", data)
         put("client", client)

@@ -87,7 +87,7 @@ struct DrivenRows {
     /// its line (CodexRolloutParser), its name before the colon.
     private static func call(_ entry: AgentProtocol_V1_TranscriptEntry, harness: String) -> ClaudeBlock {
         let use = entry.toolUse
-        guard harness == "codex" else { return .toolUse(id: use.id, name: use.name, inputJSON: use.inputJson.isEmpty ? "{}" : use.inputJson) }
+        guard AgentRoute.family(of: harness).agent == .codex else { return .toolUse(id: use.id, name: use.name, inputJSON: use.inputJson.isEmpty ? "{}" : use.inputJson) }
         let label = entry.activities.first ?? use.name
         let parts = label.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
         let input = parts.count > 1 ? ["description": parts[1]] : [String: String]()

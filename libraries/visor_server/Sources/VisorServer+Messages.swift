@@ -121,6 +121,10 @@ extension VisorServer {
             client?.send(.error("That agent is no longer available in Visor: start the session with Claude Code or Codex."))
             return
         }
+        if let refusal = routeRefusal(envelope.route, for: agent) {
+            client?.send(.error(refusal))
+            return
+        }
         let id = envelope.id ?? UUID().uuidString
         let resumed = !(envelope.resume ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         var cwd = (envelope.cwd?.isEmpty == false ? envelope.cwd! : "~")
@@ -137,18 +141,19 @@ extension VisorServer {
         // Sessions live under their folder (the project), so the default
         // name is the agent's, numbered within the project.
         let resolvedCWD = HostFolders.resolve(cwd)
-        let siblings = sessions.filter { HostFolders.resolve($0.info.cwd) == resolvedCWD && $0.info.agent == agent }.count
-        let title = given.isEmpty ? "\(agent.title) \(siblings + 1)" : String(given.prefix(60))
+        let siblings = sessions.filter { HostFolders.resolve($0.info.cwd) == resolvedCWD && $0.info.agent == agent && $0.info.route == envelope.route }.count
+        let title = given.isEmpty ? "\(envelope.route?.title(of: agent) ?? agent.title) \(siblings + 1)" : String(given.prefix(60))
         let resume = (envelope.resume ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let info = withPermissions(SessionInfo(id: id, agent: agent, cwd: cwd, title: title, skipPermissions: skip,
+        var info = withPermissions(SessionInfo(id: id, agent: agent, cwd: cwd, title: title, skipPermissions: skip,
                                                created: Date().timeIntervalSince1970))
+        info.route = envelope.route
         // A resumed session shows what was said before it moved here.
         let past = resume.isEmpty ? [] : (harnesses.harness(for: agent)?.transcript(id: resume, cwd: cwd, limit: SessionRecord.servedRows) ?? [])
         let record = SessionRecord(info: info, process: makeProcess(info, resume: resume.isEmpty ? nil : resume), entries: past)
         if !resume.isEmpty { record.refreshResume() }
         sessions.append(record)
         if let client { record.subscribers.insert(ObjectIdentifier(client)) }
-        Self.log("session started: \(title) (\(agent.title)) in \(cwd)\(resume.isEmpty ? "" : ", resuming \(resume)")")
+        Self.log("session started: \(title) (\(info.agentTitle)) in \(cwd)\(resume.isEmpty ? "" : ", resuming \(resume)")")
         saveArchiveNow()
         broadcastSessions()
     }
@@ -438,7 +443,7 @@ extension VisorServer {
         case "sessions":
             reply.text = others.isEmpty ? "No other sessions." : others.map { record in
                 let info = record.info
-                return "\(info.id) — \(record.displayName) (\(info.agent.title), \(info.busy ? "working" : "idle")) in \(info.cwd)"
+                return "\(info.id) — \(record.displayName) (\(info.agentTitle), \(info.busy ? "working" : "idle")) in \(info.cwd)"
                     + Self.wrapperLine(info.wrapperVersion, shipped: nativeWrappers.knownShippedVersion)
             }.joined(separator: "\n")
         case "send":

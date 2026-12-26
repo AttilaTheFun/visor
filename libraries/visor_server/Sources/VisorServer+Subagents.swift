@@ -165,6 +165,7 @@ extension VisorServer {
                                title: title.isEmpty ? Self.subSessionTitle(.subagent, of: parent.displayName) : String(title.prefix(60)),
                                skipPermissions: parent.info.skipPermissions, model: parent.info.model, effort: parent.info.effort,
                                created: Date().timeIntervalSince1970)
+        info.route = parent.info.route
         info.parent = parent.info.id
         info.origin = .subagent
         let past = harness.subagentTranscript(id: from, cwd: parent.info.cwd, subagent: agent)

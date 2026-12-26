@@ -12,6 +12,9 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
     /// How the agent is paid for here and how near its limits it is, once
     /// a session of it has said.
     public var account: AgentAccount?
+    /// The routes it can be started by here, each with its models: beside
+    /// its own, so a client that knows none sees one catalog an agent.
+    public var routes: [AgentRouteCatalog] = []
 
     public init(agent: AgentKind, models: [AgentModel], defaultModel: String? = nil, available: Bool = true, note: String? = nil,
                 account: AgentAccount? = nil) {
@@ -21,6 +24,14 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
         self.available = available
         self.note = note
         self.account = account
+    }
+
+    /// The catalog of a session started by `route`: that route's models,
+    /// and no account (another pays); its own where there's no route.
+    public func by(_ route: AgentRoute?) -> AgentCatalog {
+        guard let route else { return self }
+        let found = routes.first { $0.route == route }
+        return AgentCatalog(agent: agent, models: found?.models ?? [], defaultModel: found?.defaultModel, available: available && found != nil)
     }
 
     /// The model a session runs: its own, else the provider's default.

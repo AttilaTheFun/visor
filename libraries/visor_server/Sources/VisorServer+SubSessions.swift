@@ -46,6 +46,7 @@ extension VisorServer {
                                title: given.isEmpty ? Self.subSessionTitle(origin, of: parent.displayName) : String(given.prefix(60)),
                                skipPermissions: parent.info.skipPermissions, model: parent.info.model, effort: parent.info.effort,
                                created: Date().timeIntervalSince1970)
+        info.route = parent.info.route
         info.parent = parent.info.id
         info.origin = origin
         let past = Self.rows(parent.entries, throughTurnOf: envelope.at)

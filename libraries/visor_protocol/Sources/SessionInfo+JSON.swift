@@ -6,6 +6,7 @@ extension SessionInfo {
             "archived": .bool(archived), "created": .number(created),
         ]
         if let pendingApproval { o["pendingApproval"] = pendingApproval.json }
+        if let route { o["route"] = .string(route.rawValue) }
         if let resumeCommand { o["resumeCommand"] = .string(resumeCommand) }
         if let model { o["model"] = .string(model) }
         if let effort { o["effort"] = .string(effort) }
@@ -62,6 +63,7 @@ extension SessionInfo {
                   archived: json["archived"].bool ?? false, resumeCommand: json["resumeCommand"].string,
                   model: json["model"].string, effort: json["effort"].string, created: json["created"].double ?? 0)
         pendingApproval = ApprovalRequest(json: json["pendingApproval"])
+        route = json["route"].string.map(AgentRoute.init(rawValue:))
         contextUsed = json["contextUsed"].int
         reportedModel = json["reportedModel"].string
         wrapperVersion = json["wrapperVersion"].string

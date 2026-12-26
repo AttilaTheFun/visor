@@ -14,7 +14,7 @@ import VisorProtocol
 public final class SessionRecord {
     public internal(set) var info: SessionInfo
     /// What the session is called: its title, or its agent's name.
-    var displayName: String { info.title.isEmpty ? info.agent.title : info.title }
+    var displayName: String { info.title.isEmpty ? info.agentTitle : info.title }
 
     public internal(set) var entries: [TranscriptEntry] = [] {
         didSet {
@@ -361,7 +361,13 @@ public final class SessionRecord {
     /// The session's resume command, refreshed from the process (the id is
     /// known only once a turn has started); a native session under
     /// agent-wrapper's, from the conversation its wrapper said.
-    func refreshResume() { info.resumeCommand = process.resumeCommand ?? dialInResumeCommand }
+    func refreshResume() {
+        let command = process.resumeCommand ?? dialInResumeCommand
+        // By its route: `ori claude -- --resume …`.
+        info.resumeCommand = info.route.flatMap { route in
+            command?.replacingOccurrences(of: "&& \(info.agent.tool) ", with: "&& \(route.rawValue) \(info.agent.tool) -- ")
+        } ?? command
+    }
 
     /// A native session under agent-wrapper (a dial-in's): the command that
     /// carries its conversation on in a terminal (as IdleProcess says it):
