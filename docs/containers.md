@@ -1049,7 +1049,8 @@ by agent-proxy on the admin lease's streams alone, never the guest's).
   optional): moved back by itself after that long. Its agent is told as it
   moves in: with hours, to call `release_admin` once its task is done;
   without, that it lives there and leaves only when the owner asks. Either
-  way it asks the owner before each admin action.
+  way it asks the owner before each admin action, unless the owner has already
+  given a standing OK for that kind.
 - **Out:** `POST /api/sessions/<id>/moveOutOfAdmin` by any mover, or the
   session's own `release_admin`, or its hours running out: its agent there
   let go at once, then it carries on in the Sessions container if that takes
@@ -1077,10 +1078,29 @@ Sessions container's rules.
   signs in or out of it; signing out there signs the admin container out
   within a minute. It never reaches the guest, a file, an environment or a
   log; what's said of it is "present, scope ok" or why not.
+- **A personal token instead** (0.105, optional): a classic personal access
+  token of the owner's, pasted in Settings › Admin Container on the Mac
+  itself (over no API), for repositories whose organization doesn't allow
+  the shared sign-in's app. While one is kept it is the credential of every
+  GitHub request from the admin container, and of no other.
+  - Taken only once GitHub says it is the signed-in account's, with the
+    `repo` and `workflow` scopes, and when it ends (asked of the owner where
+    GitHub names no end). A fine-grained one is refused: it gives an outside
+    collaborator nothing.
+  - Kept in the data-protection keychain or not at all.
+  - Ended, turned down by GitHub or unreadable, it is never passed over for
+    the shared sign-in: requests are refused. One GitHub turned down isn't
+    sent again for a minute, then once, twice as long each time (an hour at
+    most), so a revoked one doesn't get the account limited.
+    Remove goes back to the shared sign-in.
+  - The owner's devices are told 14 and 3 days before it ends, and once it
+    has. Admin Sessions says which credential is used and until when, and
+    each write in the trail names it ("shireworks" or "personal token").
 - **No gate rules:** whatever its scopes allow goes on (pushes to any ref,
   `.github/` files, pull request reviews and merges): the owner's decision of
   2026-12-06. The owner relies on instructions: agents there ask before each
-  admin action.
+  admin action, unless the owner has already given a standing OK for that
+  kind.
 - **Any path on those hosts:** an admin agent's calls go on to whatever path
   of them it asks for. A browser's sign-in flow (`github.com/login/…`,
   `/session`, OAuth authorizations) isn't something an admin agent should

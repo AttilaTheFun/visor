@@ -112,10 +112,21 @@ enum MacAgentProxy {
 
     /// The owner's GitHub, its writes said to `server`'s admin trail.
     static func adminGitHub(for server: VisorServer) -> AdminGitHub {
-        AdminGitHub(token: { try await OwnerGitHub.token() }, wrote: { write in
+        AdminGitHub(credential: { try await OwnerGitHub.credential() }, wrote: { write in
             let summary = write.summary, repository = write.repository
             Task { @MainActor in server.adminGitHubWrote(summary, repository: repository) }
-        })
+        }, answered: { credential, status in OwnerGitHub.personal.answered(credential, status: status) })
+    }
+
+    /// The owner told, on every device, before the personal GitHub token
+    /// ends (PersonalGitHubToken.warnings): looked at each hour.
+    private static func warnOfPersonalToken(_ server: VisorServer) {
+        Task { [weak server] in
+            while let server {
+                if let warning = OwnerGitHub.personal.warning() { server.tellOwner(warning) }
+                try? await Task.sleep(for: .seconds(3600))
+            }
+        }
     }
 
     /// In the server: the job gone (its ports are the proxy's here),
@@ -166,6 +177,7 @@ enum MacAgentProxy {
         // The admin container's agents commit as the owner (OwnerGitHub);
         // the Sessions container's as the gate's bot.
         server.ownerGitHub = { await OwnerGitHub.standing() }
+        warnOfPersonalToken(server)
         server.containerGitIdentity = { container in
             container == .admin ? await OwnerGitHub.gitIdentity() : await MacAgentProxy.gitIdentity()
         }

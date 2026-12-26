@@ -16,6 +16,8 @@ import NIOHTTP1
 import NIOPosix
 import NIOSSL
 @testable import VisorAgentProxy
+@testable import VisorAgentProxyHost
+import VisorServer
 import XCTest
 
 /// The token every request gets here.
@@ -935,6 +937,39 @@ final class GitHubInterceptorTests: XCTestCase {
                               contentType: "application/x-git-upload-pack-request", lease: "visor-admin")
         XCTAssertEqual(fetch.status, 200, fetch.body)
         XCTAssertEqual(written(writes, 2).count, 1, "a fetch is no write")
+    }
+
+    /// With a personal token kept, the admin container's requests alone go on
+    /// with it, to github.com and the API; the trail names it, a 401 of
+    /// GitHub's shows in how it stands; ended, nothing goes on, and never
+    /// with the shared sign-in's; removed, the sign-in's again.
+    func testAPersonalTokenIsTheAdminContainersAloneAndNeverPassedOver() throws {
+        let store = PersonalGitHubTokenStore(MemorySecrets())
+        let writes = Locked<[AdminGitHubWrite]>([])
+        let clock = Locked(Date())
+        let admin = AdminGitHub(credential: { try await store.credential(now: clock.withLock { $0 }) { "gho_signin" } },
+                                wrote: { write in writes.withLock { $0.append(write) } },
+                                answered: { store.answered($0, status: $1) })
+        try store.keep(PersonalGitHubToken(token: "ghp_personal", login: "owner", account: 1, until: Date().timeIntervalSince1970 + 3600))
+        try launch(admin: admin)
+        let comment = "/repos/o/r/issues/1/comments"
+        XCTAssertEqual(try agent(.POST, comment, body: json("{}"), lease: "visor-admin").status, 200)
+        XCTAssertEqual(try agent(.GET, "/repos/AttilaTheFun/visor/pulls/3", lease: "visor-sessions").status, 200)
+        XCTAssertEqual(github.requests, ["POST \(comment) Bearer ghp_personal", "GET /repos/AttilaTheFun/visor/pulls/3 Bearer ghs_fixedtoken"])
+        XCTAssertEqual(written(writes, 1).map(\.summary), ["POST api.github.com\(comment) → 200 (personal token)"])
+
+        clock.withLock { $0 = Date().addingTimeInterval(7200) }
+        let ended = try agent(.POST, comment, body: json("{}"), lease: "visor-admin")
+        XCTAssertEqual(ended.status, 403, ended.body)
+        XCTAssertTrue(ended.body.contains("the personal token ended on"), ended.body)
+        XCTAssertEqual(github.requests.count, 2, "nothing more sent on, with any token: \(github.requests)")
+
+        XCTAssertTrue(store.remove())
+        XCTAssertEqual(try agent(.POST, comment, body: json("{}"), lease: "visor-admin").status, 200)
+        XCTAssertEqual(github.requests.last, "POST \(comment) Bearer gho_signin")
+        XCTAssertEqual(written(writes, 2).last?.summary, "POST api.github.com\(comment) → 200 (shireworks)")
+        let logged = lines.all.joined() + (try String(contentsOf: folder.appendingPathComponent("egress.log"), encoding: .utf8))
+        for secret in ["ghp_personal", "gho_signin"] { XCTAssertFalse(logged.contains(secret), "\(secret) in the log") }
     }
 
     /// Without the owner's token, or with no owner's GitHub here at all, the

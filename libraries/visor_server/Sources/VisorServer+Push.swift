@@ -266,6 +266,13 @@ extension VisorServer {
         }
     }
 
+    /// Something of this computer's own for its owner, no session's: to
+    /// every device, and in the log.
+    public func tellOwner(_ words: String) {
+        Self.log(words)
+        push(hostName, words, session: "", kind: "computer")
+    }
+
     /// A test, from Settings: to every device, now.
     public func sendTestPush() -> String? {
         guard sendsPushes else { return "Set the APNs key (or a push proxy) first." }

@@ -55,6 +55,8 @@ final class AdminSessionsTests: XCTestCase {
         let refused = OwnerGitHubStanding(acting: false, said: "no one is signed in to GitHub in the owner's apps (Shireworks)")
         XCTAssertEqual(OwnerGitHubStanding(json: refused.json), refused)
         XCTAssertNil(refused.json["login"].string)
+        let personal = OwnerGitHubStanding(acting: true, login: "owner", said: "present, scope ok", credential: "personal token", until: "2027-03-01")
+        XCTAssertEqual(OwnerGitHubStanding(json: personal.json), personal)
     }
 
     func testTheMovesAreActionsOfTheirOwn() {
