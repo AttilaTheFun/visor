@@ -29,7 +29,7 @@ public enum WidgetSessions {
             let info = source.info
             let state = info.pendingApproval != nil ? "waiting" : info.busy ? "working" : info.goal != nil ? "goal" : "idle"
             return .object(["computer": .string(source.computer), "address": .string(source.address), "session": .string(info.id),
-                            "title": .string(info.title.isEmpty ? info.agent.title : info.title),
+                            "title": .string(info.title.isEmpty ? info.agentTitle : info.title),
                             "preview": .string(info.preview ?? ""), "state": .string(state),
                             "updated": .number(info.updated ?? info.created)])
         }

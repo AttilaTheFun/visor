@@ -35,7 +35,7 @@ extension VisorServer {
         if let at = envelope.at {
             let harness = harnesses.harness(for: parent.info.agent)
             guard let found = harness?.forkPoint(row: at, id: from, cwd: parent.info.cwd) else {
-                client?.send(.error("\(parent.info.agent.title)'s conversation can't be branched from that message."))
+                client?.send(.error("\(parent.info.agentTitle)'s conversation can't be branched from that message."))
                 return
             }
             point = found
@@ -52,7 +52,7 @@ extension VisorServer {
         let past = Self.rows(parent.entries, throughTurnOf: envelope.at)
         let record = SessionRecord(info: info, process: makeProcess(info, resume: from), entries: past)
         guard record.startFork(PendingFork(from: from, at: point)) else {
-            client?.send(.error("\(parent.info.agent.title) cannot fork a conversation."))
+            client?.send(.error("\(parent.info.agentTitle) cannot fork a conversation."))
             return
         }
         record.refreshResume()

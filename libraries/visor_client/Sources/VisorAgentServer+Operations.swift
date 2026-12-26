@@ -39,6 +39,13 @@ extension VisorAgentServer {
         try await call("POST", "/sessions", .start(id: id, agent: agent, cwd: cwd, title: title, skipPermissions: skipPermissions, resume: resume)).sessions ?? []
     }
 
+    public func startSession(id: String, agent: AgentKind, by route: AgentRoute, cwd: String, title: String, skipPermissions: Bool,
+                             resume: String?) async throws -> [SessionInfo] {
+        var start = Envelope.start(id: id, agent: agent, cwd: cwd, title: title, skipPermissions: skipPermissions, resume: resume)
+        start.route = route
+        return try await call("POST", "/sessions", start).sessions ?? []
+    }
+
     public func act(_ action: SessionAction, on session: String) async throws -> [SessionInfo] {
         let base = "/sessions/\(session)"
         let reply: Envelope

@@ -151,11 +151,11 @@ extension VisorServer {
         }
         let name = subagent.description.isEmpty ? "That subagent" : subagent.description
         guard !subagent.running else {
-            client?.send(.error("\(name) is still working: message it through \(parent.info.agent.title)."))
+            client?.send(.error("\(name) is still working: message it through \(parent.info.agentTitle)."))
             return
         }
         guard let resume = harness.continueSubagent(id: from, cwd: parent.info.cwd, subagent: agent) else {
-            client?.send(.error("\(parent.info.agent.title) can't go on with \(name) as a session of its own."))
+            client?.send(.error("\(parent.info.agentTitle) can't go on with \(name) as a session of its own."))
             return
         }
         let id = envelope.id ?? UUID().uuidString

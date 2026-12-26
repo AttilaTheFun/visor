@@ -919,8 +919,8 @@ public struct VisorRootView: View {
 
     /// Removing a session drops Visor's handle, not the agent's own copy.
     static func removeSessionExplanation(_ session: SessionInfo?) -> String {
-        let title = session.map { $0.title.isEmpty ? $0.agent.title : $0.title } ?? "This session"
-        let agent = session?.agent.title ?? "The agent"
+        let title = session.map { $0.title.isEmpty ? $0.agentTitle : $0.title } ?? "This session"
+        let agent = session?.agentTitle ?? "The agent"
         var text = "\(title) disappears from Visor. \(agent) may still keep the conversation on the computer, and it can be resumed there."
         if let command = session?.resumeCommand { text += " Resume it with: \(command)" }
         return text

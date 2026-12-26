@@ -46,9 +46,9 @@ struct SessionUsageSection: View {
                         .foregroundColor(.secondary)
                 }
             } header: {
-                Text([session.agent.title, account.plan].compactMap { $0 }.joined(separator: " · "))
+                Text([session.agentTitle, account.plan].compactMap { $0 }.joined(separator: " · "))
             } footer: {
-                Text("As \(session.agent.title) last reported, \(UsageWords.ago(now - account.updated)).")
+                Text("As \(session.agentTitle) last reported, \(UsageWords.ago(now - account.updated)).")
             }
         }
     }

@@ -34,6 +34,21 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
         return AgentCatalog(agent: agent, models: found?.models ?? [], defaultModel: found?.defaultModel, available: available && found != nil)
     }
 
+    /// The agents installed on a computer, as its `catalogs` say, in the
+    /// order they're offered; every one while it hasn't said (none).
+    public static func installed(in catalogs: [AgentCatalog]) -> [AgentKind] {
+        guard !catalogs.isEmpty else { return AgentKind.allCases }
+        return AgentKind.allCases.filter { kind in catalogs.contains { $0.agent == kind && $0.available } }
+    }
+
+    /// What a session can be started with there: each agent installed, and
+    /// after it the ways it can also be started.
+    public static func choices(in catalogs: [AgentCatalog]) -> [AgentChoice] {
+        installed(in: catalogs).flatMap { agent in
+            [AgentChoice(agent)] + (catalogs.first { $0.agent == agent }?.routes ?? []).map { AgentChoice(agent, by: $0.route) }
+        }
+    }
+
     /// The model a session runs: its own, else the provider's default.
     public func model(matching id: String?) -> AgentModel? {
         let wanted = id ?? defaultModel

@@ -30,5 +30,5 @@ enum SidebarOrder {
     }
 
     /// The name a row shows: its title, or its agent's.
-    static func title(_ session: SessionInfo) -> String { session.title.isEmpty ? session.agent.title : session.title }
+    static func title(_ session: SessionInfo) -> String { session.title.isEmpty ? session.agentTitle : session.title }
 }

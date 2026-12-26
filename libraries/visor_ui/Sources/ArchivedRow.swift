@@ -16,7 +16,7 @@ struct ArchivedRow: View {
                 .foregroundColor(.secondary)
                 .frame(width: OutlineMetrics.glyph, height: OutlineMetrics.glyph)
             VStack(alignment: .leading, spacing: 2) {
-                Text(session.title.isEmpty ? session.agent.title : session.title)
+                Text(session.title.isEmpty ? session.agentTitle : session.title)
                     .lineLimit(1)
                 Text(session.cwd)
                     .font(.caption)

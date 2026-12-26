@@ -98,7 +98,7 @@ struct AgentScreen: View {
         if transcript.signIn != nil { return "Paste the sign-in code…" }
         if info?.agent.startable == false { return "This session's agent is no longer available" }
         if info?.agentState == .stopped { return "The agent is stopped: messages wait until it starts…" }
-        return "Message \(info?.agent.title ?? "the agent")…"
+        return "Message \(info?.agentTitle ?? "the agent")…"
     }
 
     /// While a draft is a slash and the start of a command's name, the
@@ -235,7 +235,7 @@ struct AgentScreen: View {
             error: transcript.error ?? transcript.unsentWords,
             emptyTitle: transcript.loaded ? (info?.archived == true ? "Archived" : "What should we do?") : "Loading…",
             emptyBody: transcript.loaded
-                ? "Write the first message below; \(info?.agent.title ?? "the agent") starts in \(info?.cwd ?? "its directory")."
+                ? "Write the first message below; \(info?.agentTitle ?? "the agent") starts in \(info?.cwd ?? "its directory")."
                 : "Fetching the transcript from \(host.record.name).",
             draft: $draft,
             placeholder: placeholder,
@@ -541,7 +541,7 @@ struct AgentScreen: View {
     }
 
     private var sessionTitle: String {
-        info.map { $0.title.isEmpty ? $0.agent.title : $0.title } ?? "Session"
+        info.map { $0.title.isEmpty ? $0.agentTitle : $0.title } ?? "Session"
     }
 
     /// Puts what was picked on the computer as it is chosen: by the time

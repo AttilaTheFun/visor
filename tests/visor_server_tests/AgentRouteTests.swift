@@ -87,6 +87,15 @@ extension ServerTests {
         #expect(!catalogs[1].by(.ori).available)
     }
 
+    /// What New Session's picker offers, and how it names them.
+    @Test func aRouteIsOfferedAfterItsAgent() {
+        let choices = AgentCatalog.choices(in: server.catalogs().map { var installed = $0; installed.available = true; return installed })
+        #expect(choices == [AgentChoice(.claude), AgentChoice(.claude, by: .ori), AgentChoice(.codex)])
+        #expect(choices.map { $0.title(among: choices) } == ["Claude", "Ori Claude", "Codex"])
+        #expect(AgentChoice(.claude).title(among: [AgentChoice(.claude), AgentChoice(.codex)]) == "Claude Code")
+        #expect(AgentCatalog.choices(in: []) == [AgentChoice(.claude), AgentChoice(.codex)], "a computer that hasn't said yet")
+    }
+
     @Test func aSessionStartsByItsRoute() throws {
         let record = session(.claude, route: .ori)
         #expect(record.displayName == "Ori Claude")

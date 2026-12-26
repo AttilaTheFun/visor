@@ -17,7 +17,7 @@ public extension AgentServerConnection {
     /// only with one, the session starts with it, and its id is the one
     /// the server gave.
     @discardableResult
-    func start(id: String = AgentServerRecord.newID(), agent: AgentKind, cwd: String, title: String,
+    func start(id: String = AgentServerRecord.newID(), agent: AgentKind, by route: AgentRoute? = nil, cwd: String, title: String,
                skipPermissions: Bool, resume: String? = nil, firstMessage: String? = nil) async throws -> String {
         if let firstMessage {
             let started = try await server.startSession(id: id, agent: agent, cwd: cwd, title: title, skipPermissions: skipPermissions,
@@ -26,8 +26,11 @@ public extension AgentServerConnection {
             subscribe(started.id)
             return started.id
         }
-        let list = try await server.startSession(id: id, agent: agent, cwd: cwd, title: title, skipPermissions: skipPermissions,
-                                                 resume: resume)
+        let list = if let route {
+            try await server.startSession(id: id, agent: agent, by: route, cwd: cwd, title: title, skipPermissions: skipPermissions, resume: resume)
+        } else {
+            try await server.startSession(id: id, agent: agent, cwd: cwd, title: title, skipPermissions: skipPermissions, resume: resume)
+        }
         transcript(for: id).loaded = true
         take(list, replacing: false)
         subscribe(id)

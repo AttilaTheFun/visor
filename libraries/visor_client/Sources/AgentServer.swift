@@ -68,6 +68,10 @@ public protocol AgentServer: AnyObject {
     /// Starts a session with the id the client chose. The sessions the
     /// answer names are taken into the list.
     func startSession(id: String, agent: AgentKind, cwd: String, title: String, skipPermissions: Bool, resume: String?) async throws -> [SessionInfo]
+    /// The same, its agent started by `route` (OpenRouter's Ori). Refused
+    /// by a server that knows none, which offers none either.
+    func startSession(id: String, agent: AgentKind, by route: AgentRoute, cwd: String, title: String, skipPermissions: Bool,
+                      resume: String?) async throws -> [SessionInfo]
     /// One command on a session; the sessions the answer names are taken
     /// into the list (after `.end`, they replace it).
     func act(_ action: SessionAction, on session: String) async throws -> [SessionInfo]
@@ -319,6 +323,11 @@ public extension AgentServer {
         return (try await authenticate(record), record.address)
     }
     var starting: SessionStarting { .inFolders }
+
+    func startSession(id: String, agent: AgentKind, by route: AgentRoute, cwd: String, title: String, skipPermissions: Bool,
+                      resume: String?) async throws -> [SessionInfo] {
+        throw AgentServerError.message("This server can't start \(route.title(of: agent)).")
+    }
 
     func startChoices() async throws -> [StartChoice] { [] }
     func startSession(id: String, agent: AgentKind, cwd: String, title: String, skipPermissions: Bool,

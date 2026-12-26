@@ -182,7 +182,7 @@ extension VisorServer {
 
     /// What a push calls a session.
     static func pushName(for info: SessionInfo) -> String {
-        info.title.isEmpty ? info.agent.title : info.title
+        info.title.isEmpty ? info.agentTitle : info.title
     }
 
     /// "1h45m", "12m", "40s".

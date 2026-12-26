@@ -167,6 +167,7 @@ struct AdminSessionsView: View {
         case .withdrawn: "Withdrawn"
         case .githubWrite: "GitHub as you"
         case .nimbusCall: "Nimbus as admin"
+        case .macApp: "An app of this computer's"
         }
     }
 
