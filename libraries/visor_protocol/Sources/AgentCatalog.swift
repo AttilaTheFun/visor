@@ -23,6 +23,13 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
         self.account = account
     }
 
+    /// The agents installed on a computer, as its `catalogs` say, in the
+    /// order they're offered; every one while it hasn't said (none).
+    public static func installed(in catalogs: [AgentCatalog]) -> [AgentKind] {
+        guard !catalogs.isEmpty else { return AgentKind.allCases }
+        return AgentKind.allCases.filter { kind in catalogs.contains { $0.agent == kind && $0.available } }
+    }
+
     /// The model a session runs: its own, else the provider's default.
     public func model(matching id: String?) -> AgentModel? {
         let wanted = id ?? defaultModel

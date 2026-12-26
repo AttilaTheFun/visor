@@ -1690,6 +1690,9 @@ public final class AgentServerConnection: Identifiable {
 
     public func catalog(for agent: AgentKind) -> AgentCatalog? { catalogs.first { $0.agent == agent } }
 
+    /// The agents a session can be started with here: those installed.
+    public var installedAgents: [AgentKind] { AgentCatalog.installed(in: catalogs) }
+
     /// What to call a session's model in the composer's pill.
     public func modelTitle(for session: SessionInfo) -> String {
         // The chosen model names the session; with no choice, the one a

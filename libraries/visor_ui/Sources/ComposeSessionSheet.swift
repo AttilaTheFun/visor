@@ -113,8 +113,9 @@ struct ComposeSessionSheet: View {
     private var containerAgents: [AgentKind] {
         AgentKind.allCases.filter { host?.container?.runs($0.rawValue) == true }
     }
-    /// The agents the picker offers: the container's there, else every one.
-    private var agentChoices: [AgentKind] { containerChosen ? containerAgents : AgentKind.allCases }
+    /// The agents the picker offers: the container's there, else those
+    /// installed on the computer.
+    private var agentChoices: [AgentKind] { containerChosen ? containerAgents : (host?.installedAgents ?? AgentKind.allCases) }
     /// The models of the agent chosen for the container.
     private var containerModels: [AgentModel] { host?.catalog(for: agent)?.models.filter(\.listed) ?? [] }
     /// The efforts of the model chosen for the container, or of the
@@ -123,11 +124,9 @@ struct ComposeSessionSheet: View {
         let catalog = host?.catalog(for: agent)
         return (catalog?.models.first(where: { $0.id == containerModel }) ?? catalog?.model(matching: nil))?.efforts ?? []
     }
-    private var available: Set<AgentKind> {
-        Set((host?.catalogs ?? []).filter(\.available).map(\.agent))
-    }
     private var ready: Bool {
         if restoring { return host != nil && !waiting && restorable.contains { $0.id == restoreChoice && !sessionsHere.contains($0.item.id) } }
+        guard agentChoices.contains(agent) else { return false }
         if containerChosen { return host != nil && !waiting }
         return host != nil && !waiting && !place.isEmpty && !(resuming && canResume && resumeID.trimmed.isEmpty)
             && (!starting.withFirstMessage || !message.trimmed.isEmpty)
@@ -202,12 +201,18 @@ struct ComposeSessionSheet: View {
                     if !restoring {
                         Picker("Agent", selection: $agent) {
                             ForEach(agentChoices, id: \.self) { kind in
-                                Text(containerChosen ? kind.title : pickerTitle(for: kind)).tag(kind)
+                                Text(kind.title).tag(kind)
                             }
                         }
                         .pickerStyle(.menu)
-                        // The container runs only what it says it runs.
+                        // One alone is no choice.
                         .disabled(agentChoices.count < 2)
+                        if agentChoices.isEmpty, let host {
+                            Text("No agent is installed on \(host.record.name). Install Claude Code or Codex there.")
+                                .font(.footnote)
+                                .foregroundColor(.secondary)
+                                .accessibilityIdentifier("no-agent")
+                        }
                     }
                     if canResume || canRestore {
                         Picker("Conversation", selection: $conversation) {
@@ -321,7 +326,7 @@ struct ComposeSessionSheet: View {
             if host?.id != serverID { serverID = store.connectedServers.first?.id ?? "" }
             if cwd.isEmpty { useLatestProject() }
             useChoices()
-            if !available.contains(agent), let first = AgentKind.allCases.first(where: available.contains) { agent = first }
+            useOfferedAgent()
             openOnRestore()
         }
         // The computer answers after the sheet opens (a launch's): Restore
@@ -346,16 +351,16 @@ struct ComposeSessionSheet: View {
             if resuming { loadResumable() }
             if !containerModels.contains(where: { $0.id == containerModel }) { containerModel = "" }
         }
-        .onChange(of: inContainer) { if containerChosen, !containerAgents.contains(agent) { agent = .claude } }
+        // Another place to run, another computer, or what is installed
+        // there said after the sheet opened.
+        .onChange(of: agentChoices) { useOfferedAgent() }
         .onChange(of: containerModel) { if !containerEfforts.contains(containerEffort) { containerEffort = "" } }
         .onChange(of: cwd) { if resuming { loadResumable() } }
     }
 
-    /// A kind as the picker names it: marked when this computer cannot
-    /// run it, its tool not installed.
-    private func pickerTitle(for kind: AgentKind) -> String {
-        guard !available.contains(kind), !(host?.catalogs.isEmpty ?? true) else { return kind.title }
-        return "\(kind.title) (not installed)"
+    /// The agent chosen, while it's offered; else the first that is.
+    private func useOfferedAgent() {
+        if !agentChoices.contains(agent), let first = agentChoices.first { agent = first }
     }
 
     private var defaultTitle: String {

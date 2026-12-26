@@ -42,6 +42,16 @@ extension ServerTests {
         #expect((decoded.catalogs?.map(\.agent)) == [.claude])
     }
 
+    /// An agent is offered for a new session only where it's installed; all
+    /// of them until the computer has said.
+    @Test func testOnlyInstalledAgentsAreOffered() {
+        let codex = AgentCatalog(agent: .codex, models: [])
+        #expect(AgentCatalog.installed(in: []) == [.claude, .codex])
+        #expect(AgentCatalog.installed(in: [codex, AgentCatalog(agent: .claude, models: [])]) == [.claude, .codex])
+        #expect(AgentCatalog.installed(in: [codex, AgentCatalog(agent: .claude, models: [], available: false)]) == [.codex])
+        #expect(AgentCatalog.installed(in: [AgentCatalog(agent: .codex, models: [], available: false)]).isEmpty)
+    }
+
     /// One kept by an older server loads with its transcript, beside the
     /// chats, and a message to it starts nothing and says why.
     @Test func testAStoredOpenRouterSessionLoadsAndCannotBeStarted() throws {
