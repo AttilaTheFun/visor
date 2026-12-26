@@ -18,10 +18,12 @@ struct TurnedDown {
     static func pause(after refusals: Int) -> TimeInterval { min(60 * Double(1 << min(max(refusals, 1) - 1, 6)), 3600) }
 
     /// Whether a request may go with it now. Once it's down, the one that
-    /// may asks for all; the others wait for its answer.
-    mutating func maySend(_ now: Date) -> Bool {
+    /// may asks for all; the others wait for its answer. `asks`: its answer
+    /// will show whether the credential is good; one that doesn't isn't
+    /// that one, or nobody would be told.
+    mutating func maySend(_ now: Date, asks: Bool = true) -> Bool {
         guard isDown else { return true }
-        guard now >= retry else { return false }
+        guard asks, now >= retry else { return false }
         asking = true
         retry = now.addingTimeInterval(Self.pause(after: 1))
         return true

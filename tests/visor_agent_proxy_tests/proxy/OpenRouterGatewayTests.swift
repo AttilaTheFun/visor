@@ -107,6 +107,7 @@ final class OpenRouterGatewayTests: XCTestCase {
     private let lines = Lines()
     private let kept = Locked<Result<String, OpenRouterCredential.Unavailable>>(.success(OpenRouterGatewayTests.key))
     private let answers = Locked<[Bool]>([])
+    private let asked = Locked<[Bool]>([])
 
     override func setUpWithError() throws {
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("openrouter-\(UUID().uuidString)", isDirectory: true)
@@ -117,9 +118,12 @@ final class OpenRouterGatewayTests: XCTestCase {
         router = try FakeOpenRouter(ca: ca, group: group)
         var trust = TLSConfiguration.makeClientConfiguration()
         trust.trustRoots = .certificates([try NIOSSLCertificate(bytes: Array(try ca.pem.utf8), format: .pem)])
-        let lines = self.lines, kept = self.kept, answers = self.answers
+        let lines = self.lines, kept = self.kept, answers = self.answers, asked = self.asked
         gateway = try OpenRouterGateway(lease: "visor-sessions",
-                                        credential: OpenRouterCredential(key: { kept.withLock { $0 } }, answered: { _, taken in answers.withLock { $0.append(taken) } }),
+                                        credential: OpenRouterCredential(key: { showsKey in
+                                            asked.withLock { $0.append(showsKey) }
+                                            return kept.withLock { $0 }
+                                        }, answered: { _, taken in answers.withLock { $0.append(taken) } }),
                                         upstream: .init(address: ("127.0.0.1", router.port), tls: trust), egress: egress, log: { lines.add($0) })
         let proxy = EgressProxy(egress: egress, log: { lines.add($0) })
         for _ in 0..<20 {
@@ -261,6 +265,32 @@ final class OpenRouterGatewayTests: XCTestCase {
         router.next.withLock { $0 = (302, "") }
         XCTAssertTrue(ask("GET /api/v1/models").hasPrefix("HTTP/1.1 302"))
         XCTAssertEqual(router.heard.withLock { $0 }.count, 4)
+    }
+
+    func testASpendingLimitReachedIsSaidInWords() {
+        func answer(_ status: Int, _ source: String, _ message: String) -> String {
+            router.next.withLock { $0 = (status, #"{"error":{"message":"\#(message) \#(Self.key)","code":\#(status),"metadata":{"limit_source":"\#(source)"}}}"#) }
+            let said = ask("POST /api/v1/messages", body: "{}")
+            XCTAssertTrue(said.hasPrefix("HTTP/1.1 \(status)") && said.contains(message), said)
+            XCTAssertFalse(said.contains(Self.key), said)
+            return said
+        }
+        XCTAssertTrue(answer(403, "openrouter_key_limit", "Key limit exceeded.").contains("kept in Visor has reached its spending limit"))
+        XCTAssertTrue(answer(403, "openrouter_workspace_budget", "Budget limit exceeded.").contains("limit on the OpenRouter account"))
+        XCTAssertTrue(answer(402, "openrouter_in_flight_budget", "Too much.").contains("wait a little"))
+        XCTAssertTrue(answer(403, "", "Key limit exceeded (monthly limit).").contains("limit at OpenRouter is reached"))
+        // Refused for another reason: OpenRouter's own answer, as it is.
+        let other = answer(403, "", "Blocked by a filter.")
+        XCTAssertFalse(other.contains("It said") || other.contains("spending limit"), other)
+        XCTAssertEqual(answers.withLock { $0 }, [true, true, true, true, true], "the key itself is good")
+    }
+
+    func testOnlyARequestThatShowsTheKeyIsGoodMayAskAgain() {
+        for request in ["GET /api/v1/models", "GET /api/v1/ori/launch-settings", "GET /api/v1/models/user", "GET /api/v1/key"] {
+            router.next.withLock { $0 = (200, "{}") }
+            _ = ask(request)
+        }
+        XCTAssertEqual(asked.withLock { $0 }, [false, false, true, true])
     }
 
     func testTheKeysStatusComesWithoutWhoseItIs() {

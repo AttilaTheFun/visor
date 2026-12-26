@@ -51,6 +51,8 @@ import VisorServer
         store.answered(Self.key, taken: false, now: now)
         #expect(store.isTurnedDown)
         #expect(store.key(now: now.addingTimeInterval(30)) == .failure(.init(OpenRouterGateway.turnedDown)))
+        #expect(store.key(showsKey: false, now: now.addingTimeInterval(61)) == .failure(.init(OpenRouterGateway.turnedDown)),
+                "one whose answer shows nothing of the key doesn't ask, nor takes the turn of the one that does")
         #expect(store.key(now: now.addingTimeInterval(61)) == .success(Self.key), "one asks")
         #expect(store.key(now: now.addingTimeInterval(61)) == .failure(.init(OpenRouterGateway.turnedDown)), "the others wait")
         store.answered(Self.key, taken: true, now: now.addingTimeInterval(62))

@@ -12,10 +12,11 @@
 // another path, and refused. Nothing that lists, makes or changes a key.
 //
 // The answer goes back as it streams. The key is masked in its headers and
-// in an error's body; a model's words aren't searched for it. Three answers
-// are read whole first (`held`): 401 (the key turned down) and 402 (no
-// credit), said in words for the session, and the key's own status, passed
-// on without the account's ids. A redirect isn't followed. Each request is
+// in an error's body; a model's words aren't searched for it. Four answers
+// are read whole first (`held`): 401 (the key turned down), 402 (no credit)
+// and 403 (a spending limit reached, or another refusal), said in words for
+// the session, and the key's own status, passed on without the account's
+// ids. A redirect isn't followed. Each request is
 // a line of the egress log (route `openrouter`): never a body, a header or
 // the key.
 
@@ -39,13 +40,14 @@ public struct OpenRouterCredential: Sendable {
         }
     }
 
-    /// The key for a request now. Asked at each.
-    let key: @Sendable () -> Result<String, Unavailable>
+    /// The key for a request now. Asked at each, with whether its answer
+    /// will show that the key is good.
+    let key: @Sendable (_ showsKey: Bool) -> Result<String, Unavailable>
     /// OpenRouter's answer to a request made with `key`: turned down, or
     /// taken.
     let answered: @Sendable (_ key: String, _ taken: Bool) -> Void
 
-    public init(key: @escaping @Sendable () -> Result<String, Unavailable>, answered: @escaping @Sendable (String, Bool) -> Void) {
+    public init(key: @escaping @Sendable (Bool) -> Result<String, Unavailable>, answered: @escaping @Sendable (String, Bool) -> Void) {
         self.key = key
         self.answered = answered
     }
@@ -203,25 +205,59 @@ public final class OpenRouterGateway: Sendable {
 
     /// Whether an answer is read whole before it goes back.
     static func isHeld(_ status: HTTPResponseStatus, path: String) -> Bool {
-        status == .unauthorized || status == .paymentRequired || (status == .ok && path == keyStatus)
+        [.unauthorized, .paymentRequired, .forbidden].contains(status) || (status == .ok && path == keyStatus)
     }
 
     /// A held answer as it goes back.
-    static func held(_ status: HTTPResponseStatus, body: [UInt8], key: String) -> (HTTPResponseHead, [UInt8]) {
+    static func held(_ head: HTTPResponseHead, body: [UInt8], key: String) -> (HTTPResponseHead, [UInt8]) {
+        let status = head.status
         let given = (try? JSONSerialization.jsonObject(with: Data(body))) as? [String: Any]
         switch status {
         case .unauthorized:
             return said(status, turnedDown)
-        case .paymentRequired:
-            let why = ((given?["error"] as? [String: Any])?["message"] as? String)?.replacingOccurrences(of: key, with: "***") ?? ""
-            return said(status, "OpenRouter has no credit left for this request: add credit there, or raise the key's limit."
-                + (why.isEmpty ? "" : " It said: \(why.prefix(500))"))
+        case .paymentRequired, .forbidden:
+            guard let words = spent(status, given?["error"] as? [String: Any], key: key) else {
+                // Refused for something else: OpenRouter's own answer.
+                var scrubber = GitHubInterceptor.Scrubber(token: key)
+                let bytes = scrubber.pass(body) + scrubber.finish()
+                var passed = HTTPResponseHead(version: .http1_1, status: status, headers: returned(head.headers, key: key))
+                passed.headers.remove(name: "transfer-encoding")
+                passed.headers.replaceOrAdd(name: "content-length", value: "\(bytes.count)")
+                return (passed, bytes)
+            }
+            var answer = said(status, words)
+            if let wait = head.headers.first(name: "retry-after") { answer.0.headers.add(name: "retry-after", value: wait) }
+            return answer
         default:
             // The key's status: what it has left, not whose it is.
             guard let data = given?["data"] as? [String: Any] else { return said(.badGateway, "OpenRouter's answer about the key couldn't be read.") }
             let shown = data.filter { ["label", "limit", "limit_remaining", "limit_reset", "is_free_tier", "expires_at"].contains($0.key) || $0.key.hasPrefix("usage") }
             return json(status, ["data": shown])
         }
+    }
+
+    /// What the session is told when no more may be spent, by the
+    /// `limit_source` OpenRouter gives with it; nil: it's a 403 for another
+    /// reason. A key's own limit, once spent, is a 403, not a 402.
+    private static func spent(_ status: HTTPResponseStatus, _ error: [String: Any]?, key: String) -> String? {
+        let source = (error?["metadata"] as? [String: Any])?["limit_source"] as? String
+        let message = (error?["message"] as? String)?.replacingOccurrences(of: key, with: "***") ?? ""
+        let words: String
+        switch source {
+        case "openrouter_key_limit":
+            words = "The OpenRouter key kept in Visor has reached its spending limit: raise it at OpenRouter, or wait until it begins again."
+        case "openrouter_in_flight_budget":
+            words = "OpenRouter has too much running for this account's credit: wait a little, then try again."
+        case .some(let other) where other.hasSuffix("_budget"):
+            words = "A spending limit on the OpenRouter account is reached: raise it there, or wait until it begins again."
+        case _ where status == .paymentRequired:
+            words = "OpenRouter has no credit left for this request: add credit there, or raise the key's limit."
+        case _ where message.lowercased().contains("limit exceeded"):
+            words = "A spending limit at OpenRouter is reached: raise it there, or wait until it begins again."
+        default:
+            return nil
+        }
+        return words + (message.isEmpty ? "" : " It said: \(message.prefix(500))")
     }
 
     /// One request, as it went, in the egress log.

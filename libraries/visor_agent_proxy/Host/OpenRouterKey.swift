@@ -139,13 +139,14 @@ public final class OpenRouterKeyStore: Sendable {
         }
     }
 
-    /// The key for a request now, or why none can go on.
-    func key(now: Date = Date()) -> Result<String, OpenRouterCredential.Unavailable> {
+    /// The key for a request now, or why none can go on. `showsKey`: the
+    /// answer will show whether the key is good.
+    func key(showsKey: Bool = true, now: Date = Date()) -> Result<String, OpenRouterCredential.Unavailable> {
         state.withLock { state in
             switch kept(&state, now) {
             case .none: .failure(.init(Self.none))
             case .unreadable(let why): .failure(.init("Visor can't read the OpenRouter key: \(why).", later: true))
-            case .key(let key): state.down.maySend(now) ? .success(key) : .failure(.init(OpenRouterGateway.turnedDown))
+            case .key(let key): state.down.maySend(now, asks: showsKey) ? .success(key) : .failure(.init(OpenRouterGateway.turnedDown))
             }
         }
     }
@@ -163,6 +164,6 @@ public final class OpenRouterKeyStore: Sendable {
 
     /// The gateway's credential.
     public var credential: OpenRouterCredential {
-        OpenRouterCredential(key: { self.key() }, answered: { self.answered($0, taken: $1) })
+        OpenRouterCredential(key: { self.key(showsKey: $0) }, answered: { self.answered($0, taken: $1) })
     }
 }

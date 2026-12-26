@@ -107,7 +107,7 @@ extension OpenRouterGateway {
                               why: "not on its list")
             }
             let key: String
-            switch gateway.credential.key() {
+            switch gateway.credential.key(showsKey) {
             case .success(let kept): key = kept
             case .failure(let why):
                 return refuse(head, why.later ? .serviceUnavailable : .unauthorized, why.description, why: why.description)
@@ -199,8 +199,8 @@ extension OpenRouterGateway {
         private let key: String
         private let path: String
         private let showsKey: Bool
-        /// A held answer's status and body so far.
-        private var held: HTTPResponseStatus?
+        /// A held answer, its body so far beside it.
+        private var held: HTTPResponseHead?
         private var body: [UInt8] = []
         /// An error's body, the key masked in it; nil for a model's answer.
         private var scrubber: GitHubInterceptor.Scrubber?
@@ -225,7 +225,7 @@ extension OpenRouterGateway {
                     request.value.gateway.credential.answered(key, true)
                 }
                 if OpenRouterGateway.isHeld(head.status, path: path) {
-                    held = head.status
+                    held = head
                     return
                 }
                 if head.status.code >= 300 { scrubber = GitHubInterceptor.Scrubber(token: key) }

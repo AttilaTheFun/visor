@@ -683,8 +683,10 @@ place of what the agent sent.
   Redirects aren't followed. Answers stream; the key is masked in their
   headers and in an error's body.
 - **Turned down (401):** the key rests a minute, longer each time, then one
-  request asks again; the session and Settings say so. **No credit (402)** is
-  passed on, in words.
+  request asks again; the session and Settings say so. Only a request whose
+  answer shows whether the key is good asks (not the list of models, say).
+- **No credit (402), or a spending limit reached (403):** passed on, in words.
+  A key's own limit, once spent, is a 403.
 - **Logged:** a line of the egress log each, route `openrouter`: method, path
   and whether it went on.
 
