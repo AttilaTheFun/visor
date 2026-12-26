@@ -8,6 +8,7 @@ import Testing
 import VisorAgent
 @testable import VisorProtocol
 @testable import VisorServer
+import VisorSystem
 
 /// Starts nothing: each start is recorded.
 private final class RouteHosting: AgentHosting {
@@ -45,7 +46,7 @@ extension ServerTests {
         server = VisorServer(port: ServerTestCase.freePort())
         server.nativeWrappers.driverURL = "unix:///tmp/visor-routes-test.sock"
         server.agentRoutes = { harness in
-            harness.kind == .claude ? [AgentRouteCatalog(route: .ori, models: [AgentModel(id: "anthropic/sonnet", title: "Sonnet")], defaultModel: "anthropic/sonnet")] : []
+            harness.kind == .claude ? [AgentRouteCatalog(route: .ori, models: [AgentModel(id: "anthropic/sonnet", title: "Sonnet", efforts: [])], defaultModel: "anthropic/sonnet")] : []
         }
     }
 
