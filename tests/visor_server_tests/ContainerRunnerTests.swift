@@ -1994,6 +1994,107 @@ extension ServerTests {
         bWrapper.finish()
     }
 
+    /// Apps of a computer's that aren't there: what's asked of them kept.
+    private final class FakeApps: ComputerApps {
+        struct State {
+            var app = ComputerAppState(version: "1.2.3", running: true, since: Date(timeIntervalSince1970: 0), agentRunning: true)
+            var quits = true
+            var asked: [String] = []
+        }
+        let state = Mutex(State())
+
+        func state(of bundle: String, agent: String?) async -> ComputerAppState { state.withLock { $0.app } }
+        func open(_ bundle: String) async -> String? {
+            state.withLock { $0.asked.append("open \(bundle)"); $0.app.running = true }
+            return nil
+        }
+        func quit(_ bundle: String, agent: String?) async -> Bool {
+            state.withLock { $0.asked.append("quit \(bundle)"); if $0.quits { $0.app.running = false } }
+            return true
+        }
+        func published(_ repository: String) async throws -> String { "1.3.0" }
+        var asked: [String] { state.withLock { $0.asked } }
+    }
+
+    /// mac_app: an admin session's agent sees the apps the owner named, and
+    /// reopens one, which is in the trail; no app is forced to quit; no one
+    /// else may ask, and with no file nobody has the tool.
+    @Test func anAdminSessionShowsAndReopensTheAppsTheOwnerNamed() async throws {
+        let file = AdminApp.file(in: VisorServer.settingsURL.deletingLastPathComponent())
+        try? FileManager.default.removeItem(at: file)
+        VisorServer.appQuitWait = 0.05
+        VisorServer.appLook = .milliseconds(5)
+        defer {
+            VisorServer.appQuitWait = 60
+            VisorServer.appLook = .milliseconds(500)
+            server.computerApps = nil
+            try? FileManager.default.removeItem(at: file)
+        }
+        let apps = FakeApps()
+        server.computerApps = apps
+        let admin = adminBeside()
+        let (adminWrapper, record, _, inAdmin) = try await movedIntoAdmin("ap1", admin)
+        let (outside, wrapper, _) = try await placedSaying("ap2")
+        let agent = inAdmin.agent.agent
+        func ask(_ app: String, _ action: String, as session: String = "ap1", agent: String?) async -> (ok: Bool, text: String) {
+            await server.answerDrivenAgent(session, agent: agent, fields: ["mode": .string("macApp"), "app": .string(app), "action": .string(action)])
+        }
+        #expect(server.adminAppNames(session: "ap1", agent: agent).isEmpty, "no file: no tool")
+        #expect(await ask("halo", "show", agent: agent).text.contains("has named no apps"))
+        try Data(#"[{"name":"halo","bundle":"com.example.Halo","agent":"com.example.Halo.agent","repository":"o/halo","health":"http://127.0.0.1:1/x"}]"#.utf8)
+            .write(to: file)
+        #expect(server.adminAppNames(session: "ap1", agent: agent) == ["halo"])
+        #expect(server.adminAppNames(session: "ap2", agent: outside.agent.agent).isEmpty, "not a Sessions container agent's")
+
+        let trail = server.adminPlacements.recent(100).count
+        let shown = await ask("halo", "show", agent: agent)
+        for line in ["App: running, since 1970-01-01T00:00:00Z", "Background agent: running", "Installed version: 1.2.3",
+                     "Newest published version: 1.3.0", "Answers: no"] {
+            #expect(shown.ok && shown.text.contains(line), "\(line) in \(shown.text)")
+        }
+        #expect(!shown.text.contains("is down"))
+        apps.state.withLock { $0.app.agentRunning = false }
+        #expect(await ask("halo", "show", agent: agent).text.contains("Its background agent is down while the app runs."))
+        #expect(!(await ask("atlas", "show", agent: agent).ok))
+        #expect(!(await ask("halo", "install", agent: agent).ok))
+        #expect(!(await ask("halo", "reopen", as: "ap2", agent: outside.agent.agent).ok), "only from the admin container")
+        #expect(!(await ask("halo", "reopen", as: "ap1", agent: outside.agent.agent).ok))
+        #expect(!(await ask("halo", "reopen", agent: nil).ok))
+        #expect(apps.asked.isEmpty && server.adminPlacements.recent(100).count == trail, "nothing done, and a look isn't in the trail")
+
+        let reopened = await ask("halo", "reopen", agent: agent)
+        #expect(reopened.ok && apps.asked == ["quit com.example.Halo", "open com.example.Halo"], "\(reopened.text)")
+        let entry = try #require(server.adminPlacements.recent(100).last)
+        #expect(entry.event == .macApp && entry.session == "ap1" && entry.by == "an admin session (\(record.info.title))" && entry.detail == reopened.text)
+
+        // One that doesn't quit is left as it is, and said.
+        apps.state.withLock { $0.quits = false; $0.asked = [] }
+        let stays = await ask("halo", "reopen", agent: agent)
+        #expect(!stays.ok && stays.text.contains("left as it is") && apps.asked == ["quit com.example.Halo"], "\(stays.text)")
+        #expect(server.adminPlacements.recent(100).last?.detail.hasPrefix("not done: ") == true)
+        // One that isn't running is only opened.
+        apps.state.withLock { $0.app.running = false; $0.asked = [] }
+        #expect(await ask("halo", "reopen", agent: agent).ok && apps.asked == ["open com.example.Halo"])
+        wrapper.finish()
+        adminWrapper.finish()
+    }
+
+    /// admin-apps.json with anything but plain names, and an address of its
+    /// own on this computer, isn't taken.
+    @Test func adminAppsAreTakenOnlyWhenPlain() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("admin-apps-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(try AdminApp.load(file).isEmpty)
+        for wrong in [#"{"name":"Halo","bundle":"com.example.Halo"}"#, #"{"name":"halo","bundle":"/Applications/Halo.app"}"#,
+                      #"{"name":"halo","bundle":"com.example.Halo","agent":"a b"}"#, #"{"name":"halo","bundle":"com.example.Halo","repository":"o/../x"}"#,
+                      #"{"name":"halo","bundle":"com.example.Halo","health":"http://example.com/x"}"#,
+                      #"{"name":"halo","bundle":"com.example.Halo","health":"http://127.0.0.1@example.com/x"}"#,
+                      #"{"name":"halo","bundle":"a.b"},{"name":"halo","bundle":"a.c"}"#] {
+            try Data("[\(wrong)]".utf8).write(to: file)
+            #expect(throws: AdminApp.Problem.self, "\(wrong)") { try AdminApp.load(file) }
+        }
+    }
+
     /// The admin container's agents commit as the owner, the Sessions
     /// container's as the gate's bot: agent-proxy asked for each container.
     @Test func theAdminContainersAgentsCommitAsTheOwner() async throws {
