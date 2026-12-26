@@ -827,7 +827,6 @@ public struct VisorRootView: View {
                 // The window is no narrower than this and the sidebar beside
                 // it while the sidebar shows (NarrowWindow).
                 .navigationSplitViewColumnWidth(min: 320, ideal: 720)
-                .detailBar()
                 .navigationDestination(for: SubSessionRoute.self) { route in
                     if let which = selection?.session, let host = store.server(for: which.serverID) { subPage(route, host: host) }
                 }
