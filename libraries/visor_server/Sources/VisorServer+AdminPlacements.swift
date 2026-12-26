@@ -439,7 +439,8 @@ extension VisorServer {
     static func adminWelcome(_ placement: AdminPlacement) -> String {
         "This session was moved into the admin container by \(placement.movedBy), "
             + (placement.until.map { "until \(adminTime($0))" } ?? "until moved out: it lives here now")
-            + ". Here GitHub and Nimbus calls act with the owner's rights: ask the owner before each admin action. "
+            + ". Here GitHub and Nimbus calls act with the owner's rights: ask the owner before each admin action, "
+            + "unless the owner has already given a standing OK for that kind. "
             + (placement.until == nil ? "Don't call release_admin by yourself, only when the owner asks for it."
                 : "Call release_admin when the admin task is done.")
     }

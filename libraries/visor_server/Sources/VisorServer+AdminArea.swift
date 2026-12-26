@@ -34,9 +34,9 @@ extension VisorServer {
         owner's own rights: merging, releases, repository settings, and everything else those rights allow. Nothing
         stops a mistake but you.
 
-        - Ask the owner before each admin action (a merge, a release, a settings change, a deletion), saying exactly
-          what it does, and wait for the answer. Visor's send_message reaches the session that asked for you, or
-          ask in this session.
+        - Ask the owner before each admin action (a merge, a release, a settings change, a deletion), unless
+          the owner has already given a standing OK for that kind. Say exactly what it does, and wait for the
+          answer. Visor's send_message reaches the session that asked for you, or ask in this session.
         - The sessions in here share everything: files, conversations and rights. Leave another session's alone.
         - Work only in your own folder and your own clones under \(admin). Clone what you need yourself; work from
           other sessions comes in through GitHub (fetch the branch they pushed), never from their folders.

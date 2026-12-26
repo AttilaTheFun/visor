@@ -1049,7 +1049,8 @@ by agent-proxy on the admin lease's streams alone, never the guest's).
   optional): moved back by itself after that long. Its agent is told as it
   moves in: with hours, to call `release_admin` once its task is done;
   without, that it lives there and leaves only when the owner asks. Either
-  way it asks the owner before each admin action.
+  way it asks the owner before each admin action, unless the owner has already
+  given a standing OK for that kind.
 - **Out:** `POST /api/sessions/<id>/moveOutOfAdmin` by any mover, or the
   session's own `release_admin`, or its hours running out: its agent there
   let go at once, then it carries on in the Sessions container if that takes
@@ -1098,7 +1099,8 @@ Sessions container's rules.
 - **No gate rules:** whatever its scopes allow goes on (pushes to any ref,
   `.github/` files, pull request reviews and merges): the owner's decision of
   2026-12-06. The owner relies on instructions: agents there ask before each
-  admin action.
+  admin action, unless the owner has already given a standing OK for that
+  kind.
 - **Any path on those hosts:** an admin agent's calls go on to whatever path
   of them it asks for. A browser's sign-in flow (`github.com/login/…`,
   `/session`, OAuth authorizations) isn't something an admin agent should
