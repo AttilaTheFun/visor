@@ -729,7 +729,7 @@
     "//tools/shared_sign_in:extension.bzl%shared_sign_in": {
       "general": {
         "bzlTransitiveDigest": "aitzCIiMBEZj+mGDwULk91fqo3ADCL5Ko1OihUibW+o=",
-        "usagesDigest": "II3ZMzRqDvJpJDMANIcQf6p/GKsde4nH8j48XZXrMkY=",
+        "usagesDigest": "g+T4uAEsUUHkkh2IU5I7hHIMyQR17W61S1u5vI78irM=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_shared_sign_in": {
@@ -742,7 +742,7 @@
     "//tools/signing:extension.bzl%signing": {
       "general": {
         "bzlTransitiveDigest": "dSr3GkO2vhyxmc87InZ9I0svVrbdp7988KIWluLAdAk=",
-        "usagesDigest": "rLv5uqiIB+L/C47CDottY+7DtDcSP661D8sbtNMI8vI=",
+        "usagesDigest": "wefxefVlgahKNovPvqrDxU/WDQCDBPsb9PrLw3Q6PKk=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_signing": {
@@ -755,7 +755,7 @@
     "//tools/team_id:extension.bzl%team_id": {
       "general": {
         "bzlTransitiveDigest": "8gO49ZyRE2NqYoHs0v+qdskHp0qnYcjjhVhJM2iPeOo=",
-        "usagesDigest": "4rB907Chc687aO8+iWTZ6XxcfMk4oUPwpNxib3sw2tY=",
+        "usagesDigest": "I6hoKC0YXkAnQt8/44Mu2tfibZcUDW4cK2FL3XQpIUI=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_team_id": {
@@ -781,7 +781,7 @@
     "@@isomer+//tools/android:extensions.bzl%android_tools": {
       "os:linux,arch:aarch64": {
         "bzlTransitiveDigest": "fQQ4tcvpXIll2SShkelhgy80kaCU2XOZbujRrEXigtI=",
-        "usagesDigest": "K7mrTwdSCkGe5kmZErJPaHi4dpTLOD4MWIxRXPdFTXo=",
+        "usagesDigest": "6XwvgL0UfK3QXdUErpcf9TtXuPKKTdeMJ9AYVdtjVQ0=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,bazel_tools bazel_tools"
         ],
@@ -925,7 +925,7 @@
     "@@isomer+//tools/wasm:extensions.bzl%wasm_tools": {
       "general": {
         "bzlTransitiveDigest": "4sWkWFiytNpozmcCtTYcMkDIhtiS5kjbFGlOVWEzFp8=",
-        "usagesDigest": "5X6anLzOD2/oMoW4sz5rTRcZ7QhmMtcbB+yBs2kr2U8=",
+        "usagesDigest": "B7ZCJadxG0J9d4osQPtE2HcoUGMtAo6nMY0FhTLPi6U=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,bazel_tools bazel_tools"
         ],
@@ -1030,7 +1030,7 @@
     "@@rules_android+//rules/android_sdk_repository:rule.bzl%android_sdk_repository_extension": {
       "general": {
         "bzlTransitiveDigest": "qHbR00gVzVzkxX+PRtv4UGcUFMtBz7TK9CNYUWH8nIE=",
-        "usagesDigest": "gTPfOA25srAbQC5Ev9tE58TR8yOd883aw30yXH7+1R0=",
+        "usagesDigest": "rZIknDbiCvgWwQH4yr5u1DXyi/2JD5PlLJmgumm6Yl4=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "androidsdk": {
@@ -1042,8 +1042,8 @@
     },
     "@@rules_applecross+//toolchain:extensions.bzl%apple_cross_toolchain": {
       "general": {
-        "bzlTransitiveDigest": "/aQIaIwGSFxycivfABOiWaQS16wqlmslW3pN7kuonoA=",
-        "usagesDigest": "LkpqWTUgthMDnFvQe9mw7QNnD3inx2WDqcv7/QrpYVQ=",
+        "bzlTransitiveDigest": "/daMBJZTqoDXE/Zb8tx3OHo8jqb4Ko4ggSiVKNKapow=",
+        "usagesDigest": "d6HvQGehTE1xU6TfrUcvpbdNLI2vI6ibXIfs1TlB8Jk=",
         "recordedInputs": [
           "REPO_MAPPING:rules_applecross+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_applecross+,rules_swift rules_swift+",
@@ -1148,13 +1148,13 @@
     "@@rules_swift_package_manager+//:extensions.bzl%swift_deps": {
       "general": {
         "bzlTransitiveDigest": "huPflLSRYPVgR28MX4fGHlmRjBA+4D7SYjdX1fFSzrk=",
-        "usagesDigest": "yBTx10gIHhLkd0nAOKzwjtZGM8uCdiMtz+ZM1gwV570=",
+        "usagesDigest": "QPKBJAJOLw4t8fPAcJbXt95NK/BeGU5YbDK9I/Zw/K4=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,isomer_swift_package_patches isomer++isomer_swift_package_patches+isomer_swift_package_patches",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved a271efa996c147a1440eaefafd2c37a01e37ab11d7237462bf515ad5f46bce2b"
+          "FILE:@@//third_party/swift_packages/Package.resolved 8a774d3873b02b4b2ca75743dc55795a01cec6ac04e56d9f3e139793300e8632"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
