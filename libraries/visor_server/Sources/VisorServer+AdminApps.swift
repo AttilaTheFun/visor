@@ -8,7 +8,6 @@
 
 import Foundation
 import VisorProtocol
-import VisorSystem
 
 extension VisorServer {
     /// The names an agent `agent` of `session` may give mac_app: none
@@ -16,7 +15,7 @@ extension VisorServer {
     package func adminAppNames(session: String, agent: String) -> [String] {
         guard computerApps != nil, adminMover(session: session, agent: agent) != nil else { return [] }
         do {
-            return try AdminApp.load(AdminApp.file(in: HostFolders.dataFolder)).map(\.name)
+            return try AdminApp.load(AdminApp.file(in: VisorServer.settingsURL.deletingLastPathComponent())).map(\.name)
         } catch {
             Self.log("admin: \(error)")
             return []
@@ -33,7 +32,7 @@ extension VisorServer {
         guard let computerApps else { return (false, "This Visor can't look at the computer's apps.") }
         let apps: [AdminApp]
         do {
-            apps = try AdminApp.load(AdminApp.file(in: HostFolders.dataFolder))
+            apps = try AdminApp.load(AdminApp.file(in: VisorServer.settingsURL.deletingLastPathComponent()))
         } catch {
             return (false, "\(error).")
         }

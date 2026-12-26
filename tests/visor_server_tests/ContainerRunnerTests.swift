@@ -2020,7 +2020,7 @@ extension ServerTests {
     /// reopens one, which is in the trail; no app is forced to quit; no one
     /// else may ask, and with no file nobody has the tool.
     @Test func anAdminSessionShowsAndReopensTheAppsTheOwnerNamed() async throws {
-        let file = AdminApp.file(in: HostFolders.dataFolder)
+        let file = AdminApp.file(in: VisorServer.settingsURL.deletingLastPathComponent())
         try? FileManager.default.removeItem(at: file)
         VisorServer.appQuitWait = 0.05
         VisorServer.appLook = .milliseconds(5)
@@ -2055,9 +2055,11 @@ extension ServerTests {
         #expect(!shown.text.contains("is down"))
         apps.state.withLock { $0.app.agentRunning = false }
         #expect(await ask("halo", "show", agent: agent).text.contains("Its background agent is down while the app runs."))
-        #expect(!(await ask("atlas", "show", agent: agent).ok) && !(await ask("halo", "install", agent: agent).ok))
+        #expect(!(await ask("atlas", "show", agent: agent).ok))
+        #expect(!(await ask("halo", "install", agent: agent).ok))
         #expect(!(await ask("halo", "reopen", as: "ap2", agent: outside.agent.agent).ok), "only from the admin container")
-        #expect(!(await ask("halo", "reopen", as: "ap1", agent: outside.agent.agent).ok) && !(await ask("halo", "reopen", agent: nil).ok))
+        #expect(!(await ask("halo", "reopen", as: "ap1", agent: outside.agent.agent).ok))
+        #expect(!(await ask("halo", "reopen", agent: nil).ok))
         #expect(apps.asked.isEmpty && server.adminPlacements.recent(100).count == trail, "nothing done, and a look isn't in the trail")
 
         let reopened = await ask("halo", "reopen", agent: agent)
