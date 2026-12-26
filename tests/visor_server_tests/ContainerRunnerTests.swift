@@ -1850,9 +1850,10 @@ extension ServerTests {
         let lives = VisorServer.adminWelcome(AdminPlacement(id: "p", session: "s", title: "T", movedBy: "a signed-in client", at: 0, until: nil))
         #expect(lives.contains("until moved out: it lives here now") && lives.contains("Don't call release_admin by yourself"), "\(lives)")
         #expect(!lives.contains("task is done"))
-        for words in [hours, lives] { #expect(words.contains("ask the owner before each admin action")) }
+        for words in [hours, lives] { #expect(words.contains("ask the owner before each admin action, unless the owner has already given a standing OK for that kind.")) }
         let file = VisorServer.adminClaudeInstructions(admin: "/Volumes/Admin")
         #expect(!file.contains("for a limited time") && file.contains("you live here") && file.contains("share everything"), "\(file)")
+        #expect(file.split(whereSeparator: \.isWhitespace).joined(separator: " ").contains("unless the owner has already given a standing OK for that kind."), "\(file)")
     }
 
     /// Moved out by a mover: its agent in the admin container let go at

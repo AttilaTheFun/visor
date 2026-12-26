@@ -74,6 +74,7 @@ struct ContainerSettingsSection: View {
             }
             resourcesRows
             if admin { AdminCommitEmailRow(email: settings.adminContainerGitEmail) { send(.adminContainer(gitEmail: $0)) } }
+            if admin { AdminGitHubTokenRow() }
             ForEach(readiness.checks) { check in
                 HStack(alignment: .firstTextBaseline) {
                     Image(systemName: check.ok ? "checkmark.circle.fill" : "xmark.circle")

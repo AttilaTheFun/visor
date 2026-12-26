@@ -150,10 +150,10 @@ public final class GitHubInterceptor: GitHubIntercepting, Sendable {
             return .refuse("GitHub as the computer's owner isn't set up in this agent-proxy: the admin container's requests to GitHub are refused")
         }
         do {
-            let token = try await admin.token()
-            guard !token.isEmpty else { return .refuse("the owner's GitHub token is empty") }
+            let credential = try await admin.credential()
+            guard !credential.token.isEmpty else { return .refuse("the owner's GitHub token is empty") }
             let path = request.target.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
-            return .forward(repository: AdminGitHubWrite.repository(host: request.host.lowercased(), path: path), token: token, rewrite: nil)
+            return .owner(repository: AdminGitHubWrite.repository(host: request.host.lowercased(), path: path), credential: credential)
         } catch {
             return .refuse("no GitHub as the owner: \(error)")
         }
@@ -162,6 +162,8 @@ public final class GitHubInterceptor: GitHubIntercepting, Sendable {
     /// What became of a decision once its checks have run.
     enum Settled: Sendable {
         case forward(repository: String, token: String, rewrite: CheckOutcome.Rewrite?)
+        /// On with the owner's credential: the admin container's alone.
+        case owner(repository: String, credential: AdminGitHub.Credential)
         /// On with no token at all: a read outside the allowed repositories,
         /// or one of theirs with no token configured.
         case anonymous(repository: String)

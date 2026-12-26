@@ -10,11 +10,15 @@
 // scopes cover `repo workflow`. Given to agent-proxy for the admin
 // container's streams alone (AdminGitHub), never written anywhere, never
 // logged: what's said of it is "present, scope ok" or why not.
+// A personal access token the owner pasted in Settings on this Mac
+// (PersonalGitHubTokenStore) goes in its place for as long as it's kept,
+// ended or not.
 
 import Foundation
 import GitHubAuth
 import Synchronization
 import VisorAgentProxy
+import VisorAgentProxyHost
 import VisorProtocol
 import VisorServer
 
@@ -26,7 +30,15 @@ enum OwnerGitHub {
     /// What was read, and when: read again after a minute.
     private static let held = Mutex<(at: Date, read: Result<String, AdminGitHub.Unavailable>)?>(nil)
 
-    /// The token now, or why there's none.
+    /// The owner's personal token, where one was pasted.
+    static let personal = MacSecrets.personalGitHubToken()
+
+    /// What the admin container's GitHub goes on with now, or why nothing.
+    static func credential() async throws -> AdminGitHub.Credential {
+        try await personal.credential { try await token() }
+    }
+
+    /// The shared sign-in's token now, or why there's none.
     static func token() async throws -> String {
         let now = Date()
         if let held = held.withLock({ $0 }), now.timeIntervalSince(held.at) < 60 { return try held.read.get() }
@@ -96,6 +108,7 @@ enum OwnerGitHub {
     /// the git identity it commits as.
     struct Account: Equatable, Sendable {
         let login: String
+        let id: Int
         let identity: ContainerGitIdentity
     }
 
@@ -105,20 +118,62 @@ enum OwnerGitHub {
 
     /// The owner's account: nil without the token or an answer from GitHub.
     static func ownerAccount() async -> Account? {
-        guard let token = try? await token() else { return nil }
+        guard let token = try? await credential().token else { return nil }
+        return await account(of: token)
+    }
+
+    /// The account `token` is of, as GitHub says.
+    private static func account(of token: String) async -> Account? {
         if let kept = accountHeld.withLock({ $0 }), kept.for == token { return kept.account }
-        var request = URLRequest(url: URL(string: "https://api.github.com/user")!)
-        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 15
-        guard let (data, response) = try? await URLSession.visorEphemeral.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
+        guard let (data, response) = try? await user(token) else { return nil }
+        // Counted with the proxy's requests, where it is the personal token.
+        personal.answered(AdminGitHub.Credential(token: token, name: PersonalGitHubToken.name), status: response.statusCode)
+        guard response.statusCode == 200,
               let found = account(fromUser: data) else {
             ServerPlatform.current.log("agent-proxy: github: the owner's account couldn't be read: the admin container commits with no identity")
             return nil
         }
         accountHeld.withLock { $0 = (token, found) }
         return found
+    }
+
+    /// GitHub's `/user` with `token`, which goes to no other address: a
+    /// redirect isn't followed.
+    private static func user(_ token: String) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: URL(string: "https://api.github.com/user")!)
+        request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 15
+        let (data, response) = try await URLSession.visorEphemeral.data(for: request, delegate: NoRedirects())
+        guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        return (data, response)
+    }
+
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? { nil }
+    }
+
+    // MARK: The personal token, from Settings on this Mac
+
+    /// `pasted` checked with GitHub and kept, or why not. The account it
+    /// has to be of is the shared sign-in's.
+    static func keepPersonal(_ pasted: String, end: Date?) async throws(PersonalGitHubToken.Refusal) {
+        let token = try PersonalGitHubToken.classic(pasted)
+        guard let signedIn = try? await self.token(), let owner = await account(of: signedIn) else {
+            throw .init(description: "Sign in to GitHub in Shireworks first: the token is checked to be of that account.")
+        }
+        guard let (data, response) = try? await user(token) else { throw .init(description: "GitHub can't be reached. Try again.") }
+        try personal.keep(PersonalGitHubToken.checked(token, status: response.statusCode, header: { response.value(forHTTPHeaderField: $0) },
+                                                      body: data, owner: owner.id, typed: end))
+        ServerPlatform.current.log("admin: a personal GitHub token was set for the admin container, from Settings on this Mac")
+    }
+
+    /// The personal token removed: the shared sign-in again.
+    static func removePersonal() -> Bool {
+        let done = personal.remove()
+        ServerPlatform.current.log("admin: the admin container's personal GitHub token " + (done ? "was removed" : "couldn't be removed"))
+        return done
     }
 
     /// The admin container's git identity: the owner's name (else login)
@@ -129,9 +184,10 @@ enum OwnerGitHub {
 
     /// As Settings says it: acting as the account, or why not.
     static func standing() async -> OwnerGitHubStanding {
+        if let personal = personal.standing() { return personal }
         let said = await status()
         guard said == "present, scope ok" else { return OwnerGitHubStanding(acting: false, said: said) }
-        return OwnerGitHubStanding(acting: true, login: await ownerAccount()?.login, said: said)
+        return OwnerGitHubStanding(acting: true, login: await ownerAccount()?.login, said: said, credential: PersonalGitHubTokenStore.signInName)
     }
 
     /// From GitHub's `/user`: the login, the name (else the login), and
@@ -140,6 +196,6 @@ enum OwnerGitHub {
         guard let user = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let login = user["login"] as? String, !login.isEmpty, let id = (user["id"] as? NSNumber)?.intValue else { return nil }
         let name = (user["name"] as? String).flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? login
-        return Account(login: login, identity: ContainerGitIdentity(name: name, email: "\(id)+\(login)@users.noreply.github.com"))
+        return Account(login: login, id: id, identity: ContainerGitIdentity(name: name, email: "\(id)+\(login)@users.noreply.github.com"))
     }
 }

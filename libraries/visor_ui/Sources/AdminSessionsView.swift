@@ -174,7 +174,10 @@ struct AdminSessionsView: View {
     /// Who the admin container's GitHub acts as, or why it can't.
     static func github(_ standing: OwnerGitHubStanding) -> String {
         guard standing.acting else { return "The admin container has no GitHub: \(standing.said)." }
-        return "The admin container acts on GitHub as " + (standing.login.map { "@\($0)" } ?? "you") + " (repo, workflow)."
+        let who = "The admin container acts on GitHub as " + (standing.login.map { "@\($0)" } ?? "you")
+        guard let credential = standing.credential else { return who + " (repo, workflow)." }
+        guard let until = standing.until else { return who + ", with your sign-in in Shireworks (\(credential))." }
+        return who + ", with a \(credential) that ends on \(until)."
     }
 
     /// When, as the rest of Settings says it: "2 hr ago".
