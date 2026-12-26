@@ -86,7 +86,11 @@ final class FixtureAgentServer: AgentServer {
         let reply = Self.wire(.ephemeral(session: session, turn: turn, status: [], activity: nil, busy: false,
                                          approval: approval, queued: [], notice: nil,
                                          signIn: signingIn ? VisorFixture.signInPage : nil))
-        Task { onEvent(.session(reply)) }
+        Task {
+            // The question opens a sheet as it comes: not while the window turns.
+            if approval?.questions != nil { await VisorFixture.standing() }
+            onEvent(.session(reply))
+        }
     }
 
     /// The turn screen's chat: a turn going through its states, as a
