@@ -33,7 +33,12 @@ public struct PersonalGitHubToken: Codable, Equatable, Sendable, CustomStringCon
     public struct Refusal: Error, Equatable, CustomStringConvertible {
         public let description: String
         /// GitHub didn't say when it ends: the owner is asked.
-        public var asksEnd = false
+        public let asksEnd: Bool
+
+        public init(description: String, asksEnd: Bool = false) {
+            self.description = description
+            self.asksEnd = asksEnd
+        }
     }
 
     /// What was pasted, as a classic token's text; before GitHub is asked.

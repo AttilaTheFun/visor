@@ -66,7 +66,7 @@ struct AdminGitHubTokenRow: View {
         busy = true
         let token = pasted, end = asksEnd ? end : nil
         Task {
-            do {
+            do throws(PersonalGitHubToken.Refusal) {
                 try await OwnerGitHub.keepPersonal(token, end: end)
                 pasted = ""
                 asksEnd = false
