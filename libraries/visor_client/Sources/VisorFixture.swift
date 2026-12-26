@@ -46,6 +46,21 @@ public enum VisorFixture {
     /// (`-visor.fixture.orientation landscape`: the iPhone's proof, as a
     /// simulator can't be turned by a command); "" for the device's way.
     @MainActor public static var orientation: String { active ? (VisorHost.settings?.get(key: "fixture.orientation") ?? "") : "" }
+    /// Whether the app's window stands as `orientation` asks, and is still:
+    /// the iPhone's app, which turns itself a moment after it opens, sets
+    /// this. True where nothing turns.
+    @MainActor public static var stands: () -> Bool = { true }
+    /// Waits until the window has stood as asked for half a second, fifteen
+    /// seconds at most. A sheet that opens before the turn is over keeps the
+    /// upright window's top inset: its bar about 40 points low.
+    @MainActor public static func standing() async {
+        var still = 0
+        for _ in 0..<150 {
+            still = stands() ? still + 1 : 0
+            if still > 5 { return }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
     /// The Mac window's width for its pictures, in points (`-visor.fixture.width
     /// 320`: the content at its narrowest); nil for the window's default.
     @MainActor public static var windowWidth: Double? {

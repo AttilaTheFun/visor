@@ -1,12 +1,11 @@
 #!/bin/bash
-# The Mac's part of the proof (ci.yml's verify), on one of
-# GitHub's own Macs (`xcode-27`, a desktop session whose shell may picture
-# the screen): Visor.app (applications/visor_mac), built on an `xcode-27`
-# Mac by the proof's build job and signed ad hoc there, opened on the screenshot
+# The Mac's part of the proof (release.yml), in juicebox or a macOS VM (a
+# desktop session whose shell may picture the screen): Visor.app (applications/visor_mac), built by the
+# step before and signed ad hoc there, opened on the screenshot
 # fixture in the light look, once for each of the fixture's screens (each
 # failing if the app is still busy once it should have settled), on a
-# screen of 1920 by 1080 points (displayplacer; the runner's own is 1024 by
-# 768, too narrow for the sidebar, the chat and the inspector together:
+# screen at least 1920 points wide (juicebox's is; a VM's own is 1024 by
+# 768, made wider by displayplacer: too narrow for the sidebar, the chat and the inspector together:
 # Visor's split view looped until AppKit stopped it, visor#240). Each
 # is pictured once it has settled, cropped to the app's window as
 # CoreGraphics' window list gives its frame (with any sheet over it): no
@@ -40,12 +39,14 @@ SETTLE="${VISOR_SNAPSHOT_SETTLE:-8}"
 work="$(mktemp -d)"
 pid=""
 finished=""
+scrollbars_set=""
 # macOS's bash (3.2) runs this with $? 0 when an unset variable stops the
 # script (set -eu): an end before the last line is a failure, whatever it says.
 cleanup() {
     local status=$?
     [ -n "$finished" ] || [ "$status" -ne 0 ] || status=1
     [ -z "$pid" ] || kill "$pid" 2> /dev/null || true
+    [ -z "$scrollbars_set" ] || scrollbars_back
     rm -rf "$work"
     exit "$status"
 }
@@ -57,43 +58,38 @@ app="$(find "$work" -maxdepth 1 -name '*.app' | sed -n 1p)"
 executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
 identifier="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")"
 codesign --verify --verbose=1 "$app" 2>&1 | tail -2 || true
-# The screen made 1920 by 1080, which its modes include; said either way.
-brew install displayplacer > /dev/null 2>&1 || true
-screen_id="$(displayplacer list 2> /dev/null | sed -n 's/^Persistent screen id: //p' | sed -n 1p || true)"
-if [ -z "$screen_id" ] || ! displayplacer "id:$screen_id res:1920x1080 scaling:off origin:(0,0) degree:0" > /dev/null 2>&1; then
-    echo "::warning::The runner's screen stayed as it was (displayplacer)"
+# The screen's size and the app's window (tools/ci/mac_windows.swift).
+xcrun swiftc -swift-version 6 -O -o "$work/mac_windows" "$(dirname "$0")/mac_windows.swift"
+screen_size="$("$work/mac_windows" screen)"
+# A narrower screen made 1920 by 1080, which its modes include; said either
+# way. juicebox's is 1920 by 1200.
+if [ "${screen_size%% *}" -lt 1920 ]; then
+    brew install displayplacer > /dev/null 2>&1 || true
+    screen_id="$(displayplacer list 2> /dev/null | sed -n 's/^Persistent screen id: //p' | sed -n 1p || true)"
+    if [ -z "$screen_id" ] || ! displayplacer "id:$screen_id res:1920x1080 scaling:off origin:(0,0) degree:0" > /dev/null 2>&1; then
+        echo "::warning::The Mac's screen stayed as it was (displayplacer)"
+    fi
+    screen_size="$("$work/mac_windows" screen)"
 fi
-screen_size="$(osascript -l JavaScript -e 'ObjC.import("AppKit"); const f = $.NSScreen.mainScreen.frame; `${f.size.width} by ${f.size.height}`')"
 printf 'macOS %s, a screen %s points\n' "$(sw_vers -productVersion)" "$screen_size" | tee "$out/device.txt"
 # No "quit unexpectedly" dialog over the screens after a crash (a crash is
 # the screen's failure, and its log says so), as Shireworks' guests have.
 defaults write com.apple.CrashReporter DialogType -string none
 
-# The windows of a process on the screen, from CGWindowList (owners and
-# frames need no permission): "layer x y width height", one a line.
-cat > "$work/windows.js" << 'JS'
-ObjC.import('CoreGraphics');
-function run(argv) {
-  const pid = Number(argv[0]);
-  const list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0));
-  const out = [];
-  for (let i = 0; i < list.count; i++) {
-    const w = list.objectAtIndex(i), b = w.objectForKey('kCGWindowBounds');
-    if (ObjC.unwrap(w.objectForKey('kCGWindowOwnerPID')) !== pid) continue;
-    out.push([ObjC.unwrap(w.objectForKey('kCGWindowLayer'))]
-      .concat(['X', 'Y', 'Width', 'Height'].map(k => ObjC.unwrap(b.objectForKey(k)))).join('\t'));
-  }
-  return out.join('\n');
-}
-JS
-
 status=0
 mkdir -p "$out/screens" "$out/logs"
-# The runner's scroll bars, as it has them, put back after a screen that
-# asks for overlay ones (`<screen>-overlay`: the same screen with scroll
-# bars only while scrolling, as a Mac with a trackpad has them).
+# Scroll bars always shown, as Automatic has them on a Mac with a mouse (a
+# VM) and not on one with no pointing device (juicebox); a screen may ask
+# for overlay ones (`<screen>-overlay`: the same screen with scroll bars only
+# while scrolling, as a Mac with a trackpad has them). The Mac's own setting
+# is put back at the end.
 scrollbars="$(defaults read -g AppleShowScrollBars 2> /dev/null || true)"
-echo "The runner's scroll bars: ${scrollbars:-unset (Automatic)}"
+scrollbars_back() {
+    if [ -n "$scrollbars" ]; then defaults write -g AppleShowScrollBars "$scrollbars"; else defaults delete -g AppleShowScrollBars 2> /dev/null || true; fi
+}
+echo "The Mac's scroll bars: ${scrollbars:-unset (Automatic)}; always shown here"
+scrollbars_set=1
+defaults write -g AppleShowScrollBars Always
 for screen in $SCREENS; do
     echo "::group::$screen"
     width=()
@@ -139,11 +135,14 @@ for screen in $SCREENS; do
     # SwiftUI's updates (Logan's MacBook, 9 Nov 2026: a closed loop in the
     # chat column beside an inspector) fails its screen, pictured or not.
     cpu="$(ps -o %cpu= -p "$pid" 2> /dev/null | tr -d ' ' || true)"
-    if [ -n "$cpu" ] && [ "${cpu%%.*}" -ge 50 ]; then
+    if [ -z "$cpu" ]; then
+        echo "::error::$screen: ps gave no CPU use for the app (process $pid): whether it settled isn't known"
+        status=1
+    elif [ "${cpu%%.*}" -ge 50 ]; then
         echo "::error::$screen: the app is busy at ${cpu}% CPU after ${settle} s, not settled"
         status=1
     fi
-    echo "$screen: ${cpu:-?}% CPU once settled"
+    echo "$screen: $cpu% CPU once settled"
     # The driver said nothing: it was off, so the CPU above is the app's own.
     if grep -q '^\[iso\] driver' "$out/logs/$screen.log" 2> /dev/null; then
         echo "::error::$screen: Isomer's driver dialled out (ISO_DRIVER=none didn't reach the app)"
@@ -152,8 +151,7 @@ for screen in $SCREENS; do
     # In front again, should another window have come over it.
     open -a "$app"
     sleep 1
-    frame="$(osascript -l JavaScript "$work/windows.js" "$pid" \
-        | awk -F'\t' '$1 == 0 { a = $4 * $5; if (a > best) { best = a; f = int($2) "," int($3) "," int($4) "," int($5) } } END { print f }')"
+    frame="$("$work/mac_windows" "$pid")"
     if [ -n "$frame" ]; then
         screencapture -x -R"$frame" "$out/screens/mac-$screen.png"
         echo "$screen: the window at $frame"
@@ -169,8 +167,7 @@ for screen in $SCREENS; do
     kill -9 "$pid" 2> /dev/null || true
     pid=""
     case "$screen" in
-        *-overlay)
-            if [ -n "$scrollbars" ]; then defaults write -g AppleShowScrollBars "$scrollbars"; else defaults delete -g AppleShowScrollBars 2> /dev/null || true; fi ;;
+        *-overlay) defaults write -g AppleShowScrollBars Always ;;
     esac
     echo "::endgroup::"
 done
