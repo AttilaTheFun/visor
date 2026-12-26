@@ -85,17 +85,28 @@ jobs:
       # The Apple apps, the Mac's test bundles, and the libraries and servers for the Mac, in juicebox's macOS
       # (its Xcode 27.2): not failing the job until juicebox has its clean record for them.
       - name: Apple (juicebox; not failing the job until it has its record)
+        id: apple_juicebox
         if: steps.changes.outputs.code == 'true'
         continue-on-error: true
         # A juicebox that hangs (its darlingserver gone: juicebox#175) ends here, still not failing the job: about twice its usual 7-9 minutes.
         timeout-minutes: 15
         run: |
-          juicebox-ci up
-          # Bazel's caches are under /var/cache, which only root can make there (juicebox#211: from ci:21 it's there).
-          juicebox-ci run --root --timeout 60 -- /bin/sh -c 'mkdir -p /private/var/cache && chown 501:20 /private/var/cache'
-          juicebox-ci run --timeout 780 -- tools/ci/container_build.sh
-          # The Mac app with Isomer's driver, as verify's pictures have it: its link can break alone (#822). About 2.5
-          # minutes more from a clean start.
-          juicebox-ci run --timeout 780 -- tools/ci/container_build.sh --config=drive --macos_cpus=arm64 //applications/visor_mac
+          set -o pipefail
+          {
+            juicebox-ci up
+            # Bazel's caches are under /var/cache, which only root can make there (juicebox#211: from ci:21 it's there).
+            juicebox-ci run --root --timeout 60 -- /bin/sh -c 'mkdir -p /private/var/cache && chown 501:20 /private/var/cache'
+            juicebox-ci run --timeout 780 -- tools/ci/container_build.sh
+            # The Mac app with Isomer's driver, as verify's pictures have it: its link can break alone (#822). About 2.5
+            # minutes more from a clean start.
+            juicebox-ci run --timeout 780 -- tools/ci/container_build.sh --config=drive --macos_cpus=arm64 //applications/visor_mac
+          } 2>&1 | tee "$RUNNER_TEMP/apple-juicebox.log"
+      # Its failure doesn't fail the job, so it's said on the run's page.
+      - name: Apple in juicebox, failed
+        if: steps.apple_juicebox.outcome == 'failure'
+        run: |
+          log="$RUNNER_TEMP/apple-juicebox.log"
+          last="$({ grep -a 'ERROR: \|error: ' "$log" || tail -n 1 "$log"; } 2> /dev/null | tail -n 1 | cut -c1-300 || true)"
+          echo "::warning title=Apple in juicebox failed::${last:-no error line, see the log of the step before}"
       - if: always()
         run: juicebox-ci down || true
