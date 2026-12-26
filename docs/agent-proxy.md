@@ -115,7 +115,7 @@ optional:
   and `<data folder>/agent-proxy/egress.log` elsewhere.
 - The authority's certificate is `<data folder>/agent-proxy/ca.pem` unless
   `caCertificate` says otherwise. A `gate.json` put there replaces the
-  standard rules, wholesale (below, under Release proposals on main).
+  standard rules, wholesale (below, under Starting workflows).
 - `maxConnections` and `maxConnectionsPerLease` are the most connections
   containers may have open at once, in all and for one container (these are
   the defaults). Past a container's, each new one is refused (its programs
@@ -388,43 +388,25 @@ where it runs inside the server; `Visor-agent-proxy.log` as its own job):
 
 No line, refusal or egress log entry holds the key, a JWT or a token.
 
-## Release proposals on main (0.73)
+## Starting workflows (0.73, 0.105)
 
-Logan's rule (23 Nov 2026): agents propose releases freely, and only he
-publishes. Container agents propose one the way he does, with a dispatch of
-Visor's ci.yml on main (`gh workflow run ci.yml -R AttilaTheFun/visor --ref
-main -f run=release`, or `prerelease`, or `verify`). The gate lets that
-through under NCH's five conditions (26 Nov 2026), and a fresh Mac needs no
-gate.json for it.
-
-**The standard rules** (GateRules' `standard`, with no gate.json):
-- on main, Visor's ci.yml with `run` one of `verify`, `prerelease` and
-  `release`, at most 4 an hour. These only build, sign main's reviewed
-  code, and propose a draft (docs/DEVELOPMENT.md, CI);
-- on an agent's own branch, Visor's ci.yml with `run: verify` alone (NCH's
-  review of #557). Never `prerelease` or `release` off main, and never
-  `agent-image`: on a branch it would build that branch's toolchain image
-  and push it to ghcr.io (#558 makes the job main-only, and the list keeps
-  it off branches regardless). No other workflow is dispatched on a branch
-  unless a gate.json lists it.
+**The standard rules** (GateRules' `standard`, with no gate.json) start no
+workflow, on main or on a branch (0.105; before it, Visor's ci.yml). Which
+ones agents may start is each computer's own gate.json's to say. Release
+runs on main aren't an agent's to start by default anywhere.
 
 **gate.json.** Three fields, all optional, so a gate.json written before
 them is still read. One that leaves `mainDispatch` out has no dispatch on
-main, and one that leaves `branchDispatch` out lists no branch's inputs, as
-before. A gate.json replaces the standard rules wholesale, so to keep
-Visor's proposals it lists them itself:
+main, and one that leaves `branchDispatch` out lists no branch's inputs. A
+gate.json replaces the standard rules wholesale. This lets agents run
+Visor's tests on branches of their own, and nothing on main:
 
 ```json
-"dispatchableWorkflows": [".github/workflows/ci.yml", "AttilaTheFun/shireworks:.github/workflows/ci.yml"],
-"mainDispatch": {
-  "perHour": 4,
-  "workflows": {
-    "AttilaTheFun/visor:.github/workflows/ci.yml": {"run": ["verify", "prerelease", "release"]}
-  }
-},
+"dispatchableWorkflows": [],
+"mainDispatch": {"workflows": {}},
 "branchDispatch": {
   "workflows": {
-    "AttilaTheFun/visor:.github/workflows/ci.yml": {"run": ["verify"]}
+    "AttilaTheFun/visor:.github/workflows/release.yml": {"run": ["verify"]}
   }
 }
 ```
@@ -438,15 +420,15 @@ Visor's proposals it lists them itself:
   their inputs listed, named and checked as `mainDispatch`'s are (below):
   every listed input given, one of its values, and no other. A workflow
   listed here is held to its list even where `dispatchableWorkflows` names
-  its file too, so `ci.yml` there doesn't let Visor's `agent-image` onto a
-  branch.
+  its file too, so `release.yml` there doesn't let Visor's `run: release`
+  onto a branch.
 - `mainDispatch.workflows`: dispatches on a repository's default branch.
   Each workflow is `owner/name:.github/workflows/<file>`, exactly. The
   repository is compared case aside, as GitHub compares it, and the path
   exactly. A file's name or a path alone is never matched here, and a
   gate.json with one isn't read. The repository is part of the name
   because an input means what that repository's workflow does with it:
-  `run: release` proposes a draft in Visor's ci.yml, and another
+  `run: release` proposes a draft in Visor's release.yml, and another
   repository's `run: release` may publish. Each workflow lists its inputs,
   each with the values it may take.
 - `mainDispatch.perHour`: how many of a repository's go through in any hour
