@@ -6,7 +6,7 @@
 import Foundation
 import VisorProtocol
 
-package struct AdminApp: Codable, Equatable, Sendable {
+package struct AdminApp: Decodable, Equatable, Sendable {
     /// What an agent calls it: lowercase letters, digits and `-`.
     package var name: String
     /// Its bundle identifier.
@@ -18,6 +18,29 @@ package struct AdminApp: Codable, Equatable, Sendable {
     /// An address of its own on this computer that answers 200 while it is
     /// well: http on loopback alone.
     package var health: String?
+    /// What `reopen` may do with it: `false`, or left out, nothing; `true`;
+    /// or `"ifNotRunning"`. Quitting an app may end what others count on, so
+    /// the owner chooses it for each.
+    package var reopen: AdminAppName.Reopen = .never
+
+    private enum Key: String, CodingKey { case name, bundle, agent, repository, health, reopen }
+
+    package init(from decoder: Decoder) throws {
+        let kept = try decoder.container(keyedBy: Key.self)
+        name = try kept.decode(String.self, forKey: .name)
+        bundle = try kept.decode(String.self, forKey: .bundle)
+        agent = try kept.decodeIfPresent(String.self, forKey: .agent)
+        repository = try kept.decodeIfPresent(String.self, forKey: .repository)
+        health = try kept.decodeIfPresent(String.self, forKey: .health)
+        guard kept.contains(.reopen) else { return }
+        if let allowed = try? kept.decode(Bool.self, forKey: .reopen) {
+            reopen = allowed ? .always : .never
+        } else if (try? kept.decode(String.self, forKey: .reopen)) == "ifNotRunning" {
+            reopen = .ifNotRunning
+        } else {
+            throw Problem(description: "\(name)'s reopen is true, false or \"ifNotRunning\"")
+        }
+    }
 
     package struct Problem: Error, Equatable, CustomStringConvertible {
         package let description: String

@@ -2041,9 +2041,10 @@ extension ServerTests {
         }
         #expect(server.adminAppNames(session: "ap1", agent: agent).isEmpty, "no file: no tool")
         #expect(await ask("halo", "show", agent: agent).text.contains("has named no apps"))
-        try Data(#"[{"name":"halo","bundle":"com.example.Halo","agent":"com.example.Halo.agent","repository":"o/halo","health":"http://127.0.0.1:1/x"}]"#.utf8)
+        try Data(#"[{"name":"halo","bundle":"com.example.Halo","agent":"com.example.Halo.agent","repository":"o/halo","health":"http://127.0.0.1:1/x","reopen":true},{"name":"atlas","bundle":"com.example.Atlas"},{"name":"orbit","bundle":"com.example.Orbit","agent":"com.example.Orbit.agent","reopen":"ifNotRunning"}]"#.utf8)
             .write(to: file)
-        #expect(server.adminAppNames(session: "ap1", agent: agent) == ["halo"])
+        #expect(server.adminAppNames(session: "ap1", agent: agent)
+            == [AdminAppName("halo", reopen: .always), AdminAppName("atlas"), AdminAppName("orbit", reopen: .ifNotRunning)])
         #expect(server.adminAppNames(session: "ap2", agent: outside.agent.agent).isEmpty, "not a Sessions container agent's")
 
         let trail = server.adminPlacements.recent(100).count
@@ -2055,7 +2056,7 @@ extension ServerTests {
         #expect(!shown.text.contains("is down"))
         apps.state.withLock { $0.app.agentRunning = false }
         #expect(await ask("halo", "show", agent: agent).text.contains("Its background agent is down while the app runs."))
-        #expect(!(await ask("atlas", "show", agent: agent).ok))
+        #expect(!(await ask("comet", "show", agent: agent).ok))
         #expect(!(await ask("halo", "install", agent: agent).ok))
         #expect(!(await ask("halo", "reopen", as: "ap2", agent: outside.agent.agent).ok), "only from the admin container")
         #expect(!(await ask("halo", "reopen", as: "ap1", agent: outside.agent.agent).ok))
@@ -2075,6 +2076,23 @@ extension ServerTests {
         // One that isn't running is only opened.
         apps.state.withLock { $0.app.running = false; $0.asked = [] }
         #expect(await ask("halo", "reopen", agent: agent).ok && apps.asked == ["open com.example.Halo"])
+        // One the owner lets be shown alone, and one never asked to quit.
+        apps.state.withLock { $0.asked = [] }
+        let alone = await ask("atlas", "reopen", agent: agent)
+        #expect(!alone.ok && alone.text.contains("may only be shown"), "\(alone.text)")
+        #expect(server.adminPlacements.recent(100).last?.detail == "not done: " + alone.text)
+        #expect(await ask("atlas", "show", agent: agent).ok)
+        let running = await ask("orbit", "reopen", agent: agent)
+        #expect(!running.ok && running.text.contains("is running") && apps.asked.isEmpty, "\(running.text)")
+        // Its background agent alone running counts, and so does one not known of.
+        for state in [true, nil] {
+            apps.state.withLock { $0.app.running = false; $0.app.agentRunning = state }
+            let left = await ask("orbit", "reopen", agent: agent)
+            #expect(!left.ok && left.text.contains("its background agent running") && apps.asked.isEmpty, "\(left.text)")
+            #expect(server.adminPlacements.recent(100).last?.detail == "not done: " + left.text)
+        }
+        apps.state.withLock { $0.app.running = false; $0.app.agentRunning = false }
+        #expect(await ask("orbit", "reopen", agent: agent).ok && apps.asked == ["open com.example.Orbit"])
         wrapper.finish()
         adminWrapper.finish()
     }
@@ -2089,6 +2107,7 @@ extension ServerTests {
                       #"{"name":"halo","bundle":"com.example.Halo","agent":"a b"}"#, #"{"name":"halo","bundle":"com.example.Halo","repository":"o/../x"}"#,
                       #"{"name":"halo","bundle":"com.example.Halo","health":"http://example.com/x"}"#,
                       #"{"name":"halo","bundle":"com.example.Halo","health":"http://127.0.0.1@example.com/x"}"#,
+                      #"{"name":"halo","bundle":"com.example.Halo","reopen":"always"}"#, #"{"name":"halo","bundle":"com.example.Halo","reopen":1}"#,
                       #"{"name":"halo","bundle":"a.b"},{"name":"halo","bundle":"a.c"}"#] {
             try Data("[\(wrong)]".utf8).write(to: file)
             #expect(throws: AdminApp.Problem.self, "\(wrong)") { try AdminApp.load(file) }
