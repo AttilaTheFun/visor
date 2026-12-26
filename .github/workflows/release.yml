@@ -1,10 +1,11 @@
 # Visor's release job (Logan, 2026-12-12: one pre-merge, one post-merge and one ad-hoc job to prepare a release per
 # repository; "fewer bigger jobs"). One job, `release`, by hand on main, on Nimbus' `ci-android` runner (local/ci with
-# Waydroid: Linux, Android, juicebox's macOS), reading and writing main's partition of Nimbus' Bazel cache. What
-# needs a real Mac (the Apple builds with Xcode 27.2's tools, the Mac's tests, the iPhone and Mac pictures, the signed
-# app opened) runs in a macOS VM leased from Nimbus for that step (.github/actions/mac_vm), until juicebox has its
-# clean record for each (AttilaTheFun/juicebox docs/ci-burn-down.md); juicebox's own run of the Apple build goes
-# beside it as a shadow, not failing the job.
+# Waydroid: Linux, Android, juicebox's macOS), reading and writing main's partition of Nimbus' Bazel cache. The Mac's
+# tests and the iPhone's and the Mac's pictures run in juicebox, the job's own container; APPLE_PROOF below puts them
+# back in a macOS VM. What still needs a real Mac (a release's Apple builds with Xcode 27.2's tools, the signed app
+# opened) runs in a macOS VM leased from Nimbus for that step (.github/actions/mac_vm), until juicebox has its clean
+# record for each (AttilaTheFun/juicebox docs/ci-burn-down.md); juicebox's own run of the Apple build goes beside it
+# as a shadow, not failing the job.
 #
 # `run: verify`: the tests and the proof (its pictures compared with the release before's), kept as the `proof`
 # artifact. `run: release`: those, then the Alphas and the same builds as Production (an Alpha signed with its
@@ -47,6 +48,8 @@ jobs:
       id-token: write
     env:
       RELEASE: ${{ inputs.run == 'release' && 'true' || 'false' }}
+      # Where the Mac's tests and the iPhone's and the Mac's pictures run: juicebox, or vm (a macOS VM, as before).
+      APPLE_PROOF: juicebox
       # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
       VISOR_GIT_AUTH: "1"
       GH_TOKEN: ${{ github.token }}
@@ -97,6 +100,41 @@ jobs:
       - name: Blue Visor's web client, checked (a release's)
         if: env.RELEASE == 'true'
         run: tools/ci/container_blue_web.sh review --site "$PWD/.ci/web/Visor-Web-$VERSION.tar.gz"
+      # ---- The Mac's tests, and the iPhone's and the Mac's pictures (juicebox) -------------------------------------
+      # Apple's macOS in this container (juicebox), which sees the checkout. Before Android, so that the simulator and
+      # Waydroid never share the job's memory. Each goes on after another's failure, and ends at its own limit (the
+      # iPhone's take about 8 minutes, 17 with nothing cached). What has run for 15 minutes is noted once, every
+      # program's threads and what they wait on, by juicebox's own hang-sampler; the next step prints it on a failure.
+      - name: The Mac's tests, and the iPhone's and the Mac's pictures (juicebox)
+        if: env.APPLE_PROOF == 'juicebox'
+        run: |
+          swiftc -O /root/juicebox/tools/ci/hang-sampler.swift -o "$RUNNER_TEMP/hang-sampler"
+          "$RUNNER_TEMP/hang-sampler" --after 900 --out "$RUNNER_TEMP/hang" &
+          sampler=$!
+          trap 'kill $sampler 2> /dev/null || true' EXIT
+          juicebox-ci up
+          failed=0
+          { juicebox-ci run --timeout 2400 -- tools/ci/build_mac_tests.sh .ci/mac-tests.tar.gz &&
+            juicebox-ci run --timeout 1500 -- tools/ci/mac_tests_run.sh .ci/mac-tests.tar.gz --logs .ci/test-logs; } || failed=1
+          juicebox-ci run --timeout 2400 -- env VISOR_CI_PACKAGE=.ci/proof-apps tools/ci/container_build.sh --config=drive \
+            --macos_cpus=arm64 --ios_multi_cpus=sim_arm64 //applications/visor_ios //applications/visor_mac || failed=1
+          juicebox-ci run --timeout 1500 -- tools/ci/proof_mac.sh .ci/proof-apps .ci/parts/part-mac || failed=1
+          juicebox-ci run --timeout 1500 -- tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios portrait || failed=1
+          juicebox-ci run --timeout 1500 -- tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios-landscape landscape || failed=1
+          exit $failed
+      - name: What a command that stood still waited on (juicebox)
+        if: failure() && env.APPLE_PROOF == 'juicebox'
+        run: |
+          for f in "$RUNNER_TEMP"/hang/sample-*.txt; do
+            [ -f "$f" ] || continue
+            echo "::group::$(sed -n 1p "$f")"
+            # (Programs, threads and their waits, some 600 KB; not the 10 MB of open files and sockets.)
+            sed '/^=== ss /,$d' "$f" | grep -av '^  fd \|^      '
+            echo "::endgroup::"
+          done
+      - if: always()
+        run: juicebox-ci down || true
+
       # The runner's container is the phone (Waydroid's Android 13, arm64): booted first, then the APK built with
       # Isomer's driver (--config=drive) and its pictures taken, upright and on its side.
       - name: Android's pictures
@@ -111,7 +149,7 @@ jobs:
           PROOF_ANDROID_SERIAL="$serial" tools/ci/proof_android.sh .ci/proof-apps/android .ci/parts/part-android portrait
           PROOF_ANDROID_SERIAL="$serial" tools/ci/proof_android.sh .ci/proof-apps/android .ci/parts/part-android-landscape landscape
 
-      # ---- The Mac: tests, pictures, and a release's Apple builds (a macOS VM) -----------------------------------
+      # ---- A release's Apple builds, and with APPLE_PROOF=vm the Mac's tests and the pictures (a macOS VM) --------
       # A release's build settings, which the Alphas are built with: the update check's app group and Applications'
       # bundle ids (UpdateKit), the team (shared sign-in) and the GitHub App's client id. Identifiers, not keys: the
       # repository's variables.
@@ -133,22 +171,26 @@ jobs:
             printf 'common --repo_env=VISOR_TEAM_ID=%s\n' "$VISOR_TEAM_ID"
             [ -z "$SHARED_CLIENT_ID" ] || printf 'common --repo_env=VISOR_GITHUB_SHARED_CLIENT_ID=%s\n' "$SHARED_CLIENT_ID"
           } > .ci/release.bazelrc
-      - name: The Mac's tests and pictures, and a release's Apple builds (a macOS VM)
+      - name: A release's Apple builds, or the Mac's tests and pictures (a macOS VM)
+        if: env.RELEASE == 'true' || env.APPLE_PROOF == 'vm'
         uses: ./.github/actions/mac_vm
         with:
           env: |
             RELEASE=${{ env.RELEASE }}
+            APPLE_PROOF=${{ env.APPLE_PROOF }}
           out: .ci/test-logs .ci/parts .ci/packages
           run: |
             # The runner's .bazelrc.user imports Nimbus' settings by the runner's own path: none of it here.
             rm -f .bazelrc.user
             failed=0
-            tools/ci/build_mac_tests.sh .ci/mac-tests.tar.gz && tools/ci/mac_tests_run.sh .ci/mac-tests.tar.gz --logs .ci/test-logs || failed=1
-            VISOR_CI_PACKAGE=.ci/proof-apps tools/ci/container_build.sh --config=drive --macos_cpus=arm64 --ios_multi_cpus=sim_arm64 \
-              //applications/visor_ios //applications/visor_mac || failed=1
-            tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios portrait || failed=1
-            tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios-landscape landscape || failed=1
-            tools/ci/proof_mac.sh .ci/proof-apps .ci/parts/part-mac || failed=1
+            if [ "$APPLE_PROOF" = vm ]; then
+              tools/ci/build_mac_tests.sh .ci/mac-tests.tar.gz && tools/ci/mac_tests_run.sh .ci/mac-tests.tar.gz --logs .ci/test-logs || failed=1
+              VISOR_CI_PACKAGE=.ci/proof-apps tools/ci/container_build.sh --config=drive --macos_cpus=arm64 --ios_multi_cpus=sim_arm64 \
+                //applications/visor_ios //applications/visor_mac || failed=1
+              tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios portrait || failed=1
+              tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios-landscape landscape || failed=1
+              tools/ci/proof_mac.sh .ci/proof-apps .ci/parts/part-mac || failed=1
+            fi
             if [ "$RELEASE" = true ]; then
               cat .ci/release.bazelrc >> .bazelrc.user
               VISOR_CI_PACKAGE=.ci/packages tools/ci/container_build.sh --config=alpha --config=ci_device --compilation_mode=opt \
