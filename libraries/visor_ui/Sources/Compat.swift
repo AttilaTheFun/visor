@@ -150,18 +150,6 @@ extension View {
         #endif
     }
 
-    /// A bar over the detail whatever it shows, on Android: "Nothing
-    /// selected" had none, and the first session opened in a wide window,
-    /// which has one, kept the empty pane under its title
-    /// (AttilaTheFun/isomer#741: out again with Isomer's fix).
-    @ViewBuilder func detailBar() -> some View {
-        #if os(Android)
-        toolbarTitleDisplayMode(.inline)
-        #else
-        self
-        #endif
-    }
-
     /// The system's preview of a file (Quick Look: pictures zoom, videos
     /// play, documents open), where the system has one; nothing elsewhere.
     @ViewBuilder func filePreview(_ file: Binding<URL?>) -> some View {
