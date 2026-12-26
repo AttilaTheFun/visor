@@ -265,12 +265,12 @@ final class GateCheckerTests: XCTestCase {
     }
 
     private func proposing(_ inputs: [String: String], workflow: Int = 12, branch: String = "main", repository: String? = nil,
-                           rules: GateRules = .standard, throttle: DispatchThrottle = DispatchThrottle()) async -> GateChecker.DispatchFinding {
+                           rules: GateRules = .listed, throttle: DispatchThrottle = DispatchThrottle()) async -> GateChecker.DispatchFinding {
         await GateChecker(rules: rules, github: proposals(), throttle: throttle)
             .dispatch(repository ?? visor, workflow, branch: branch, inputs: inputs)
     }
 
-    /// The standard rules: Visor's ci.yml on main with run one of verify,
+    /// As a gate.json lists it: Visor's ci.yml on main with run one of verify,
     /// prerelease and release, and nothing else: no other input, no other
     /// value, none left out, no other workflow or repository.
     func testOnMainADispatchIsTheListedWorkflowWithItsListedInputs() async {
@@ -300,7 +300,7 @@ final class GateCheckerTests: XCTestCase {
     /// workflow is still never dispatched on main; mainDispatch's entry is
     /// one repository's.
     func testOnMainAWorkflowIsNamedExactlyByItsRepository() async {
-        var loose = GateRules.standard
+        var loose = GateRules.listed
         loose.dispatchableWorkflows = ["ci.yml", ".github/workflows/ci.yml", "AttilaTheFun/visor:.github/workflows/ci.yml"]
         loose.mainDispatch = .off
         refused(await proposing(["run": "release"], rules: loose).outcome, "dispatched on main, AttilaTheFun/visor's default branch")
@@ -310,7 +310,7 @@ final class GateCheckerTests: XCTestCase {
         let theirs = await proposing(["run": "verify"], repository: "AttilaTheFun/applications", rules: loose)
         XCTAssertEqual(theirs.outcome, .pass(nil))
         // A protected branch that isn't the default: never.
-        var master = GateRules.standard
+        var master = GateRules.listed
         master.dispatchableWorkflows = ["ci.yml"]
         let found = await GateChecker(rules: master, github: FakeGitHub(answers: [
             "/repos/AttilaTheFun/visor": (200, #"{"default_branch":"main"}"#),
@@ -326,7 +326,7 @@ final class GateCheckerTests: XCTestCase {
     /// of main's never asked.
     func testABranchsDispatchIsAsBefore() async {
         let applications = "AttilaTheFun/applications"
-        var rules = GateRules.standard
+        var rules = GateRules.listed
         rules.dispatchableWorkflows = ["ci.yml"]
         let any = await proposing(["run": "agent-image", "other": "x"], branch: "feature", repository: applications, rules: rules)
         XCTAssertEqual(any, GateChecker.DispatchFinding(outcome: .pass(nil), workflowPath: ".github/workflows/ci.yml", onDefaultBranch: false))
@@ -345,7 +345,7 @@ final class GateCheckerTests: XCTestCase {
     }
 
     /// NCH's review of #557: on a branch, Visor's ci.yml with run verify
-    /// alone (branchDispatch, the standard rules'): never prerelease or
+    /// alone (branchDispatch): never prerelease or
     /// release off main, never agent-image, nothing left out or added; held
     /// to its list even where dispatchableWorkflows lists its file.
     func testOnAVisorBranchCIIsVerifyAlone() async {
@@ -356,7 +356,7 @@ final class GateCheckerTests: XCTestCase {
         }
         refused(await proposing([:], branch: "feature").outcome, "CI on feature is dispatched with run given: one of verify")
         refused(await proposing(["run": "verify", "extra": "x"], branch: "feature").outcome, "CI on feature takes no input extra: only run (verify)")
-        var loose = GateRules.standard
+        var loose = GateRules.listed
         loose.dispatchableWorkflows = ["ci.yml", ".github/workflows/ci.yml"]
         refused(await proposing(["run": "agent-image"], branch: "feature", rules: loose).outcome, "never another value")
         let stillVerify = await proposing(["run": "verify"], branch: "feature", rules: loose)
@@ -377,7 +377,7 @@ final class GateCheckerTests: XCTestCase {
     func testMainDispatchesAreThrottledPerRepositoryPerHour() async {
         let clock = Locked(Date(timeIntervalSince1970: 1_800_000_000))
         let throttle = DispatchThrottle(now: { clock.withLock { $0 } })
-        var rules = GateRules.standard
+        var rules = GateRules.listed
         rules.mainDispatch.workflows["AttilaTheFun/applications:.github/workflows/ci.yml"] = ["run": ["verify"]]
         refused(await proposing(["run": "publish"], rules: rules, throttle: throttle).outcome, "never another value")
         for _ in 0..<4 {

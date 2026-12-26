@@ -13,18 +13,17 @@ import Foundation
 ///      "rerunEvents": ["push", "pull_request", "workflow_dispatch"],
 ///      "dispatch": {"maxInputs": 10, "maxValueLength": 200}, "forcePushToOwnBranches": true,
 ///      "ownBranchPrefixes": [], "dispatchableWorkflows": [],
-///      "mainDispatch": {"perHour": 4, "workflows": {
-///          "AttilaTheFun/visor:.github/workflows/ci.yml": {"run": ["verify", "prerelease", "release"]}}},
+///      "mainDispatch": {"perHour": 4, "workflows": {}},
 ///      "branchDispatch": {"workflows": {
-///          "AttilaTheFun/visor:.github/workflows/ci.yml": {"run": ["verify"]}}}}
+///          "AttilaTheFun/visor:.github/workflows/release.yml": {"run": ["verify"]}}}}
 ///
 /// The last four are agent-proxy's (NCH's review of #417; mainDispatch,
 /// NCH's conditions for agents' release proposals, 26 Nov 2026;
 /// branchDispatch, his review of #557), and may be left out: none. The
-/// standard rules have Visor's proposals on main and its verify on a
-/// branch. Merging, publishing a release, cancelling a run on the default
-/// branch or a branch not the agent's own, and deleting a ref or a release
-/// are refused whatever it says (GitHubGate+Owner, GateChecker+Actions):
+/// standard rules start no workflow anywhere: which one may be started is
+/// each computer's gate.json's to say. Merging, publishing a release,
+/// cancelling a run on the default branch or a branch not the agent's own,
+/// and deleting a ref or a release are refused whatever it says (GitHubGate+Owner, GateChecker+Actions):
 /// `merge` is read by the checks a re-run and a branch's update make,
 /// never to let a merge through.
 public struct GateRules: Codable, Equatable, Sendable {
@@ -101,14 +100,6 @@ public struct GateRules: Codable, Equatable, Sendable {
 
         public static let off = MainDispatch(perHour: 4, workflows: [:])
 
-        /// Visor's ci.yml: `verify` runs the tests, `prerelease` builds and
-        /// signs main's Alphas and proposes a draft pre-release, `release`
-        /// verifies, then does as prerelease and proposes a draft release
-        /// (docs/DEVELOPMENT.md, "CI"). Logan's Release publishes it.
-        public static let visor = MainDispatch(perHour: 4, workflows: [
-            "AttilaTheFun/visor:.github/workflows/ci.yml": ["run": ["verify", "prerelease", "release"]],
-        ])
-
         /// The inputs of `repository`'s workflow at `path`, named exactly
         /// (the repository case aside, as GitHub takes it); nil when it isn't
         /// one.
@@ -147,13 +138,6 @@ public struct GateRules: Codable, Equatable, Sendable {
         }
 
         public static let off = BranchDispatch(workflows: [:])
-
-        /// Visor's ci.yml with `run: verify` alone: its tests on the branch.
-        /// Never prerelease or release off main, never agent-image (its
-        /// toolchain image, pushed to ghcr.io).
-        public static let visor = BranchDispatch(workflows: [
-            "AttilaTheFun/visor:.github/workflows/ci.yml": ["run": ["verify"]],
-        ])
 
         public func inputs(repository: String, path: String) -> [String: [String]]? {
             GateRules.inputs(of: workflows, repository: repository, path: path)
@@ -210,12 +194,10 @@ public struct GateRules: Codable, Equatable, Sendable {
         rerunEvents: ["push", "pull_request", "workflow_dispatch"],
         dispatch: Dispatch(maxInputs: 10, maxValueLength: 200),
         forcePushToOwnBranches: true,
-        // No workflow with any inputs on a branch: Visor's ci.yml with `run:
-        // agent-image` on one built and pushed its toolchain image from that
-        // branch (NCH's review of #557: verify alone, branchDispatch's).
+        // No workflow is started, on any branch, unless a gate.json lists it.
         dispatchableWorkflows: [],
-        mainDispatch: .visor,
-        branchDispatch: .visor
+        mainDispatch: .off,
+        branchDispatch: .off
     )
 
     /// Whether `branch` is one of the agent's own: not protected, and of one

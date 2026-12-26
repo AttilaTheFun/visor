@@ -327,7 +327,10 @@ final class GitHubGateTests: XCTestCase {
         XCTAssertEqual(listed.tokenRepositories(owner: "AttilaTheFun"), ["visor", "shireworks"])
         XCTAssertEqual(GateRules.standard.tokenPermissions, ["contents": "write", "pull_requests": "write", "issues": "write",
                                                             "metadata": "read", "checks": "read", "statuses": "read", "actions": "write"])
-        var quiet = GateRules.standard
+        var standard = GateRules.standard
+        standard.rerunEvents = []
+        XCTAssertEqual(standard.tokenPermissions["actions"], "read", "the standard rules write actions for re-runs alone")
+        var quiet = GateRules.listed
         quiet.rerunEvents = []
         XCTAssertEqual(quiet.tokenPermissions["actions"], "write", "Visor's proposals on main: actions written")
         quiet.mainDispatch = .off
@@ -476,16 +479,24 @@ final class GitHubGateTests: XCTestCase {
                                 body: Data(body.utf8)))
     }
 
-    /// The standard rules, with no gate.json: Visor's ci.yml on main with
-    /// `run` one of verify, prerelease and release, at most four an hour;
-    /// no branch's dispatch.
-    func testTheStandardRulesProposeVisorsReleasesOnMain() {
-        XCTAssertEqual(GateRules.standard.mainDispatch.perHour, 4)
-        XCTAssertEqual(GateRules.standard.mainDispatch.workflows,
-                       ["AttilaTheFun/visor:.github/workflows/ci.yml": ["run": ["verify", "prerelease", "release"]]])
+    /// The standard rules, with no gate.json, start no workflow: not on
+    /// main, not on a branch, in no repository.
+    func testTheStandardRulesStartNoWorkflow() {
+        XCTAssertEqual(GateRules.standard.mainDispatch, .off)
+        XCTAssertEqual(GateRules.standard.branchDispatch, .off)
         XCTAssertEqual(GateRules.standard.dispatchableWorkflows, [])
-        // NCH's review of #557: on a branch, Visor's ci.yml with run verify alone.
-        XCTAssertEqual(GateRules.standard.branchDispatch.workflows, ["AttilaTheFun/visor:.github/workflows/ci.yml": ["run": ["verify"]]])
+        for repository in ["AttilaTheFun/visor", "AttilaTheFun/shireworks"] {
+            for run in ["verify", "release"] {
+                refused(dispatch(gate, in: repository, #"{"ref":"main","inputs":{"run":"\#(run)"}}"#), "no workflow is dispatched by an agent")
+                refused(dispatch(gate, in: repository, #"{"ref":"feature","inputs":{"run":"\#(run)"}}"#), "dispatchableWorkflows lists none")
+            }
+        }
+    }
+
+    /// With dispatches listed by a gate.json: those go to the check, and
+    /// no other repository's.
+    func testAListedDispatchGoesToTheCheck() {
+        let gate = GitHubGate(rules: .listed)
         // To the check, with its inputs, which reads which workflow it is and the default branch.
         XCTAssertEqual(dispatch(gate, #"{"ref":"main","inputs":{"run":"release"}}"#),
                        .check(.dispatch(repository: "AttilaTheFun/visor", workflow: 12, branch: "main", inputs: ["run": "release"])))
@@ -508,7 +519,7 @@ final class GitHubGateTests: XCTestCase {
     /// Exact match: a mainDispatch workflow is `owner/name:.github/workflows/<file>`,
     /// never a file's name or a path alone; gate.json with another isn't read.
     func testMainDispatchNamesEachWorkflowExactlyByItsRepository() throws {
-        let rules = GateRules.standard.mainDispatch
+        let rules = GateRules.listed.mainDispatch
         XCTAssertEqual(rules.inputs(repository: "AttilaTheFun/visor", path: ".github/workflows/ci.yml"), ["run": ["verify", "prerelease", "release"]])
         XCTAssertEqual(rules.inputs(repository: "attilathefun/VISOR", path: ".github/workflows/ci.yml"), ["run": ["verify", "prerelease", "release"]])
         XCTAssertNil(rules.inputs(repository: "AttilaTheFun/visor", path: ".github/workflows/CI.yml"))
@@ -540,7 +551,7 @@ final class GitHubGateTests: XCTestCase {
             XCTAssertThrowsError(try JSONDecoder().decode(GateRules.self, from: branchJSON(loose)), loose)
         }
         let branchRead = try JSONDecoder().decode(GateRules.self, from: branchJSON(#"{"workflows":{"AttilaTheFun/visor:.github/workflows/ci.yml":{"run":["verify"]}}}"#))
-        XCTAssertEqual(branchRead.branchDispatch, .visor)
+        XCTAssertEqual(branchRead.branchDispatch, GateRules.listed.branchDispatch)
         XCTAssertEqual(branchRead.mainDispatch, .off)
         // perHour left out: four.
         let unsaid = try JSONDecoder().decode(GateRules.self, from: gateJSON(#"{"workflows":{}}"#))
