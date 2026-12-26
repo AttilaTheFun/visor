@@ -81,7 +81,13 @@ final class LateInterceptorTests: XCTestCase {
         }
         XCTAssertTrue(inPlace, "put in place once it could be made")
         XCTAssertEqual(tries.withLock { $0 }, 3, "not made again once it's there")
-        XCTAssertTrue(lines.all.contains { $0.contains("in place, with no restart") }, "\(lines.all)")
+        // Said just after it's in place, on the retry's own task.
+        var said = false
+        for _ in 0..<200 where !said {
+            said = lines.all.contains { $0.contains("in place, with no restart") }
+            if !said { try await Task.sleep(for: .milliseconds(10)) }
+        }
+        XCTAssertTrue(said, "\(lines.all)")
         let (handed, other) = pair()
         late.adopt(handed, host: "api.github.com", caller: caller)
         XCTAssertEqual(made.adopted.withLock { $0 }, ["api.github.com"], "the stream is the interceptor's now")
