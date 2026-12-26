@@ -735,7 +735,7 @@ final class GitHubInterceptorTests: XCTestCase {
     /// inputs (a value the lists don't have, its length alone) and how it
     /// went; never the token. A branch's dispatch is the egress log's alone.
     func testEachDispatchOnMainIsALineOfTheLogWithNoSecret() throws {
-        try launch(reader: { _ in VisorWorkflows() })
+        try launch(reader: { _ in VisorWorkflows() }, gate: GitHubGate(rules: .listed))
         let path = "/repos/AttilaTheFun/visor/actions/workflows/12/dispatches"
         let proposed = try agent(.POST, path, body: json(#"{"ref":"main","inputs":{"run":"release"}}"#))
         XCTAssertEqual(proposed.status, 200, proposed.body)
@@ -769,7 +769,7 @@ final class GitHubInterceptorTests: XCTestCase {
     /// The fifth proposal of an hour is refused, saying so, and never
     /// reaches GitHub; its line says why.
     func testTheFifthProposalOfAnHourIsRefused() throws {
-        try launch(reader: { _ in VisorWorkflows() })
+        try launch(reader: { _ in VisorWorkflows() }, gate: GitHubGate(rules: .listed))
         let path = "/repos/AttilaTheFun/visor/actions/workflows/12/dispatches"
         for _ in 0..<4 {
             let proposed = try agent(.POST, path, body: json(#"{"ref":"main","inputs":{"run":"prerelease"}}"#))

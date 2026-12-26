@@ -45,7 +45,7 @@ extension GitHubInterceptor {
         guard onMain else { return }
         let outcome: String
         switch settled {
-        case .forward, .anonymous: outcome = "allowed"
+        case .forward, .owner, .anonymous: outcome = "allowed"
         case .refuse(let reason): outcome = "refused: \(reason)"
         case .fail(let reason): outcome = "failed: \(reason)"
         }
