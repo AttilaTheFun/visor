@@ -8,6 +8,7 @@
 
 import Foundation
 import VisorProtocol
+import VisorSystem
 
 extension VisorServer {
     /// The names an agent `agent` of `session` may give mac_app: none
