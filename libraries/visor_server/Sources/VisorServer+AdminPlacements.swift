@@ -61,10 +61,7 @@ extension VisorServer {
         scheduleAdminExpiry()
         Self.log("admin: \(title) (\(id)) moved into the admin container by \(mover), "
             + (placement.until.map { "until \(Self.adminTime($0))" } ?? "until moved out"))
-        tellAdmin(record, "This session was moved into the admin container by \(mover)"
-            + (placement.until.map { ", until \(Self.adminTime($0))" } ?? ", until moved out")
-            + ". Here GitHub and Nimbus calls act with the owner's rights: ask the owner before each admin action, and call "
-            + "release_admin when the admin task is done.")
+        tellAdmin(record, Self.adminWelcome(placement))
         return .success(placement)
     }
 
@@ -435,6 +432,16 @@ extension VisorServer {
     func tellAdmin(_ record: SessionRecord, _ words: String) {
         record.enqueue("[Visor: \(words)]", origin: .system)
         deliverQueued(record)
+    }
+
+    /// What a session is told as it moves in: one with hours leaves when
+    /// its task is done; one without lives there until the owner says.
+    static func adminWelcome(_ placement: AdminPlacement) -> String {
+        "This session was moved into the admin container by \(placement.movedBy), "
+            + (placement.until.map { "until \(adminTime($0))" } ?? "until moved out: it lives here now")
+            + ". Here GitHub and Nimbus calls act with the owner's rights: ask the owner before each admin action. "
+            + (placement.until == nil ? "Don't call release_admin by yourself, only when the owner asks for it."
+                : "Call release_admin when the admin task is done.")
     }
 
     static func adminTime(_ seconds: Double) -> String {

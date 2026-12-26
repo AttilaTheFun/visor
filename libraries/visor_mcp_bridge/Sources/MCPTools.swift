@@ -135,7 +135,7 @@ package enum MCPTools {
       },
       {
         "name": "release_admin",
-        "description": "Moves this session out of Visor's admin container, where GitHub and Nimbus calls act with the owner's rights: it carries on in the Sessions container (or on the computer), without them. Use it as soon as the admin task is done. Only the owner (or an admin session) moves a session in; nothing here asks for it.",
+        "description": "Moves this session out of Visor's admin container, where GitHub and Nimbus calls act with the owner's rights: it carries on in the Sessions container (or on the computer), without them. If this session was moved in for some hours, use it as soon as the admin task is done; if until moved out, only when the owner asks. Only the owner (or an admin session) moves a session in; nothing here asks for it.",
         "inputSchema": { "type": "object", "properties": {} }
       },
       {
