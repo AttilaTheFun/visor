@@ -6,7 +6,7 @@
 // relay's TLV 0xE1), the agent the request claims to be, when it names one
 // (`agentClaimed`: its own `X-Agent-ID`, or a forward's client header, so
 // self-reported), the time (ISO 8601), the route (GitHub's
-// hosts, Anthropic's API, a dial-in, a forward, or plain egress) and how it
+// hosts, Anthropic's API, OpenRouter, a dial-in, a forward, or plain egress) and how it
 // went. Hosts, not
 // contents: no request line past its target, no header, no token, nothing a
 // tunnel carries is ever written. GitHub's requests, opened by the
@@ -46,6 +46,9 @@ public final class EgressLog: Sendable {
         /// request in it a line each, with its method, its path's class and
         /// whether it went on (`allow` or `refuse`).
         case anthropic
+        /// OpenRouter, with this computer's key (OpenRouterGateway); a
+        /// request in it a line each, as Anthropic's.
+        case openRouter = "openrouter"
         /// A server's loopback port, by its `<name>.agent.internal` (DialIn).
         case dialIn = "dial-in"
         /// Shireworks' API, with agent-proxy's key for it (Forward); a

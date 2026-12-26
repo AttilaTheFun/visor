@@ -45,6 +45,15 @@ enum MacSecrets {
         }
     }
 
+    /// The owner's OpenRouter key for the Sessions container: kept as the
+    /// personal GitHub token is.
+    static func openRouterKey() -> OpenRouterKeyStore {
+        OpenRouterKeyStore {
+            let (store, why) = KeychainSecrets.dataProtection(service: MacPlaces.serverService, bundleID: MacPlaces.own)
+            return (store, why)
+        }
+    }
+
     /// The server's secrets, the app key protected where it can be.
     static func make() -> any SecretStore {
         let service = MacPlaces.serverService
