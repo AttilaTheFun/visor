@@ -235,6 +235,7 @@ new one needs no restart.
 | `mcp/token` | the sessions' token, shown in `X-Visor-Proxy` by Visor's server for its native sessions; never in a container (its agents show their own) | you (on the Mini, Shireworks' `agent-proxy/mcp/token`, imported) |
 | `mcp/<upstream>/<header>` | an upstream's secret header (the header lower-cased) | you |
 | `claude/oauth-token` | the old shared Claude credential (a `claude setup-token` token) the Anthropic interceptor attaches for container agents not yet signed in by themselves. Optional: without it, their requests to api.anthropic.com are refused. Kept until removed (Settings › Sessions Container › Remove the Old Shared Claude Token) | the import (Settings no longer adds one) |
+| `openrouter/key` | the owner's OpenRouter key, for the Sessions container's streams alone (docs/containers.md, "OpenRouter's key"). In the data-protection keychain alone, never the server's store | you, in Settings on the Mac alone |
 | `relay-token` | the relay's token | agent-proxy, the first time |
 | `ca.pem`, `ca-key.pem` | the GitHub authority, made new (a private key never moves) | agent-proxy, the first time |
 | `anthropic-ca.pem`, `anthropic-ca-key.pem` | the Anthropic authority (api.anthropic.com alone) | agent-proxy, the first time |

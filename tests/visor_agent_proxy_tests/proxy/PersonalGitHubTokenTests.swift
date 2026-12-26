@@ -87,7 +87,7 @@ private final class Unanswering: SecretStore {
         store.answered(sent, status: 401, now: again)
         await #expect(throws: AdminGitHub.Unavailable.self) { try await name(again.addingTimeInterval(119)) }
         #expect(try await name(again.addingTimeInterval(120)) == "personal token", "twice as long")
-        #expect(PersonalGitHubTokenStore.pause(after: 50) == 3600)
+        #expect(TurnedDown.pause(after: 50) == 3600)
         store.answered(sent, status: 502)
         #expect(store.standing(now: now)?.acting == false, "GitHub's own trouble says nothing of it")
         store.answered(sent, status: 200)

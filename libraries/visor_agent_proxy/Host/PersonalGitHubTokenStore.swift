@@ -28,20 +28,10 @@ public final class PersonalGitHubTokenStore: Sendable {
         var store: (any SecretStore)?
         var kept: Kept?
         var read = Date.distantPast
-        /// How often in a row GitHub turned it down.
-        var refusals = 0
-        /// Not sent before this, once turned down.
-        var retry = Date.distantPast
-        /// Whether one request was let through since, to ask again.
-        var asking = false
-        var turnedDown: Bool { refusals > 0 }
+        /// Whether GitHub turned it down, and when it may be asked again.
+        var down = TurnedDown()
+        var turnedDown: Bool { down.isDown }
     }
-
-    /// How long a token GitHub turned down isn't sent: a minute, doubled
-    /// each time it is turned down again, an hour at most. One request then
-    /// asks whether it is good again. A revoked one sent at every request
-    /// could have GitHub limit the owner's account.
-    static func pause(after refusals: Int) -> TimeInterval { min(60 * Double(1 << min(max(refusals, 1) - 1, 6)), 3600) }
 
     private let find: @Sendable () -> (store: (any SecretStore)?, why: String)
     private let state = Mutex(State())
@@ -122,14 +112,7 @@ public final class PersonalGitHubTokenStore: Sendable {
             return AdminGitHub.Credential(token: try await signIn(), name: Self.signInName)
         case .token(let token):
             guard !token.hasEnded(now) else { throw AdminGitHub.Unavailable(Self.ended(token)) }
-            let may = state.withLock { state in
-                guard state.turnedDown else { return true }
-                guard now >= state.retry else { return false }
-                // This one asks; the others wait for its answer.
-                state.asking = true
-                state.retry = now.addingTimeInterval(Self.pause(after: 1))
-                return true
-            }
+            let may = state.withLock { $0.down.maySend(now) }
             guard may else { throw AdminGitHub.Unavailable(Self.down) }
             return AdminGitHub.Credential(token: token.token, name: PersonalGitHubToken.name)
         case .unreadable(let why):
@@ -165,16 +148,7 @@ public final class PersonalGitHubTokenStore: Sendable {
             guard case .token(let token)? = state.kept, token.token == credential.token else { return }
             // GitHub's own trouble (5xx) says nothing of the token.
             guard status < 500 else { return }
-            guard status == 401 else {
-                state.refusals = 0
-                state.asking = false
-                return
-            }
-            // Requests sent together count once.
-            guard !state.turnedDown || state.asking else { return }
-            state.asking = false
-            state.refusals += 1
-            state.retry = now.addingTimeInterval(Self.pause(after: state.refusals))
+            if status == 401 { state.down.refused(now) } else { state.down.taken() }
         }
     }
 

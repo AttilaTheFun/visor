@@ -659,6 +659,40 @@ it's removed.
   is no user to be `@me`. Name the App: `gh pr list --author
   app/logan-shire-agent` (`app/<slug>`). (Found in the same test.)
 
+## OpenRouter's key (0.106)
+
+A harness that runs on OpenRouter needs a key, which no agent sees. The owner
+types it in Settings › Sessions Container on the Mac: Visor asks OpenRouter
+about it first (`GET /api/v1/key`), refuses one that can manage other keys,
+and keeps it in the data-protection keychain or not at all
+(`agent-proxy/openrouter/key`: OpenRouterKeyStore). No API sets or reads it.
+
+In the Sessions container, `http://openrouter.agent.internal` is agent-proxy's
+own (OpenRouterGateway). It speaks plain HTTP, since the stream never leaves
+the Mac, and sends each request on to openrouter.ai over TLS with the key in
+place of what the agent sent.
+
+- **Who:** streams the relay proves to be the Sessions container's. The admin
+  container's are refused.
+- **What:** `GET` of `/api/v1/key`, `/api/v1/models`, `/api/v1/models/user` and
+  `/api/v1/ori/launch-settings`; `POST` to `/api/v1/messages`,
+  `/api/v1/messages/count_tokens` and `/api/v1/responses`. Any other method or
+  path, however written, is refused. The key's status comes back without the
+  account's ids.
+- **Sent on:** without the agent's credentials, cookies and proxy headers.
+  Redirects aren't followed. Answers stream; the key is masked in their
+  headers and in an error's body.
+- **Turned down (401):** the key rests a minute, longer each time, then one
+  request asks again; the session and Settings say so. **No credit (402)** is
+  passed on, in words.
+- **Logged:** a line of the egress log each, route `openrouter`: method, path
+  and whether it went on.
+
+Any agent in the Sessions container can spend with it, so make a key for this
+alone, with a spending limit at OpenRouter; Settings shows the limit and what
+is spent, and says when there's no limit. An agent directly on a Mac uses that
+Mac's own OpenRouter sign-in.
+
 ## MCP in the container (0.72.1)
 
 Logan, 25 Nov 2026: "oss should not exist anymore. we can install gh in the
