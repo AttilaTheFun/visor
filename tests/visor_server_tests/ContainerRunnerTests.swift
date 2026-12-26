@@ -1840,6 +1840,21 @@ extension ServerTests {
         wrapper.finish()
     }
 
+    /// What it's told as it moves in: with hours, to leave once its task is
+    /// done; without, that it lives there and leaves only when asked. The
+    /// words every admin session reads say both.
+    @Test func anAdminSessionIsToldHowLongItStays() {
+        let hours = VisorServer.adminWelcome(AdminPlacement(id: "p", session: "s", title: "T", movedBy: "a signed-in client", at: 0, until: 7200))
+        #expect(hours.contains("until 1970-01-01") && hours.contains("Call release_admin when the admin task is done."), "\(hours)")
+        #expect(!hours.contains("lives here"))
+        let lives = VisorServer.adminWelcome(AdminPlacement(id: "p", session: "s", title: "T", movedBy: "a signed-in client", at: 0, until: nil))
+        #expect(lives.contains("until moved out: it lives here now") && lives.contains("Don't call release_admin by yourself"), "\(lives)")
+        #expect(!lives.contains("task is done"))
+        for words in [hours, lives] { #expect(words.contains("ask the owner before each admin action")) }
+        let file = VisorServer.adminClaudeInstructions(admin: "/Volumes/Admin")
+        #expect(!file.contains("for a limited time") && file.contains("you live here") && file.contains("share everything"), "\(file)")
+    }
+
     /// Moved out by a mover: its agent in the admin container let go at
     /// once, the session carried on in the Sessions container, the trail
     /// saying who.

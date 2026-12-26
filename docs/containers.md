@@ -1046,7 +1046,10 @@ by agent-proxy on the admin lease's streams alone, never the guest's).
 - **In:** `POST /api/sessions/<id>/moveToContainer {"container": "admin",
   "hours": n}`, from this computer or from the Sessions container (its
   conversation copied into the admin area as data). `hours` (1 to 168,
-  optional): moved back by itself after that long.
+  optional): moved back by itself after that long. Its agent is told as it
+  moves in: with hours, to call `release_admin` once its task is done;
+  without, that it lives there and leaves only when the owner asks. Either
+  way it asks the owner before each admin action.
 - **Out:** `POST /api/sessions/<id>/moveOutOfAdmin` by any mover, or the
   session's own `release_admin`, or its hours running out: its agent there
   let go at once, then it carries on in the Sessions container if that takes
@@ -1133,6 +1136,9 @@ The admin container shares nothing writable with the Sessions container: a
 non-admin session can't plant code that runs with the admin credentials
 (a Claude hook, a CLAUDE.md, an MCP server, a git hook) in anything an admin
 session uses.
+
+The sessions inside it share everything with each other: files,
+conversations and rights.
 
 - **Its own folder,** the Visor volume's `Admin/`, shared at `/Volumes/Admin`
   (before 0.83 its own volume, Admin, with a 100 GB quota): its sessions' folders
