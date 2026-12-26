@@ -496,14 +496,14 @@
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/googletest/1.17.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/hermetic_android_toolchains/0.5.0.isomer.3/MODULE.bazel": "602a0734774fec1fdc03ff87eefe36b1d3e769bbf8560a029cf9be98cabbc8ae",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/hermetic_android_toolchains/0.5.0.isomer.3/source.json": "b04b60abceb5ab1764b92c0be506597003ea6e6fefeeb84b37ebd5395325878a",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer/0.79.1/MODULE.bazel": "1e1469a6f4e607634c075c3f4febd073d359174832de9eb223275a717838a711",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer/0.79.1/source.json": "d22e25db5c55c4b425474077d11ea7b8fe113f801e1ea7f193a10f526d07764f",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android/0.79.1/MODULE.bazel": "b9fb733b6556a38dc425cb645025aeaee44139e379632728173d11d0e8f0c68c",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android/0.79.1/source.json": "a994bdb33d4a28c28ed50fdcd1378ff835c1f7a2dc5cf62e8b0ac8e60aa4431e",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android_maven/0.79.1/MODULE.bazel": "36ae99127a035d83958e22b3d062ebbc759c5ee333eb164a1c1264ed3e9b1c4c",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android_maven/0.79.1/source.json": "348e3a2d1fb1f72c698475c99af2ad3e0feab7c6e8e17d5ed7edc4962cf858ab",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_frameworks/0.79.1/MODULE.bazel": "aef757ec0931a8d334540b3cade3fde3b8d466a14d7eb0b643d1df5b874afa2b",
-    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_frameworks/0.79.1/source.json": "4bab4e579211d260fb1cc63b4b05b8987945daea741bd2544e76d10731afb67e",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer/0.80.1/MODULE.bazel": "32a3594f900e58c59da2bc3b2659d9345ee7d7ff79bfee1e7af653e22aff4d2e",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer/0.80.1/source.json": "d8352b8d9c41782e97dd51a33560675f2cf45ee3f99c2b69f542fa3431b218d0",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android/0.80.1/MODULE.bazel": "4b57857378a6e46962afdf63f1a8287258b5c4d6631898deb56a6dc8e31f9cc9",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android/0.80.1/source.json": "384294252203db110404bab9334d3cdd3cf7b0b46c85f153f0b7b6d38feeff40",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android_maven/0.80.1/MODULE.bazel": "4e40be2e528a74d76687a90b5df320307f2fa84e6f7459ae04f059d2801effb2",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_android_maven/0.80.1/source.json": "5fff3bc22d6978b7d66106b8f4cfa82ba71573a0742b0e3db96d59467d7efe33",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_frameworks/0.80.1/MODULE.bazel": "3c92637fafa1530b0afdc19874550d4c4df36caef4114c81012cd47e672cf9da",
+    "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/isomer_frameworks/0.80.1/source.json": "d359c167aff3e8bf9b99f2cd447df66d03dc8df76940661b1dc87ce113143252",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/jq.bzl/0.1.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/jq.bzl/0.4.0/MODULE.bazel": "not found",
     "https://raw.githubusercontent.com/AttilaTheFun/bazel_registry/main/modules/jsoncpp/1.9.5/MODULE.bazel": "not found",
@@ -1148,13 +1148,13 @@
     "@@rules_swift_package_manager+//:extensions.bzl%swift_deps": {
       "general": {
         "bzlTransitiveDigest": "huPflLSRYPVgR28MX4fGHlmRjBA+4D7SYjdX1fFSzrk=",
-        "usagesDigest": "2oB/f+ep8ejALe7kNscgQQBSAzZdHjUZHbnIwSmFM/0=",
+        "usagesDigest": "yBTx10gIHhLkd0nAOKzwjtZGM8uCdiMtz+ZM1gwV570=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,isomer_swift_package_patches isomer++isomer_swift_package_patches+isomer_swift_package_patches",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved 4ad80a2179ba64a7e6a18571961528c2001435bbec856119df7ca1d92bfa23b1"
+          "FILE:@@//third_party/swift_packages/Package.resolved c5d68d7911bd17e5d10c0373b2de24e3bf59d61069b1e9cf620c9b983dc23648"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
@@ -1214,8 +1214,9 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_isomer",
-              "commit": "cac7030fc74fdff5e1bf8af52c9ccbf3e5130b89",
+              "commit": "53fdb73e6803088bfd05a8cc87628e0952fad58a",
               "remote": "https://github.com/AttilaTheFun/isomer.git",
+              "version": "0.80.1",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
@@ -2053,6 +2054,7 @@
               "bazel_package_name": "swiftpkg_swift_syntax",
               "commit": "050f1a346fbbac0ca2cfb15a95274f7bd1cf0ccf",
               "remote": "https://github.com/swiftlang/swift-syntax",
+              "version": "604.0.0",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
