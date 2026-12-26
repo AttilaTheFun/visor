@@ -21,9 +21,9 @@ import Foundation
 /// NCH's conditions for agents' release proposals, 26 Nov 2026;
 /// branchDispatch, his review of #557), and may be left out: none. The
 /// standard rules start no workflow anywhere: which one may be started is
-/// each computer's gate.json's to say. Merging, publishing a release, cancelling a run on the default
-/// branch or a branch not the agent's own, and deleting a ref or a release
-/// are refused whatever it says (GitHubGate+Owner, GateChecker+Actions):
+/// each computer's gate.json's to say. Merging, publishing a release,
+/// cancelling a run on the default branch or a branch not the agent's own,
+/// and deleting a ref or a release are refused whatever it says (GitHubGate+Owner, GateChecker+Actions):
 /// `merge` is read by the checks a re-run and a branch's update make,
 /// never to let a merge through.
 public struct GateRules: Codable, Equatable, Sendable {
