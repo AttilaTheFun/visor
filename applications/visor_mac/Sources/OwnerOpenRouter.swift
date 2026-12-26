@@ -37,7 +37,10 @@ enum OwnerOpenRouter {
 
     /// What OpenRouter says of `key`.
     private static func status(_ key: String) async throws(OpenRouterKeyStatus.Refusal) -> OpenRouterKeyStatus {
-        guard let (data, response) = try? await URLSession.visorEphemeral.data(for: OpenRouterKeyStatus.request(key), delegate: NoRedirects()),
+        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/key")!)
+        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 15
+        guard let (data, response) = try? await URLSession.visorEphemeral.data(for: request, delegate: NoRedirects()),
               let status = (response as? HTTPURLResponse)?.statusCode else { throw .init("OpenRouter can't be reached. Try again.") }
         if status == 401 { store.answered(key, taken: false) }
         return try OpenRouterKeyStatus.read(status: status, body: data)

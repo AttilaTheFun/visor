@@ -37,14 +37,6 @@ public struct OpenRouterKeyStatus: Equatable, Sendable {
         return key
     }
 
-    /// The question: the key's own status, asked with it.
-    public static func request(_ key: String) -> URLRequest {
-        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/key")!)
-        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = 15
-        return request
-    }
-
     /// OpenRouter's answer about a key: its status, or why it isn't taken.
     public static func read(status: Int, body: Data) throws(Refusal) -> OpenRouterKeyStatus {
         guard status != 401 else { throw Refusal("OpenRouter turned the key down: it is wrong, disabled or expired.") }
