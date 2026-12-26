@@ -327,7 +327,10 @@ final class GitHubGateTests: XCTestCase {
         XCTAssertEqual(listed.tokenRepositories(owner: "AttilaTheFun"), ["visor", "shireworks"])
         XCTAssertEqual(GateRules.standard.tokenPermissions, ["contents": "write", "pull_requests": "write", "issues": "write",
                                                             "metadata": "read", "checks": "read", "statuses": "read", "actions": "write"])
-        var quiet = GateRules.standard
+        var standard = GateRules.standard
+        standard.rerunEvents = []
+        XCTAssertEqual(standard.tokenPermissions["actions"], "read", "the standard rules write actions for re-runs alone")
+        var quiet = GateRules.listed
         quiet.rerunEvents = []
         XCTAssertEqual(quiet.tokenPermissions["actions"], "write", "Visor's proposals on main: actions written")
         quiet.mainDispatch = .off
@@ -484,7 +487,7 @@ final class GitHubGateTests: XCTestCase {
         XCTAssertEqual(GateRules.standard.dispatchableWorkflows, [])
         for repository in ["AttilaTheFun/visor", "AttilaTheFun/shireworks"] {
             for run in ["verify", "release"] {
-                refused(dispatch(gate, in: repository, #"{"ref":"main","inputs":{"run":"\#(run)"}}"#), "names none of its")
+                refused(dispatch(gate, in: repository, #"{"ref":"main","inputs":{"run":"\#(run)"}}"#), "no workflow is dispatched by an agent")
                 refused(dispatch(gate, in: repository, #"{"ref":"feature","inputs":{"run":"\#(run)"}}"#), "dispatchableWorkflows lists none")
             }
         }
