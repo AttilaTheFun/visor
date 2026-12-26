@@ -40,7 +40,7 @@ Settings › Sessions Container › Image:
 ## 2. The public base image
 
 `ghcr.io/attilathefun/visor-base`, public, arm64, built from `tools/containers/visor-base/Dockerfile` in this
-repository. It's published with each release by `ci.yml`'s by-hand `agent-image` job (GitHub's arm runner), and the
+repository. It's published with each release by `by-hand.yml`'s `agent-image` job, and the
 release's container.json pins its digest as the default.
 
 - **What's in it:** today's `visor-agent` runtime stage:

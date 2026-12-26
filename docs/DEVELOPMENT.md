@@ -80,8 +80,8 @@ fails when the copy differs from what the protos make.
    BUILD.bazel: change them to your own. Visor is one id on the iPhone and
    the Mac, `com.LoganShire.Visor`, in every build; which build it is, its
    Info.plist's `BuildVariant` says (tools/variant, AttilaTheFun/applications'
-   docs/VARIANTS.md): Alpha by default, `--config=prod` a release's
-   Production. Your Apple team id is not in
+   docs/VARIANTS.md): Alpha by default, `--config=prod` every build CI
+   signs. Your Apple team id is not in
    the repository: put it in `.bazelrc.user` at the workspace root (not
    checked in), `common --repo_env=VISOR_TEAM_ID=<team>`; without it
    device builds use the placeholder `YOUR_TEAM_ID` (tools/signing). No
@@ -1441,13 +1441,20 @@ container agents.
     runs the tests on Linux and on a Mac, checks the web client in Chromium
     (tools/ci/container_blue_web.sh) and makes the proof below, compared
     with the release before's, kept as the `proof` artifact for a day.
-    `release`, on main alone, does that and the rest: the version and the
-    pins (tools/ci/version_from_tags.sh, tools/released_pins.sh), the
-    Alphas and Production built, signed and notarized with the keys Nimbus'
+    `release`, on main alone, does that and the rest: the version, before
+    anything else (tools/ci/version_from_tags.sh, check_version_line.sh),
+    the pins (tools/released_pins.sh), one build for each platform, built
+    with `--config=prod`, signed once and notarized with the keys Nimbus'
     secret service gives that job alone (tools/ci/sign_builds.sh), the
     signed Mac apps opened, and a draft release with every asset
-    (tools/ci/propose_release.sh, attach_release.sh). No agent makes a draft
-    or a tag; Logan's Release publishes the draft, which makes the tag.
+    (tools/ci/propose_release.sh, attach_release.sh). The draft stays a
+    pre-release until the job has downloaded every file and compared it with
+    its own, so an unfinished one can't be published as the latest.
+    `prerelease` does the same and leaves it a pre-release. No agent makes a
+    draft or a tag; Logan's Release publishes the draft, which makes the tag,
+    and nothing is built or signed then: what the draft holds is what people
+    get. Applications calls a build an Alpha while its release isn't
+    published and Production once it is (Logan, 25 Dec 2026).
     What an agent may start: docs/agent-proxy.md.
   - **What needs a real Mac** (the Mac's tests, the iPhone and Mac pictures,
     a release's Apple builds, the signed apps opened) runs in a macOS VM
@@ -1478,15 +1485,17 @@ container agents.
     silent app's main thread, and the app's log; an app signed otherwise
     than the one before it on the same Mac waits on a keychain dialog for
     the items that one left). A release's job runs it on the
-    signed Visor.app, Alpha and Production, before it makes the draft.
+    signed Visor.app before it makes the draft.
   - The site (site/, with the newest release's web client at app/) goes up
     from site.yml, on Nimbus' `ci` runner: when a commit on main changes
     it, when a release is published, and by hand.
-  - Other workflows, by hand, on Nimbus' `ci` runner (no job runs on
-    GitHub's runners since 20 Dec 2026): `Screenshots` pictures the site's
-    images (tools/ci/hosted_screenshots.sh), the Mac's in juicebox and the
-    iPhone's in a leased macOS VM; `CI` builds Visor's agent image
-    (buildah) or the e2e container tool (in juicebox).
+  - The rare jobs, by hand, on Nimbus' `ci` runner (by-hand.yml, its `run`):
+    `screenshots` pictures the site's images
+    (tools/ci/hosted_screenshots.sh), the Mac's in juicebox and the
+    iPhone's in a leased macOS VM; `speech-models` drafts the speech models'
+    release (docs/voice-input.md); `agent-image` builds and pushes Visor's
+    agent image (buildah), of main alone; `e2e-container-tool` builds that
+    tool in juicebox and attaches it to a published release.
   - main is strict: a pull request merges once its CI is green on main's
     head. One that touches a path CODEOWNERS gives Logan is his to merge;
     any other its agent squash-merges.

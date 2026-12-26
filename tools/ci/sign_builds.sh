@@ -12,14 +12,14 @@
 # Visor-<version>-<platform>.<ext> and builds.json, in <out>, for
 # tools/ci/attach_release.sh. As isomer's tools/ci/sign_builds.sh.
 #
-#   tools/ci/sign_builds.sh --variant Alpha|Production --out <dir>
+#   tools/ci/sign_builds.sh --out <dir> [--keys <folder>]
 #       [--ipa-kind development|production] [--dmg] [--android-pin <sha256>] <package>…
 #
 # - .ipa (the iPhone and iPad app, a device build signed ad hoc,
-#   --config=ci_device): apple_sign.sh --ipa-kind (development for an Alpha,
-#   production for a release: ad hoc, else enterprise, else development
-#   profiles), with APPLE_DEVELOPMENT_P12, APPLE_DEVELOPMENT_PASSWORD (empty
-#   or unset: a .p12 with no password) and APPLE_PROFILES;
+#   --config=ci_device): apple_sign.sh --ipa-kind (production for a
+#   release: ad hoc, else enterprise, else development profiles), with
+#   APPLE_DEVELOPMENT_P12, APPLE_DEVELOPMENT_PASSWORD (empty or unset: a
+#   .p12 with no password) and APPLE_PROFILES;
 # - .zip (Visor.app, its Linux programs sealed in; Visor Disk Utility.app):
 #   apple_sign.sh, Developer ID, notarized and stapled, with --dmg Visor's
 #   disk image too (Visor.app's alone), with
@@ -41,12 +41,13 @@
 #   alone: the build tools Bazel has for Linux are x86_64. An
 #   *_unsigned.apk beside it (Isomer's APK rule leaves one) is passed over.
 #
-# --variant is what the builds are: an Alpha (`--config=alpha`) or a
-# release's Production build (`--config=prod`, built from its tag: nothing
-# is stamped Production here). Each Apple package's BuildVariant must be
-# it, and its version the first's (every Info.plist stamped alike), or
-# nothing is signed. APPLE_PROFILES may be a gzipped .tar (GitHub
-# caps a secret at 48 KB), with APPLE_PROFILES_2 … _9 beside it.
+# There is one build for each platform, signed once: Applications calls it
+# an Alpha while its release isn't published and Production once it is
+# (Logan, 25 Dec 2026). So every build is `--config=prod`'s: each Apple
+# package's BuildVariant must be Production, and its version the first's
+# (every Info.plist stamped alike), or nothing is signed. APPLE_PROFILES may
+# be a gzipped .tar (GitHub caps a secret at 48 KB), with
+# APPLE_PROFILES_2 … _9 beside it.
 #
 # A platform's package whose keys aren't all set fails the job: Visor's
 # `release` environment holds them all, and a proposal or a release
@@ -55,7 +56,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CI="$ROOT/tools/ci"
 fail() { echo "sign_builds: $*" >&2; exit 1; }
-usage="usage: tools/ci/sign_builds.sh --variant Alpha|Production --out <dir> [--keys <folder>] [--ipa-kind development|production] [--dmg] [--android-pin <sha256>] <package>…"
+usage="usage: tools/ci/sign_builds.sh --out <dir> [--keys <folder>] [--ipa-kind development|production] [--dmg] [--android-pin <sha256>] <package>…"
 APP=Visor
 ANDROID_KEY=visor
 
@@ -84,11 +85,10 @@ release_asset_replaces() {
     esac
 }
 
-variant="" out="" ipa_kind="development" dmg="" android_pin="" keys=""
+variant=Production out="" ipa_kind="development" dmg="" android_pin="" keys=""
 packages=()
 while [ $# -gt 0 ]; do
     case "$1" in
-        --variant) variant="${2:?}"; shift 2 ;;
         --out) out="${2:?}"; shift 2 ;;
         --ipa-kind) ipa_kind="${2:?}"; shift 2 ;;
         --dmg) dmg=1; shift ;;
@@ -138,7 +138,6 @@ if [ -n "$keys" ]; then
 fi
 
 [ -n "$out" ] && [ ${#packages[@]} -gt 0 ] || fail "$usage"
-case "$variant" in Alpha | Production) ;; *) fail "--variant is Alpha or Production" ;; esac
 case "$ipa_kind" in development | production) ;; *) fail "--ipa-kind is development or production" ;; esac
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
@@ -182,7 +181,7 @@ with_secrets() {
         exec "$@"
     )
 }
-# Each Apple package is the variant asked for (its Info.plist's
+# Each Apple package is a Production build (its Info.plist's
 # BuildVariant), of one version, and each Mac app one released here,
 # before anything is signed. Visor.app's .zip (its disk image's, with
 # --dmg) apart from any other Mac app's.
@@ -190,10 +189,8 @@ version="" visor_zips=() other_zips=()
 for package in ${ipas[@]+"${ipas[@]}"} ${zips[@]+"${zips[@]}"}; do
     description="$(release_asset_describe "$package")" || fail "$(basename "$package") was not read"
     built="$(sed -n 5p <<< "$description")"
-    # An Alpha may be signed as Production too: the same build, its BuildVariant set at signing (apple_sign.sh
-    # --variant), so a draft holds both and publishing it builds nothing (Manager, 12 Dec 2026).
-    [ "$built" = "$variant" ] || { [ "$built" = Alpha ] && [ "$variant" = Production ]; } \
-        || fail "$(basename "$package") is a build of variant \"$built\", not $variant"
+    [ "$built" = "$variant" ] \
+        || fail "$(basename "$package") is a build of variant \"$built\", not $variant: build it with --config=prod"
     stamped="$(sed -n 3p <<< "$description")"
     [ -n "$version" ] || version="$stamped"
     [ "$stamped" = "$version" ] || fail "$(basename "$package") is version \"$stamped\", not $version: stamp every Info.plist alike"
