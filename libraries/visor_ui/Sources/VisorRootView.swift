@@ -313,6 +313,8 @@ public struct VisorRootView: View {
                 selection = .session(SessionSelection(serverID: migration.to.id, sessionID: id))
             }
         }
+        // How long a session stays in the admin container.
+        .itemSheet($placingInAdmin) { AdminMoveSheet(target: $0) }
         .itemSheet($superCompacting) { compact in
             SuperCompactSheet(compact: compact) { id in
                 selection = .session(SessionSelection(serverID: compact.host.id, sessionID: id))
@@ -388,25 +390,6 @@ public struct VisorRootView: View {
             Button("Cancel", role: .cancel) { placing = nil }
         } message: {
             Text(placing.map { places(of: $0.session, on: $0.host).said } ?? "")
-        }
-        // How long a session stays in the admin container: until moved out,
-        // or back by itself after a few hours. Never a default: chosen.
-        .alert("Move “\(placingInAdmin?.session.title ?? "")” into the Admin Container", isPresented: presenting($placingInAdmin)) {
-            if let target = placingInAdmin {
-                ForEach([1, 8, 24], id: \.self) { hours in
-                    Button(hours == 1 ? "For 1 Hour" : "For \(hours) Hours") {
-                        target.host.moveIntoAdmin(target.session.id, hours: hours)
-                        placingInAdmin = nil
-                    }
-                }
-                Button("Until Moved Out") {
-                    target.host.moveIntoAdmin(target.session.id, hours: nil)
-                    placingInAdmin = nil
-                }
-            }
-            Button("Cancel", role: .cancel) { placingInAdmin = nil }
-        } message: {
-            Text("There, its GitHub and Nimbus calls act with your rights. Ask it to check with you before each admin action.")
         }
         .alert("Remove this session?", isPresented: presenting($deletingSession)) {
             Button("Cancel", role: .cancel) { deletingSession = nil }

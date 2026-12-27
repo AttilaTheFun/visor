@@ -953,7 +953,9 @@ connected now that migrates (the Migrate sheet, as before; for a session
 in the container, shown disabled, the alert saying to move it back first,
 as the server refuses it). It's a button
 and an alert, not a menu within the context menu, which only Apple's
-SwiftUI draws. Move to a Runner (the dispatcher's) is no longer
+SwiftUI draws. The admin container's place asks next how long the session
+stays, on a sheet (AdminMoveSheet): 1, 8 or 24 hours, or until it's moved
+out. Move to a Runner (the dispatcher's) is no longer
 offered. A session's row marks where it runs: a box, "In the Sessions
 container", for one placed there (SessionPlaceMark, from
 `SessionInfo.placement`). **New Session** (ComposeSessionSheet) asks where

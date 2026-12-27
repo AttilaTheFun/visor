@@ -8,6 +8,7 @@ enum FeatureMapNode: String, CaseIterable, CustomTestStringConvertible {
     case onboarding, signIn, sessions, search, archived, project, migrate, addComputer
     case newSession, restore, newInContainer, folder, chat, approval, question, signInCode, model, allModels, details, workingDirectory, toolCalls
     case preview, subPage, settings, computer, export
+    case adminMove
     case superCompact, superCompactRunning, superCompactReview, superCompactEdit, superCompactDone
 
     var testDescription: String { rawValue }
@@ -70,6 +71,7 @@ enum FeatureMapNode: String, CaseIterable, CustomTestStringConvertible {
             return sheet && (screen.has(id: "export-progress") || screen.has(id: "export-save") || screen.has(id: "export-error"))
         // Super Compact's sheet: ready to start, running, HANDOFF.md for
         // review (and edited), and carried on.
+        case .adminMove: return sheet && screen.has(id: "admin-stay-hour") && screen.has(id: "admin-stay-untilMovedOut")
         case .superCompact: return sheet && screen.has(id: "super-compact-start")
         case .superCompactRunning: return sheet && screen.has(id: "super-compact-progress") && screen.has(id: "super-compact-cancel")
         case .superCompactReview:
