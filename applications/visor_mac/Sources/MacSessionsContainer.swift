@@ -170,6 +170,10 @@ final class MacSessionsContainer: SessionsContainer {
 
     func startAgent(_ agent: ContainerAgent) async throws -> any ContainerAgentRun { try await engine.startAgent(agent) }
 
+    /// The Sessions container's alone; one the keychain doesn't tell of now
+    /// counts, and its request says why it can't go on.
+    func hasOpenRouterKey() async -> Bool { !admin && OwnerOpenRouter.store.kept() != .none }
+
     func run(_ command: ContainerCommand) async throws -> ContainerCommandOutput { try await engine.run(command) }
 
     @MainActor

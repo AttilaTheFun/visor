@@ -17,6 +17,7 @@ extension ContainerStatus {
         if let claudeSignedIn { o["claudeSignedIn"] = .bool(claudeSignedIn) }
         if let agents { o["agents"] = .array(agents.map { .string($0) }) }
         if let moves { o["moves"] = .array(moves.map { .string($0) }) }
+        if let routes { o["routes"] = .object(routes.mapValues { .array($0.map(\.json)) }) }
         if let codexSignedIn { o["codexSignedIn"] = .bool(codexSignedIn) }
         if let codexSignInProblem { o["codexSignInProblem"] = .string(codexSignInProblem) }
         return .object(o)
@@ -35,6 +36,7 @@ extension ContainerStatus {
         agents = json["agents"].array?.compactMap(\.string)
         moves = json["moves"].array?.compactMap(\.string)
         codexSignedIn = json["codexSignedIn"].bool
+        routes = json["routes"].object?.mapValues { $0.array?.compactMap(AgentRouteCatalog.init(json:)) ?? [] }
         codexSignInProblem = json["codexSignInProblem"].string
     }
 }

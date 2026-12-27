@@ -35,8 +35,8 @@ struct OpenRouterKeyRow: View {
                 Button("Save") { save() }.disabled(busy || typed.isEmpty).accessibilityIdentifier("openrouter-key-save")
             }
             if let problem { Text(problem).font(.caption).foregroundColor(.red).accessibilityIdentifier("openrouter-key-problem") }
-            Text("Optional. For agents that run on OpenRouter in the Sessions container. Make a key for this alone, with a spending limit. "
-                 + "It stays in this Mac's keychain; agents never see it.")
+            Text("Optional. For Ori Claude and Ori Codex in the Sessions container. Any agent there can spend with this key without asking, "
+                 + "so make one for this alone and set its spending limit at openrouter.ai. It stays in this Mac's keychain; agents never see it.")
                 .font(.caption).foregroundColor(.secondary)
         }
         .task {

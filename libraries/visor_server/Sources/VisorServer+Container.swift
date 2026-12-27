@@ -93,6 +93,7 @@ extension VisorServer {
         }
         status.agents = Self.containerAgents.map(\.rawValue)
         status.moves = Self.containerAgents.map(\.rawValue)
+        status.routes = await offeredContainerRoutes(status)
         if let codexSignIn {
             status.codexSignedIn = codexSignIn.signedIn
             status.codexSignInProblem = codexSignIn.problem

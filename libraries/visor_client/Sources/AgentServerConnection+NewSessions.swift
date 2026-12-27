@@ -43,9 +43,9 @@ public extension AgentServerConnection {
     /// The server's refusal is thrown in its words, for the compose sheet
     /// to show. Offered while `takesContainerSessions`.
     @discardableResult
-    func startInContainer(agent: AgentKind = .claude, title: String, model: String?, effort: String?,
+    func startInContainer(agent: AgentKind = .claude, by route: AgentRoute? = nil, title: String, model: String?, effort: String?,
                           firstMessage: String? = nil) async throws -> String {
-        let started = try await server.startSessionInContainer(agent: agent, title: title, model: model, effort: effort, text: firstMessage)
+        let started = try await server.startSessionInContainer(agent: agent, by: route, title: title, model: model, effort: effort, text: firstMessage)
         take([started], replacing: false)
         subscribe(started.id)
         await refreshContainer()

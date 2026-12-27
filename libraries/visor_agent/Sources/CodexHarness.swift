@@ -54,14 +54,20 @@ public final class CodexHarness: AgentHarness {
     /// The models as Codex says them now, by `route` where there's one.
     static func askModels(by route: AgentRoute?) async -> ModelList? {
         guard let command = RouteModels.command("codex", ["app-server"], by: route) else { return nil }
-        return await Command.ask(command.executable, command.arguments, saying: [
-            #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"visor","version":"1"}}}"#,
-            #"{"jsonrpc":"2.0","method":"initialized","params":{}}"#,
-            #"{"jsonrpc":"2.0","id":2,"method":"model/list","params":{}}"#,
-        ], environment: command.environment) { line -> ModelList? in
-            guard let object = JSON.object(line), object["id"] as? Int == 2, let result = object["result"] as? [String: Any] else { return nil }
-            return parse(models: result["data"] as? [[String: Any]] ?? [])
-        }
+        return await Command.ask(command.executable, command.arguments, saying: modelsRequests, environment: command.environment) { models(inLine: $0) }
+    }
+
+    /// What `codex app-server` is sent for its models, by line.
+    static let modelsRequests = [
+        #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"visor","version":"1"}}}"#,
+        #"{"jsonrpc":"2.0","method":"initialized","params":{}}"#,
+        #"{"jsonrpc":"2.0","id":2,"method":"model/list","params":{}}"#,
+    ]
+
+    /// The models in a line of its answer; nil for any other line.
+    static func models(inLine line: String) -> ModelList? {
+        guard let object = JSON.object(line), object["id"] as? Int == 2, let result = object["result"] as? [String: Any] else { return nil }
+        return parse(models: result["data"] as? [[String: Any]] ?? [])
     }
 
     /// The account as Codex says it now: `codex app-server`, `initialize`,

@@ -41,6 +41,23 @@ public enum RouteModels {
         return asked.withLock { $0.updateValue(models, forKey: Key(route: route, agent: agent)) != models }
     }
 
+    /// What asks `agent` for its models by `route` in a container, where a
+    /// command's standard input is given whole, then closed: Codex answers
+    /// only while its own stays open, so it is held open a while.
+    package static func question(_ agent: AgentKind, by route: AgentRoute) -> (arguments: [String], input: Data) {
+        let lines = agent == .codex ? CodexHarness.modelsRequests : [ClaudeHarness.modelsRequest]
+        let input = Data((lines.joined(separator: "\n") + "\n").utf8)
+        guard agent == .codex else { return ([route.rawValue, "claude", "--"] + ClaudeHarness.modelsArguments, input) }
+        return (["sh", "-c", "(cat; sleep 20) | \(route.rawValue) codex -- app-server"], input)
+    }
+
+    /// The models in what that wrote; nil when no line answered.
+    package static func answer(_ agent: AgentKind, by route: AgentRoute, inOutput text: String) -> AgentRouteCatalog? {
+        text.split(separator: "\n").lazy.compactMap { line in
+            agent == .codex ? CodexHarness.models(inLine: String(line)) : ClaudeHarness.models(inLine: String(line))
+        }.first.map { AgentRouteCatalog(route: route, models: $0.models, defaultModel: $0.defaultModel) }
+    }
+
     /// What starts `tool` with `arguments`, by `route` where there's one:
     /// `ori claude -- <arguments>`. Nil where either isn't installed.
     static func command(_ tool: String, _ arguments: [String], by route: AgentRoute?) -> (executable: String, arguments: [String], environment: [String: String])? {

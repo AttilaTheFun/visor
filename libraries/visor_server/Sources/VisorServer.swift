@@ -286,6 +286,12 @@ public final class VisorServer {
     var containerClaudeSignIns: [PlacedContainer: (signedIn: Bool, asked: Date)] = [:]
     /// The same being asked for agents about to start there, once for all.
     var containerClaudeAsking: [PlacedContainer: Task<Bool?, Never>] = [:]
+    /// The ways the Sessions container's agents can be started besides as
+    /// themselves, as last asked there (VisorServer+ContainerRoutes); nil
+    /// before it was, or since the container started again.
+    var containerRoutes: ContainerRoutes?
+    /// The same being asked.
+    var containerRoutesAsking: Task<Void, Never>?
     /// The containers' Claude accounts watched
     /// (VisorServer+ContainerAccountChange).
     var accountWatch: Task<Void, Never>?

@@ -109,10 +109,9 @@ struct ComposeSessionSheet: View {
     /// folder to pick.
     private var containerChosen: Bool { inContainer && offersContainer }
     /// The agents a session in the container can run: Claude Code, and
-    /// Codex where the computer's container says it runs it.
-    private var containerAgents: [AgentChoice] {
-        AgentKind.allCases.filter { host?.container?.runs($0.rawValue) == true }.map { AgentChoice($0) }
-    }
+    /// Codex where the computer's container says it runs it, each by the
+    /// ways it says they can be started there.
+    private var containerAgents: [AgentChoice] { host?.container?.choices ?? [] }
     /// The agents the picker offers: the container's there, else those
     /// installed on the computer, by each way they can be started there.
     private var agentChoices: [AgentChoice] {
@@ -120,11 +119,11 @@ struct ComposeSessionSheet: View {
     }
     private var agent: AgentKind { chosen.agent }
     /// The models of the agent chosen for the container.
-    private var containerModels: [AgentModel] { host?.catalog(for: agent)?.models.filter(\.listed) ?? [] }
+    private var containerModels: [AgentModel] { host?.containerCatalog(for: agent, by: chosen.route)?.models.filter(\.listed) ?? [] }
     /// The efforts of the model chosen for the container, or of the
     /// agent's own.
     private var containerEfforts: [String] {
-        let catalog = host?.catalog(for: agent)
+        let catalog = host?.containerCatalog(for: agent, by: chosen.route)
         return (catalog?.models.first(where: { $0.id == containerModel }) ?? catalog?.model(matching: nil))?.efforts ?? []
     }
     private var ready: Bool {
@@ -613,7 +612,7 @@ struct ComposeSessionSheet: View {
         failure = nil
         Task {
             do {
-                let id = try await host.startInContainer(agent: agent, title: title.trimmed, model: containerModel.isEmpty ? nil : containerModel,
+                let id = try await host.startInContainer(agent: agent, by: chosen.route, title: title.trimmed, model: containerModel.isEmpty ? nil : containerModel,
                                                          effort: containerEffort.isEmpty ? nil : containerEffort)
                 dismiss()
                 started(host.id, id)

@@ -134,6 +134,10 @@ private final class FakeContainer: SessionsContainer {
     /// the code it's sent read, and signed in once that's "the-code".
     /// The Claude Code version installed in it (`claude --version`).
     let installedClaude = Mutex("2.1.325")
+    /// Whether its image has Ori, and this computer an OpenRouter key.
+    let hasOri = Mutex(false)
+    let hasKey = Mutex(false)
+    func hasOpenRouterKey() async -> Bool { hasKey.withLock { $0 } }
     /// What `claude auth status` says in it.
     let loggedIn = Mutex(false)
 
@@ -147,6 +151,19 @@ private final class FakeContainer: SessionsContainer {
         if command.arguments == ["claude", "auth", "status"] {
             let loggedIn = loggedIn.withLock { $0 }
             return ContainerCommandOutput(status: loggedIn ? 0 : 1, text: #"{"loggedIn": \#(loggedIn)}"#, stopped: false)
+        }
+        // Ori's: its version where its image has it, and each agent's
+        // models by it.
+        if command.arguments.first == "ori" || command.arguments.last?.contains("ori codex") == true {
+            commands.withLock { $0.append((command, nil)) }
+            guard hasOri.withLock({ $0 }) else { return ContainerCommandOutput(status: 127, text: "ori: not found\n", stopped: false) }
+            let text = switch command.arguments.dropFirst().first {
+            case "claude":
+                #"{"type":"control_response","response":{"subtype":"success","request_id":"visor-models","response":{"models":[{"value":"anthropic/claude-opus-5.6","displayName":"Opus 5.6"}]}}}"#
+            case "-c": #"{"id":2,"result":{"data":[{"model":"openai/gpt-6-astra","displayName":"GPT-6-Astra","isDefault":true}]}}"#
+            default: #"{"ok":true}"#
+            }
+            return ContainerCommandOutput(status: 0, text: text + "\n", stopped: false)
         }
         if command.arguments.first == VisorServer.agentHostInGuest {
             commands.withLock { $0.append((command, nil)) }
@@ -1314,6 +1331,78 @@ extension ServerTests {
         #expect((made[.posixPermissions] as? Int) == 0o700)
         let wrapper = dial(started)
         wrapper.finish()
+    }
+
+    /// Ori's sessions in the container: refused without a key or without Ori
+    /// in the image, saying which, and nothing kept; with both, started by
+    /// Ori, with a placeholder for the key and agent-proxy's address, and
+    /// none of Claude's own credentials.
+    @Test func anOriSessionStartsInTheContainerWhereItCan() async throws {
+        func start(_ agent: String) async -> HTTPResponse {
+            let request = HTTPRequest(method: "POST", path: "/api/container/sessions", headers: [:],
+                                      body: #"{"type":"start","agent":"\#(agent)","route":"ori","title":"By Ori"}"#, trusted: true)
+            return await withCheckedContinuation { done in server.route(request) { done.resume(returning: $0) } }
+        }
+        let keyless = await start("claude")
+        #expect(keyless.status == 400 && keyless.body.contains("Ori Claude needs an OpenRouter key"), "\(keyless.body)")
+        container.hasKey.withLock { $0 = true }
+        let bare = await start("claude")
+        #expect(bare.status == 400 && bare.body.contains("its image doesn't have ori"), "\(bare.body)")
+        #expect(container.all.isEmpty && server.sessions.isEmpty, "nothing started, as plain Claude Code or at all")
+
+        container.hasOri.withLock { $0 = true }
+        for agent in ["claude", "codex"] {
+            let answer = await start(agent)
+            #expect(answer.status == 200, "\(answer.body)")
+            let started = try #require(container.all.last)
+            #expect(started.agent.harness == "ori-" + agent)
+            #expect(started.agent.environment["OPENROUTER_API_KEY"] == "visor-agent-proxy")
+            #expect(started.agent.environment["ORI_OPENROUTER_BASE_URL"] == "http://openrouter.agent.internal")
+            #expect(started.agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
+            let record = try #require(server.session(started.agent.session))
+            #expect(record.info.route == .ori && record.info.agent.rawValue == agent && record.startedOnAccount == nil)
+        }
+
+        // Its key removed since: its next agent isn't started, by Ori or
+        // as itself, and the session says why.
+        let record = try #require(server.sessions.first { $0.info.agent == .claude })
+        container.hasKey.withLock { $0 = false }
+        let before = container.all.count
+        _ = await server.startInContainer(record, first: false)
+        #expect(container.all.count == before)
+        #expect(record.info.agentState == .stopped && record.notice?.contains("needs an OpenRouter key") == true, "\(record.notice ?? "")")
+    }
+
+    /// An Ori session moves in where one could start there, else stays.
+    @Test func anOriSessionMovesIntoTheContainerWhereItCan() async throws {
+        let (record, agent) = try hostSession("by-ori")
+        record.info.route = .ori
+        let refused = try #require(refusal(await server.moveToContainer("by-ori")))
+        #expect(refused.contains("needs an OpenRouter key"), "\(refused)")
+        #expect(!agent.ended && record.info.placement == .host, "still here")
+        container.hasKey.withLock { $0 = true }
+        container.hasOri.withLock { $0 = true }
+        #expect(refusal(await server.moveToContainer("by-ori")) == nil)
+        #expect(container.all.last?.agent.harness == "ori-claude")
+    }
+
+    /// What the container's status offers: Ori's agents once the container
+    /// has been asked, with their models, and only while a key is kept.
+    @Test func theContainerOffersOriWhereItHasItAndAKey() async throws {
+        func offered() async -> ContainerStatus { await server.containerStatus { await $0.status() } }
+        container.hasOri.withLock { $0 = true }
+        #expect(await offered().choices == [AgentChoice(.claude), AgentChoice(.codex)], "no key")
+        container.hasKey.withLock { $0 = true }
+        _ = await offered()
+        #expect(await eventually { server.containerRoutes != nil ? true : nil } == true, "asked, as it runs")
+        let status = await offered()
+        #expect(status.choices == [AgentChoice(.claude), AgentChoice(.claude, by: .ori), AgentChoice(.codex), AgentChoice(.codex, by: .ori)])
+        #expect(status.route(.ori, of: "claude")?.models.map(\.id) == ["anthropic/claude-opus-5.6"])
+        #expect(status.route(.ori, of: "codex")?.defaultModel == "openai/gpt-6-astra")
+        #expect(ContainerStatus(json: status.json) == status, "the same over the wire")
+        #expect(status.canMove("claude", by: .ori))
+        container.hasKey.withLock { $0 = false }
+        #expect(await offered().routes == [:])
     }
 
     /// `/login` in a Codex session in the container: Codex's device sign-in
