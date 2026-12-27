@@ -9,7 +9,6 @@
 /.github/ @AttilaTheFun
 
 # Publishing, versions and signing.
-/tools/containers/publish_agent_image.sh @AttilaTheFun
 /tools/deploy_clients.sh @AttilaTheFun
 /tools/isomer/ci/publish_proof.py @AttilaTheFun
 /tools/isomer/package_site.sh @AttilaTheFun

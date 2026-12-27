@@ -1,6 +1,6 @@
 # The site (site/) on GitHub Pages: a static page, put up as it is, with the web client of the latest release at app/
 # (its Visor-Web asset; site/app/ stands in where a release has none). Compiled output never goes into git. Its pictures
-# come from the Screenshots workflow's artifacts. Used by site.yml.
+# are the same release's, its proof's dark ones. Used by site.yml.
 # The job calling it needs `pages: write`, `id-token: write` and `deployments: read`, and the github-pages environment, which lets main and
 # tags `v*` deploy (Settings > Environments > github-pages). Pages names a deployment by its commit: one of a commit
 # already deployed reports success and changes nothing; deploy from a later commit on main then.
@@ -27,7 +27,7 @@ runs:
           fi
         done
     - uses: actions/configure-pages@v5
-    - name: The web client of the latest release
+    - name: The web client and the pictures of the latest release
       shell: bash --noprofile --norc -eo pipefail {0}
       env:
         GH_TOKEN: ${{ github.token }}
@@ -36,13 +36,32 @@ runs:
         tag="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
           --jq '[.[] | select((.draft or .prerelease) | not) | .tag_name | select(test("^v[0-9]+[.][0-9]+[.][0-9]+$"))][0] // ""')"
         [ -n "$tag" ] || { echo "::error::no published release"; exit 1; }
+        # A release's file, fetched into a folder, its SHA-256 the one GitHub recorded as the release's job put it up.
+        fetched() {
+          local want
+          want="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name == \"$1\") | .digest // \"\"")"
+          [[ "$want" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::GitHub names no SHA-256 for $tag's $1"; return 1; }
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$1" --dir "$2" || return 1
+          echo "${want#sha256:}  $2/$1" | sha256sum --check || { echo "::error::$tag's $1 isn't the file GitHub recorded"; return 1; }
+        }
         asset="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name | select(startswith("Visor-Web-"))')"
-        if [ -z "$asset" ]; then echo "$tag has no web client: site/app/ stays as it is"; exit 0; fi
-        gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$asset" --dir "$RUNNER_TEMP/web"
-        rm -rf site/app && mkdir site/app
-        tar -xzf "$RUNNER_TEMP/web/$asset" -C site/app
-        [ -f site/app/index.html ] && [ -f site/app/app.wasm ] || { echo "::error::$asset isn't the web client"; exit 1; }
-        echo "$asset at app/"
+        if [ -z "$asset" ]; then
+          echo "$tag has no web client: site/app/ stays as it is"
+        else
+          fetched "$asset" "$RUNNER_TEMP/web"
+          rm -rf site/app && mkdir site/app
+          tar -xzf "$RUNNER_TEMP/web/$asset" -C site/app
+          [ -f site/app/index.html ] && [ -f site/app/app.wasm ] || { echo "::error::$asset isn't the web client"; exit 1; }
+          echo "$asset at app/"
+        fi
+        # The proof's pictures in the dark look (from 0.107): all of them, or the ones in git stay.
+        fetched proof.zip "$RUNNER_TEMP/proof"
+        python3 -I -m zipfile -e "$RUNNER_TEMP/proof/proof.zip" "$RUNNER_TEMP/proof"
+        screens="$RUNNER_TEMP/proof/screens"
+        if [ ! -d "$screens/ios/phone-dark" ]; then echo "$tag's proof has no dark pictures: site/images stays as it is"; exit 0; fi
+        for screen in sessions chat question models inspector; do cp "$screens/ios/phone-dark/$screen.png" "site/images/iphone-$screen.png"; done
+        cp "$screens/macos/window-dark/chat.png" site/images/mac-chat.png
+        echo "$tag's pictures at images/"
     # GNU tar, as upload-pages-artifact packs it (links followed).
     - name: The site, packed
       shell: bash --noprofile --norc -eo pipefail {0}
