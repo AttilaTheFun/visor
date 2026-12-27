@@ -120,6 +120,13 @@ extension ServerTests {
         }
     }
 
+    /// What a client offers: a few hours, or no end, which sends none.
+    @Test func aStayIsAFewHoursOrHasNoEnd() {
+        #expect(AdminStay.allCases.map(\.hours) == [1, 8, 24, nil])
+        #expect(AdminStay.allCases.compactMap(\.hours).allSatisfy(VisorServer.adminHoursAllowed.contains))
+        #expect(Set(AdminStay.allCases.map(\.title)).count == AdminStay.allCases.count)
+    }
+
     @Test func anOldFilesContainerIsTheDefaultAndWrittenBothWays() throws {
         let old = try decoded(#"{"container":{"enabled":true,"cpus":6}}"#)
         #expect(old.container?.enabled == true && old.container?.cpus == 6)

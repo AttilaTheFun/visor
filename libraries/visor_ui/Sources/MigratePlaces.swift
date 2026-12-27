@@ -10,7 +10,7 @@ import VisorProtocol
 /// to go. Another computer is shown but not offered for a session in the
 /// container, which moves back first: a migration reads this computer's
 /// Claude folder, and its turns there would be left behind (the server
-/// refuses it too). A plain button and an alert, which every client's SwiftUI draws
+/// refuses it too). A plain button and a sheet (MigratePlacesSheet), which every client's SwiftUI draws
 /// (a menu within a context menu is Apple's alone).
 @MainActor
 struct MigratePlaces {
