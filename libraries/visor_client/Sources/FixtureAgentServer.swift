@@ -123,6 +123,13 @@ final class FixtureAgentServer: AgentServer {
     /// a page of 200 rows comes half a second after it is asked for, as
     /// from a server, and there is nothing before those.
     func loadEarlier(_ session: String, before: String) {
+        if let onEvent, VisorFixture.screen == "calls", session == VisorFixture.goalSession {
+            Task {
+                try? await Task.sleep(for: .milliseconds(50))
+                onEvent(.session(Self.wire(VisorFixture.calls(before: before, session: session))))
+            }
+            return
+        }
         guard let onEvent, VisorFixture.screen == "earlier", session == VisorFixture.goalSession else { return }
         Task {
             try? await Task.sleep(nanoseconds: 500_000_000)
@@ -418,6 +425,12 @@ final class FixtureAgentServer: AgentServer {
             // Up to date: held, as a server holds it, until asked to stop.
             while !Task.isCancelled { try await Task.sleep(nanoseconds: 60_000_000_000) }
             throw CancellationError()
+        }
+        if VisorFixture.screen == "calls", session == VisorFixture.goalSession {
+            var e = VisorFixture.calls(before: nil, session: session)
+            (e.type, e.streaming, e.busy) = ("transcript", "", false)
+            (e.revision, e.generation, e.reset) = (1, 1, true)
+            return Self.wire(e)
         }
         let rows = session == VisorFixture.chatSession ? VisorFixture.transcript
             : session == VisorFixture.continuedSession ? VisorFixture.continuedTranscript

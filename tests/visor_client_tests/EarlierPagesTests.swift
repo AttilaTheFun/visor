@@ -64,16 +64,16 @@ final class EarlierPagesTests: XCTestCase {
     }
 
     func testPagesComeFromTheCacheBeforeTheServer() async throws {
-        try keep(rows("r", 210))
+        try keep(rows("r", 310))
         let transcript = host.transcript(for: "S")
-        XCTAssertEqual(transcript.entries.first?.id, "r110", "the last 100 shown")
+        XCTAssertEqual(transcript.entries.first?.id, "r210", "the last 100 shown")
         XCTAssertTrue(transcript.hasEarlier)
 
         host.loadEarlier("S")
         host.loadEarlier("S")
         await settle { !transcript.loadingEarlier }
-        XCTAssertEqual(transcript.entries.first?.id, "r10", "one page of 100, asked for twice")
-        XCTAssertEqual(transcript.entries.count, 200)
+        XCTAssertEqual(transcript.entries.first?.id, "r10", "one page of 200, asked for twice")
+        XCTAssertEqual(transcript.entries.count, 300)
         XCTAssertTrue(server.earlierAsked.isEmpty, "the server is not asked while the cache has rows")
 
         host.loadEarlier("S")
@@ -87,7 +87,7 @@ final class EarlierPagesTests: XCTestCase {
         server.deliver(earlier([], more: false))
         await settle { !transcript.hasEarlier }
         XCTAssertFalse(transcript.hasEarlier)
-        XCTAssertEqual(transcript.entries.count, 210)
+        XCTAssertEqual(transcript.entries.count, 310)
     }
 
     func testTheServersPageIsKeptAndShownAPageAtATime() async throws {
@@ -176,5 +176,138 @@ final class EarlierPagesTests: XCTestCase {
         await settle()
         XCTAssertEqual(transcript.entries.count, 10)
         XCTAssertFalse(transcript.hasEarlier)
+    }
+
+    /// Rows of tool calls and results alone, `count` of them.
+    private func calls(_ prefix: String, _ count: Int) -> [TranscriptEntry] {
+        (0..<count).map {
+            $0 % 2 == 0 ? TranscriptEntry(id: "\(prefix)\($0)", role: .assistant, text: "", activities: ["Ran ls"])
+                : TranscriptEntry(id: "\(prefix)\($0)", role: .tool, text: "out")
+        }
+    }
+
+    /// A long run of calls is one row: read through to the message before
+    /// it for one ask, and put in as one change.
+    func testARunOfCallsIsReadThroughFromTheCache() async throws {
+        try keep(rows("m", 50) + calls("c", 1000))
+        let transcript = host.transcript(for: "S")
+        XCTAssertEqual(transcript.entries.count, 100)
+        host.loadEarlier("S")
+        await settle { !transcript.loadingEarlier }
+        XCTAssertEqual(transcript.entries.count, 1050, "the calls, and the messages before them")
+        XCTAssertTrue(server.earlierAsked.isEmpty)
+    }
+
+    func testARunOfCallsIsReadThroughFromTheServer() async throws {
+        let all = rows("m", 30) + calls("c", 500)
+        try keep(all.suffix(100))
+        let transcript = host.transcript(for: "S")
+        var delta = Envelope(type: "transcript")
+        delta.entries = []
+        delta.revision = 4
+        delta.generation = 1
+        delta.more = true
+        transcript.sync(delta)
+        host.loadEarlier("S")
+        for asked in 1...5 {
+            await settle { server.earlierAsked.count == asked }
+            XCTAssertEqual(transcript.entries.count, 100, "nothing put in until there is a message")
+            let end = try XCTUnwrap(all.firstIndex { $0.id == server.earlierAsked.last?.before })
+            let start = max(0, end - 100)
+            server.deliver(earlier(Array(all[start..<end]), more: start > 0))
+        }
+        await settle { !transcript.loadingEarlier }
+        XCTAssertEqual(server.earlierAsked.count, 5)
+        XCTAssertEqual(transcript.entries.map(\.id), all.map(\.id))
+        XCTAssertEqual(AgentServerConnection.cache.count(in: key), 530, "all of it kept")
+        XCTAssertFalse(transcript.hasEarlier)
+    }
+
+    /// Replaced while its calls were read: what was gathered goes with it.
+    func testAThreadReplacedMidwayTakesNothingOfTheOld() async throws {
+        try keep(calls("c", 100))
+        let transcript = host.transcript(for: "S")
+        var whole = Envelope(type: "transcript")
+        whole.entries = []
+        whole.revision = 4
+        whole.generation = 1
+        whole.more = true
+        transcript.sync(whole)
+        host.loadEarlier("S")
+        await settle { !server.earlierAsked.isEmpty }
+        server.deliver(earlier(calls("b", 100), more: true))
+        await settle { server.earlierAsked.count == 2 }
+        whole.entries = rows("n", 5)
+        whole.generation = 2
+        whole.reset = true
+        whole.more = false
+        transcript.sync(whole)
+        server.deliver(earlier(calls("a", 100), more: false))
+        await settle()
+        XCTAssertEqual(transcript.entries.map(\.id), rows("n", 5).map(\.id))
+        XCTAssertFalse(transcript.loadingEarlier)
+    }
+
+    /// A thread of the last 100 of `all`, the server having the rest.
+    private func threadEnding(_ all: [TranscriptEntry]) throws -> SessionTranscript {
+        try keep(all.suffix(100))
+        let transcript = host.transcript(for: "S")
+        transcript.sync(delta([], revision: 4))
+        return transcript
+    }
+
+    private func delta(_ rows: [TranscriptEntry], revision: Int) -> Envelope {
+        var delta = Envelope(type: "transcript")
+        delta.entries = rows
+        delta.revision = revision
+        delta.generation = 1
+        delta.more = true
+        return delta
+    }
+
+    /// Calls made while a run is read back go in at the end, and nothing
+    /// of either is lost.
+    func testCallsThatComeWhileARunIsReadGoInAtItsEnd() async throws {
+        let all = rows("m", 10) + calls("c", 300)
+        let transcript = try threadEnding(all)
+        host.loadEarlier("S")
+        await settle { server.earlierAsked.count == 1 }
+        server.deliver(earlier(Array(all[110..<210]), more: true))
+        await settle { server.earlierAsked.count == 2 }
+        transcript.sync(delta(calls("new", 2), revision: 5))
+        XCTAssertEqual(transcript.entries.count, 102)
+        XCTAssertEqual(transcript.entries.last?.id, "new1", "shown at once")
+        server.deliver(earlier(Array(all[10..<110]), more: true))
+        await settle { server.earlierAsked.count == 3 }
+        server.deliver(earlier(Array(all[0..<10]), more: false))
+        await settle { !transcript.loadingEarlier }
+        XCTAssertEqual(transcript.entries.map(\.id), (all + calls("new", 2)).map(\.id))
+    }
+
+    /// A server that stops answering midway: what was read shows, and the
+    /// page it owes goes in when it comes.
+    func testASlowServerHoldsBackNothingRead() async throws {
+        AgentServerConnection.gatheredWait = .milliseconds(20)
+        defer { AgentServerConnection.gatheredWait = .seconds(1) }
+        let all = rows("m", 10) + calls("c", 300)
+        let transcript = try threadEnding(all)
+        host.loadEarlier("S")
+        await settle { server.earlierAsked.count == 1 }
+        server.deliver(earlier(Array(all[110..<210]), more: true))
+        await settle { transcript.entries.count == 200 }
+        XCTAssertEqual(transcript.entries.first?.id, all[110].id, "the page that came")
+        XCTAssertTrue(transcript.hasEarlier)
+        host.loadEarlier("S")
+        await settle()
+        XCTAssertEqual(server.earlierAsked.count, 2, "still on its way: not asked for twice")
+
+        // The channel back: asked for again, and answered.
+        host.askEarlierAgain()
+        XCTAssertEqual(server.earlierAsked.map(\.before).suffix(2), [all[110].id, all[110].id])
+        server.deliver(earlier(Array(all[0..<110].suffix(100)), more: true))
+        await settle { server.earlierAsked.count == 4 }
+        server.deliver(earlier(Array(all[0..<10]), more: false))
+        await settle { !transcript.loadingEarlier }
+        XCTAssertEqual(transcript.entries.map(\.id), all.map(\.id))
     }
 }

@@ -20,6 +20,7 @@ extension FeatureMapTests {
             ("chat", .chat),
             ("goal", .chat),
             ("earlier", .chat),
+            ("calls", .chat),
             ("commands", .chat),
             ("turn-background", .chat),
             ("chat", .approval),
