@@ -23,8 +23,12 @@
 #
 #   tools/ci/proof_ios.sh <apps> <out> [portrait|landscape]
 #
+# Upright, the site's screens are pictured once more in the app's dark look
+# (SITE_SCREENS): the site's build takes them from the published release's
+# proof (.github/actions/site).
+#
 # <apps> holds visor_ios.ipa (built with --config=drive). Out come
-# <out>/screens/ios-<screen>.png (on its side, ios-<screen>-landscape.png),
+# <out>/screens/ios-<screen>.png (on its side, ios-<screen>-landscape.png; dark, ios-<screen>-dark.png),
 # <out>/logs/ (the test's log and the launchers') and <out>/device.txt (the
 # simulator and Xcode, for the proof's summary).
 #
@@ -59,6 +63,7 @@ TEST=//tests/feature_map_tests:feature_map_proof_ios
 # The fixture's screens, as the probe pictured them (tests/ios_probe's
 # fixtureShots): their ids are the proof's, kept from release to release.
 SCREENS="sessions machines chat question goal inspector models search connect new-session commands"
+SITE_SCREENS="sessions chat question models inspector"
 # Not there yet with PROOF_APPS_ARTIFACT: waited for once the simulator is up.
 [ -f "$apps/visor_ios.ipa" ] || [ -n "${PROOF_APPS_ARTIFACT:-}" ] || { echo "$me: no visor_ios.ipa in $apps" >&2; exit 1; }
 if [ -z "${DEVELOPER_DIR:-}" ] && [ -d /Applications/Xcode_27.2.app ]; then
@@ -176,17 +181,25 @@ echo "::endgroup::"
 echo "::group::The screens ($orientation), through the driver"
 status=0
 proof="$work/proof"
-start="$(date +%s)"
-# (The launcher's simctl the same Xcode's.)
-(cd "$ROOT" && "$BAZEL" test --test_output=streamed --test_env=ISOMER_SIMULATOR="$udid" ${DEVELOPER_DIR:+--test_env=DEVELOPER_DIR} \
-    --test_env=ISOMER_PROOF="$proof" --test_env=VISOR_PROOF_SCREENS="$SCREENS" \
-    --test_env=VISOR_PROOF_ORIENTATION="$orientation" \
-    --test_env=VISOR_PROOF_SETTLE_SECONDS="${VISOR_PROOF_SETTLE_SECONDS:-30}" "$TEST") || status=1
-echo "The screens took $(($(date +%s) - start)) s"
-logs="$(cd "$ROOT" && "$BAZEL" info bazel-testlogs 2> /dev/null)/tests/feature_map_tests/feature_map_proof_ios"
-cp -R "$logs/." "$out/logs/" 2> /dev/null || true
-# Writable, as Bazel's outputs are not: the folder can be removed after.
-chmod -R u+w "$out/logs" 2> /dev/null || true
+# The test's run on the screens "$1", in the look "$2", its pictures into "$3" and its logs into "$4".
+pictured() {
+    local start logs ran=0
+    start="$(date +%s)"
+    mkdir -p "$4"
+    # (The launcher's simctl the same Xcode's.)
+    (cd "$ROOT" && "$BAZEL" test --test_output=streamed --test_env=ISOMER_SIMULATOR="$udid" ${DEVELOPER_DIR:+--test_env=DEVELOPER_DIR} \
+        --test_env=ISOMER_PROOF="$3" --test_env=VISOR_PROOF_SCREENS="$1" --test_env=VISOR_PROOF_APPEARANCE="$2" \
+        --test_env=VISOR_PROOF_ORIENTATION="$orientation" \
+        --test_env=VISOR_PROOF_SETTLE_SECONDS="${VISOR_PROOF_SETTLE_SECONDS:-30}" "$TEST") || ran=1
+    echo "The screens took $(($(date +%s) - start)) s"
+    logs="$(cd "$ROOT" && "$BAZEL" info bazel-testlogs 2> /dev/null)/tests/feature_map_tests/feature_map_proof_ios"
+    cp -R "$logs/." "$4/" 2> /dev/null || true
+    # Writable, as Bazel's outputs are not: the folder can be removed after.
+    chmod -R u+w "$4" 2> /dev/null || true
+    return $ran
+}
+pictured "$SCREENS" "" "$proof" "$out/logs" || status=1
+if [ "$orientation" = portrait ]; then pictured "$SITE_SCREENS" dark "$work/dark" "$out/logs/dark" || status=1; fi
 xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1 || true
 echo "::endgroup::"
 
@@ -222,6 +235,12 @@ if width < height:
 PY
     fi
 done
+if [ "$orientation" = portrait ]; then
+    for screen in $SITE_SCREENS; do
+        picture="$(find "$work/dark/screens/ios" -name "$screen.png" 2> /dev/null | sed -n 1p)"
+        if [ -s "$picture" ]; then cp "$picture" "$out/screens/ios-$screen-dark.png"; else echo "::error::no dark picture of $screen"; status=1; fi
+    done
+fi
 count="$(find "$out/screens" -name 'ios-*.png' | wc -l | tr -d ' ')"
 echo "$count iPhone screens"
 [ "$count" -gt 0 ] || status=1

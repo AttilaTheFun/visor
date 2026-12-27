@@ -17,7 +17,9 @@
 # release to release (rename a fixture screen only on purpose):
 #   ios-<screen>.png            ios/phone/<screen>
 #   ios-<screen>-landscape.png  ios/phone-landscape/<screen>
+#   ios-<screen>-dark.png       ios/phone-dark/<screen> (the site's)
 #   mac-<screen>.png            macos/window/<screen>
+#   mac-<screen>-dark.png       macos/window-dark/<screen> (the site's)
 #   android-<screen>.png        android/phone/<screen>
 #   android-<screen>-landscape.png  android/phone-landscape/<screen>
 # <version> is what it is a proof of: the build's (alpha sets it as it
@@ -68,6 +70,8 @@ for part, folder in sorted(folders, key=lambda pair: (order.index(pair[0].split(
         screen, place, landscape = stem[len(platform) + 1:], form, ""
         if platform in ("ios", "android") and screen.endswith("-landscape"):
             screen, place, landscape = screen[:-len("-landscape")], form + "-landscape", ", on its side"
+        if platform in ("ios", "mac") and screen.endswith("-dark"):
+            screen, place, landscape = screen[:-len("-dark")], form + "-dark", ", dark"
         if not valid.match(screen):
             sys.exit(f"proof_make: {name} makes no id (lowercase letters, digits, - and . only)")
         item_id = f"{system}/{place}/{screen}"
