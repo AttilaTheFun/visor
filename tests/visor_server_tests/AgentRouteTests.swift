@@ -141,6 +141,21 @@ extension ServerTests {
         #expect(server.routeRefusal(AgentRoute(rawValue: "later"), for: .claude) != nil)
     }
 
+    /// Not signed in to OpenRouter: said once, with what to do, and not
+    /// started again and again.
+    @Test func aRouteNotSignedInSaysWhatToDo() {
+        let words = "The agent ended: the harness ended with status 1: ✗ You're not signed in to OpenRouter yet, and `ori claude` needs a credential."
+        let record = session(.claude, route: .ori)
+        _ = server.startsNativeAgent(record)
+        let agent = NativeWrappers.key(record.move?.agent ?? "")
+        server.handle(.failure("The agent ended: the harness ended with status 1."), from: record)
+        #expect(record.info.agentState != .stopped, "another end is tried again")
+        server.handle(.failure(words), from: record)
+        #expect(record.info.agentState == .stopped && record.notice?.contains("Run `ori login`") == true, "\(record.notice ?? "nothing said")")
+        server.nativeWrapperEnded(agent, status: 1)
+        #expect(record.info.agentState == .stopped && hosting.starts.withLock { $0.count } == 1)
+    }
+
     /// Its program removed since: the session and its conversation stay,
     /// it says why it can't start, and starts again once it's back.
     @Test func aSessionWhoseRouteIsRemovedWaitsForIt() {
