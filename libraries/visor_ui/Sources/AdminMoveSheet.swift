@@ -1,6 +1,6 @@
 // How long a session moved into its computer's admin container stays
-// there, asked after Migrate…'s own place for it. A sheet, whose list
-// scrolls: an alert with a button for each choice can leave some out.
+// there, asked in Migrate…'s sheet (MigratePlacesSheet) once its place is
+// chosen.
 
 import SwiftUI
 import VisorClient

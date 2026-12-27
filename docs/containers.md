@@ -950,9 +950,9 @@ that computer's Sessions container ("‹computer›'s Container": Move to
 Container, offered while `GET /api/container` says it takes sessions,
 asked on connecting and after each move), then any other computer
 connected now that migrates (the Migrate sheet, as before; for a session
-in the container, shown disabled, the alert saying to move it back first,
+in the container, shown disabled, the sheet saying to move it back first,
 as the server refuses it). It's a button
-and an alert, not a menu within the context menu, which only Apple's
+and a sheet (an alert on the Mac shows three buttons at most), not a menu within the context menu, which only Apple's
 SwiftUI draws. The admin container's place asks next how long the session
 stays, on a sheet (AdminMoveSheet): 1, 8 or 24 hours, or until it's moved
 out. Move to a Runner (the dispatcher's) is no longer
