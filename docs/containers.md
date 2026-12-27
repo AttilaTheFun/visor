@@ -211,6 +211,11 @@ container stopped; the volume, with Visor's data on it, is never erased):
   - the release's, in `Visor.app/Contents/Resources/container.json`;
   - or Settings' (`container.imageDigest` in the server's settings: a digest
     only, `sha256:…`, never a tag).
+  - It has Claude Code, Codex and OpenRouter's Ori (`ori`), each on its
+    PATH. Ori is its own release's program, pinned by SHA-256, its license
+    and notice in `/usr/share/doc/ori`; its usage reports and updates are
+    off for the whole container (the image's `ORI_TELEMETRY=0`,
+    `ORI_DISABLE_UPDATES=1`, `ORI_NO_UPDATE_CHECK=1`).
   - A new image is used only when the container is idle: it's unpacked
     beside the old, and taken at the next idle restart. Anything agents
     installed in the container's root filesystem is lost then; what must
