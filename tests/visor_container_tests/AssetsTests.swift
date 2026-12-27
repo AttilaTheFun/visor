@@ -115,10 +115,10 @@ import VisorContainerCore
         let failing = ContainerAssets(layout: layout, image: Self.image, pins: Self.pins(archiveSHA256: String(repeating: "e", count: 64)),
                                       backend: await backend())
         let working = ContainerAssets(layout: layout, image: Self.image, pins: Self.pins(), backend: await backend())
-        async let first = failing.prepare()
-        async let second = working.prepare()
-        _ = try await second
-        await #expect(throws: (any Error).self) { try await first }
+        let first = Task { try await failing.prepare() }
+        let second = Task { try await working.prepare() }
+        _ = try await second.value
+        await #expect(throws: (any Error).self) { try await first.value }
     }
 
     /// Another Visor put the file there meanwhile: taken, and nothing
