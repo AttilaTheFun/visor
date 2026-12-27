@@ -289,8 +289,11 @@ extension VisorServer {
         let again = !effortChanged && envelope.model != nil && model == record.info.model && missedModel(record)
         let modelChanged = model != record.info.model || again
         guard modelChanged || effortChanged else { return }
+        let refused = record.info.modelRefused != nil
         record.setSettings(model: model, effort: effort)
         if again { record.askModel() }
+        // Back to the one it stayed on when it refused another: it has it.
+        if refused, !again, catalog(for: record).isChosen(model, running: record.info.reportedModel) == true { record.modelTaken() }
         saveArchive()
         // Under a wrapper that takes a model change live (protocol 3): sent
         // down, and the harness that runs takes it, mid-turn or not, with
