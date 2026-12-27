@@ -699,7 +699,8 @@ place of what the agent sent.
 
 New Session offers Ori Claude and Ori Codex in the Sessions container where
 its image has `ori` and a key is kept (`routes` in the container's status,
-with each one's models, asked there while it runs). They start and move in as
+with each one's models, asked there while it runs; Codex's once a week for an
+image, as `ori codex` starts with a very small request the key pays for). They start and move in as
 Claude Code and Codex do (`route: "ori"`), by the wrapper's `ori-claude` or
 `ori-codex`, with `ORI_OPENROUTER_BASE_URL=http://openrouter.agent.internal`
 and a placeholder for the key, and without the placeholder of Claude's own

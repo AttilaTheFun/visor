@@ -117,7 +117,7 @@ final class NewSessionFlowTests: XCTestCase {
         let server = ScriptedServer()
         var status = ContainerStatus(state: .running, enabled: true, canRun: true)
         XCTAssertEqual(status.choices, [AgentChoice(.claude)], "a server from before says nothing of Ori")
-        status.routes = ["claude": [AgentRouteCatalog(route: .ori, models: [AgentModel(id: "by-ori", title: "By Ori")])]]
+        status.routes = ["claude": [AgentRouteCatalog(route: .ori, models: [AgentModel(id: "by-ori", title: "By Ori", efforts: [])])]]
         XCTAssertEqual(status.choices, [AgentChoice(.claude), AgentChoice(.claude, by: .ori)])
         XCTAssertTrue(status.canMove("claude", by: .ori))
         XCTAssertFalse(status.canMove("claude", by: AgentRoute(rawValue: "other")))
@@ -125,6 +125,24 @@ final class NewSessionFlowTests: XCTestCase {
         let host = await connected(server)
         let id = try await host.startInContainer(agent: .claude, by: .ori, title: "", model: nil, effort: nil)
         XCTAssertEqual(host.sessions.first { $0.id == id }?.route, .ori)
+    }
+
+    /// While New Session is open, what the container can start is taken as
+    /// it is found out; no answer changes nothing.
+    func testNewSessionHearsOfOriInTheContainer() async throws {
+        let server = ScriptedServer()
+        server.containerStatus = ContainerStatus(state: .running, enabled: true, canRun: true)
+        let host = await connected(server)
+        XCTAssertEqual(host.container?.choices, [AgentChoice(.claude)])
+        let watching = Task { await host.watchContainer(every: .milliseconds(5)) }
+        server.containerStatus?.routes = ["claude": [AgentRouteCatalog(route: .ori)]]
+        for _ in 0..<400 where host.container?.choices.count == 1 { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(host.container?.choices, [AgentChoice(.claude), AgentChoice(.claude, by: .ori)])
+        server.containerStatus = nil
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(host.container?.choices.count, 2)
+        watching.cancel()
+        await watching.value
     }
 
     /// Not offered by a computer whose container is off, or that has none.
