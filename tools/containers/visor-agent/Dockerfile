@@ -1,5 +1,5 @@
-# Visor's images, two targets of one file; CI publishes both for each build
-# (tools/containers/publish_agent_image.sh):
+# Visor's images, two targets of one file, the second built by
+# tools/containers/build_agent_image.sh:
 #
 # - runtime: ghcr.io/attilathefun/visor:<version>, :<MAJOR.MINOR> and
 #   :latest, the image a Visor server of 0.44 to 0.49 made a session's

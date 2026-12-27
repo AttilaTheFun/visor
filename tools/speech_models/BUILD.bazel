@@ -3,10 +3,13 @@ load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 
 # The speech-models release's files and notes (docs/voice-input.md): fetched
 # from the pinned upstream and checked against the pins the app reads
-# (//libraries/visor_speech_models). The speech-models workflow runs it:
+# (//libraries/visor_speech_models). Run by hand,
+# only when the models change, then put on a draft release of their own
+# (SpeechModel.releaseTag, never the repository's latest):
 #
-#   bazel run //tools/speech_models -- fetch --into "$RUNNER_TEMP/models"
-#   bazel run //tools/speech_models -- notes
+#   bazel run //tools/speech_models -- fetch --into <dir>
+#   bazel run //tools/speech_models -- notes > <notes.md>
+#   gh release create <tag> --draft --latest=false --notes-file <notes.md> <dir>/*
 swift_binary(
     name = "speech_models",
     srcs = glob(["Sources/*.swift"]),

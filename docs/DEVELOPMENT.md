@@ -1488,14 +1488,19 @@ container agents.
     signed Visor.app before it makes the draft.
   - The site (site/, with the newest release's web client at app/) goes up
     from site.yml, on Nimbus' `ci` runner: when a commit on main changes
-    it, when a release is published, and by hand.
-  - The rare jobs, by hand, on Nimbus' `ci` runner (by-hand.yml, its `run`):
-    `screenshots` pictures the site's images
-    (tools/ci/hosted_screenshots.sh), the Mac's in juicebox and the
-    iPhone's in a leased macOS VM; `speech-models` drafts the speech models'
-    release (docs/voice-input.md); `agent-image` builds and pushes Visor's
-    agent image (buildah), of main alone; `e2e-container-tool` builds that
-    tool in juicebox and attaches it to a published release.
+    it, when a release is published, and by hand. Its pictures are the same
+    release's: the dark ones of its proof (`ios/phone-dark/…`,
+    `macos/window-dark/chat`), copied from its proof.zip by
+    .github/actions/site. Those in site/images stand in for a release
+    before 0.107, whose proof has none.
+  - Visor's agent image (tools/containers/visor-agent) is built in a Nimbus
+    lease of CI's image, not by a workflow:
+    `tools/containers/build_agent_image.sh <out.tar>` writes an OCI archive,
+    labelled with its commit, with no registry sign-in.
+    release.yml names the image's digest and the archive's SHA-256; the
+    archive goes to Nimbus' served files, and the next release's
+    run pushes it to ghcr as it is, where the digest isn't there yet. It changes rarely: a release whose tools/containers/ changed
+    since the one before wants one.
   - main is strict: a pull request merges once its CI is green on main's
     head. One that touches a path CODEOWNERS gives Logan is his to merge;
     any other its agent squash-merges.
@@ -1849,9 +1854,8 @@ release is compared with the release before, in Reviews. The lab's phones are fo
 what needs real hardware (a sensor, or a benchmark on a device).
 
 `tools/proof.sh` still makes the same screens and UI cases on your own
-Mac, to look at before pushing, and the Mac's screens with `PROOF_MAC=1`
-(the tool draws a window and makes it key, so only in a test VM, never on
-a Mac someone uses).
+Mac, to look at before pushing. The Mac's screens are
+`tools/ci/proof_mac.sh`'s, only in a test VM: it opens the app's window.
 
 The same cases can run on a phone, for what needs one: a test phone
 leased from a device lab (one agent at a time), for example

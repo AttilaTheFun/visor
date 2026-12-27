@@ -12,7 +12,7 @@ final class VisorProbe: XCTestCase {
     /// The orientation a run's behaviour cases are held in:
     /// VISOR_PROBE_ORIENTATION=landscape turns them all on their side
     /// (`--test_env`), portrait otherwise. The screens' pictures say their
-    /// own (testFixtureScreens, testFixtureScreensLandscape, testSiteShots).
+    /// own (testFixtureScreens, testFixtureScreensLandscape).
     nonisolated static var runOrientation: UIDeviceOrientation {
         ProcessInfo.processInfo.environment["VISOR_PROBE_ORIENTATION"] == "landscape" ? .landscapeLeft : .portrait
     }
@@ -893,23 +893,6 @@ final class VisorProbe: XCTestCase {
         XCTAssertTrue(send.waitForNonExistence(timeout: 5), "the sheet stayed")
         XCTAssertTrue(app.buttons["answer"].waitForExistence(timeout: 5), "the composer does not keep the question")
         app.terminate()
-    }
-
-    /// The site's pictures of the phone (.github/workflows/screenshots.yml):
-    /// the screenshot fixture's screens in the dark look, saved beside the
-    /// probe's other pictures as `site-<screen>.png`.
-    func testSiteShots() throws {
-        try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
-        XCUIDevice.shared.orientation = .portrait
-        for screen in ["sessions", "chat", "question", "models", "inspector"] {
-            let app = XCUIApplication()
-            app.launchArguments = ["-visor.fixture", "snapshot", "-visor.fixture.screen", screen == "sessions" ? "" : screen,
-                                   "-visor.fixture.appearance", "dark"]
-            app.launch()
-            Thread.sleep(forTimeInterval: 5)
-            shot(app, "site-\(screen)")
-            app.terminate()
-        }
     }
 
     /// Looks, and sends nothing: opens a session the phone already lists

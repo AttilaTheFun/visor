@@ -9,7 +9,7 @@
 # Mac with Xcode.
 #
 #   tools/ios_ui_tests.sh
-#   VISOR_UI_CASES=VisorProbe/testSiteShots tools/ios_ui_tests.sh   # other cases
+#   VISOR_UI_CASES=VisorProbe/testFixtureQuestion tools/ios_ui_tests.sh   # other cases
 #   VISOR_PROBE_ORIENTATION=landscape tools/ios_ui_tests.sh          # on their side
 #
 # Each case is recorded (XCTest's screen recording) and its pictures kept,

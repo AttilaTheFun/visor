@@ -1,5 +1,5 @@
-// The speech-models release's files (docs/voice-input.md), for the
-// speech-models workflow:
+// The speech-models release's files (docs/voice-input.md), run by hand
+// when the models change (BUILD.bazel has the steps):
 //
 //   bazel run //tools/speech_models -- fetch --into <dir>
 //       each pinned model fetched from Hugging Face at the pinned commit into
