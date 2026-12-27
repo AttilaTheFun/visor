@@ -8,4 +8,11 @@ struct ContainerRoutes: Equatable {
     /// Since when the container asked was running: started again, it may
     /// have another image.
     var since: Double?
+    /// The image it ran, and when its Codex was asked for its models:
+    /// `ori codex` tries a small model request as it starts, which the key
+    /// pays for, so the answer stands for this image for `codexStands`.
+    var image: String?
+    var askedCodex: Date?
+
+    static let codexStands: TimeInterval = 7 * 24 * 60 * 60
 }

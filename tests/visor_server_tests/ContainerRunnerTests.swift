@@ -1402,8 +1402,19 @@ extension ServerTests {
         #expect(status.route(.ori, of: "codex")?.defaultModel == "openai/gpt-6-astra")
         #expect(ContainerStatus(json: status.json) == status, "the same over the wire")
         #expect(status.canMove("claude", by: .ori))
-        let asked = container.commands.withLock { $0 }.map(\.command).filter { $0.arguments.last != "--version" }
-        #expect(asked.count == 2 && asked.allSatisfy { $0.environment["ORI_CODEX_WEB_SEARCH"] == "0" }, "asking costs nothing")
+
+        // Started again, it is asked again; Codex, whose asking the key
+        // pays for, only with another image.
+        func asked(_ agent: String) -> Int { container.commands.withLock { $0 }.count { $0.command.arguments.last != "--version" && $0.command.arguments.joined(separator: " ").contains("ori " + agent) } }
+        #expect(asked("claude") == 1 && asked("codex") == 1)
+        container.standing.withLock { $0.since = 2 }
+        await server.refreshContainerRoutes()
+        #expect(asked("claude") == 2 && asked("codex") == 1)
+        #expect(await offered().route(.ori, of: "codex")?.defaultModel == "openai/gpt-6-astra", "as it was")
+        container.standing.withLock { $0.image = "sha256:other" }
+        await server.refreshContainerRoutes()
+        #expect(asked("codex") == 2)
+
         container.hasKey.withLock { $0 = false }
         #expect(await offered().routes == [:])
     }

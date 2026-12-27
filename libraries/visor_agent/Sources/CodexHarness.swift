@@ -54,8 +54,7 @@ public final class CodexHarness: AgentHarness {
     /// The models as Codex says them now, by `route` where there's one.
     static func askModels(by route: AgentRoute?) async -> ModelList? {
         guard let command = RouteModels.command("codex", ["app-server"], by: route) else { return nil }
-        return await Command.ask(command.executable, command.arguments, saying: modelsRequests,
-                                 environment: command.environment.merging(route == nil ? [:] : RouteModels.askingEnvironment) { _, asking in asking }) { models(inLine: $0) }
+        return await Command.ask(command.executable, command.arguments, saying: modelsRequests, environment: command.environment) { models(inLine: $0) }
     }
 
     /// What `codex app-server` is sent for its models, by line.

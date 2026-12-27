@@ -8,11 +8,6 @@ import VisorProtocol
 import VisorSystem
 
 public enum RouteModels {
-    /// Asking for the models costs nothing: unless told that web search is
-    /// off, `ori codex` first tries it with a small model request, which the
-    /// key pays for (kept a day, per key).
-    package static let askingEnvironment = ["ORI_CODEX_WEB_SEARCH": "0"]
-
     private struct Key: Hashable {
         let route: AgentRoute
         let agent: AgentKind

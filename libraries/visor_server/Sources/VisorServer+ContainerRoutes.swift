@@ -72,6 +72,7 @@ extension VisorServer {
         let status = await container.status()
         guard status.enabled, status.state == .running else { return }
         var catalogs: [AgentKind: [AgentRouteCatalog]] = [:]
+        var askedCodex = containerRoutes?.askedCodex
         for route in AgentRoute.known {
             guard let ran = try? await container.run(Self.routeVersion(route)) else {
                 containerRoutesFailed = (Date(), status.since)
@@ -79,21 +80,28 @@ extension VisorServer {
             }
             guard ran.status == 0 else { continue }
             for agent in Self.containerAgents {
-                if agent == .codex { makeContainerCodexFolder(in: container, sessions: sessions) }
+                let before = containerRoutes?.catalogs[agent]?.first { $0.route == route }
+                if agent == .codex {
+                    if let before, !before.models.isEmpty, containerRoutes?.image == status.image, let askedCodex,
+                       abs(Date().timeIntervalSince(askedCodex)) < ContainerRoutes.codexStands {
+                        catalogs[agent, default: []].append(before)
+                        continue
+                    }
+                    askedCodex = Date()
+                    makeContainerCodexFolder(in: container, sessions: sessions)
+                }
                 let question = RouteModels.question(agent, by: route)
                 let command = ContainerCommand(arguments: question.arguments,
-                                               environment: Self.containerAgentEnvironment(agent, sessions: sessions, by: route)
-                                                   .merging(RouteModels.askingEnvironment) { _, asking in asking },
+                                               environment: Self.containerAgentEnvironment(agent, sessions: sessions, by: route),
                                                input: question.input, limit: .seconds(60),
                                                answered: { RouteModels.answer(agent, by: route, inOutput: $0) != nil })
                 let answer = (try? await container.run(command)).flatMap { RouteModels.answer(agent, by: route, inOutput: $0.text) }
                 // Offered without an answer too, with the models known
                 // before, if any: starting it says what's wrong.
-                let before = containerRoutes?.catalogs[agent]?.first { $0.route == route }
                 catalogs[agent, default: []].append(answer.flatMap { $0.models.isEmpty ? nil : $0 } ?? before ?? AgentRouteCatalog(route: route))
             }
         }
         containerRoutesFailed = nil
-        containerRoutes = ContainerRoutes(catalogs: catalogs, since: status.since)
+        containerRoutes = ContainerRoutes(catalogs: catalogs, since: status.since, image: status.image, askedCodex: askedCodex)
     }
 }
