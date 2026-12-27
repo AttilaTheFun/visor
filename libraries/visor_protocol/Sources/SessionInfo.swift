@@ -31,6 +31,14 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// The model a turn actually ran on, as the agent reported it: for
     /// display, so a fallback is visible; never for launching.
     public var reportedModel: String?
+    /// True from the choice of another model until the agent says it has
+    /// it, or a turn begun since has ended: `reportedModel` is still the
+    /// one before, and no fallback. Nil otherwise, and from a server
+    /// before 0.107.
+    public var modelAsked: Bool?
+    /// Why the agent didn't take the chosen model, in its own words: it
+    /// runs on as it was. Nil once it does, or another is chosen.
+    public var modelRefused: String?
     /// The agent-wrapper running its agent, by its version, as its hello
     /// said (agent_protocol 0.15.0's WrapperHello.version): a session under
     /// the wrapper's; nil for the host path's, or a wrapper too old to say.
@@ -221,6 +229,8 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
         resumeCommand = try c.decodeIfPresent(String.self, forKey: .resumeCommand)
         model = try c.decodeIfPresent(String.self, forKey: .model)
         reportedModel = try c.decodeIfPresent(String.self, forKey: .reportedModel)
+        modelAsked = try c.decodeIfPresent(Bool.self, forKey: .modelAsked)
+        modelRefused = try c.decodeIfPresent(String.self, forKey: .modelRefused)
         wrapperVersion = try c.decodeIfPresent(String.self, forKey: .wrapperVersion)
         effort = try c.decodeIfPresent(String.self, forKey: .effort)
         contextUsed = try c.decodeIfPresent(Int.self, forKey: .contextUsed)

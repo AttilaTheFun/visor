@@ -153,6 +153,16 @@ extension FeatureMapTests {
             FeatureMapNode.chat.expectShown(on: try app.dismiss())
         }
 
+        @Test("Model sheet: a model the agent didn't take says so, with why, and which it runs on")
+        func modelRefused() throws {
+            let app = try VisorLaunch.fixture("model-refused")
+            defer { app.quit() }
+            let screen = try app.screen { FeatureMapNode.model.isShown(on: $0) }
+            FeatureMapNode.model.expectShown(on: screen)
+            #expect(screen.elements.contains { $0.label.contains("Not applied") && $0.label.contains("This account has no access to that model.") },
+                    "\(screen.summary)")
+        }
+
         @Test("Approval controls → Session chat: tap allow or deny", arguments: ["allow", "deny"])
         func approval(id: String) throws {
             let app = try chat()

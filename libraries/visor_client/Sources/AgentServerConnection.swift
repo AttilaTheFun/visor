@@ -1736,9 +1736,26 @@ public final class AgentServerConnection: Identifiable {
     }
 
     /// The model a session's last turn fell back to, when it is not the
-    /// one chosen: shown in place of it, marked.
+    /// one chosen: shown in place of it, marked. Also the one it runs on
+    /// when it didn't take the chosen one; none while the choice waits.
     public func fallbackModel(for session: SessionInfo) -> AgentModel? {
-        catalog(for: session)?.fallback(from: session.model, to: session.reportedModel.flatMap { $0.hasPrefix("<") ? nil : $0 })
+        guard session.modelAsked != true else { return nil }
+        return catalog(for: session)?.fallback(from: session.model, to: session.reportedModel.flatMap { $0.hasPrefix("<") ? nil : $0 })
+    }
+
+    /// What the model's choice came to, when the session isn't on the
+    /// model chosen: it waits for the agent, the agent refused it, or the
+    /// last turn fell back.
+    public func modelNote(for session: SessionInfo) -> String? {
+        let chosen = modelTitle(for: session)
+        if let refused = session.modelRefused {
+            let runs = fallbackModel(for: session).map { " It runs on \($0.title)." } ?? ""
+            return "Not applied: \(session.agentTitle) didn't take \(chosen).\(runs) It said: \(refused)\nChoose it again to ask once more, or another."
+        }
+        if session.modelAsked == true { return "\(chosen) is used from the next turn." }
+        guard let fallback = fallbackModel(for: session) else { return nil }
+        return "The last turn ran on \(fallback.title), not \(chosen): the agent fell back, as it does when a model is busy or rate-limited. "
+            + "\(chosen) stays chosen, so later turns try it again. Choose it again to ask at once."
     }
 
     public func approve(_ sessionID: String, id: String, allow: Bool) {

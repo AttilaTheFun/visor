@@ -11,6 +11,8 @@ extension SessionInfo {
         if let model { o["model"] = .string(model) }
         if let effort { o["effort"] = .string(effort) }
         if let reportedModel { o["reportedModel"] = .string(reportedModel) }
+        if modelAsked == true { o["modelAsked"] = .bool(true) }
+        if let modelRefused { o["modelRefused"] = .string(modelRefused) }
         if let wrapperVersion { o["wrapperVersion"] = .string(wrapperVersion) }
         if let contextUsed { o["contextUsed"] = .number(Double(contextUsed)) }
         if !queued.isEmpty { o["queued"] = .array(queued.map(JSONValue.string)) }
@@ -66,6 +68,8 @@ extension SessionInfo {
         route = json["route"].string.map(AgentRoute.init(rawValue:))
         contextUsed = json["contextUsed"].int
         reportedModel = json["reportedModel"].string
+        modelAsked = json["modelAsked"].bool == true ? true : nil
+        modelRefused = json["modelRefused"].string
         wrapperVersion = json["wrapperVersion"].string
         queued = json["queued"].array?.compactMap(\.string) ?? []
         delivered = json["delivered"].array?.compactMap(\.string) ?? []

@@ -183,7 +183,7 @@ struct AgentScreen: View {
             // so the chat behind a sheet is the same every run.
             let screen = VisorFixture.screen
             let inspector = screen == "inspector" || screen == "inspector-container"
-            if inspector || screen == "models" {
+            if inspector || screen == "models" || screen == "model-refused" {
                 Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
                     await VisorFixture.standing()
@@ -314,9 +314,12 @@ struct AgentScreen: View {
                 Button { showModels = true } label: {
                     // "Opus 5 High": the model, then how hard it is being
                     // asked to think, in grey so the two read apart. After
-                    // a fallback, the model the turn ran on, marked.
+                    // a fallback, the model the turn ran on, marked; one the
+                    // agent refused, marked too.
                     let effort = Text(info.effort.map { " " + AgentCatalog.effortTitle($0) } ?? "").foregroundColor(.secondary)
-                    if let fallback {
+                    if info.modelRefused != nil {
+                        Text("\(Text(Image(systemName: "exclamationmark.triangle.fill")).foregroundColor(.orange)) \(fallback?.title ?? host.modelTitle(for: info))\(effort)")
+                    } else if let fallback {
                         Text("\(Text(Image(systemName: "arrow.down.circle.fill")).foregroundColor(.orange)) \(fallback.title)\(effort)")
                     } else {
                         Text("\(host.modelTitle(for: info))\(effort)")
@@ -324,7 +327,7 @@ struct AgentScreen: View {
                 }
                 .lineLimit(1)
                 .agentPillButton()
-                .accessibilityLabel(fallback.map { "Model: fell back to \($0.title) from \(host.modelTitle(for: info))" } ?? "Model")
+                .accessibilityLabel(info.modelRefused != nil ? "Model: \(host.modelTitle(for: info)) not applied" : fallback.map { "Model: fell back to \($0.title) from \(host.modelTitle(for: info))" } ?? "Model")
                 .accessibilityIdentifier("model")
                 // What the agent keeps working toward, or wakes itself for:
                 // there for as long as it lasts.

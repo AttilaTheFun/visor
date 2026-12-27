@@ -43,6 +43,12 @@ extension VisorServer {
         }
     }
 
+    /// A session's agent's catalog, by its route; an empty one for an
+    /// agent this server doesn't know.
+    func catalog(for record: SessionRecord) -> AgentCatalog {
+        harnesses.harness(for: record.info.agent).map { catalog(of: $0).by(record.info.route) } ?? AgentCatalog(agent: record.info.agent, models: [])
+    }
+
     private func catalog(of harness: any AgentHarness) -> AgentCatalog {
         var catalog = harness.catalog()
         catalog.routes = agentRoutes(harness)
@@ -469,7 +475,7 @@ extension VisorServer {
     /// One thing an agent did: applied to its session's record, and told
     /// to whoever watches it.
     func handle(_ event: AgentEvent, from record: SessionRecord) {
-        let reported = record.info.reportedModel
+        let (reported, asked) = (record.info.reportedModel, record.info.modelAsked)
         // A turn the agent began itself, nothing having been handed to it
         // (a goal's next step, a loop waking): the server's, not the
         // person's — and not the mail's it may follow.
@@ -493,6 +499,7 @@ extension VisorServer {
         }
         // Nothing to say is nothing sent.
         broadcast(record.apply(event), session: record)
+        if case .model(let model) = event, catalog(for: record).isChosen(record.info.model, running: model) == true { record.modelTaken() }
         tellTurn(record)
         noteSubagents(after: event, of: record)
         // Nil once the agent has gone.
@@ -510,7 +517,10 @@ extension VisorServer {
         case .limits(let limits):
             if record.info.route == nil { keepLimits(limits, for: record.info.agent) }
         case .model:
-            if record.info.reportedModel != reported { broadcastSessions() }
+            if record.info.reportedModel != reported || record.info.modelAsked != asked { broadcastSessions() }
+        case .modelRefused(let model, let reason):
+            Self.log("\(record.info.title): its agent didn't take the model \(model): \(reason)")
+            broadcastSessions()
         case .failure(let words):
             holdSignedOut(record, saying: words)
         case .commands(let list):

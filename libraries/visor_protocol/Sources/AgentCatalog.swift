@@ -67,8 +67,6 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
         return nil
     }
 
-    /// A model id as a name: the catalog's title, or the id tidied up
-    /// ("claude-haiku-4-5-20251001" → "Haiku 4.5").
     /// The model a turn ran on instead of the one chosen (nil: the
     /// default), when the agent fell back (a model busy or rate-limited);
     /// nil when it ran on the chosen one, or either is unknown here.
@@ -77,6 +75,17 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
         return ran.id == wanted.id ? nil : ran
     }
 
+    /// Whether `reported` is the chosen model, whatever names the two go
+    /// by; nil when either is unknown here.
+    public func isChosen(_ chosen: String?, running reported: String?) -> Bool? {
+        guard let reported else { return nil }
+        if reported == chosen { return true }
+        guard let ran = model(matching: reported), let wanted = model(matching: chosen) else { return nil }
+        return ran.id == wanted.id
+    }
+
+    /// A model id as a name: the catalog's title, or the id tidied up
+    /// ("claude-haiku-4-5-20251001" → "Haiku 4.5").
     public func title(for id: String?) -> String? {
         if let model = model(matching: id) { return model.title }
         guard let id else { return nil }

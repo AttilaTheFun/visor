@@ -216,6 +216,9 @@ final class DrivenProcess: HandingBackProcess {
             // What its memory guard stopped (agent_protocol 0.14.0), as the
             // host's agent host says it.
             continuation.yield(.notice(words))
+        case .modelRefused(let refused):
+            // A model change its harness didn't take (agent_protocol 0.22.0).
+            continuation.yield(.modelRefused(refused.model, reason: refused.reason))
         case .failure(let words):
             // A turn ended in error (agent_protocol 0.11.0): said as the
             // host path says it, Claude's "Please run /login" among them.
@@ -383,6 +386,7 @@ final class DrivenProcess: HandingBackProcess {
         case .failure: return "failure"
         case .sideAnswer: return "side answer"
         case .notice: return "notice"
+        case .modelRefused: return "model refused"
         case .none: return "nothing"
         }
     }

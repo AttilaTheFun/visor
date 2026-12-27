@@ -29,14 +29,19 @@ struct ModelSheet: View {
         NavigationStack {
             // Grouped like the inspector: cards of settings under a pinned bar.
             Form {
-                // The last turn ran on another model than the one chosen.
-                if let fallback = host.fallbackModel(for: session) {
+                // The agent isn't on the model chosen: why.
+                if let note = host.modelNote(for: session) {
                     Section {
                         Label {
-                            Text("The last turn ran on \(fallback.title), not \(host.modelTitle(for: session)): the agent fell back, as it does when a model is busy or rate-limited. \(host.modelTitle(for: session)) stays chosen, so later turns try it again.")
-                                .font(.footnote)
+                            Text(note).font(.footnote).accessibilityIdentifier("model-note")
                         } icon: {
-                            Image(systemName: "arrow.down.circle.fill").foregroundColor(.orange)
+                            if session.modelRefused != nil {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                            } else if session.modelAsked == true {
+                                Image(systemName: "clock").foregroundColor(.secondary)
+                            } else {
+                                Image(systemName: "arrow.down.circle.fill").foregroundColor(.orange)
+                            }
                         }
                     }
                 }
@@ -137,7 +142,7 @@ struct ModelSheet: View {
                         Text("Effort")
                     } footer: {
                         Text(session.agent == .claude
-                             ? "Claude restarts with the new setting once its current turn ends; the conversation continues."
+                             ? "A new effort restarts Claude once its current turn ends: the conversation continues, but what it runs in the background stops."
                              : "Codex uses the new setting from its next turn.")
                     }
                 }
