@@ -185,6 +185,15 @@ extension FeatureMapTests {
             FeatureMapNode.chat.expectShown(on: try app.tap("question-send"))
         }
 
+        @Test("Session chat: a long run of tool calls is read through to the message before it")
+        func longRunOfCalls() throws {
+            let app = try VisorLaunch.fixture("calls")
+            defer { app.quit() }
+            let screen = try app.screen(within: 20) { $0.elements.contains { $0.label.contains("Work through the whole list.") } }
+            #expect(screen.elements.contains { $0.label.contains("Work through the whole list.") }, "\(screen.summary)")
+            #expect(screen.elements.contains { $0.label.contains("Made 1,500 tool calls") }, "\(screen.summary)")
+        }
+
         @Test("Session chat → Tool calls: tap “Made N tool calls”")
         func toolCalls() throws {
             let app = try chat()
