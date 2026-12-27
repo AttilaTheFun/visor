@@ -54,7 +54,8 @@ import VisorProtocol
         }
 
         func engine(name: String = ContainerEngine.name, container: String = ContainerLayout.sessions, sessions: String = "/Volumes/Sessions",
-                    sessionsOnHost: String? = nil, driverPort: Int = 7434, authorities: [URL] = []) -> ContainerEngine {
+                    sessionsOnHost: String? = nil, driverPort: Int = 7434, authorities: [URL] = [],
+                    openFiles: @escaping @Sendable () -> HostOpenFiles? = { nil }, log: @escaping @Sendable (String) -> Void = { _ in }) -> ContainerEngine {
             let layout = layout(container)
             let suffix = name == ContainerEngine.name ? "" : "-a"
             return ContainerEngine(context: ContainerEngine.Context(
@@ -63,8 +64,8 @@ import VisorProtocol
                 driverSocket: socketFolder.appendingPathComponent("driver\(suffix).sock"), driverPort: driverPort,
                 authorities: { authorities }, assets: assets,
                 pins: AssetsTests.pins(), backend: machines, configuration: { self.configuration.withLock { $0 } },
-                placedSessions: { self.placed.withLock { $0 } }, now: { self.clock.withLock { $0 } },
-                checkTimeout: .seconds(2), checkRetryPause: .milliseconds(10)))
+                placedSessions: { self.placed.withLock { $0 } }, openFiles: openFiles, now: { self.clock.withLock { $0 } },
+                log: log, checkTimeout: .seconds(2), checkRetryPause: .milliseconds(10)))
         }
 
         func change(_ edit: (inout ContainerEngineConfiguration) -> Void) { configuration.withLock { edit(&$0) } }

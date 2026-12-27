@@ -377,6 +377,26 @@ helper process of its own.
   to signal and wait on. `startWrapper(session:)` runs a session's
   agent-wrapper so (below).
 
+### The files it keeps open
+
+macOS keeps a file open for every shared file or folder the guest has
+cached, whether it was read or only listed, until the guest forgets it, and
+Linux forgets only when memory runs short. Claude Code lists its whole
+session folder as it starts (`rg --files --hidden`), so a start of the
+containers can hold hundreds of thousands. One process may have 245,760
+open (`kern.maxfilesperproc`; a container's VM is one), and the whole Mac
+491,520 (`kern.maxfiles`), after which programs all over it fail.
+
+So the engine looks at the Mac's count each half a minute
+(`ContainerEngine+OpenFiles`). Over half of what one process may have, or a
+quarter of the Mac's, whichever is less, it has the guest drop its cached
+files: `vm.drop_caches`, set by the VM's own init at the host's word, as
+`/proc/sys` is read-only to the agents. Nothing open or unwritten is
+touched. It waits two minutes between drops, and twice as long each time
+(an hour at most) after one that frees little, unless the count has risen a
+good deal since. A drop that fails or doesn't answer is given up on after
+20 seconds. Visor's log says the count before and after.
+
 ### Egress: the relay
 
 - `HostRelay` listens on `run/relay.sock` in Visor's data folder (a folder

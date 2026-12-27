@@ -27,6 +27,23 @@ struct ContainerizationMachine: ContainerMachine {
         return ContainerizationProcess(process: started)
     }
 
+    func dropFileCache() async throws {
+        try await container.withVirtualMachineInstance { vm in
+            let agent = try await vm.dialAgent()
+            do {
+                // Through the VM's own init: /proc/sys is read-only in the
+                // container, its agents' root included. 3: files' contents
+                // too, as a file with cached contents is kept otherwise.
+                guard let vminit = agent as? Vminitd else { throw ContainerEngineError.notRunning }
+                try await vminit.sysctl(settings: ["vm.drop_caches": "3"])
+            } catch {
+                try? await agent.close()
+                throw error
+            }
+            try await agent.close()
+        }
+    }
+
     func waitMain() async -> Int32 {
         (try? await container.wait())?.exitCode ?? -1
     }

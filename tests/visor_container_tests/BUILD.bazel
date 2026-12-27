@@ -11,7 +11,8 @@ load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 # a fake agent-proxy relay (the header's bytes, the splice) and agent-proxy's
 # own relay listener (relay-client check's health answer); the driver link
 # (carried in, no header, no agent-proxy needed) and startWrapper's argv and
-# environment; a stop on purpose held, a restart, and the container
+# environment; a stop on purpose held, a restart, the
+# guest's cached files dropped when the Mac has too many open, and the container
 # runner's agent exec'd (VisorContainerRunner), agent-proxy's MCP
 # pass-through's servers put in its Claude's file, and its Claude's CLAUDE.md
 # made where there's none. No VM: on Linux, in
@@ -26,6 +27,7 @@ swift_test(
         "EngineTests+ClaudeMCP.swift",
         "EngineTests+ManagedClaude.swift",
         "EngineTests+OneVolume.swift",
+        "EngineTests+OpenFiles.swift",
         "EngineTests+Runner.swift",
         "EngineTests+Wrapper.swift",
         "FakeBackend.swift",

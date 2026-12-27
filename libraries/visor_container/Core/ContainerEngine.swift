@@ -77,6 +77,11 @@ public actor ContainerEngine {
     var executions: [String: ContainerExecution] = [:]
     /// Since when nothing has run in it (nil while something does).
     var idleSince: Date?
+    /// The last drop of the guest's cached files, and whether one is under
+    /// way, and one that freed little was said.
+    var lastDrop: LastDrop?
+    var dropping = false
+    var saidDropFreedLittle = false
     var egress: String?
     var errors: [String] = []
     var idleLoop: Task<Void, Never>?
@@ -137,12 +142,13 @@ public actor ContainerEngine {
     }
 
     /// The server has started: the container started again if a session is
-    /// placed in it, and the idle stop watched.
+    /// placed in it, and the idle stop and the Mac's open files watched.
     public func serverStarted(idleCheckEvery interval: Duration = .seconds(30)) async {
         if idleLoop == nil {
             idleLoop = Task { [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: interval)
+                    Task { [weak self] in await self?.giveBackOpenFiles() }
                     await self?.tick()
                 }
             }

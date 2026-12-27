@@ -97,6 +97,7 @@ final class MacSessionsContainer: SessionsContainer {
                 return Self.configuration(kept.current, admin: admin, manifest: manifest, sources: sources, sessions: sessionsFolder)
             },
             placedSessions: placed,
+            openFiles: { HostOpenFiles.current },
             log: { ServerPlatform.current.log($0) }))
     }
 
