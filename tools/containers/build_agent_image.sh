@@ -2,10 +2,10 @@
 # Visor's toolchain image (tools/containers/visor-agent/Dockerfile's build
 # target), built with buildah in a Linux container (arm64, as the containers
 # that run it) and written as an OCI archive. It signs in nowhere and pushes
-# nothing: whoever may write to ghcr.io/attilathefun/visor-agent pushes the
-# archive as it is (`skopeo copy --preserve-digests oci-archive:<out>
-# docker://…`), so the digest printed here is the registry's too. A release
-# pins it (release.yml's VISOR_AGENT_IMAGE).
+# nothing. release.yml names the image's digest (VISOR_AGENT_IMAGE) and the
+# archive's SHA-256 (VISOR_AGENT_ARCHIVE), both printed here; the archive goes
+# to Nimbus' served files, and the next release's `agent-image` job pushes it
+# to ghcr.io/attilathefun/visor-agent as it is, so the digest is the same there.
 #
 #   tools/containers/build_agent_image.sh <out.tar>
 #
