@@ -76,10 +76,11 @@ let package = Package(
         // command refusals as notices (agent_protocol#39); 0.20.0: Claude's
         // goal met as a row, from its log (agent_protocol#40, #41); 0.21.0:
         // Claude Code and Codex started through OpenRouter's Ori
-        // (`ori-claude`, `ori-codex`; agent_protocol#47).
+        // (`ori-claude`, `ori-codex`; agent_protocol#47); 0.21.1: why a
+        // harness failed, in its end's reason (agent_protocol#50, #51).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.21.0"
+            exact: "0.21.1"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
