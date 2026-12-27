@@ -16,6 +16,8 @@
 //                            iPhone's app turns itself (its
 //                            fixture.orientation); Android's emulator is
 //                            turned before the run
+//   VISOR_PROOF_APPEARANCE   the app's look: "dark" for the site's pictures
+//                            (its fixture.appearance), else the device's
 //   ISOMER_PROOF             where the pictures go (screens/<id>.png)
 //   VISOR_PROOF_SETTLE_SECONDS  how long a screen is given to hold still
 //                            before its picture (default 5: a slow
@@ -43,9 +45,14 @@ struct FeatureMapProof {
         (ProcessInfo.processInfo.environment["VISOR_PROOF_SCREENS"] ?? "").split(separator: " ").map(String.init)
     }
 
-    /// The fixture's settings for this run: the iPhone's app on its side.
+    /// The fixture's settings for this run: the iPhone's app on its side,
+    /// or in the look asked for.
     static var settings: [String: String] {
-        ProcessInfo.processInfo.environment["VISOR_PROOF_ORIENTATION"] == "landscape" ? ["fixture.orientation": "landscape"] : [:]
+        let environment = ProcessInfo.processInfo.environment
+        var settings: [String: String] = [:]
+        if environment["VISOR_PROOF_ORIENTATION"] == "landscape" { settings["fixture.orientation"] = "landscape" }
+        if let look = environment["VISOR_PROOF_APPEARANCE"], !look.isEmpty { settings["fixture.appearance"] = look }
+        return settings
     }
 
     /// Whether the app is the iPhone's (Isomer's iOS launcher): where the

@@ -5,20 +5,23 @@
 //   mac_windows <pid>       the frame of the process's largest window at the
 //                           normal level, as `screencapture -R` takes it
 //                           ("x,y,width,height"); nothing when it has none
+//   mac_windows <pid> number  that window's number, as `screencapture -l`
+//                           takes it
 //
 // From CoreGraphics' window list, whose owners and frames need no
 // permission.
 
 import AppKit
 
-/// A window at the normal level, of the process asked for.
-func frames(of process: Int) -> [CGRect] {
+/// The windows at the normal level of the process asked for.
+func windows(of process: Int) -> [(number: Int, frame: CGRect)] {
     let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
     let windows = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] ?? []
     return windows.compactMap { window in
         guard window[kCGWindowOwnerPID as String] as? Int == process, window[kCGWindowLayer as String] as? Int == 0,
-              let bounds = window[kCGWindowBounds as String] as? NSDictionary else { return nil }
-        return CGRect(dictionaryRepresentation: bounds)
+              let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds), let number = window[kCGWindowNumber as String] as? Int else { return nil }
+        return (number, frame)
     }
 }
 
@@ -30,9 +33,11 @@ if argument == "screen" {
     }
     print("\(Int(frame.width)) by \(Int(frame.height))")
 } else if let process = Int(argument) {
-    guard let frame = frames(of: process).max(by: { $0.width * $0.height < $1.width * $1.height }) else { exit(0) }
-    print("\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))")
+    let largest = windows(of: process).max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+    guard let (number, frame) = largest else { exit(0) }
+    let asked = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : ""
+    print(asked == "number" ? "\(number)" : "\(Int(frame.minX)),\(Int(frame.minY)),\(Int(frame.width)),\(Int(frame.height))")
 } else {
-    FileHandle.standardError.write(Data("usage: mac_windows screen|<pid>\n".utf8))
+    FileHandle.standardError.write(Data("usage: mac_windows screen|<pid> [number]\n".utf8))
     exit(2)
 }

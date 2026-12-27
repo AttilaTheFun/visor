@@ -1,9 +1,8 @@
 // The speech models Visor's voice input downloads (docs/voice-input.md):
-// whisper.cpp's ggml files, each pinned by its size and SHA-256. The release
-// job (tools/speech_models, the speech-models workflow) fetches them from
-// Hugging Face's ggerganov/whisper.cpp at a pinned commit and attaches them to
-// this repository's `speech-models-1` release; the app downloads them from
-// there, and checks each against the same pins before using it. The weights
+// whisper.cpp's ggml files, each pinned by its size and SHA-256. The tool
+// //tools/speech_models, run by hand, fetches them from Hugging Face's
+// ggerganov/whisper.cpp at a pinned commit, for this repository's
+// `speech-models-1` release; the app downloads them from there, and checks each against the same pins before using it. The weights
 // are MIT-licensed (OpenAI's Whisper), so they may be redistributed.
 
 import Foundation

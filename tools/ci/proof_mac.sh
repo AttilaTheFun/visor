@@ -32,7 +32,9 @@ out="$(cd "$2" && pwd)"
 # A screen ending in a width (chat-320) is the same screen in a window that
 # many points wide (the fixture's fixture.width): at 320, the content at its
 # narrowest, the sidebar collapsed and the chat or the pane in what is left.
-SCREENS="${VISOR_PROOF_MAC_SCREENS:-sessions machines chat question goal inspector models search connect new-session commands settings chat-320 inspector-320}"
+SCREENS="${VISOR_PROOF_MAC_SCREENS:-sessions machines chat question goal inspector models search connect new-session commands settings chat-320 inspector-320 chat-dark}"
+# chat-dark is the chat in the dark look: the site's picture, which its build
+# takes from the published release's proof (.github/actions/site).
 SETTLE="${VISOR_SNAPSHOT_SETTLE:-8}"
 [ -f "$apps/visor_mac.zip" ] || { echo "$me: no visor_mac.zip in $apps" >&2; exit 1; }
 
@@ -93,8 +95,10 @@ defaults write -g AppleShowScrollBars Always
 for screen in $SCREENS; do
     echo "::group::$screen"
     width=()
+    look=light
     case "$screen" in
         *-overlay) defaults write -g AppleShowScrollBars WhenScrolling; fixture="${screen%-overlay}" ;;
+        *-dark) look=dark; fixture="${screen%-dark}" ;;
         *-[0-9][0-9][0-9]) fixture="${screen%-*}"; width=(-visor.fixture.width "${screen##*-}") ;;
         *) fixture="$screen" ;;
     esac
@@ -113,7 +117,7 @@ for screen in $SCREENS; do
     # accessibility, every menu opened: 50% of the runner's CPU on the
     # settings screen, 33% on commands (0.63's release run).
     open -n --env ISO_DRIVER=none --stdout "$out/logs/$screen.log" --stderr "$out/logs/$screen.log" "$app" --args \
-        -visor.fixture snapshot -visor.fixture.screen "$fixture" -visor.fixture.appearance light ${width[@]+"${width[@]}"} \
+        -visor.fixture snapshot -visor.fixture.screen "$fixture" -visor.fixture.appearance "$look" ${width[@]+"${width[@]}"} \
         -ApplePersistenceIgnoreState YES \
         -NSTextInsertionPointBlinkPeriodOn 100000000 -NSTextInsertionPointBlinkPeriodOff 0.001
     pid=""
@@ -153,7 +157,12 @@ for screen in $SCREENS; do
     sleep 1
     frame="$("$work/mac_windows" "$pid")"
     if [ -n "$frame" ]; then
-        screencapture -x -R"$frame" "$out/screens/mac-$screen.png"
+        # The site's: the window alone, clear around its corners. The rest: its place on the screen.
+        if [ "$look" = dark ]; then
+            screencapture -x -o -l"$("$work/mac_windows" "$pid" number)" "$out/screens/mac-$screen.png"
+        else
+            screencapture -x -R"$frame" "$out/screens/mac-$screen.png"
+        fi
         echo "$screen: the window at $frame"
     else
         echo "::error::$screen: no window of the app on the screen"

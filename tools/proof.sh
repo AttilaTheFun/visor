@@ -6,8 +6,8 @@
 #   tools/proof.sh                 -> .proof/ (or $PROOF_DIR)
 #     ios-portrait/, ios-landscape/  the fixture's screens (screens/fixture-*.png) and the UI cases, each
 #                                    recorded (tests.xcresult), on the iPhone 17 simulator with iOS 27
-#     mac-screenshots/               Visor's Mac screens (tools/mac_screenshots), only with PROOF_MAC=1: they draw a window
-#                                    and make it key, so only on a test VM, never on a Mac someone uses
+#
+# (The Mac's screens are tools/ci/proof_mac.sh's, on a test VM.)
 #
 # Exits 1 when a case failed (the proof is kept all the same: it shows
 # what failed).
@@ -41,15 +41,5 @@ for orientation in portrait landscape; do
   chmod -R u+w "$kept" 2>/dev/null || true
   echo "ios-$orientation: $(ls "$kept/screens" | wc -l | tr -d ' ') screens, $(grep -c "^Test Case '.*' passed" "$kept/ui-tests.log") cases passed, $(grep -c "^Test Case '.*' failed" "$kept/ui-tests.log") failed"
 done
-if [ "${PROOF_MAC:-0}" = 1 ]; then
-  mkdir -p "$OUT/mac-screenshots"
-  bazel build //tools/mac_screenshots >/dev/null 2>&1 || status=1
-  tool="$(bazel cquery --output=files //tools/mac_screenshots 2>/dev/null | sed -n 1p)"
-  for screen in chat question models inspector new-session; do
-    "$tool" "$screen" "$OUT/mac-screenshots/mac-$screen.png" dark || status=1
-  done
-else
-  echo "mac-screenshots: not made (PROOF_MAC=1, on a test VM)"
-fi
 echo "The proof of $(git rev-parse --short HEAD) is in $OUT"
 exit $status
