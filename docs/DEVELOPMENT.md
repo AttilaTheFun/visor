@@ -1499,8 +1499,7 @@ container agents.
     labelled with its commit, with no registry sign-in.
     release.yml names the image's digest and the archive's SHA-256; the
     archive goes to Nimbus' served files, and the next release's
-    `agent-image` job pushes it to ghcr as it is, where the digest isn't
-    there yet. It changes rarely: a release whose tools/containers/ changed
+    run pushes it to ghcr as it is, where the digest isn't there yet. It changes rarely: a release whose tools/containers/ changed
     since the one before wants one.
   - main is strict: a pull request merges once its CI is green on main's
     head. One that touches a path CODEOWNERS gives Logan is his to merge;
