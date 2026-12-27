@@ -331,6 +331,7 @@ struct ComposeSessionSheet: View {
             useOfferedAgent()
             openOnRestore()
         }
+        .task(id: host?.id) { await host?.watchContainer() }
         // The computer answers after the sheet opens (a launch's): Restore
         // is offered, and opened, once it does.
         .onChange(of: canRestore) { openOnRestore() }
