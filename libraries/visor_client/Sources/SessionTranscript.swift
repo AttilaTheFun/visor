@@ -312,6 +312,10 @@ public final class SessionTranscript {
     @ObservationIgnored var loadingEarlier = false
     /// The row the server was asked for the rows before, until it answers.
     @ObservationIgnored var earlierAsked: String?
+    /// Earlier rows read and not yet put in: pages of tool calls alone,
+    /// while the page before them is read.
+    @ObservationIgnored var gathered: [TranscriptEntry] = []
+    @ObservationIgnored var gatheringSince = ContinuousClock.now
     /// The server has said there is nothing before the first row shown.
     @ObservationIgnored var reachedStart = false
     /// Something to tell the user about the session, until they
@@ -550,6 +554,7 @@ public final class SessionTranscript {
             // Earlier pages start over from these rows.
             loadingEarlier = false
             earlierAsked = nil
+            gathered = []
             reachedStart = false
         }
         // Catching up: the revision held stays where it was until the last
@@ -595,6 +600,7 @@ public final class SessionTranscript {
         cameBack = nil
         loadingEarlier = false
         earlierAsked = nil
+        gathered = []
         reachedStart = false
         hasEarlier = false
     }

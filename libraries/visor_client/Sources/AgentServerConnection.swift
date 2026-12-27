@@ -986,11 +986,20 @@ public final class AgentServerConnection: Identifiable {
     func cacheKey(_ sessionID: String) -> String { id + "/" + sessionID }
 
     /// How many rows a thread opens with (from this device's cache, at once;
-    /// from the server, the first time), and how many go in each page after.
+    /// from the server, the first time), and how many go in each page after:
+    /// the server's, and the cache's.
     static let initialRows = 100
     static let pageRows = 100
+    static let cachePageRows = 200
+    /// How many rows of tool calls alone go in at once at most
+    /// (`loadEarlier`); a longer run goes on when the thread asks again.
+    static let gatheredRows = 4000
+    /// How long they are read for before what there is goes in, and how
+    /// long a page of the server's is waited for with rows in hand.
+    static let gatheredFor: Duration = .seconds(3)
+    static var gatheredWait: Duration = .seconds(1)
     /// How many rows are kept in memory above the first one on screen, once
-    /// the reader stops (four pages): rows further up are let go of, and
+    /// the reader stops (two of the cache's pages): rows further up are let go of, and
     /// read again from the cache (or the server) if the reader scrolls back.
     static let keptAboveScreen = 400
 
