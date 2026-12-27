@@ -156,6 +156,7 @@ private final class FakeContainer: SessionsContainer {
         // models by it.
         if command.arguments.first == "ori" || command.arguments.last?.contains("ori codex") == true {
             commands.withLock { $0.append((command, nil)) }
+            if let why = refusing.withLock({ $0 }) { throw Refusal(why: why) }
             guard hasOri.withLock({ $0 }) else { return ContainerCommandOutput(status: 127, text: "ori: not found\n", stopped: false) }
             let text = switch command.arguments.dropFirst().first {
             case "claude":
@@ -1401,8 +1402,31 @@ extension ServerTests {
         #expect(status.route(.ori, of: "codex")?.defaultModel == "openai/gpt-6-astra")
         #expect(ContainerStatus(json: status.json) == status, "the same over the wire")
         #expect(status.canMove("claude", by: .ori))
+        let asked = container.commands.withLock { $0 }.map(\.command).filter { $0.arguments.last != "--version" }
+        #expect(asked.count == 2 && asked.allSatisfy { $0.environment["ORI_CODEX_WEB_SEARCH"] == "0" }, "asking costs nothing")
         container.hasKey.withLock { $0 = false }
         #expect(await offered().routes == [:])
+    }
+
+    /// A container that couldn't be asked isn't at each look at its status:
+    /// a while later, or once it has started again.
+    @Test func aContainerThatCouldNotBeAskedIsAskedLater() async throws {
+        func look() async -> Int {
+            _ = await server.containerStatus { await $0.status() }
+            await server.containerRoutesAsking?.value
+            return container.commands.withLock { $0 }.count
+        }
+        container.hasOri.withLock { $0 = true }
+        container.hasKey.withLock { $0 = true }
+        container.refusing.withLock { $0 = "it is busy" }
+        #expect(await look() == 1)
+        #expect(await look() == 1, "not at once")
+        server.containerRoutesFailed?.at -= VisorServer.containerRoutesRetry
+        #expect(await look() == 2, "a while later")
+        container.refusing.withLock { $0 = nil }
+        container.standing.withLock { $0.since = 2 }
+        _ = await look()
+        #expect(server.containerRoutes?.since == 2, "started again")
     }
 
     /// `/login` in a Codex session in the container: Codex's device sign-in

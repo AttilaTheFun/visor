@@ -292,6 +292,8 @@ public final class VisorServer {
     var containerRoutes: ContainerRoutes?
     /// The same being asked.
     var containerRoutesAsking: Task<Void, Never>?
+    /// When the container last couldn't be asked, and since when it ran.
+    var containerRoutesFailed: (at: Date, since: Double?)?
     /// The containers' Claude accounts watched
     /// (VisorServer+ContainerAccountChange).
     var accountWatch: Task<Void, Never>?

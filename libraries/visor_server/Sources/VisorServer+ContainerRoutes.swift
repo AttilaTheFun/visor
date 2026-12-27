@@ -40,18 +40,28 @@ extension VisorServer {
         ContainerCommand(arguments: [route.rawValue, "--version"], limit: .seconds(30))
     }
 
+    /// How long after the container couldn't be asked a look at its status
+    /// asks it again.
+    nonisolated static let containerRoutesRetry: TimeInterval = 120
+
     /// The routes to offer in the container as `status` has it: those it
     /// was last found to have, while a key is kept. Asked about in the
     /// background when it runs and hasn't been since it started.
     func offeredContainerRoutes(_ status: ContainerStatus) async -> [String: [AgentRouteCatalog]] {
         guard status.enabled, let container = sessionsContainer, await container.hasOpenRouterKey() else { return [:] }
-        if status.state == .running, containerRoutes == nil || containerRoutes?.since != status.since, containerRoutesAsking == nil {
+        if status.state == .running, containerRoutes == nil || containerRoutes?.since != status.since, containerRoutesAsking == nil,
+           !couldNotAskRoutes(since: status.since) {
             containerRoutesAsking = Task { [weak self] in
                 await self?.refreshContainerRoutes()
                 self?.containerRoutesAsking = nil
             }
         }
         return Dictionary(uniqueKeysWithValues: (containerRoutes?.catalogs ?? [:]).map { ($0.key.rawValue, $0.value) })
+    }
+
+    private func couldNotAskRoutes(since: Double?) -> Bool {
+        guard let failed = containerRoutesFailed, failed.since == since else { return false }
+        return abs(Date().timeIntervalSince(failed.at)) < Self.containerRoutesRetry
     }
 
     /// Asks the container, only while it runs, which routes its image has
@@ -63,13 +73,17 @@ extension VisorServer {
         guard status.enabled, status.state == .running else { return }
         var catalogs: [AgentKind: [AgentRouteCatalog]] = [:]
         for route in AgentRoute.known {
-            guard let ran = try? await container.run(Self.routeVersion(route)) else { return }
+            guard let ran = try? await container.run(Self.routeVersion(route)) else {
+                containerRoutesFailed = (Date(), status.since)
+                return
+            }
             guard ran.status == 0 else { continue }
             for agent in Self.containerAgents {
                 if agent == .codex { makeContainerCodexFolder(in: container, sessions: sessions) }
                 let question = RouteModels.question(agent, by: route)
                 let command = ContainerCommand(arguments: question.arguments,
-                                               environment: Self.containerAgentEnvironment(agent, sessions: sessions, by: route),
+                                               environment: Self.containerAgentEnvironment(agent, sessions: sessions, by: route)
+                                                   .merging(RouteModels.askingEnvironment) { _, asking in asking },
                                                input: question.input, limit: .seconds(60),
                                                answered: { RouteModels.answer(agent, by: route, inOutput: $0) != nil })
                 let answer = (try? await container.run(command)).flatMap { RouteModels.answer(agent, by: route, inOutput: $0.text) }
@@ -79,6 +93,7 @@ extension VisorServer {
                 catalogs[agent, default: []].append(answer.flatMap { $0.models.isEmpty ? nil : $0 } ?? before ?? AgentRouteCatalog(route: route))
             }
         }
+        containerRoutesFailed = nil
         containerRoutes = ContainerRoutes(catalogs: catalogs, since: status.since)
     }
 }
