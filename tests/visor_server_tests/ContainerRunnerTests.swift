@@ -1375,7 +1375,7 @@ extension ServerTests {
 
     /// An Ori session moves in where one could start there, else stays.
     @Test func anOriSessionMovesIntoTheContainerWhereItCan() async throws {
-        let (record, agent) = add("by-ori", cwd: sessions.path)
+        let (record, agent) = try hostSession("by-ori")
         record.info.route = .ori
         let refused = try #require(refusal(await server.moveToContainer("by-ori")))
         #expect(refused.contains("needs an OpenRouter key"), "\(refused)")

@@ -706,13 +706,12 @@ container they always are.
 
 Any agent in the Sessions container, by Ori or not, can send OpenRouter
 requests through agent-proxy, so it can spend up to the key's limit without
-asking, on any model the key may use, and what it sends goes to OpenRouter and
-that model's provider. It can read how much the key has spent and has left. It
-can't read the key, use it from elsewhere, or list, make or change keys. So
-make a key for this
-alone, with a spending limit at OpenRouter; Settings shows the limit and what
-is spent, and says when there's no limit. An agent directly on a Mac uses that
-Mac's own OpenRouter sign-in.
+asking, on any model the key may use, and what it sends goes to OpenRouter
+and that model's provider. It can read how much the key has spent and has
+left. It can't read the key, use it from elsewhere, or list, make or change
+keys. So make a key for this alone, with a spending limit at OpenRouter;
+Settings shows the limit and what is spent, and says when there's no limit.
+An agent directly on a Mac uses that Mac's own OpenRouter sign-in.
 
 ## MCP in the container (0.72.1)
 
