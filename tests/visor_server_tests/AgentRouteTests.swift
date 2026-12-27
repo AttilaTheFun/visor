@@ -26,6 +26,28 @@ private final class RouteHosting: AgentHosting {
     func wrapperEnded(_ pid: Int32) -> Int32? { over.withLock { $0 } ? 0 : nil }
 }
 
+/// A dial-in session's process as the server holds it (VisorDriver's
+/// DrivenProcess in the app).
+@MainActor
+private final class WrapperStream: AgentProcess {
+    let events: AsyncStream<AgentEvent>
+    var skipPermissions = true
+    var model: String?
+    var effort: String?
+    var approvalEnvironment: [String: String] = [:]
+    var resumeID: String? { nil }
+    var resumeCommand: String? { nil }
+    var processID: Int32? { nil }
+
+    init() { (events, _) = AsyncStream.makeStream() }
+
+    func send(_ text: String) throws {}
+    func start() throws {}
+    func interrupt() {}
+    func stop() {}
+    func end(within deadline: Duration) async {}
+}
+
 extension ServerTests {
 @Suite @MainActor final class AgentRouteTests {
     private var server: VisorServer!
@@ -44,6 +66,7 @@ extension ServerTests {
         hosting = RouteHosting(program: helpers.appendingPathComponent("visor-agent-host").path)
         ServerPlatform.current.agentHosts = hosting
         server = VisorServer(port: ServerTestCase.freePort())
+        server.drivenProcess = { _ in WrapperStream() }
         server.nativeWrappers.driverURL = "unix:///tmp/visor-routes-test.sock"
         server.agentRoutes = { harness in
             harness.kind == .claude ? [AgentRouteCatalog(route: .ori, models: [AgentModel(id: "anthropic/sonnet", title: "Sonnet", efforts: [])], defaultModel: "anthropic/sonnet")] : []
@@ -112,6 +135,7 @@ extension ServerTests {
         let record = session(.codex, route: .ori)
         _ = server.startsNativeAgent(record)
         #expect(hosting.starts.withLock { $0.isEmpty })
+        #expect(record.notice?.contains("Ori Codex can't start on this computer") == true, "\(record.notice ?? "nothing said")")
         #expect(server.routeRefusal(.ori, for: .codex)?.contains("Ori Codex can't start") == true)
         #expect(server.routeRefusal(.ori, for: .claude) == nil && server.routeRefusal(nil, for: .codex) == nil)
         #expect(server.routeRefusal(AgentRoute(rawValue: "later"), for: .claude) != nil)
