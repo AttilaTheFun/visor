@@ -86,6 +86,7 @@ extension VisorServer {
         // host path, as a host's agent does.
         if isDialIn(record) { await leaveDialInWhenEnded(record) }
         if let refusal = containerMoveRefusal(record) { return .failure(refusal) }
+        if let route = record.info.route, let refusal = await containerRouteRefusal(route, record.info.agent, in: target) { return .failure(refusal) }
         if target == .admin, record.info.agent != .claude {
             return .failure(AgentJobRefusal("The admin container carries on Claude Code sessions alone."))
         }
@@ -159,7 +160,7 @@ extension VisorServer {
     /// `prompt` its first message if one is given. Its id, once its agent
     /// has started there; refused while the container can't take
     /// sessions, and, if its agent can't start, the session is removed.
-    package func startSessionInContainer(agent: AgentKind = .claude, title: String = "", model: String? = nil, effort: String? = nil,
+    package func startSessionInContainer(agent: AgentKind = .claude, by route: AgentRoute? = nil, title: String = "", model: String? = nil, effort: String? = nil,
                                          prompt: String? = nil) async -> Result<String, AgentJobRefusal> {
         guard Self.containerAgents.contains(agent) else {
             return .failure(AgentJobRefusal("The Sessions container runs Claude Code and Codex sessions, not \(agent.title)."))
@@ -168,11 +169,13 @@ extension VisorServer {
         let status = await container.status()
         guard status.takesSessions else { return .failure(AgentJobRefusal(Self.containerRefusal(status))) }
         guard let volume = container.sharedFolders.first else { return .failure(AgentJobRefusal(Self.noSessionsShared)) }
+        if let route, let refusal = await containerRouteRefusal(route, agent, in: .sessions) { return .failure(refusal) }
         let id = UUID().uuidString.lowercased()
         let folder = SessionFolders(sessions: volume).folder(agent: agent, id: id)
         let named = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        var info = SessionInfo(id: id, agent: agent, cwd: folder, title: named.isEmpty ? "\(agent.title) (container)" : String(named.prefix(60)),
+        var info = SessionInfo(id: id, agent: agent, cwd: folder, title: named.isEmpty ? "\(route?.title(of: agent) ?? agent.title) (container)" : String(named.prefix(60)),
                                skipPermissions: true, model: model, effort: effort, created: Date().timeIntervalSince1970)
+        info.route = route
         info.agentState = .starting
         let record = SessionRecord(info: info, process: drivenProcess(info))
         record.driven = true
@@ -193,11 +196,11 @@ extension VisorServer {
         return .success(id)
     }
 
-    /// `POST /api/container/sessions {agent, title, model, effort, text}`: a new
+    /// `POST /api/container/sessions {agent, route, title, model, effort, text}`: a new
     /// session in the container, once its agent has started there.
     func restStartSessionInContainer(_ call: RESTCall) async -> HTTPResponse {
         let body = call.body
-        switch await startSessionInContainer(agent: body.agent ?? .claude, title: body.title ?? "", model: body.model, effort: body.effort,
+        switch await startSessionInContainer(agent: body.agent ?? .claude, by: body.route, title: body.title ?? "", model: body.model, effort: body.effort,
                                              prompt: body.text) {
         case .success(let id):
             return .json(Envelope.sessions(session(id).map { [$0.info] } ?? []).encoded())
@@ -214,7 +217,6 @@ extension VisorServer {
         if !Self.containerAgents.contains(record.info.agent) {
             return AgentJobRefusal("The Sessions container carries on Claude Code and Codex sessions, not \(record.info.agent.title).")
         }
-        if let route = record.info.route { return AgentJobRefusal(Self.noRouteInContainer(route, record.info.agent, .sessions)) }
         if record.info.archived { return AgentJobRefusal("“\(title)” is archived: unarchive it first.") }
         if record.info.busy { return AgentJobRefusal("“\(title)” is working: move it once its turn has ended.") }
         if isHandingBack(record.info.id) { return AgentJobRefusal("“\(title)” is moving back already.") }
@@ -232,10 +234,6 @@ extension VisorServer {
     /// What a session is told when the container shares no Sessions volume
     /// (its engine names it, from volumes.json: never a path assumed here).
     static let noSessionsShared = "The Sessions container shares no Sessions volume: make it with Visor Disk Utility."
-
-    static func noRouteInContainer(_ route: AgentRoute, _ agent: AgentKind, _ container: PlacedContainer) -> String {
-        "\(route.title(of: agent)) can't run in \(container.named) yet."
-    }
 
     /// What a session is told when the container can't take it.
     static func containerRefusal(_ status: ContainerStatus, _ container: PlacedContainer = .sessions) -> String {
@@ -257,9 +255,6 @@ extension VisorServer {
         guard let move = record.move, !move.agent.isEmpty, let placed = container(of: record) else {
             return .failure(AgentJobRefusal("“\(record.info.title)” isn't placed in a container."))
         }
-        // Not yet in a container, whatever placed it there: never started
-        // as the plain agent instead, on another account.
-        if let route = record.info.route { return .failure(AgentJobRefusal(Self.noRouteInContainer(route, record.info.agent, placed))) }
         // Not known while it starts: nothing starts it again meanwhile.
         record.startedOnAccount = nil
         // Who it commits as, asked of agent-proxy first (found once, then
@@ -275,7 +270,7 @@ extension VisorServer {
         // agent-proxy has nothing to put in the placeholder's place, so none
         // is given either way.
         var signedIn = !hasClaudeCredential
-        if !signedIn, record.info.agent == .claude, placed == .sessions || mayRunInAdmin(record.info.id) {
+        if !signedIn, record.info.agent == .claude, record.info.route == nil, placed == .sessions || mayRunInAdmin(record.info.id) {
             signedIn = await containerSignedInForStart(in: placed)
         }
         guard record.move?.agent == move.agent, container(of: record) == placed else {
@@ -296,7 +291,8 @@ extension VisorServer {
         guard let sessions = box.sharedFolders.first else { return .failure(AgentJobRefusal(Self.noSessionsShared)) }
         if record.info.agent == .codex { makeContainerCodexFolder(in: box, sessions: sessions) }
         containerRunner.place(agent, session: id, resume: move.resume, cwd: move.cwd, in: placed)
-        let harness = Self.containerHarness(for: record.info.agent, runner: containerRunner.harness)
+        let route = record.info.route
+        let harness = route?.harness(of: record.info.agent) ?? Self.containerHarness(for: record.info.agent, runner: containerRunner.harness)
         var request = ContainerAgent(
             agent: agent, session: id, title: move.title, harness: harness == "claude" ? nil : harness,
             model: move.model.isEmpty ? nil : move.model, effort: move.effort.isEmpty ? nil : move.effort,
@@ -307,7 +303,7 @@ extension VisorServer {
             // its credential is its own sign-in once it has one, else
             // agent-proxy's, a placeholder here; it commits as the GitHub
             // App's bot, where agent-proxy has one.
-            environment: Self.containerAgentEnvironment(record.info.agent, sessions: sessions, git: git, signedIn: signedIn)
+            environment: Self.containerAgentEnvironment(record.info.agent, sessions: sessions, git: git, signedIn: signedIn, by: route)
                 .merging(placed == .admin ? Self.adminGitEnvironment : [:]) { _, admin in admin })
         // Codex's MCP from agent-proxy's pass-through (Nimbus's), which it
         // can't read from Claude's `.claude.json`: each server by its URL
@@ -323,10 +319,12 @@ extension VisorServer {
         // The Claude account it starts on, if the container has its own:
         // another one signed in to later has it started again
         // (VisorServer+ContainerAccountChange).
-        if record.info.agent == .claude {
+        if record.info.agent == .claude, route == nil {
             record.startedOnAccount = (signedIn ? containerClaudeAccount(in: placed) : nil) ?? Self.noAccountOfItsOwn
         }
         do {
+            // Never started as the plain agent instead, on another account.
+            if let route, let refusal = await containerRouteRefusal(route, record.info.agent, in: placed) { throw refusal }
             let run = try await box.startAgent(request)
             containerRunner.started(agent, run: run)
             Self.log("container: \(agent) started in \(placed.rawValue) for \(record.info.title) (\(id)), carrying on \(move.resumeOnRunner) in \(move.workingDirectory)")
@@ -347,7 +345,7 @@ extension VisorServer {
             return .success(())
         } catch {
             _ = containerRunner.ended(agent)
-            let why = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            let why = (error as? AgentJobRefusal)?.reason ?? (error as? LocalizedError)?.errorDescription ?? "\(error)"
             Self.log("container: \(agent) for \(record.info.title) (\(id)) didn't start: \(why)")
             // Moving back meanwhile: it ends now, without it.
             if isHandingBack(id) { handBackFailed(id, agent: agent, why: "its agent couldn't start in \(placed.named): \(why)") }

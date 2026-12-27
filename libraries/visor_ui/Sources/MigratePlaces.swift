@@ -37,7 +37,7 @@ struct MigratePlaces {
     /// moves (Claude Code; Codex too from 0.92),
     /// while its container takes sessions.
     var intoContainer: Bool {
-        placement == .host && host.container?.canMove(session.agent.rawValue) == true && !session.archived && host.takesContainerSessions
+        placement == .host && host.container?.canMove(session.agent.rawValue, by: session.route) == true && !session.archived && host.takesContainerSessions
     }
     /// Back onto the computer, from the container or a runner (from the
     /// admin container, Move Out says it).

@@ -690,7 +690,26 @@ place of what the agent sent.
 - **Logged:** a line of the egress log each, route `openrouter`: method, path
   and whether it went on.
 
-Any agent in the Sessions container can spend with it, so make a key for this
+### Ori sessions
+
+New Session offers Ori Claude and Ori Codex in the Sessions container where
+its image has `ori` and a key is kept (`routes` in the container's status,
+with each one's models, asked there while it runs). They start and move in as
+Claude Code and Codex do (`route: "ori"`), by the wrapper's `ori-claude` or
+`ori-codex`, with `ORI_OPENROUTER_BASE_URL=http://openrouter.agent.internal`
+and a placeholder for the key, and without the placeholder of Claude's own
+credential. Without a key, or without `ori` in the image, they are refused,
+saying which, never started as plain Claude Code or Codex. In the admin
+container they always are.
+
+### What an agent can do with the key
+
+Any agent in the Sessions container, by Ori or not, can send OpenRouter
+requests through agent-proxy, so it can spend up to the key's limit without
+asking, on any model the key may use, and what it sends goes to OpenRouter and
+that model's provider. It can read how much the key has spent and has left. It
+can't read the key, use it from elsewhere, or list, make or change keys. So
+make a key for this
 alone, with a spending limit at OpenRouter; Settings shows the limit and what
 is spent, and says when there's no limit. An agent directly on a Mac uses that
 Mac's own OpenRouter sign-in.
@@ -960,7 +979,8 @@ would start with no token, and the driver would refuse them.
 New Session in the Sessions container offers Codex beside Claude Code,
 where the server's container status lists both (`agents`; a server from
 before says nothing, and the sheet offers Claude Code alone).
-`POST /api/container/sessions` takes `agent: "codex"`.
+`POST /api/container/sessions` takes `agent: "codex"`, and `route: "ori"` for
+either ("Ori sessions", above).
 
 - Its agent is agent_protocol's wrapper with the `codex` harness (`codex
   app-server`), in `<Sessions>/Codex/<id>`.

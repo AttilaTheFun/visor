@@ -178,7 +178,9 @@ extension VisorServer {
                 async let claude = refreshClaudeModels()
                 async let codex = CodexHarness.refreshModels()
                 async let routes = RouteModels.refresh()
+                async let contained: Void = refreshContainerRoutes()
                 let answers = await (claude, codex, routes)
+                await contained
                 if answers.0 == .changed || answers.1 == .changed || answers.2 == .changed { broadcastCatalogs() }
                 let again: Duration = soon || answers.0 == .doubted ? .seconds(5 * 60) : .seconds(6 * 60 * 60)
                 soon = false

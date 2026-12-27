@@ -233,16 +233,17 @@ final class FixtureAgentServer: AgentServer {
     /// of its own on Sessions (`VisorFixture.containerSession`). On
     /// `new-session-container-refused`, refused as a server refuses one
     /// whose container went without egress since it was last asked.
-    func startSessionInContainer(agent: AgentKind, title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
+    func startSessionInContainer(agent: AgentKind, by route: AgentRoute?, title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
         if VisorFixture.screen == "new-session-container-refused" {
             throw AgentServerError.message(VisorFixture.containerRefusal)
         }
         let id = VisorFixture.containerSession
         var info = SessionInfo(id: id, agent: agent, cwd: VisorFixture.containerSessionsFolder + (agent == .codex ? "/Codex/" : "/Claude/") + id,
-                               title: title.isEmpty ? "\(agent.title) (container)" : title, skipPermissions: true,
+                               title: title.isEmpty ? "\(route?.title(of: agent) ?? agent.title) (container)" : title, skipPermissions: true,
                                model: model, effort: effort, created: VisorFixture.now)
         info.updated = VisorFixture.now
         info.placement = .container
+        info.route = route
         startedInContainer.removeAll { $0.id == id }
         startedInContainer.append(info)
         return Self.wire(.sessions([info])).sessions?.first ?? info

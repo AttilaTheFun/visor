@@ -54,6 +54,10 @@ public struct ContainerStatus: Equatable, Sendable {
     /// The agents a session started in it can run ("claude", "codex"). Nil
     /// from a server that doesn't say: Claude Code alone.
     public var agents: [String]?
+    /// The other ways its agents can be started in it, by agent (a raw
+    /// AgentKind): Ori's, where its image has Ori and Visor keeps an
+    /// OpenRouter key. Nil from a server that doesn't say: none.
+    public var routes: [String: [AgentRouteCatalog]]?
     /// The agents whose sessions can move in and back ("claude", and "codex"
     /// from 0.92). Nil from a server that doesn't say: Claude Code's alone.
     public var moves: [String]?
@@ -94,6 +98,22 @@ public struct ContainerStatus: Equatable, Sendable {
     /// Whether a session started in it can run `agent` (a raw AgentKind).
     public func runs(_ agent: String) -> Bool { (agents ?? ["claude"]).contains(agent) }
 
-    /// Whether a session of `agent` (a raw AgentKind) can move in and back.
-    public func canMove(_ agent: String) -> Bool { (moves ?? ["claude"]).contains(agent) }
+    /// Whether a session of `agent` (a raw AgentKind), started by `route`
+    /// where there's one, can move in and back.
+    public func canMove(_ agent: String, by route: AgentRoute? = nil) -> Bool {
+        (moves ?? ["claude"]).contains(agent) && (route == nil || self.route(route, of: agent) != nil)
+    }
+
+    /// What it has for `agent` (a raw AgentKind) by `route`; nil where it
+    /// can't be started so.
+    public func route(_ route: AgentRoute?, of agent: String) -> AgentRouteCatalog? {
+        routes?[agent]?.first { $0.route == route }
+    }
+
+    /// What a session started in it can be started with.
+    public var choices: [AgentChoice] {
+        AgentKind.allCases.filter { runs($0.rawValue) }.flatMap { agent in
+            [AgentChoice(agent)] + (routes?[agent.rawValue] ?? []).filter { AgentRoute.known.contains($0.route) }.map { AgentChoice(agent, by: $0.route) }
+        }
+    }
 }

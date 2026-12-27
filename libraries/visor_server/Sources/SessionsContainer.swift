@@ -41,6 +41,10 @@ public protocol SessionsContainer: AnyObject, Sendable {
     /// models' `initialize`, while the container is on. Refused while it's
     /// off or has no egress.
     func run(_ command: ContainerCommand) async throws -> ContainerCommandOutput
+    /// Whether this computer keeps an OpenRouter key that agent-proxy puts
+    /// on this container's requests: its agents can run by Ori then. Never
+    /// the key.
+    func hasOpenRouterKey() async -> Bool
 }
 
 extension SessionsContainer {
@@ -48,6 +52,9 @@ extension SessionsContainer {
     public func run(_ command: ContainerCommand) async throws -> ContainerCommandOutput {
         throw AgentJobRefusal("This Sessions container runs no command.")
     }
+
+    /// None, unless it says otherwise.
+    public func hasOpenRouterKey() async -> Bool { false }
 }
 
 extension SessionsContainer {

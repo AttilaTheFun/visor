@@ -110,6 +110,23 @@ final class NewSessionFlowTests: XCTestCase {
         XCTAssertEqual(server.startedInContainer.count, 1, "nothing started")
     }
 
+    /// Ori's agents, offered in the container where it says it can start
+    /// them, whatever the computer itself has; the session started so takes
+    /// the container's models.
+    func testAnOriSessionStartedInTheContainer() async throws {
+        let server = ScriptedServer()
+        var status = ContainerStatus(state: .running, enabled: true, canRun: true)
+        XCTAssertEqual(status.choices, [AgentChoice(.claude)], "a server from before says nothing of Ori")
+        status.routes = ["claude": [AgentRouteCatalog(route: .ori, models: [AgentModel(id: "by-ori", title: "By Ori")])]]
+        XCTAssertEqual(status.choices, [AgentChoice(.claude), AgentChoice(.claude, by: .ori)])
+        XCTAssertTrue(status.canMove("claude", by: .ori))
+        XCTAssertFalse(status.canMove("claude", by: AgentRoute(rawValue: "other")))
+        server.containerStatus = status
+        let host = await connected(server)
+        let id = try await host.startInContainer(agent: .claude, by: .ori, title: "", model: nil, effort: nil)
+        XCTAssertEqual(host.sessions.first { $0.id == id }?.route, .ori)
+    }
+
     /// Not offered by a computer whose container is off, or that has none.
     func testNoContainerNoSessionsThere() async {
         let server = ScriptedServer()

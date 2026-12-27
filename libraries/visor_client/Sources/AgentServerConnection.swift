@@ -1697,7 +1697,19 @@ public final class AgentServerConnection: Identifiable {
     public var agentChoices: [AgentChoice] { AgentCatalog.choices(in: catalogs) }
 
     /// The catalog of a session's agent, as it was started.
-    public func catalog(for session: SessionInfo) -> AgentCatalog? { catalog(for: session.agent)?.by(session.route) }
+    public func catalog(for session: SessionInfo) -> AgentCatalog? {
+        session.placement == .container ? containerCatalog(for: session.agent, by: session.route) : catalog(for: session.agent)?.by(session.route)
+    }
+
+    /// `agent`'s models in the Sessions container by `route`, which may
+    /// have it where the computer itself doesn't.
+    public func containerCatalog(for agent: AgentKind, by route: AgentRoute?) -> AgentCatalog? {
+        guard let own = catalog(for: agent) else { return nil }
+        guard let route, let there = container?.route(route, of: agent.rawValue) else { return own.by(route) }
+        var routed = own
+        routed.routes = [there]
+        return routed.by(route)
+    }
 
     /// What to call a session's model in the composer's pill.
     public func modelTitle(for session: SessionInfo) -> String {
