@@ -127,7 +127,7 @@ extension VisorServer {
             }
         }
         do {
-            try Self.write(carried.offer.json, to: folder.appendingPathComponent("offer.json", isDirectory: false))
+            try Self.write(carried.offer.keptJSON, to: folder.appendingPathComponent("offer.json", isDirectory: false))
         } catch {
             try? files.removeItem(at: folder)
             return MigrationFailure(message: error.localizedDescription)

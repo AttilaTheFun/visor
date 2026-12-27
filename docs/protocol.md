@@ -379,7 +379,8 @@ session/memory.tgz              Claude's memory for the project: a gzipped
 
 - `offer.json`: `token` (any), `from` (the computer's or the job's name),
   `session` (a `SessionInfo`: `id`, `agent`, `cwd` absolute, `title`,
-  `model`, …), `resumeID` (the agent's own id for the conversation, a
+  `model`, …; under `routedSession` instead when it has a `route`, so a
+  Visor that doesn't know routes refuses the archive), `resumeID` (the agent's own id for the conversation, a
   UUID), `home` (the home folder `cwd` was under) and `files`, each `id`,
   `place`, `size` and `packed`, as a move's offer has them. Claude's
   transcript's `place` is `projects/{project}/<resumeID>.jsonl`, its
