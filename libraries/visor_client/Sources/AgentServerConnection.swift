@@ -994,6 +994,10 @@ public final class AgentServerConnection: Identifiable {
     /// How many rows of tool calls alone go in at once at most
     /// (`loadEarlier`); a longer run goes on when the thread asks again.
     static let gatheredRows = 4000
+    /// How long they are read for before what there is goes in, and how
+    /// long a page of the server's is waited for with rows in hand.
+    static let gatheredFor: Duration = .seconds(3)
+    static var gatheredWait: Duration = .seconds(1)
     /// How many rows are kept in memory above the first one on screen, once
     /// the reader stops (two of the cache's pages): rows further up are let go of, and
     /// read again from the cache (or the server) if the reader scrolls back.

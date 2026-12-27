@@ -315,6 +315,7 @@ public final class SessionTranscript {
     /// Earlier rows read and not yet put in: pages of tool calls alone,
     /// while the page before them is read.
     @ObservationIgnored var gathered: [TranscriptEntry] = []
+    @ObservationIgnored var gatheringSince = ContinuousClock.now
     /// The server has said there is nothing before the first row shown.
     @ObservationIgnored var reachedStart = false
     /// Something to tell the user about the session, until they

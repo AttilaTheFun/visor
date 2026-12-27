@@ -12,12 +12,14 @@ extension AgentServerConnection {
     /// but tool calls is one short row in the thread, however long: the
     /// page before it is read at once, until there is a message to show,
     /// and they go in together (a page at a time, each waiting to be asked
-    /// for by the row above it, 3,000 calls took half a minute).
+    /// for by the row above it, 3,000 calls took half a minute). A server
+    /// slow to answer, or away, holds back nothing read already.
     public func loadEarlier(_ sessionID: String) {
         let transcript = transcript(for: sessionID)
         guard !transcript.loadingEarlier, !transcript.released, let first = transcript.entries.first?.id else { return }
         transcript.loadingEarlier = true
         transcript.gathered = []
+        transcript.gatheringSince = .now
         readEarlier(sessionID, transcript, inFrontOf: first)
     }
 
@@ -55,9 +57,25 @@ extension AgentServerConnection {
     }
 
     /// Whether the page before `page` is read with it: nothing in it but
-    /// tool calls, and not yet as much as goes in at once.
+    /// tool calls, and not yet as much, or as long, as goes in at once.
     private func goesOn(_ page: [TranscriptEntry], _ transcript: SessionTranscript) -> Bool {
-        transcript.gathered.count < Self.gatheredRows && page.allSatisfy(\.isToolCall)
+        transcript.gathered.count < Self.gatheredRows && ContinuousClock.now - transcript.gatheringSince < Self.gatheredFor
+            && page.allSatisfy(\.isToolCall)
+    }
+
+    /// The server's page before `first`, asked for with rows gathered: not
+    /// answered soon (a slow server, or one that has gone), those go in
+    /// now, and the page after them when it comes. One asked for as the
+    /// channel dropped is asked for again once it's back (askEarlierAgain).
+    private func gatherOn(_ sessionID: String, _ transcript: SessionTranscript, before first: String) {
+        transcript.earlierAsked = first
+        server.loadEarlier(sessionID, before: first)
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.gatheredWait)
+            guard let self, transcript.earlierAsked == first, transcript.gathered.first?.id == first else { return }
+            self.putGathered(sessionID, transcript, more: true)
+            transcript.loadingEarlier = true
+        }
     }
 
     /// The rows gathered put in front of the thread's, in one change. How many were new.
@@ -100,8 +118,7 @@ extension AgentServerConnection {
         transcript.gathered = page + transcript.gathered
         // The next page of a run of calls, from the server too.
         if more, new, rows.count == page.count, let first = page.first?.id, goesOn(page, transcript) {
-            transcript.earlierAsked = first
-            return server.loadEarlier(sessionID, before: first)
+            return gatherOn(sessionID, transcript, before: first)
         }
         putGathered(sessionID, transcript, more: more || rows.count > page.count)
         // Nothing new (a server before 0.19 answers a row past its own
