@@ -758,7 +758,7 @@ public struct VisorRootView: View {
         }
         // Its conversation condensed into HANDOFF.md, reviewed, and a new
         // session carrying the work on from it (docs/super-compact.md).
-        if session.agent == .claude, host.superCompacts {
+        if session.agent == .claude, session.route == nil, host.superCompacts {
             Button { superCompacting = SuperCompact(session: session, host: host) } label: {
                 Label("Super Compact…", systemImage: "arrow.down.right.and.arrow.up.left")
             }
@@ -919,8 +919,8 @@ public struct VisorRootView: View {
 
     /// Removing a session drops Visor's handle, not the agent's own copy.
     static func removeSessionExplanation(_ session: SessionInfo?) -> String {
-        let title = session.map { $0.title.isEmpty ? $0.agent.title : $0.title } ?? "This session"
-        let agent = session?.agent.title ?? "The agent"
+        let title = session.map { $0.title.isEmpty ? $0.agentTitle : $0.title } ?? "This session"
+        let agent = session?.agentTitle ?? "The agent"
         var text = "\(title) disappears from Visor. \(agent) may still keep the conversation on the computer, and it can be resumed there."
         if let command = session?.resumeCommand { text += " Resume it with: \(command)" }
         return text

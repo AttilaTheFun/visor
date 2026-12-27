@@ -151,11 +151,11 @@ extension VisorServer {
         }
         let name = subagent.description.isEmpty ? "That subagent" : subagent.description
         guard !subagent.running else {
-            client?.send(.error("\(name) is still working: message it through \(parent.info.agent.title)."))
+            client?.send(.error("\(name) is still working: message it through \(parent.info.agentTitle)."))
             return
         }
         guard let resume = harness.continueSubagent(id: from, cwd: parent.info.cwd, subagent: agent) else {
-            client?.send(.error("\(parent.info.agent.title) can't go on with \(name) as a session of its own."))
+            client?.send(.error("\(parent.info.agentTitle) can't go on with \(name) as a session of its own."))
             return
         }
         let id = envelope.id ?? UUID().uuidString
@@ -165,6 +165,7 @@ extension VisorServer {
                                title: title.isEmpty ? Self.subSessionTitle(.subagent, of: parent.displayName) : String(title.prefix(60)),
                                skipPermissions: parent.info.skipPermissions, model: parent.info.model, effort: parent.info.effort,
                                created: Date().timeIntervalSince1970)
+        info.route = parent.info.route
         info.parent = parent.info.id
         info.origin = .subagent
         let past = harness.subagentTranscript(id: from, cwd: parent.info.cwd, subagent: agent)

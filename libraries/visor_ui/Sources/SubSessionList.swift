@@ -12,7 +12,7 @@ enum SubSessionList {
 
     static func items(of info: SessionInfo?, children: [SessionInfo]) -> [SubSession] {
         var items = children.sorted { $0.created < $1.created }.map { child in
-            SubSession(id: child.id, kind: kind(of: child), title: child.title.isEmpty ? child.agent.title : child.title,
+            SubSession(id: child.id, kind: kind(of: child), title: child.title.isEmpty ? child.agentTitle : child.title,
                        detail: child.preview, working: child.busy)
         }
         items += (info?.subagents ?? []).map { agent in

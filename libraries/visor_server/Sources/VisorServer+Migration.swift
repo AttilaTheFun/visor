@@ -70,6 +70,10 @@ extension VisorServer {
         ageMigrations()
         guard let record = session(body.session) else { return .error("No such session") }
         guard !isInContainer(record) else { return .error(Self.containerMigrationRefusal(record)) }
+        // A client from before routes would carry it without its route.
+        guard record.info.route == body.route else {
+            return .error("Update Visor on this device to move “\(record.info.title)”: this version would move it as \(record.info.agent.title), not \(record.info.agentTitle).")
+        }
         guard let resume = localConversation(of: record) else {
             return .error("“\(record.info.title)” has no conversation to move yet: send it a message first.")
         }

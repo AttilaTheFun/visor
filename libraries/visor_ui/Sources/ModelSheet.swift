@@ -15,7 +15,7 @@ struct ModelSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var browsingAll = false
 
-    private var catalog: AgentCatalog? { host.catalog(for: session.agent) }
+    private var catalog: AgentCatalog? { host.catalog(for: session) }
     /// The model chosen; else the one the agent said it ran; else the
     /// provider's default.
     private var currentModel: AgentModel? {
@@ -106,13 +106,13 @@ struct ModelSheet: View {
                                 }
                             }
                         } else {
-                            Text("The host did not send a model list for \(session.agent.title).").foregroundColor(.secondary)
+                            Text("The host did not send a model list for \(session.agentTitle).").foregroundColor(.secondary)
                         }
                     } header: {
                         Text("Model")
                     } footer: {
                         if currentModel == nil {
-                            Text("\(session.agent.title)'s default for this account; it is checked once the first turn says which it is.")
+                            Text("\(session.agentTitle)'s default for this account; it is checked once the first turn says which it is.")
                         }
                     }
                 }
@@ -147,7 +147,7 @@ struct ModelSheet: View {
                     } header: {
                         Text("Context")
                     } footer: {
-                        Text("Its size comes with \(session.agent.title)'s next reply.")
+                        Text("Its size comes with \(session.agentTitle)'s next reply.")
                     }
                 }
                 if let used = session.contextUsed {
@@ -179,7 +179,7 @@ struct ModelSheet: View {
                 }
             }
             .insetGroupedForm()
-            .navigationTitle(session.agent.title)
+            .navigationTitle(session.agentTitle)
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

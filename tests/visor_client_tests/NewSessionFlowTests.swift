@@ -38,6 +38,25 @@ final class NewSessionFlowTests: XCTestCase {
         SessionInfo(id: id, agent: .claude, cwd: "tmpl-web", title: title, archived: archived, created: 0)
     }
 
+    /// A session started by a route isn't moved to a computer whose Visor
+    /// doesn't say that route back: it would start the plain agent.
+    func testARoutedSessionIsNotMovedToAnOlderVisor() async throws {
+        let (here, there) = (ScriptedServer(), ScriptedServer())
+        var routed = session("s")
+        routed.route = .ori
+        here.offer = MigrationOffer(token: "t", from: "Here", session: routed, resumeID: "c", home: "/h", files: [])
+        there.plan = MigrationPlan(id: "p", cwd: "/w", agentInstalled: true)
+        let from = await connected(here)
+        ScriptedProvider.servers["there"] = there
+        let to = AgentServerConnection(record: AgentServerRecord(id: "there", name: "Studio", address: "https://there.example.com", secret: "", provider: "scripted"))
+        let move = SessionMigration(session: routed, from: from, to: to)
+        await move.prepare()
+        XCTAssertEqual(move.phase, .failed("Studio needs a newer Visor to take this session: the one there would start it as Claude Code, not Ori Claude."))
+        there.plan?.route = .ori
+        await move.prepare()
+        XCTAssertEqual(move.phase, .ready)
+    }
+
     /// The server's choices are asked for once it connects, and a session
     /// started from one is grouped under it, by its title.
     func testChoicesInPlaceOfFolders() async throws {

@@ -38,7 +38,7 @@ struct SessionInspector: View {
             Form {
                 Section("About") {
                     TitledField(title: "Title") {
-                        TextField(session.agent.title, text: $title)
+                        TextField(session.agentTitle, text: $title)
                             .onSubmit(saveTitle)
                             // Saved as it is typed (after a pause) and when
                             // the inspector goes, not only on Return: a
@@ -53,7 +53,7 @@ struct SessionInspector: View {
                                 }
                             }
                     }
-                    LabeledContent("Agent", value: session.agent.title)
+                    LabeledContent("Agent", value: session.agentTitle)
                     LabeledContent("Model", value: host.modelTitle(for: session) + (session.effort.map { " " + AgentCatalog.effortTitle($0) } ?? ""))
                     LabeledContent("Folder", value: session.cwd)
                     // Another folder on its computer, its conversation going
@@ -99,7 +99,7 @@ struct SessionInspector: View {
                          ? "On every device. Custom ones are what the agent sends you itself. None shows while you have this session open."
                          : "Off: nothing this session does is pushed or notified, on any device. Approvals still wait for you in the app.")
                 }
-                SessionUsageSection(session: session, account: host.catalog(for: session.agent)?.account)
+                SessionUsageSection(session: session, account: host.catalog(for: session)?.account)
                 SessionMailSection(host: host, session: session)
                 if !session.archived {
                     Section {
@@ -135,7 +135,7 @@ struct SessionInspector: View {
         }
         // The account's limits as they stand now, not as a turn last left
         // them: each time the inspector shows a session.
-        .task(id: session.id) { host.refreshAccount(session.agent) }
+        .task(id: session.id) { if session.route == nil { host.refreshAccount(session.agent) } }
         // Renamed elsewhere (the sidebar, another device): the field
         // follows, unless a name of the user's own is being typed in it.
         .onChange(of: session.title) {

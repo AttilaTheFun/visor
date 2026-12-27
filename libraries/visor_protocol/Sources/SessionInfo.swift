@@ -2,6 +2,8 @@
 public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     public var id: String
     public var agent: AgentKind
+    /// How its agent is started, when not as itself (OpenRouter's Ori).
+    public var route: AgentRoute?
     /// The working directory the agent runs in.
     public var cwd: String
     /// The session's name: the client's, or the directory's name.
@@ -174,6 +176,8 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
         get { pin == true }
         set { pin = newValue ? true : nil }
     }
+    /// What runs in it, by name: "Claude Code", "Ori Claude".
+    public var agentTitle: String { route?.title(of: agent) ?? agent.title }
     /// `pinned` as it is kept: nil unless pinned, so the store, whose copy
     /// is never pinned (its pin is its row's), writes nothing of it.
     private var pin: Bool?
@@ -206,6 +210,7 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         agent = try c.decodeIfPresent(AgentKind.self, forKey: .agent) ?? .claude
+        route = try c.decodeIfPresent(AgentRoute.self, forKey: .route)
         cwd = try c.decodeIfPresent(String.self, forKey: .cwd) ?? "~"
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         busy = try c.decodeIfPresent(Bool.self, forKey: .busy) ?? false

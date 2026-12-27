@@ -355,14 +355,12 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
     /// A session as a wrapper describes its agent: its id is the agent's.
     static func info(_ hello: AgentProtocol_V1_WrapperHello) -> SessionInfo {
         // Visor's kinds: echo (a test's harness) shows as Claude Code's.
-        let agent: AgentKind = switch hello.spec.harness {
-        case "codex": .codex
-        default: .claude
-        }
-        let title = hello.spec.title.isEmpty ? agent.title : hello.spec.title
+        let (agent, route) = AgentRoute.family(of: hello.spec.harness)
+        let title = hello.spec.title.isEmpty ? (route?.title(of: agent) ?? agent.title) : hello.spec.title
         var info = SessionInfo(id: hello.agent.uuid, agent: agent, cwd: hello.spec.workingDirectory.isEmpty ? "~" : hello.spec.workingDirectory,
                                title: title, skipPermissions: hello.spec.skipPermissions,
                                model: hello.spec.model.isEmpty ? nil : hello.spec.model, created: Date().timeIntervalSince1970)
+        info.route = route
         if !hello.spec.effort.isEmpty { info.effort = hello.spec.effort }
         // Which wrapper runs it (agent_protocol 0.15.0): Session details.
         if !hello.version.isEmpty { info.wrapperVersion = hello.version }

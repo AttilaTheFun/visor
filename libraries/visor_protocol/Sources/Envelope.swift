@@ -67,6 +67,8 @@ public struct Envelope: Codable, Sendable {
     public var prompt: String?
     // start: the agent's own session to pick up (a resume)
     public var resume: String?
+    // start: how its agent is started, when not as itself
+    public var route: AgentRoute?
     // folders (a path and its subfolders) / resumable (an agent's sessions)
     public var path: String?
     /// send: pictures the message comes with, as paths on the computer.

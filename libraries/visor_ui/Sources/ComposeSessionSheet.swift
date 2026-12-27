@@ -35,7 +35,7 @@ struct ComposeSessionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var serverID = ""
     @State private var cwd = ""
-    @State private var agent: AgentKind = .claude
+    @State private var chosen = AgentChoice(.claude)
     @State private var title = ""
     @State private var browsing = false
     /// A new conversation, the agent's own resumed, or a session restored.
@@ -110,12 +110,15 @@ struct ComposeSessionSheet: View {
     private var containerChosen: Bool { inContainer && offersContainer }
     /// The agents a session in the container can run: Claude Code, and
     /// Codex where the computer's container says it runs it.
-    private var containerAgents: [AgentKind] {
-        AgentKind.allCases.filter { host?.container?.runs($0.rawValue) == true }
+    private var containerAgents: [AgentChoice] {
+        AgentKind.allCases.filter { host?.container?.runs($0.rawValue) == true }.map { AgentChoice($0) }
     }
     /// The agents the picker offers: the container's there, else those
-    /// installed on the computer.
-    private var agentChoices: [AgentKind] { containerChosen ? containerAgents : (host?.installedAgents ?? AgentKind.allCases) }
+    /// installed on the computer, by each way they can be started there.
+    private var agentChoices: [AgentChoice] {
+        containerChosen ? containerAgents : (host?.agentChoices ?? AgentCatalog.choices(in: []))
+    }
+    private var agent: AgentKind { chosen.agent }
     /// The models of the agent chosen for the container.
     private var containerModels: [AgentModel] { host?.catalog(for: agent)?.models.filter(\.listed) ?? [] }
     /// The efforts of the model chosen for the container, or of the
@@ -126,7 +129,7 @@ struct ComposeSessionSheet: View {
     }
     private var ready: Bool {
         if restoring { return host != nil && !waiting && restorable.contains { $0.id == restoreChoice && !sessionsHere.contains($0.item.id) } }
-        guard agentChoices.contains(agent) else { return false }
+        guard agentChoices.contains(chosen) else { return false }
         if containerChosen { return host != nil && !waiting }
         return host != nil && !waiting && !place.isEmpty && !(resuming && canResume && resumeID.trimmed.isEmpty)
             && (!starting.withFirstMessage || !message.trimmed.isEmpty)
@@ -199,9 +202,9 @@ struct ComposeSessionSheet: View {
                 }
                 Section {
                     if !restoring {
-                        Picker("Agent", selection: $agent) {
-                            ForEach(agentChoices, id: \.self) { kind in
-                                Text(kind.title).tag(kind)
+                        Picker("Agent", selection: $chosen) {
+                            ForEach(agentChoices, id: \.self) { choice in
+                                Text(choice.title(among: agentChoices)).tag(choice)
                             }
                         }
                         .pickerStyle(.menu)
@@ -347,7 +350,7 @@ struct ComposeSessionSheet: View {
             if resuming { loadResumable() }
             if restoring { loadRestorable() }
         }
-        .onChange(of: agent) {
+        .onChange(of: chosen) {
             if resuming { loadResumable() }
             if !containerModels.contains(where: { $0.id == containerModel }) { containerModel = "" }
         }
@@ -360,14 +363,14 @@ struct ComposeSessionSheet: View {
 
     /// The agent chosen, while it's offered; else the first that is.
     private func useOfferedAgent() {
-        if !agentChoices.contains(agent), let first = agentChoices.first { agent = first }
+        if !agentChoices.contains(chosen), let first = agentChoices.first { chosen = first }
     }
 
     private var defaultTitle: String {
         // As the server names one in its container.
         if containerChosen { return "Claude Code (container)" }
-        let siblings = host?.projects.first { $0.cwd == place }?.sessions.filter { $0.agent == agent }.count ?? 0
-        return "\(agent.title) \(siblings + 1)"
+        let siblings = host?.projects.first { $0.cwd == place }?.sessions.filter { $0.agent == agent && $0.route == chosen.route }.count ?? 0
+        return "\(chosen.title) \(siblings + 1)"
     }
 
     /// The computer's projects, the most recently used first: its folders
@@ -589,7 +592,7 @@ struct ComposeSessionSheet: View {
         let place = place
         Task {
             do {
-                let id = try await host.start(agent: agent, cwd: place, title: title.trimmed, skipPermissions: true,
+                let id = try await host.start(agent: agent, by: chosen.route, cwd: place, title: title.trimmed, skipPermissions: true,
                                               resume: resuming && canResume ? resumeID.trimmed : nil,
                                               firstMessage: starting.withFirstMessage ? message.trimmed : nil)
                 host.addProject(place)

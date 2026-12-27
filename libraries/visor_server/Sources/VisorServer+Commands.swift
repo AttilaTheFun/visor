@@ -14,8 +14,9 @@ extension VisorServer {
         // `/btw`, `/fork` and `/branch` are Visor's, in place of the agent's.
         let ours = SubSessionCommand.offered
         let agents = agentCommands(for: record).filter { command in !ours.contains { $0.name == command.name } } + ours
-        // Signing Claude Code in again is Visor's (`/login`), beside them.
-        guard record.info.agent == .claude, !agents.contains(where: { $0.name == Self.signInCommand.name }) else { return agents }
+        // Signing Claude Code in again is Visor's (`/login`), beside them,
+        // but not where another account pays (a route).
+        guard record.info.agent == .claude, record.info.route == nil, !agents.contains(where: { $0.name == Self.signInCommand.name }) else { return agents }
         return agents + [Self.signInCommand]
     }
 

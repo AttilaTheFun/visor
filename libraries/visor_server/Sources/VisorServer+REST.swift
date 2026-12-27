@@ -446,8 +446,9 @@ extension VisorServer {
 
     private func restStartSession(_ call: RESTCall) -> HTTPResponse {
         guard let agent = call.body.agent else { return HTTPResponse(400, "{\"error\":\"agent required\"}") }
+        if let refusal = routeRefusal(call.body.route, for: agent) { return HTTPResponse(400, Envelope.error(refusal).encoded()) }
         var e = Envelope(type: "start")
-        e.id = call.body.id; e.agent = agent; e.cwd = call.body.cwd; e.title = call.body.title; e.skipPermissions = call.body.skipPermissions; e.resume = call.body.resume
+        e.id = call.body.id; e.agent = agent; e.route = call.body.route; e.cwd = call.body.cwd; e.title = call.body.title; e.skipPermissions = call.body.skipPermissions; e.resume = call.body.resume
         perform(e, from: nil)
         let created = session(e.id) ?? sessions.last
         return .json(created.map { Envelope.sessions([$0.info]).encoded() } ?? "{}")

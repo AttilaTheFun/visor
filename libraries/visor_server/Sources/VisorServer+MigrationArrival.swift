@@ -49,7 +49,8 @@ extension VisorServer {
             return .error(Self.notShared(cwd, shared: shared))
         }
         let id = UUID().uuidString.lowercased()
-        let plan = MigrationPlan(id: id, cwd: cwd, agentInstalled: harness.available)
+        let plan = MigrationPlan(id: id, cwd: cwd, agentInstalled: harness.available && routeRefusal(offer.session.route, for: offer.session.agent) == nil,
+                                 route: offer.session.route)
         let folder = Self.migrationsFolder.appendingPathComponent("in-" + id, isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         migrationsIn[id] = IncomingMigration(offer: offer, plan: plan, folder: folder, created: Date(), sessionID: sessionID)
@@ -215,6 +216,7 @@ extension VisorServer {
         var start = Envelope(type: "start")
         start.id = id
         start.agent = offer.session.agent
+        start.route = offer.session.route
         start.cwd = cwd
         start.title = offer.session.title
         start.skipPermissions = offer.session.skipPermissions

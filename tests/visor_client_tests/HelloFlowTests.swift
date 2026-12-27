@@ -69,6 +69,11 @@ final class ScriptedServer: AgentServer {
         return receipt
     }
     func confirm(_ receipt: RelayReceipt) async throws { receipts.append(receipt) }
+    /// A move: the offer it makes, and the plan it answers one with.
+    var offer: MigrationOffer?
+    var plan: MigrationPlan?
+    func migrationOffer(for session: SessionInfo) async throws -> MigrationOffer { try XCTUnwrap(offer) }
+    func migrationPlan(for offer: MigrationOffer) async throws -> MigrationPlan { try XCTUnwrap(plan) }
     /// The SSH keys handed over; `onAuthorize` is what the server does
     /// with one (a test lets the SSH address in from then on).
     var authorizedKeys: [String] = []

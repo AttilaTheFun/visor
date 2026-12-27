@@ -27,7 +27,7 @@ extension VisorServer {
         // No model chosen is the default the session shows (this computer's
         // agent's own), said explicitly: the same agent signed in another
         // way may take another model for its default.
-        process.model = info.model ?? harness.catalog().defaultModel
+        process.model = info.model ?? catalog(of: harness).by(info.route).defaultModel
         process.effort = info.effort
         return process
     }
@@ -37,10 +37,24 @@ extension VisorServer {
     /// the listed ones) with the default from its config.toml there.
     func catalogs() -> [AgentCatalog] {
         harnesses.all.map { harness in
-            var catalog = harness.catalog()
+            var catalog = catalog(of: harness)
             catalog.account = account(for: catalog.agent)
             return catalog
         }
+    }
+
+    private func catalog(of harness: any AgentHarness) -> AgentCatalog {
+        var catalog = harness.catalog()
+        catalog.routes = agentRoutes(harness)
+        return catalog
+    }
+
+    /// Why a session of `agent` can't start by `route` here, or nil.
+    func routeRefusal(_ route: AgentRoute?, for agent: AgentKind) -> String? {
+        guard let route else { return nil }
+        let offered = harnesses.harness(for: agent).map(agentRoutes) ?? []
+        if offered.contains(where: { $0.route == route }) { return nil }
+        return "\(route.title(of: agent)) can't start on this computer: it needs both \(route.rawValue) and \(agent.tool) installed."
     }
 
     /// Points every session that ran in `from` at `to`. The agent holds
@@ -344,7 +358,7 @@ extension VisorServer {
         // `/login` signs Claude Code in again (or Codex, in the Sessions
         // container), beside the agent: no turn,
         // and nothing for the agent, working or not.
-        if record.info.agent == .claude || (record.info.agent == .codex && container(of: record) == .sessions), images.isEmpty,
+        if record.info.route != nil || record.info.agent == .claude || (record.info.agent == .codex && container(of: record) == .sessions), images.isEmpty,
            let arguments = Self.signInArguments(text) {
             startSignIn(record, arguments: arguments)
             broadcast(record.ephemeralEnvelope, session: record)
@@ -491,9 +505,10 @@ extension VisorServer {
         case .spent, .memory:
             broadcastSessionsSoon()
         case .plan(let plan, let subscription):
-            keepPlan(plan, subscription: subscription, for: record.info.agent)
+            // By a route another pays: nothing of the agent's own account.
+            if record.info.route == nil { keepPlan(plan, subscription: subscription, for: record.info.agent) }
         case .limits(let limits):
-            keepLimits(limits, for: record.info.agent)
+            if record.info.route == nil { keepLimits(limits, for: record.info.agent) }
         case .model:
             if record.info.reportedModel != reported { broadcastSessions() }
         case .commands(let list):

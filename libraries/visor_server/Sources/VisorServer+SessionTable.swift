@@ -23,12 +23,12 @@ extension VisorServer {
             let info = record.info
             let folder = HostFolders.resolve(info.cwd)
             let project = (folder as NSString).lastPathComponent
-            let title = info.title.isEmpty ? info.agent.title : info.title
+            let title = info.title.isEmpty ? info.agentTitle : info.title
             // The agent's own id, not ours: it is the one that resumes the
             // conversation in a terminal. Empty until the first turn.
             let id = localConversation(of: record) ?? info.id
             let state = info.archived ? " (archived)" : ""
-            rows.append("| \(computer) | \(project) | `\(folder)` | \(title)\(state) | \(info.agent.title) | `\(id)` |")
+            rows.append("| \(computer) | \(project) | `\(folder)` | \(title)\(state) | \(info.agentTitle) | `\(id)` |")
         }
         if ordered.isEmpty { rows.append("| \(computer) | — | — | no sessions | — | — |") }
         return rows.joined(separator: "\n") + "\n"

@@ -22,7 +22,9 @@ public enum ToolPath {
                 if FileManager.default.isExecutableFile(atPath: path) { return path }
             }
         }
-        return asked.withLock { $0[name] ?? nil }
+        // Removed since it was found: not there.
+        guard let found = asked.withLock({ $0[name] ?? nil }), FileManager.default.isExecutableFile(atPath: found) else { return nil }
+        return found
     }
 
     /// Asks the system where the tools are that the usual directories do

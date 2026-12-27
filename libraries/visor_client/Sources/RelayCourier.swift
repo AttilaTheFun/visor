@@ -86,7 +86,7 @@ public final class RelayCourier {
         let servers = participants.map { connection in
             DirectoryServer(id: connection.record.serverID, name: connection.record.name, version: connection.serverVersion, sessions: connection.sessions
                 .filter { !$0.archived }
-                .map { DirectorySession(id: $0.id, name: $0.title.isEmpty ? $0.agent.title : $0.title, agent: $0.agent.title, busy: $0.busy) })
+                .map { DirectorySession(id: $0.id, name: $0.title.isEmpty ? $0.agentTitle : $0.title, agent: $0.agentTitle, busy: $0.busy) })
         }
         return DirectoryReport(client: AgentServerRecord.clientID, clientName: VisorHost.deviceName, clientVersion: Self.said(VisorHost.appVersion),
                                clientPlatform: Self.said(VisorHost.platformName), servers: servers)

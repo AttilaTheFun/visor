@@ -36,7 +36,7 @@ struct SessionCardRow: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("place-" + session.id)
                 }
-                Text(session.title.isEmpty ? session.agent.title : session.title)
+                Text(session.title.isEmpty ? session.agentTitle : session.title)
                     .font(.headline)
                     .lineLimit(1)
                 // Pinned to the top of its computer's list (Pin, in its menu).

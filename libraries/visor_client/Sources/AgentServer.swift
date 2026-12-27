@@ -68,6 +68,10 @@ public protocol AgentServer: AnyObject {
     /// Starts a session with the id the client chose. The sessions the
     /// answer names are taken into the list.
     func startSession(id: String, agent: AgentKind, cwd: String, title: String, skipPermissions: Bool, resume: String?) async throws -> [SessionInfo]
+    /// The same, its agent started by `route` (OpenRouter's Ori). Refused
+    /// by a server that knows none, which offers none either.
+    func startSession(id: String, agent: AgentKind, by route: AgentRoute, cwd: String, title: String, skipPermissions: Bool,
+                      resume: String?) async throws -> [SessionInfo]
     /// One command on a session; the sessions the answer names are taken
     /// into the list (after `.end`, they replace it).
     func act(_ action: SessionAction, on session: String) async throws -> [SessionInfo]
@@ -172,8 +176,9 @@ public protocol AgentServer: AnyObject {
     /// Whether sessions move to and from this server.
     var migrates: Bool { get }
     /// A session offered for moving elsewhere: its agent's files for its
-    /// conversation.
-    func migrationOffer(for session: String) async throws -> MigrationOffer
+    /// conversation. Its route is said with it, so a server knows that
+    /// this device carries it on.
+    func migrationOffer(for session: SessionInfo) async throws -> MigrationOffer
     /// Up to `length` bytes of one of an offer's files from `offset`,
     /// base64, and where the next piece starts.
     func migrationRead(_ offer: String, file: String, offset: Int, length: Int) async throws -> (data: String, next: Int)
@@ -320,6 +325,11 @@ public extension AgentServer {
     }
     var starting: SessionStarting { .inFolders }
 
+    func startSession(id: String, agent: AgentKind, by route: AgentRoute, cwd: String, title: String, skipPermissions: Bool,
+                      resume: String?) async throws -> [SessionInfo] {
+        throw AgentServerError.message("This server can't start \(route.title(of: agent)).")
+    }
+
     func startChoices() async throws -> [StartChoice] { [] }
     func startSession(id: String, agent: AgentKind, cwd: String, title: String, skipPermissions: Bool,
                       firstMessage: String) async throws -> SessionInfo {
@@ -340,7 +350,7 @@ public extension AgentServer {
     func deliver(_ message: RelayMessage) async throws -> RelayReceipt { throw AgentServerError.unsupported }
     func confirm(_ receipt: RelayReceipt) async throws { throw AgentServerError.unsupported }
     var migrates: Bool { false }
-    func migrationOffer(for session: String) async throws -> MigrationOffer { throw AgentServerError.unsupported }
+    func migrationOffer(for session: SessionInfo) async throws -> MigrationOffer { throw AgentServerError.unsupported }
     func migrationRead(_ offer: String, file: String, offset: Int, length: Int) async throws -> (data: String, next: Int) {
         throw AgentServerError.unsupported
     }

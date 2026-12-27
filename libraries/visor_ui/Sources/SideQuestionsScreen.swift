@@ -17,7 +17,7 @@ struct SideQuestionsScreen: View {
     /// Read from the list, which says each question and its answer.
     private var info: SessionInfo? { host.sessions.first { $0.id == sessionID } }
     private var questions: [SideQuestion] { info?.side ?? [] }
-    private var agent: String { info?.agent.title ?? "The agent" }
+    private var agent: String { info?.agentTitle ?? "The agent" }
 
     var body: some View {
         AgentView(messages: Self.rows(questions),

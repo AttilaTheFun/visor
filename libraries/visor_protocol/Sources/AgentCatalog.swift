@@ -12,6 +12,9 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
     /// How the agent is paid for here and how near its limits it is, once
     /// a session of it has said.
     public var account: AgentAccount?
+    /// The routes it can be started by here, each with its models: beside
+    /// its own, so a client that knows none sees one catalog an agent.
+    public var routes: [AgentRouteCatalog] = []
 
     public init(agent: AgentKind, models: [AgentModel], defaultModel: String? = nil, available: Bool = true, note: String? = nil,
                 account: AgentAccount? = nil) {
@@ -23,11 +26,27 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
         self.account = account
     }
 
+    /// The catalog of a session started by `route`: that route's models,
+    /// and no account (another pays); its own where there's no route.
+    public func by(_ route: AgentRoute?) -> AgentCatalog {
+        guard let route else { return self }
+        let found = routes.first { $0.route == route }
+        return AgentCatalog(agent: agent, models: found?.models ?? [], defaultModel: found?.defaultModel, available: available && found != nil)
+    }
+
     /// The agents installed on a computer, as its `catalogs` say, in the
     /// order they're offered; every one while it hasn't said (none).
     public static func installed(in catalogs: [AgentCatalog]) -> [AgentKind] {
         guard !catalogs.isEmpty else { return AgentKind.allCases }
         return AgentKind.allCases.filter { kind in catalogs.contains { $0.agent == kind && $0.available } }
+    }
+
+    /// What a session can be started with there: each agent installed, and
+    /// after it the ways it can also be started.
+    public static func choices(in catalogs: [AgentCatalog]) -> [AgentChoice] {
+        installed(in: catalogs).flatMap { agent in
+            [AgentChoice(agent)] + (catalogs.first { $0.agent == agent }?.routes ?? []).map { AgentChoice(agent, by: $0.route) }
+        }
     }
 
     /// The model a session runs: its own, else the provider's default.

@@ -214,6 +214,7 @@ extension VisorServer {
         if !Self.containerAgents.contains(record.info.agent) {
             return AgentJobRefusal("The Sessions container carries on Claude Code and Codex sessions, not \(record.info.agent.title).")
         }
+        if let route = record.info.route { return AgentJobRefusal(Self.noRouteInContainer(route, record.info.agent, .sessions)) }
         if record.info.archived { return AgentJobRefusal("“\(title)” is archived: unarchive it first.") }
         if record.info.busy { return AgentJobRefusal("“\(title)” is working: move it once its turn has ended.") }
         if isHandingBack(record.info.id) { return AgentJobRefusal("“\(title)” is moving back already.") }
@@ -231,6 +232,10 @@ extension VisorServer {
     /// What a session is told when the container shares no Sessions volume
     /// (its engine names it, from volumes.json: never a path assumed here).
     static let noSessionsShared = "The Sessions container shares no Sessions volume: make it with Visor Disk Utility."
+
+    static func noRouteInContainer(_ route: AgentRoute, _ agent: AgentKind, _ container: PlacedContainer) -> String {
+        "\(route.title(of: agent)) can't run in \(container.named) yet."
+    }
 
     /// What a session is told when the container can't take it.
     static func containerRefusal(_ status: ContainerStatus, _ container: PlacedContainer = .sessions) -> String {
@@ -252,6 +257,9 @@ extension VisorServer {
         guard let move = record.move, !move.agent.isEmpty, let placed = container(of: record) else {
             return .failure(AgentJobRefusal("“\(record.info.title)” isn't placed in a container."))
         }
+        // Not yet in a container, whatever placed it there: never started
+        // as the plain agent instead, on another account.
+        if let route = record.info.route { return .failure(AgentJobRefusal(Self.noRouteInContainer(route, record.info.agent, placed))) }
         // Not known while it starts: nothing starts it again meanwhile.
         record.startedOnAccount = nil
         // Who it commits as, asked of agent-proxy first (found once, then

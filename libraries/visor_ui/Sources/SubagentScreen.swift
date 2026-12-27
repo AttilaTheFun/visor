@@ -30,7 +30,7 @@ struct SubagentScreen: View {
         guard let subagent else { return "Subagent" }
         return subagent.description.isEmpty ? subagent.type : subagent.description
     }
-    private var agentName: String { session?.agent.title ?? "the agent" }
+    private var agentName: String { session?.agentTitle ?? "the agent" }
 
     var body: some View {
         AgentView(messages: rows.map { TranscriptMessage($0, host: host.id, id: $0.id) }, activity: running ? "Working…" : nil,

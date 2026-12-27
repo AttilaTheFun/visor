@@ -221,7 +221,7 @@ public final class AgentServerConnection: Identifiable {
             // What the session said as its turn began: the user's message.
             if !old.busy, new.busy { turnPrompts[new.id] = new.preview ?? "" }
             let prompt = old.busy && !new.busy ? turnPrompts.removeValue(forKey: new.id) : nil
-            let title = new.title.isEmpty ? new.agent.title : new.title
+            let title = new.title.isEmpty ? new.agentTitle : new.title
             // The server, the session and what it says: the id replaces an
             // older one, and says where to go when it is opened.
             let id = { (kind: String) in VisorNotificationID(computer: self.record.address, session: new.id, kind: kind).rawValue }
@@ -1693,6 +1693,12 @@ public final class AgentServerConnection: Identifiable {
     /// The agents a session can be started with here: those installed.
     public var installedAgents: [AgentKind] { AgentCatalog.installed(in: catalogs) }
 
+    /// Those, and the ways each can also be started here.
+    public var agentChoices: [AgentChoice] { AgentCatalog.choices(in: catalogs) }
+
+    /// The catalog of a session's agent, as it was started.
+    public func catalog(for session: SessionInfo) -> AgentCatalog? { catalog(for: session.agent)?.by(session.route) }
+
     /// What to call a session's model in the composer's pill.
     public func modelTitle(for session: SessionInfo) -> String {
         // The chosen model names the session; with no choice, the one a
@@ -1701,15 +1707,15 @@ public final class AgentServerConnection: Identifiable {
         // messages it writes itself, for a model.)
         let reported = session.reportedModel.flatMap { $0.hasPrefix("<") ? nil : $0 }
         let named = session.model ?? reported
-        return catalog(for: session.agent)?.title(for: named)
+        return catalog(for: session)?.title(for: named)
             ?? named.map(AgentCatalog.prettyModelName)
-            ?? session.agent.title
+            ?? session.agentTitle
     }
 
     /// The model a session's last turn fell back to, when it is not the
     /// one chosen: shown in place of it, marked.
     public func fallbackModel(for session: SessionInfo) -> AgentModel? {
-        catalog(for: session.agent)?.fallback(from: session.model, to: session.reportedModel.flatMap { $0.hasPrefix("<") ? nil : $0 })
+        catalog(for: session)?.fallback(from: session.model, to: session.reportedModel.flatMap { $0.hasPrefix("<") ? nil : $0 })
     }
 
     public func approve(_ sessionID: String, id: String, allow: Bool) {

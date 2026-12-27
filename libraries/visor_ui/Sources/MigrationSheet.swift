@@ -72,7 +72,7 @@ struct MigrationSheet: View {
     /// What the move carries and leaves, and whether the agent is there.
     private func footnote(agentInstalled: Bool) -> String {
         let from = migration.from.record.name, to = migration.to.record.name
-        var said = agentInstalled ? "" : "\(migration.session.agent.title) is not installed on \(to): install it there before the session can carry on. "
+        var said = agentInstalled ? "" : "\(migration.session.agentTitle) is not installed on \(to): install it there before the session can carry on. "
         said += "The agent's own files for the conversation come (Claude's memory too); projects don't: the session starts in a new, empty folder on \(to), "
             + "and its agent clones what it needs there. The session on \(from) stays as it is; remove it once the one on \(to) works."
         return said
