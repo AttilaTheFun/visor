@@ -40,7 +40,8 @@ Settings › Sessions Container › Image:
 ## 2. The public base image
 
 `ghcr.io/attilathefun/visor-base`, public, arm64, built from `tools/containers/visor-base/Dockerfile` in this
-repository. It's built by `tools/containers/build_agent_image.sh`, and the
+repository. Neither that file nor a script that builds it is there yet:
+`tools/containers/build_agent_image.sh` builds today's `visor-agent` alone. Once there is one, the
 release's container.json pins its digest as the default.
 
 - **What's in it:** today's `visor-agent` runtime stage:
