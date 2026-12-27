@@ -15,8 +15,8 @@ This repo is public. Every change to `main` goes through a pull request:
 built, the Linux tests, and the client's screens walked headless through
 Isomer's driver, FEATURE_MAP.md's `//tests/feature_map_tests`), must pass on
 main's head before a pull request can merge; each commit on main runs much
-the same. Its Apple step builds the iPhone and Mac apps too, but doesn't fail
-the check: for a change to Apple code, read that step's log. The Mac's tests
+the same. Its Apple step builds the iPhone and Mac apps and the Mac's tests
+too, and fails the check when one doesn't build. The Mac's tests
 and the proof run by hand (release.yml, `run: verify`), and every release
 runs them (docs/DEVELOPMENT.md, CI). Run the tests
 that touch your change before you push. Keep each pull request to one focused change, and say in it how the

@@ -1,8 +1,7 @@
 # Visor's post-merge job (Logan, 2026-12-12: one pre-merge, one post-merge and one release job per repository): each
 # commit on main, built and tested as a pull request is (pr.yml), on Nimbus' `ci` runner, writing main's partition of
 # Nimbus' Bazel cache, which pull requests and releases read. It replaces populate, populate-nimbus and the nightly
-# populate-apple. Nothing published (the site is site.yml's). The Apple step (juicebox) doesn't fail the job until
-# juicebox has its clean record (AttilaTheFun/juicebox docs/ci-burn-down.md).
+# populate-apple. Nothing published (the site is site.yml's). The Apple step (juicebox) fails the job, as pr.yml's.
 name: main
 on:
   push:
@@ -41,10 +40,9 @@ jobs:
         run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
       - name: Bazel stopped
         run: bazel shutdown || true
-      - name: Apple (juicebox; not failing the job until it has its record)
+      - name: Apple (juicebox)
         id: apple_juicebox
-        continue-on-error: true
-        # A juicebox that hangs (its darlingserver gone: juicebox#175) ends here, still not failing the job: about twice its usual 7-9 minutes.
+        # A juicebox that hangs (its darlingserver gone: juicebox#175) ends here: about twice its usual 7-9 minutes.
         timeout-minutes: 15
         run: |
           set -o pipefail
@@ -57,12 +55,12 @@ jobs:
             # minutes more from a clean start.
             juicebox-ci run --timeout 780 -- tools/ci/container_build.sh --config=drive --macos_cpus=arm64 //applications/visor_mac
           } 2>&1 | tee "$RUNNER_TEMP/apple-juicebox.log"
-      # Its failure doesn't fail the job, so it's said on the run's page.
+      # Why, on the run's page.
       - name: Apple in juicebox, failed
-        if: steps.apple_juicebox.outcome == 'failure'
+        if: failure() && steps.apple_juicebox.outcome == 'failure'
         run: |
           log="$RUNNER_TEMP/apple-juicebox.log"
           last="$({ grep -a 'ERROR: \|error: ' "$log" || tail -n 1 "$log"; } 2> /dev/null | tail -n 1 | cut -c1-300 || true)"
-          echo "::warning title=Apple in juicebox failed::${last:-no error line, see the log of the step before}"
+          echo "::error title=Apple in juicebox failed::${last:-no error line, see the log of the step before}"
       - if: always()
         run: juicebox-ci down || true
