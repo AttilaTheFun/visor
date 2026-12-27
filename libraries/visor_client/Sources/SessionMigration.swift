@@ -56,8 +56,9 @@ public final class SessionMigration: Identifiable {
     public func prepare() async {
         phase = .preparing
         do {
-            let offer = try await from.server.migrationOffer(for: session.id)
+            let offer = try await from.server.migrationOffer(for: session)
             let plan = try await to.server.migrationPlan(for: offer)
+            if let refusal = plan.refusal(of: offer.session, to: to.record.name) { throw AgentServerError.message(refusal) }
             self.offer = offer
             self.plan = plan
             phase = .ready

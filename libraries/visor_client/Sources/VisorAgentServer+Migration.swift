@@ -6,9 +6,10 @@ import VisorProtocol
 extension VisorAgentServer {
     public var migrates: Bool { true }
 
-    public func migrationOffer(for session: String) async throws -> MigrationOffer {
+    public func migrationOffer(for session: SessionInfo) async throws -> MigrationOffer {
         var body = Envelope(type: "migration")
-        body.session = session
+        body.session = session.id
+        body.route = session.route
         guard let offer = try await step("offer", body).offer else { throw AgentServerError.message("No offer came back") }
         return offer
     }

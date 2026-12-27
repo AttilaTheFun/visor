@@ -150,6 +150,7 @@ extension VisorServer {
         var start = Envelope(type: "start")
         start.id = id
         start.agent = old.agent
+        start.route = old.route
         start.cwd = cwd
         start.title = Self.continuedTitle(record.displayName)
         start.skipPermissions = old.skipPermissions

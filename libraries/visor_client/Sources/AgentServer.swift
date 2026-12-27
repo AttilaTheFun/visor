@@ -176,8 +176,9 @@ public protocol AgentServer: AnyObject {
     /// Whether sessions move to and from this server.
     var migrates: Bool { get }
     /// A session offered for moving elsewhere: its agent's files for its
-    /// conversation.
-    func migrationOffer(for session: String) async throws -> MigrationOffer
+    /// conversation. Its route is said with it, so a server knows that
+    /// this device carries it on.
+    func migrationOffer(for session: SessionInfo) async throws -> MigrationOffer
     /// Up to `length` bytes of one of an offer's files from `offset`,
     /// base64, and where the next piece starts.
     func migrationRead(_ offer: String, file: String, offset: Int, length: Int) async throws -> (data: String, next: Int)
@@ -349,7 +350,7 @@ public extension AgentServer {
     func deliver(_ message: RelayMessage) async throws -> RelayReceipt { throw AgentServerError.unsupported }
     func confirm(_ receipt: RelayReceipt) async throws { throw AgentServerError.unsupported }
     var migrates: Bool { false }
-    func migrationOffer(for session: String) async throws -> MigrationOffer { throw AgentServerError.unsupported }
+    func migrationOffer(for session: SessionInfo) async throws -> MigrationOffer { throw AgentServerError.unsupported }
     func migrationRead(_ offer: String, file: String, offset: Int, length: Int) async throws -> (data: String, next: Int) {
         throw AgentServerError.unsupported
     }

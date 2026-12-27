@@ -62,6 +62,10 @@ extension VisorServer {
         guard record.info.agent == .claude else {
             return HTTPResponse(400, Envelope.error("Super Compact reads Claude Code's conversations: “\(record.info.title)” is \(record.info.agent.title)'s.").encoded())
         }
+        // Its jobs run Claude Code itself, on this computer's own account.
+        guard record.info.route == nil else {
+            return HTTPResponse(400, Envelope.error("Super Compact runs on this computer's own Claude account, which “\(record.info.title)” doesn't use: it is \(record.info.agentTitle)'s.").encoded())
+        }
         guard let tool = superCompactProgram() else {
             return HTTPResponse(400, Envelope.error("Claude Code (claude) is not on this computer, so nothing can run the compaction.").encoded())
         }

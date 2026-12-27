@@ -121,8 +121,10 @@ extension VisorServer {
             client?.send(.error("That agent is no longer available in Visor: start the session with Claude Code or Codex."))
             return
         }
-        if let refusal = routeRefusal(envelope.route, for: agent) {
-            client?.send(.error(refusal))
+        // One moved or restored here (no client's) is kept all the same: it
+        // says why its agent can't start, and starts once its route is here.
+        if let client, let refusal = routeRefusal(envelope.route, for: agent) {
+            client.send(.error(refusal))
             return
         }
         let id = envelope.id ?? UUID().uuidString

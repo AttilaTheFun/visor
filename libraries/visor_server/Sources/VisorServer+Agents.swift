@@ -358,7 +358,7 @@ extension VisorServer {
         // `/login` signs Claude Code in again (or Codex, in the Sessions
         // container), beside the agent: no turn,
         // and nothing for the agent, working or not.
-        if record.info.agent == .claude || (record.info.agent == .codex && container(of: record) == .sessions), images.isEmpty,
+        if record.info.route != nil || record.info.agent == .claude || (record.info.agent == .codex && container(of: record) == .sessions), images.isEmpty,
            let arguments = Self.signInArguments(text) {
             startSignIn(record, arguments: arguments)
             broadcast(record.ephemeralEnvelope, session: record)

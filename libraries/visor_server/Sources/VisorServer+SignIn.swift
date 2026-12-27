@@ -30,6 +30,10 @@ extension VisorServer {
     func startSignIn(_ record: SessionRecord, arguments: [String]) {
         record.signIn?.cancel()
         record.signIn = nil
+        // Another account pays for it, whose key isn't signed in to here.
+        guard record.info.route == nil else {
+            return tell(record, "\(record.info.agentTitle) doesn't use \(record.info.agent.title)'s sign-in, so there is nothing to sign in to here.")
+        }
         if arguments == ["cancel"] { return broadcast(record.ephemeralEnvelope, session: record) }
         let signIn: any AgentSignIn
         switch container(of: record) {

@@ -157,6 +157,76 @@ extension ServerTests {
         #expect(hosting.starts.withLock { $0.count } == 1)
     }
 
+    /// As the app starts one (`POST /api/sessions`).
+    @Test func aSessionStartedOverRESTKeepsItsRoute() throws {
+        server.password = "pw"
+        let ask = { (id: String, agent: AgentKind) -> HTTPResponse in
+            var start = Envelope.start(id: id, agent: agent, cwd: self.root.path, title: "", skipPermissions: true, resume: nil)
+            start.route = .ori
+            return self.server.route(HTTPRequest(method: "POST", path: "/api/sessions", headers: ["authorization": "Bearer pw"], body: start.encoded()))
+        }
+        #expect(ask("rest", .claude).status == 200)
+        let record = try #require(server.session("rest"))
+        #expect(record.info.route == .ori && record.info.title == "Ori Claude 1")
+        let refused = ask("none", .codex)
+        #expect(refused.status == 400 && refused.body.contains("Ori Codex can't start"))
+        #expect(server.session("none") == nil && server.sessions.count == 1)
+    }
+
+    /// A move or a restore starts it by its route, and where that isn't
+    /// installed keeps it, to wait for it: never as the plain agent.
+    @Test func aSessionCarriedHereKeepsItsRoute() throws {
+        for (agent, id) in [(AgentKind.claude, "moved"), (.codex, "waits")] {
+            var info = SessionInfo(id: "old", agent: agent, cwd: root.path, title: "Moved", created: 0)
+            info.route = .ori
+            let offer = MigrationOffer(token: "t", from: "Other", session: info, resumeID: "conv-1", home: root.path, files: [])
+            let sent = try #require(MigrationOffer(json: offer.json))
+            let record = try #require(server.startCarried(sent, id: id, cwd: root.path, notice: "Moved here."))
+            #expect(record.info.route == .ori)
+            _ = server.startsNativeAgent(record)
+        }
+        #expect(hosting.starts.withLock { $0.count } == 1, "Ori Codex isn't installed")
+        #expect(server.session("waits")?.notice?.contains("Ori Codex can't start") == true)
+    }
+
+    /// Neither a computer nor a client from before routes, which would lose
+    /// it, takes one.
+    @Test func aRouteIsNotLostToAnOlderVisor() async throws {
+        let record = session(.claude, route: .ori)
+        var ask = Envelope(type: "migration")
+        ask.session = record.info.id
+        #expect(await server.migrationOffer(ask).message?.contains("Update Visor on this device") == true)
+        ask.route = .ori
+        #expect(await server.migrationOffer(ask).message?.contains("Update Visor") != true)
+
+        let folder = root.appendingPathComponent("work").path
+        var info = record.info
+        info.cwd = folder
+        let conversation = MigrationFile(id: "conversation-0", place: "projects/{project}/conv-1.jsonl", size: 1, packed: false)
+        var planning = Envelope(type: "migration")
+        planning.offer = MigrationOffer(token: "t", from: "Other", session: info, resumeID: "conv-1", home: root.path, files: [conversation])
+        let answer = await server.migrationPlan(planning)
+        let plan = try #require(answer.plan.flatMap { MigrationPlan(json: $0.json) }, Comment(rawValue: answer.message ?? "no plan"))
+        #expect(plan.route == .ori && plan.refusal(of: info, to: "Studio") == nil)
+        let older = MigrationPlan(id: "p", cwd: folder, agentInstalled: true)
+        #expect(older.refusal(of: info, to: "Studio") == "Studio needs a newer Visor to take this session: the one there would start it as Claude Code, not Ori Claude.")
+        info.route = nil
+        #expect(older.refusal(of: info, to: "Studio") == nil)
+    }
+
+    /// What runs Claude Code itself, on the computer's own account, is
+    /// refused for one that another account pays for.
+    @Test func theAgentsOwnAccountIsNotUsedBesideARoute() throws {
+        let record = session(.claude, route: .ori)
+        server.deliver("/login", to: record)
+        #expect(record.signIn == nil && record.notice?.contains("Ori Claude doesn't use Claude Code's sign-in") == true, "\(record.notice ?? "nothing said")")
+        #expect(!server.commands(for: record).contains { $0.name == "login" })
+        VisorServer.superCompactTool = "/bin/false"
+        defer { VisorServer.superCompactTool = nil }
+        let answer = server.startSuperCompact(record)
+        #expect(answer.status == 400 && answer.body.contains("own Claude account") && server.superCompaction == nil)
+    }
+
     @Test func aRoutesPlanIsNotTheAgentsAccount() {
         let record = session(.claude, route: .ori)
         server.handle(.plan("API key", subscription: false), from: record)

@@ -758,7 +758,7 @@ public struct VisorRootView: View {
         }
         // Its conversation condensed into HANDOFF.md, reviewed, and a new
         // session carrying the work on from it (docs/super-compact.md).
-        if session.agent == .claude, host.superCompacts {
+        if session.agent == .claude, session.route == nil, host.superCompacts {
             Button { superCompacting = SuperCompact(session: session, host: host) } label: {
                 Label("Super Compact…", systemImage: "arrow.down.right.and.arrow.up.left")
             }
