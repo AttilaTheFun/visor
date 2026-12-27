@@ -49,12 +49,12 @@ extension EngineTests {
         #expect(await machine.drops == 1)
         #expect(files.lines("had 165000 files open, and has 15000") == 1)
 
-        // Filled again within two minutes: not yet; then again.
+        // Filled again at once: 15 seconds between the two.
         files.cached.withLock { $0 = 150_000 }
-        rig.advance(minutes: 1)
+        rig.advance(minutes: 10.0 / 60)
         await engine.giveBackOpenFiles()
         #expect(await machine.drops == 1)
-        rig.advance(minutes: 1)
+        rig.advance(minutes: 6.0 / 60)
         await engine.giveBackOpenFiles()
         #expect(await machine.drops == 2)
         _ = await engine.stop()
@@ -123,14 +123,33 @@ extension EngineTests {
         rig.placed.withLock { $0 = 1 }
         let files = OpenFiles(cached: 0)
         let engine = rig.engine(openFiles: {
-            // 45,000 more at each look: 1,500 a second, looked at each 30 s.
+            // 45,000 more at each look: 9,000 a second.
             files.cached.withLock { $0 += 45000 }
             return files.now
         }, log: { line in files.logged.withLock { $0.append(line) } })
         await rig.machines.setOnDrop { files.cached.withLock { $0 = 0 } }
-        await engine.serverStarted(idleCheckEvery: .milliseconds(20))
+        await engine.serverStarted(openFilesEvery: .milliseconds(20))
         while files.lines("files dropped") == 0 { try await Task.sleep(for: .milliseconds(5)) }
         #expect(files.lines("had 150000 files open") == 1, "the third look, at 15,000 and 3 times 45,000")
+        _ = await engine.stop()
+    }
+
+    /// The climb seen as four agents started together: 185,000 files in 65
+    /// seconds, over and over. One process never reaches its limit.
+    @Test func aClimbThatGoesOnNeverReachesTheLimit() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let files = OpenFiles(cached: 0)
+        let (engine, machine) = try await started(rig, files)
+        var most = 0
+        for _ in 0..<120 {
+            files.cached.withLock { $0 += 185_000 * 5 / 65 }
+            most = max(most, files.now.open)
+            rig.advance(minutes: 5.0 / 60)
+            await engine.giveBackOpenFiles()
+        }
+        #expect(await machine.drops > 5)
+        #expect(most < 150_000, "of 245,760")
         _ = await engine.stop()
     }
 

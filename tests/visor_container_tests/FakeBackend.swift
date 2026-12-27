@@ -44,8 +44,13 @@ actor FakeBackend: ContainerAssetBackend {
         try Data("initfs".utf8).write(to: destination)
     }
 
+    /// Done while an image unpacks.
+    var whileUnpacking: (@Sendable () async throws -> Void)?
+    func setWhileUnpacking(_ body: @escaping @Sendable () async throws -> Void) { whileUnpacking = body }
+
     func unpackRootfs(_ reference: String, store: URL, to destination: URL, capacityBytes: UInt64) async throws {
         unpacks.append(reference)
+        try await whileUnpacking?()
         try Data("rootfs \(capacityBytes)".utf8).write(to: destination)
     }
 }

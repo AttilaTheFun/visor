@@ -89,6 +89,51 @@ import VisorContainerCore
         await #expect(throws: ContainerAssetsError.memberMissing("opt/kata/share/kata-containers/vmlinux-other")) { try await assets.prepare() }
     }
 
+    /// The Sessions and admin containers start together with a new image:
+    /// it's fetched and unpacked once, and both get it.
+    @Test func twoContainersStartingTogetherUnpackAnImageOnce() async throws {
+        let root = try scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let backend = await backend()
+        await backend.setWhileUnpacking { try await Task.sleep(for: .milliseconds(50)) }
+        let layout = ContainerLayout(root: root)
+        let sessions = ContainerAssets(layout: layout, image: Self.image, pins: Self.pins(), backend: backend)
+        let admin = ContainerAssets(layout: layout, image: Self.image, pins: Self.pins(), backend: backend)
+        async let one = sessions.prepare()
+        async let other = admin.prepare()
+        let (first, second) = try await (one, other)
+        #expect(first.template == second.template)
+        #expect(await backend.unpacks.filter { $0 == Self.image.reference() }.count == 1)
+        #expect(await backend.downloads == 1)
+    }
+
+    /// The first's failure isn't the second's: it tries itself.
+    @Test func aFailedPreparationLeavesTheNextItsTurn() async throws {
+        let root = try scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let layout = ContainerLayout(root: root)
+        let failing = ContainerAssets(layout: layout, image: Self.image, pins: Self.pins(archiveSHA256: String(repeating: "e", count: 64)),
+                                      backend: await backend())
+        let working = ContainerAssets(layout: layout, image: Self.image, pins: Self.pins(), backend: await backend())
+        async let first = failing.prepare()
+        async let second = working.prepare()
+        _ = try await second
+        await #expect(throws: (any Error).self) { try await first }
+    }
+
+    /// Another Visor put the file there meanwhile: taken, and nothing
+    /// half-made is left.
+    @Test func aTemplateAnotherVisorFinishedFirstIsTaken() async throws {
+        let root = try scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let layout = ContainerLayout(root: root)
+        let backend = await backend()
+        await backend.setWhileUnpacking { try Data("theirs".utf8).write(to: layout.template(image: Self.image)) }
+        let prepared = try await ContainerAssets(layout: layout, image: Self.image, pins: Self.pins(), backend: backend).prepare()
+        #expect(try String(contentsOf: prepared.template, encoding: .utf8) == "theirs")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: layout.templates.path).count == 1)
+    }
+
     @Test func aKeptKernelWhoseBytesChangedIsFetchedAgain() async throws {
         let root = try scratch()
         defer { try? FileManager.default.removeItem(at: root) }

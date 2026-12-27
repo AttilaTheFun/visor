@@ -56,6 +56,10 @@ package final class ContainerRunner: DrivenAgentDirectory {
     /// than start it again.
     static let quickEndsAllowed = 3
 
+    /// How long after each failed start in a row the next is tried; after
+    /// the last, its session stops and says why.
+    package var startRetries: [Duration] = [.seconds(5), .seconds(30), .seconds(120)]
+
     /// One agent in the container.
     struct Placed {
         /// The session it carries on.
@@ -79,6 +83,8 @@ package final class ContainerRunner: DrivenAgentDirectory {
     /// How many times in a row each session's agent ended soon after it
     /// started (quickEnd): reset by one that ran longer.
     var quickEnds: [String: Int] = [:]
+    /// How many starts in a row have failed, by session (startRetries).
+    var failedStarts: [String: Int] = [:]
     /// The sessions whose agents wait for the container to be given (a
     /// server's start: its engine comes after its sessions are read).
     var waiting: Set<String> = []
