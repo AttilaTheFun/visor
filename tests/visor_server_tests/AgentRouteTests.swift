@@ -144,11 +144,11 @@ extension ServerTests {
     /// Not signed in to OpenRouter: said once, with what to do, and not
     /// started again and again.
     @Test func aRouteNotSignedInSaysWhatToDo() {
-        let words = "The agent ended: the harness ended with status 1: ✗ You're not signed in to OpenRouter yet, and `ori claude` needs a credential."
+        let words = "The agent ended: the harness ended with status 1 (ORI_CLI_OPENROUTER_CREDENTIAL_MISSING): ✗ You're not signed in to OpenRouter yet, and `ori claude` needs a credential."
         let record = session(.claude, route: .ori)
         _ = server.startsNativeAgent(record)
         let agent = NativeWrappers.key(record.move?.agent ?? "")
-        server.handle(.failure("The agent ended: the harness ended with status 1."), from: record)
+        server.handle(.failure("The agent ended: the harness ended with status 1: ✗ You're not signed in."), from: record)
         #expect(record.info.agentState != .stopped, "another end is tried again")
         server.handle(.failure(words), from: record)
         #expect(record.info.agentState == .stopped && record.notice?.contains("Run `ori login`") == true, "\(record.notice ?? "nothing said")")
