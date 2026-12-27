@@ -1579,6 +1579,17 @@ public final class AgentServerConnection: Identifiable {
         adminContainer = await server.adminContainer()
     }
 
+    /// The Sessions container looked at again every few seconds, for as long
+    /// as New Session is open: what it can start may have been asked of it
+    /// only since (Ori, after its key was saved or Visor started). No
+    /// answer leaves it as it was.
+    public func watchContainer(every pause: Duration = .seconds(5)) async {
+        while !Task.isCancelled {
+            if let now = await server.sessionsContainer(), !Task.isCancelled, now != container { container = now }
+            try? await Task.sleep(for: pause)
+        }
+    }
+
     /// Whether Migrate… offers the computer's admin container: it has one,
     /// on, that takes sessions now.
     public var takesAdminSessions: Bool { adminContainer?.takesSessions == true }

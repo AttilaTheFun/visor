@@ -135,6 +135,11 @@ struct ComposeSessionSheet: View {
     }
 
     var body: some View {
+        // Apart from the rest, which is as long as the compiler takes.
+        sheet.task(id: host?.id) { await host?.watchContainer() }
+    }
+
+    private var sheet: some View {
         NavigationStack {
             Form {
                 if store.connectedServers.isEmpty {
