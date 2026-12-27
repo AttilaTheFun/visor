@@ -2,6 +2,7 @@
 // approval and question waiting in it, its tool calls, an attachment, and
 // the pages a slash command opens.
 
+import Foundation
 import IsomerHeadless
 import Testing
 
@@ -183,6 +184,16 @@ extension FeatureMapTests {
             let chosen = try app.tap("approval-On reconnect")
             #expect(chosen.has(id: "question-send") || chosen.has(label: "Send"), "\(chosen.summary)")
             FeatureMapNode.chat.expectShown(on: try app.tap("question-send"))
+        }
+
+        @Test("Session chat: a long run of tool calls is read through to the message before it")
+        func longRunOfCalls() throws {
+            let app = try VisorLaunch.fixture("calls")
+            defer { app.quit() }
+            let screen = try app.screen(within: 20) { $0.texts.contains("Work through the whole list.") }
+            #expect(screen.texts.contains("Work through the whole list."), "\(screen.summary)")
+            // "1500" where a number isn't grouped (Isomer's headless client).
+            #expect(screen.texts.contains { $0.replacingOccurrences(of: ",", with: "") == "Made 1500 tool calls" }, "\(screen.summary)")
         }
 
         @Test("Session chat → Tool calls: tap “Made N tool calls”")

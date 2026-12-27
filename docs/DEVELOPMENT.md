@@ -282,9 +282,10 @@ written by the indexer from its log. Client cache: Visor.app's
 `…/com.LoganShire.Visor/Client/messages.sqlite` (iOS in its container), keyed
 `<host id>/<session id>`; a session opens from it synchronously
 (`AgentServerConnection.transcript(for:)`, called from `AgentScreen.init`)
-with its latest 100 rows, and syncs only what moved; earlier pages are 50
-rows, from the cache until it has none, then from the server (all of the
-server's page kept). Every change a sync brings is written as a change
+with its latest 100 rows, and syncs only what moved; earlier pages are 200
+rows from the cache until it has none, then 100 from the server (all of the
+server's page kept). Pages of tool calls alone, one row in the thread, are
+read one after another up to the message before them and put in together. Every change a sync brings is written as a change
 (`SessionTranscript.CacheWrite`): rows at the end or changed in place
 upserted, a structural change rewriting from the first row whose place
 changed, a whole answer in a new generation carrying on from the row it
