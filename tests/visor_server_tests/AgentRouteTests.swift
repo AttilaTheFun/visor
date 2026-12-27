@@ -202,9 +202,10 @@ extension ServerTests {
         let folder = root.appendingPathComponent("work").path
         var info = record.info
         info.cwd = folder
-        let conversation = MigrationFile(id: "conversation-0", place: "projects/{project}/conv-1.jsonl", size: 1, packed: false)
+        let resume = "abcdabcd-1111-2222-3333-444444444444"
+        let conversation = MigrationFile(id: "conversation-0", place: "projects/{project}/\(resume).jsonl", size: 1, packed: false)
         var planning = Envelope(type: "migration")
-        planning.offer = MigrationOffer(token: "t", from: "Other", session: info, resumeID: "conv-1", home: root.path, files: [conversation])
+        planning.offer = MigrationOffer(token: "t", from: "Other", session: info, resumeID: resume, home: root.path, files: [conversation])
         let answer = await server.migrationPlan(planning)
         let plan = try #require(answer.plan.flatMap { MigrationPlan(json: $0.json) }, Comment(rawValue: answer.message ?? "no plan"))
         #expect(plan.route == .ori && plan.refusal(of: info, to: "Studio") == nil)
