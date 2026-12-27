@@ -269,6 +269,20 @@ extension VisorServer {
         return false
     }
 
+    private static let oriSignedOut = "ORI_CLI_OPENROUTER_CREDENTIAL_MISSING"
+
+    /// Its agent ended for want of a sign-in to the route it goes by, as
+    /// Ori's error code says (agent-wrapper has it in an end's reason, from
+    /// 0.21.1; without it, a failed start like any other): the session
+    /// stopped at once, saying what to do, not started again to say the
+    /// same. The key in Settings is the Sessions container's alone: an
+    /// agent here would hold it.
+    func holdSignedOut(_ record: SessionRecord, saying words: String) {
+        guard record.info.route == .ori, isDialIn(record), words.contains(Self.oriSignedOut) else { return }
+        nativeWrappers.release(record.move?.agent ?? "")
+        holdNative(record, "\(record.info.agentTitle) isn't signed in to OpenRouter on this computer. Run `ori login` in its Terminal, then Start Agent.")
+    }
+
     /// The dial-in session idle again, at once: its wrapper let go (told to
     /// stop already by whoever asked), its process an idle one on the
     /// conversation it carries on, its file followed again.
