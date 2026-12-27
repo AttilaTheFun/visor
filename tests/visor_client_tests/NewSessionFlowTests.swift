@@ -117,7 +117,7 @@ final class NewSessionFlowTests: XCTestCase {
         let server = ScriptedServer()
         var status = ContainerStatus(state: .running, enabled: true, canRun: true)
         XCTAssertEqual(status.choices, [AgentChoice(.claude)], "a server from before says nothing of Ori")
-        status.routes = ["claude": [AgentRouteCatalog(route: .ori, models: [AgentModel(id: "by-ori", title: "By Ori")])]]
+        status.routes = ["claude": [AgentRouteCatalog(route: .ori, models: [AgentModel(id: "by-ori", title: "By Ori", efforts: [])])]]
         XCTAssertEqual(status.choices, [AgentChoice(.claude), AgentChoice(.claude, by: .ori)])
         XCTAssertTrue(status.canMove("claude", by: .ori))
         XCTAssertFalse(status.canMove("claude", by: AgentRoute(rawValue: "other")))
