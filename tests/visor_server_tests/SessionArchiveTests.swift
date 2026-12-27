@@ -151,6 +151,26 @@ extension ServerTests {
 
     // MARK: Round trip
 
+    /// An Ori session's archive says its session where a Visor from before
+    /// routes doesn't look, so that one refuses it; a plain one's is as ever.
+    @Test func testAnArchiveOfARoutedSessionIsRefusedByAnOlderVisor() async throws {
+        for (id, route) in [("plain", AgentRoute?.none), ("routed", .ori)] {
+            let record = try session(id)
+            record.info.route = route
+            let (url, name) = try await exported(id)
+            server.sessions = []
+            let imported = await server.importArchive(at: url, named: name)
+            let backup = try #require(imported.backup, Comment(rawValue: imported.message ?? "not imported"))
+            let kept = URL(fileURLWithPath: backup.path).appendingPathComponent("\(id)/offer.json")
+            let offer = try #require(parseJSON(try String(contentsOf: kept, encoding: .utf8)))
+            #expect((SessionInfo(json: offer["session"]) == nil) == (route != nil), "what an older one reads")
+            let restored = await server.restore(from: URL(fileURLWithPath: backup.path), only: nil)
+            #expect(restored.backup?.sessions.first?.outcome == "Restored.", Comment(rawValue: restored.message ?? ""))
+            #expect(server.session(id)?.info.route == route && server.session(id) != nil)
+            server.sessions = []
+        }
+    }
+
     @Test func testAnExportedSessionIsImportedAndRestoredUnderItsOwnID() async throws {
         try session("s1", title: "App: v2/next")
         let (url, name) = try await exported("s1")
