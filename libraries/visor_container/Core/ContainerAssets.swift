@@ -44,10 +44,11 @@ public actor ContainerAssets {
     }
 
     /// Everything the container boots from: what's kept, checked, and what
-    /// isn't, fetched.
+    /// isn't, fetched. One container after another where two share the
+    /// folder (both start with the server): the second finds the first's.
     public func prepare() async throws -> PreparedAssets {
         if let preparing { return try await preparing.value }
-        let task = Task { try await self.prepareAll() }
+        let task = Task { try await AssetTurns.shared.run(layout.root.path) { try await self.prepareAll() } }
         preparing = task
         defer { preparing = nil }
         return try await task.value
@@ -154,6 +155,12 @@ public actor ContainerAssets {
         let partial = folder.appendingPathComponent(".\(destination.deletingPathExtension().lastPathComponent).partial-\(UUID().uuidString).ext4")
         defer { try? FileManager.default.removeItem(at: partial) }
         try await unpack(partial)
-        try FileManager.default.moveItem(at: partial, to: destination)
+        do {
+            try FileManager.default.moveItem(at: partial, to: destination)
+        } catch {
+            // Another Visor got there first (the one this replaces, say):
+            // its file is whole too.
+            guard FileManager.default.fileExists(atPath: destination.path) else { throw error }
+        }
     }
 }

@@ -56,6 +56,8 @@ extension ContainerEngine {
         /// The sessions placed in the container (step 4's): it isn't idle
         /// while there are any, and a server's start starts it for them.
         public var placedSessions: @Sendable () async -> Int
+        /// This Mac's open files; nil where they aren't known (not a Mac).
+        public var openFiles: @Sendable () -> HostOpenFiles?
         public var now: @Sendable () -> Date
         public var log: @Sendable (String) -> Void
         /// How long the egress check may take, each try.
@@ -68,7 +70,8 @@ extension ContainerEngine {
                     driverSocket: URL? = nil, driverPort: Int = 7434, authorities: @escaping @Sendable () -> [URL] = { [] },
                     assets: any ContainerAssetBackend, pins: ContainerPins = .current, backend: any ContainerBackend,
                     configuration: @escaping @Sendable () -> ContainerEngineConfiguration,
-                    placedSessions: @escaping @Sendable () async -> Int = { 0 }, now: @escaping @Sendable () -> Date = { Date() },
+                    placedSessions: @escaping @Sendable () async -> Int = { 0 },
+                    openFiles: @escaping @Sendable () -> HostOpenFiles? = { nil }, now: @escaping @Sendable () -> Date = { Date() },
                     log: @escaping @Sendable (String) -> Void = { _ in }, checkTimeout: Duration = .seconds(20),
                     checkRetryPause: Duration = .seconds(2)) {
             self.name = name
@@ -88,6 +91,7 @@ extension ContainerEngine {
             self.backend = backend
             self.configuration = configuration
             self.placedSessions = placedSessions
+            self.openFiles = openFiles
             self.now = now
             self.log = log
             self.checkTimeout = checkTimeout

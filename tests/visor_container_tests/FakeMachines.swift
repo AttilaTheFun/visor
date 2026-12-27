@@ -10,6 +10,7 @@ import VisorContainerCore
 actor FakeMachines: ContainerBackend {
     var checkStatus: Int32 = 0
     var failBoot = false
+    private var onDrop: @Sendable () -> Void = {}
     private(set) var boots: [FakeMachine] = []
 
     func setCheckStatus(_ status: Int32) {
@@ -17,11 +18,14 @@ actor FakeMachines: ContainerBackend {
         for machine in boots { Task { await machine.setCheckStatus(status) } }
     }
 
+    /// What dropping the guest's cached files does, in each machine booted after.
+    func setOnDrop(_ body: @escaping @Sendable () -> Void) { onDrop = body }
+
     func setFailBoot(_ fail: Bool) { failBoot = fail }
 
     func boot(_ spec: ContainerBootSpec) async throws -> any ContainerMachine {
         if failBoot { throw FakeBootError() }
-        let machine = FakeMachine(spec: spec, checkStatus: checkStatus)
+        let machine = FakeMachine(spec: spec, checkStatus: checkStatus, onDrop: onDrop)
         boots.append(machine)
         return machine
     }
@@ -38,11 +42,16 @@ actor FakeMachine: ContainerMachine {
     var checkStatus: Int32
     private(set) var execs: [ContainerProcessSpec] = []
     private(set) var stopped = false
+    private(set) var drops = 0
+    private var dropFails = false
+    private var dropHangs = false
+    private let onDrop: @Sendable () -> Void
     private var processes: [FakeProcess] = []
     private var mainWaiters: [CheckedContinuation<Int32, Never>] = []
     private var mainStatus: Int32?
 
-    init(spec: ContainerBootSpec, checkStatus: Int32) {
+    init(spec: ContainerBootSpec, checkStatus: Int32, onDrop: @escaping @Sendable () -> Void) {
+        self.onDrop = onDrop
         self.spec = spec
         self.checkStatus = checkStatus
     }
@@ -64,6 +73,17 @@ actor FakeMachine: ContainerMachine {
         let made = FakeProcess(ended: nil)
         processes.append(made)
         return made
+    }
+
+    func setDropFails(_ fails: Bool) { dropFails = fails }
+    func setDropHangs(_ hangs: Bool) { dropHangs = hangs }
+
+    func dropFileCache() async throws {
+        drops += 1
+        if dropFails { throw FakeBootError() }
+        // Never answers, cancelled or not.
+        if dropHangs { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
+        onDrop()
     }
 
     func waitMain() async -> Int32 {
