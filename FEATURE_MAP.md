@@ -47,6 +47,7 @@ flowchart TD
     Archived["Archived Sessions"]
     Project["Project settings"]
     Migrate["Migrate sheet"]
+    AdminMove["Admin move<br/>(how long)"]
     AddComputer["Add Computer"]
     NewSession["New Session"]
     Restore["Restore a session<br/>(New Session's Restore)"]
@@ -91,6 +92,8 @@ flowchart TD
     Sessions -->|"longpress session-‹id›, tap “Pin” or “Unpin”"| Sessions
     Sessions -->|"longpress session-‹id›, tap “Migrate…”, tap ‹another computer›"| Migrate
     Sessions -->|"longpress session-‹id›, tap “Migrate…”, tap “‹computer›'s Container” (or, in it, “‹computer›”)"| Sessions
+    Sessions -->|"longpress session-‹id›, tap “Migrate…”, tap “‹computer›'s Admin Container…”"| AdminMove
+    AdminMove -->|"tap admin-stay-‹time› (or admin-move-cancel)"| Sessions
     Sessions -->|"longpress session-‹id›, tap “Export…”"| Export
     Export -->|"tap export-done"| Sessions
     Sessions -->|"longpress session-‹id›, tap “Super Compact…”"| SuperCompact
@@ -164,6 +167,8 @@ that opens it directly (see "Driving it" below).
 | New Session in the container | New Session's sheet with `compose-place-note` listed (`compose-place` on "‹computer›'s Container") | `compose-place`, `compose-model` ("Default" or one of Claude Code's models), `compose-effort` (the model's efforts, where it has them), `compose-place-note` ("Claude Code only…": no `project`, the agent fixed to Claude Code, its folder the server's, `<Sessions>/Claude/‹id›`), `title`, `start`, `start-error` (the computer's refusal; the sheet stays open) | none: `new-session`, then `select compose-place "Snapshot Mac's Container"`; `start` opens `fixture-container` ("Claude Code (container)"), its row's `place-fixture-container` "In the Sessions container". On `new-session-container-refused`, `start` is refused: "The Sessions container has no egress (its check failed): Check Again in Settings." |
 | Restore a session | New Session's sheet with `import-archive` listed (`conversation` on Restore) | `restore-‹id›` (each imported or backed-up session; one still on the computer is disabled, "remove it first"), `import-archive` ("Import…": a session archive, `.visorsession`, from the system's file picker), `import-error`, `start` ("Restore"), `start-error` | `restore` (the fixture's computer keeps `fixture-imported`, "Field notes", imported from "Mini", and a backup of `fixture-chat`, which is here) |
 | Export a session | a sheet; `export-progress`, `export-save` or `export-error` listed | `export-progress`, `export-save` ("Save…": the save panel, opened at once on the Mac), `export-share` ("Share…", the iPhone's share sheet), `export-said`, `export-error`, `export-done` | none: `longpress session-fixture-chat` on `sessions`, then tap "Export…" (the fixture's archive is "Offline sync-2026-11-20.visorsession") |
+| Migrate's places | a sheet; `migrate-cancel` listed | `migrate-to-back`, `migrate-to-container`, `migrate-to-admin`, `migrate-to-out-of-admin`, `migrate-to-‹another computer›`, `migrate-cancel` | none: `longpress session-fixture-chat` on `sessions` or `sessions-admin`, then tap "Migrate…" |
+| Admin move | a sheet; `admin-stay-hour` and `admin-stay-untilMovedOut` listed | `admin-stay-hour`, `admin-stay-eightHours`, `admin-stay-day`, `admin-stay-untilMovedOut`, `admin-move-cancel` | none: on `sessions-admin` (the sessions, on a computer with an admin container), `longpress session-fixture-chat`, tap "Migrate…", tap "Snapshot Mac's Admin Container…" |
 | Super Compact | a sheet; `super-compact-start` listed ("Start", or "Carry On" after a failed job; "The last one was cancelled." or "The last handoff was discarded." under it) | `super-compact-start`, `super-compact-error`, `super-compact-done` ("Done") | none: `longpress session-fixture-chat` on `sessions`, then tap "Super Compact…" (Claude's sessions only) |
 | Super Compact running | a sheet; `super-compact-progress` and `super-compact-cancel` listed | `super-compact-progress` (the phase: "Summarizing chunk n of N", the merge, "Writing HANDOFF.md"), `super-compact-cancel`, `super-compact-warnings`, `super-compact-done` | `super-compact-running` (the map at chunk 12 of 40, where it stays); a job started in the fixture runs to its end in about ten seconds |
 | Super Compact review | a sheet; `super-compact-cutover`, `super-compact-edit` and `super-compact-discard` listed | `super-compact-secrets-note` ("This summary was written from the session's transcript. It may include secrets…"), `super-compact-warnings` (the check's), `super-compact-cutover` ("Start New Session"), `super-compact-edit`, `super-compact-discard` (then the alert's "Discard"), HANDOFF.md drawn as markdown ("Handoff: Offline sync" in the fixture) | `super-compact-review` |

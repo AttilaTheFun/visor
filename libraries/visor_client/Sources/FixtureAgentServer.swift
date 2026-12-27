@@ -152,6 +152,8 @@ final class FixtureAgentServer: AgentServer {
     /// Where the sessions moved here are placed (Migrate…'s container and
     /// back).
     private var placed: [String: SessionPlacement] = [:]
+    /// The sessions moved into the admin container here.
+    private var inAdmin: Set<String> = []
     /// The working directories sessions were given here (Session details'
     /// Working Directory…).
     private var folders: [String: String] = [:]
@@ -164,6 +166,7 @@ final class FixtureAgentServer: AgentServer {
             info.notificationsOff = PushKind.allCases.map(\.rawValue).filter { kindsOff[info.id, default: []].contains($0) }
             if pinned.contains(info.id) { info.pinned = true } else if unpinned.contains(info.id) { info.pinned = false }
             if let place = placed[info.id] { info.placement = place }
+            if inAdmin.contains(info.id) { info.adminContainer = true }
             if let folder = folders[info.id] { info.cwd = folder }
             return info
         }
@@ -181,6 +184,13 @@ final class FixtureAgentServer: AgentServer {
             : ContainerStatus(state: .stopped, enabled: true, canRun: true, cpus: 8, memoryGiB: 16, idleMinutes: 30,
                               claudeCredential: !claudeAccounts.isEmpty, claudeAccounts: claudeAccountStatuses, claudeFailover: claudeFailover,
                               claudeSignedIn: true)
+    }
+
+    /// Its admin container, on, on `sessions-admin` alone: elsewhere it has
+    /// none, as most computers.
+    func adminContainer() async -> ContainerStatus? {
+        VisorFixture.screen == "sessions-admin"
+            ? ContainerStatus(state: .stopped, enabled: true, canRun: true, cpus: 4, memoryGiB: 8, idleMinutes: 30) : nil
     }
 
     /// The container's Claude accounts kept, by name (their tokens never
@@ -285,6 +295,14 @@ final class FixtureAgentServer: AgentServer {
         // session, placed there (kept, as the screens move on).
         if action == .moveToContainer || action == .moveBack {
             placed[session] = action == .moveToContainer ? .container : .host
+            return kept(listed).filter { $0.id == session }.map { Self.wire(.sessions([$0])).sessions?.first ?? $0 }
+        }
+        // Into the admin container for some hours or for good, and out.
+        var intoAdmin = false
+        if case .moveIntoAdmin = action { intoAdmin = true }
+        if intoAdmin || action == .moveOutOfAdmin {
+            placed[session] = intoAdmin ? .container : .host
+            if intoAdmin { inAdmin.insert(session) } else { inAdmin.remove(session) }
             return kept(listed).filter { $0.id == session }.map { Self.wire(.sessions([$0])).sessions?.first ?? $0 }
         }
         // Given another folder, as a server answers: refused mid-turn, in a

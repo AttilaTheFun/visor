@@ -70,7 +70,7 @@ extension FeatureMapTests {
             let menu = try app.longPress("session-fixture-chat")
             #expect(menu.element("Migrate…") != nil, "no Migrate… in the menu: \(menu.summary)")
             let places = try app.tap("Migrate…")
-            #expect(places.element("Snapshot Mac's Container") != nil, "\(places.summary)")
+            #expect(places.element("Snapshot Mac's Container") != nil && places.has(id: "migrate-cancel"), "\(places.summary)")
             _ = try app.tap("Snapshot Mac's Container")
             let placed = try app.screen { $0.element("place-fixture-chat")?.label == "In the Sessions container" }
             FeatureMapNode.sessions.expectShown(on: placed)
@@ -78,10 +78,35 @@ extension FeatureMapTests {
             // In it, Migrate… offers its computer.
             _ = try app.longPress("session-fixture-chat")
             let back = try app.tap("Migrate…")
-            #expect(back.element("Snapshot Mac") != nil && back.element("Snapshot Mac's Container") == nil, "\(back.summary)")
-            _ = try app.tap("Snapshot Mac")
+            #expect(back.has(id: "migrate-to-back") && back.element("Snapshot Mac's Container") == nil, "\(back.summary)")
+            _ = try app.tap("migrate-to-back")
             let home = try app.screen { $0.element("place-fixture-chat")?.label != "In the Sessions container" }
             FeatureMapNode.sessions.expectShown(on: home)
+        }
+
+        /// Every choice is on the sheet, and each can be chosen: an alert
+        /// with a button for each left "Until Moved Out" out of sight.
+        @Test("Sessions → Admin move → Sessions: longpress session-‹id›, tap “Migrate…”, “‹computer›'s Admin Container…”, admin-stay-‹time›",
+              arguments: ["hour", "eightHours", "day", "untilMovedOut"])
+        func movesIntoTheAdminContainer(stay: String) throws {
+            let app = try VisorLaunch.fixture("sessions-admin")
+            defer { app.quit() }
+            try app.screen { FeatureMapNode.sessions.isShown(on: $0) }
+            _ = try app.longPress("session-fixture-chat")
+            let places = try app.tap("Migrate…")
+            // Its places, all of them, and Cancel: a Mac's alert showed three.
+            for id in ["migrate-to-container", "migrate-to-admin", "migrate-cancel"] {
+                #expect(places.has(id: id), "no \(id): \(places.summary)")
+            }
+            _ = try app.tap("Snapshot Mac's Admin Container…")
+            let asked = try app.screen { FeatureMapNode.adminMove.isShown(on: $0) }
+            FeatureMapNode.adminMove.expectShown(on: asked)
+            for title in ["For 1 Hour", "For 8 Hours", "For 24 Hours", "Until Moved Out", "Cancel"] {
+                #expect(asked.element(title) != nil, "no \(title): \(asked.summary)")
+            }
+            _ = try app.tap("admin-stay-\(stay)")
+            let placed = try app.screen { $0.element("place-fixture-chat")?.label == "In the admin container" }
+            FeatureMapNode.sessions.expectShown(on: placed)
         }
 
         /// The computer's sessions, top to bottom.
