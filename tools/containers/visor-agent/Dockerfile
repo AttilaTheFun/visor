@@ -13,7 +13,8 @@
 #   ask for on Linux; rules_applecross brings its own, 6.4.2, for the Apple
 #   apps), Bazel (bazelisk), clang and lld, what Isomer's Linux apps link
 #   (SDL, GL, GTK, WebKitGTK), NSS for headless Chromium, x86_64 glibc for
-#   Android's tools. CI's containers and the co-tenant run it; it moves to
+#   Android's tools; and OpenRouter's Ori (ori/README.md). CI's containers
+#   and the co-tenant run it; it moves to
 #   Shireworks' registry as visor-build once that is there.
 # No Xcode: Apple apps build with rules_applecross from the SDK archive a
 # Shireworks server serves, and Android's x86_64 build tools run under
@@ -79,6 +80,23 @@ RUN git config --system --add safe.directory '*'
 ENV PATH=/opt/visor/bin:/opt/visor:$PATH
 ENV IS_SANDBOX=1
 ENTRYPOINT ["/usr/bin/tini", "--"]
+
+# OpenRouter's Ori, for the build image: its release's program by its
+# SHA-256, downloaded and unpacked, with its license and notice (ori/). The
+# version and both sums are raised together, here.
+FROM docker.io/library/ubuntu:24.04 AS ori
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+ARG TARGETARCH
+ARG ORI_RELEASE=cli-0.20.5-7dddde5b
+ARG ORI_GZ_SHA256=01b77d6c37cae4c6850f197aae662ccf02220a1f3e305924194ffe3a26a9d866
+ARG ORI_SHA256=28f4f8f0d36c28953177f87e59a42bd34deac9f6fe79902eedf72193203eba2e
+RUN [ "${TARGETARCH:-arm64}" = arm64 ] || { echo "no ori for ${TARGETARCH}" >&2; exit 1; }; \
+    curl -fsSL -o /tmp/ori.gz "https://github.com/OpenRouterLabs/ori-releases/releases/download/${ORI_RELEASE}/ori-linux-arm64.gz" \
+ && echo "$ORI_GZ_SHA256  /tmp/ori.gz" | sha256sum -c - \
+ && gunzip /tmp/ori.gz \
+ && echo "$ORI_SHA256  /tmp/ori" | sha256sum -c - \
+ && install -D -m 755 /tmp/ori /ori/usr/local/bin/ori
+COPY ori/ /ori/usr/share/doc/ori/
 
 # The build image: ghcr.io/attilathefun/visor-agent.
 
@@ -155,6 +173,13 @@ RUN case "${TARGETARCH:-arm64}" in \
 # Claude Code at the runtime target's version (its ARG, above).
 ARG CLAUDE_CODE_VERSION=2.1.356
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" @openai/codex && npm cache clean --force
+# Ori, which starts the two above with OpenRouter as their provider. For
+# every process in the container, not only the agents Visor starts: no usage
+# reports, no updating itself, no looking for an update.
+COPY --from=ori /ori/ /
+ENV ORI_TELEMETRY=0 \
+    ORI_DISABLE_UPDATES=1 \
+    ORI_NO_UPDATE_CHECK=1
 # The server finds the agents' host beside it.
 COPY --from=visor /usr/local/bin/visor-server /usr/local/bin/visor-agent-host /usr/local/bin/
 # The session's folder belongs to the Mac's user, not root: git works in it.
