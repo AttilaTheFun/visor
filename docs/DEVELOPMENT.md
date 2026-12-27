@@ -1430,10 +1430,8 @@ container agents.
   - **Apple code at a pull request**: the job's last step builds the iPhone
     and Mac apps, Visor Disk Utility and the Mac's test bundles in juicebox
     (tools/ci/container_build.sh, which builds the platform's targets where
-    it runs). It doesn't fail the job until juicebox has its record, so **a
-    green `pr` doesn't say the Apple apps build**: for a change to Apple
-    code, read that step's log. It builds without `--config=drive`, so what
-    only the proof's apps link is first built by a verify.
+    it runs), then the Mac app with `--config=drive`, as the proof has it.
+    Its failure fails the job. The Mac's tests are built there, not run.
   - **Each commit on main** (main.yml) runs `main`: much the same, writing
     main's part of Nimbus' Bazel cache, which the others read. Nothing is
     published.

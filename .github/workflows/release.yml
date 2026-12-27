@@ -44,7 +44,7 @@ env:
   # Visor for Android's release certificate (SHA-256): the APK signed must carry it (tools/ci/android_sign.sh).
   VISOR_ANDROID_PIN: 779E6428CC219033DA3A0086DAB3CE21F8D3D35806E4199E8BAC7D58D86B18A5
   # Visor's agent image, which the Mac app's container is made from (tools/container_manifest).
-  VISOR_AGENT_IMAGE: ghcr.io/attilathefun/visor-agent@sha256:90f62c3080dc8209cf4c2b4815bbcfe85f6bc4224552c5626960358a35d8ff8f
+  VISOR_AGENT_IMAGE: ghcr.io/attilathefun/visor-agent@sha256:5ddc9dbb8ba441528de4e03e3e9bfaa8a5010e6938fb0a44f54ca008336fd37e
 jobs:
   release:
     runs-on: [self-hosted, ci-android]
