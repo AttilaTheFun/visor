@@ -135,6 +135,11 @@ struct ComposeSessionSheet: View {
     }
 
     var body: some View {
+        // Apart from the rest, which is as long as the compiler takes.
+        sheet.task(id: host?.id) { await host?.watchContainer() }
+    }
+
+    private var sheet: some View {
         NavigationStack {
             Form {
                 if store.connectedServers.isEmpty {
@@ -331,7 +336,6 @@ struct ComposeSessionSheet: View {
             useOfferedAgent()
             openOnRestore()
         }
-        .task(id: host?.id) { await host?.watchContainer() }
         // The computer answers after the sheet opens (a launch's): Restore
         // is offered, and opened, once it does.
         .onChange(of: canRestore) { openOnRestore() }

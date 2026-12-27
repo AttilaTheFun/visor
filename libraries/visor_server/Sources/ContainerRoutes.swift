@@ -1,3 +1,4 @@
+import Foundation
 import VisorProtocol
 
 /// The ways the Sessions container's agents can be started besides as
