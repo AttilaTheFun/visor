@@ -511,6 +511,8 @@ extension VisorServer {
             if record.info.route == nil { keepLimits(limits, for: record.info.agent) }
         case .model:
             if record.info.reportedModel != reported { broadcastSessions() }
+        case .failure(let words):
+            holdSignedOut(record, saying: words)
         case .commands(let list):
             keepCommands(list, for: record.info.agent)
         case .busy(let busy):

@@ -269,6 +269,17 @@ extension VisorServer {
         return false
     }
 
+    /// Its agent ended for want of a sign-in to the route it goes by, as
+    /// Ori says it ("You're not signed in to OpenRouter yet"): the session
+    /// stopped at once, saying what to do, not started again to say the
+    /// same. The key in Settings is the Sessions container's alone: an
+    /// agent here would hold it.
+    func holdSignedOut(_ record: SessionRecord, saying words: String) {
+        guard record.info.route == .ori, isDialIn(record), words.contains("not signed in to OpenRouter") else { return }
+        nativeWrappers.release(record.move?.agent ?? "")
+        holdNative(record, "\(record.info.agentTitle) isn't signed in to OpenRouter on this computer. Run `ori login` in its Terminal, then Start Agent.")
+    }
+
     /// The dial-in session idle again, at once: its wrapper let go (told to
     /// stop already by whoever asked), its process an idle one on the
     /// conversation it carries on, its file followed again.
