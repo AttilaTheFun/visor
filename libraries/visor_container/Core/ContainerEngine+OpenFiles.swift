@@ -19,12 +19,15 @@ extension ContainerEngine {
         var description: String { "no answer within \(limit)" }
     }
 
-    /// Between two drops, at first. Doubled after one that freed little,
-    /// as something else holds the files then, up to `longestDropWait`.
+    /// After a drop that helped: several agents starting together can fill
+    /// the table again within a minute.
+    static let nextDropWait: TimeInterval = 15
+    /// After one that freed little, as something else holds the files
+    /// then: doubled each time, up to `longestDropWait`.
     static let dropWait: TimeInterval = 120
     static let longestDropWait: TimeInterval = 3600
 
-    /// Looked at each half a minute, beside the idle stop's look, which
+    /// Looked at every few seconds, apart from the idle stop's look, which
     /// never waits for it. One at a time.
     public func giveBackOpenFiles() async {
         guard !dropping, let machine, let before = context.openFiles(), before.tooMany else { return }
@@ -36,7 +39,7 @@ extension ContainerEngine {
             // Risen a good deal since: the guest has cached files again,
             // whatever else held the rest.
             let risen = before.open - last.left > before.enough / 4
-            guard since >= (risen ? Self.dropWait : last.wait) else { return }
+            guard since >= (risen ? Self.nextDropWait : last.wait) else { return }
         }
         dropping = true
         defer { dropping = false }
@@ -50,7 +53,7 @@ extension ContainerEngine {
         }
         let after = context.openFiles() ?? before
         let freedLittle = failure != nil || before.open - after.open < before.open / 10
-        let wait = freedLittle ? min((last?.wait ?? Self.dropWait / 2) * 2, Self.longestDropWait) : Self.dropWait
+        let wait = freedLittle ? min(max((last?.wait ?? 0) * 2, Self.dropWait), Self.longestDropWait) : Self.nextDropWait
         lastDrop = LastDrop(generation: booted, at: now, left: after.open, wait: wait)
         let of = "of \(after.most) (\(after.mostPerProcess) for one process)"
         if let failure {

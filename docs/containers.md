@@ -387,14 +387,15 @@ containers can hold hundreds of thousands. One process may have 245,760
 open (`kern.maxfilesperproc`; a container's VM is one), and the whole Mac
 491,520 (`kern.maxfiles`), after which programs all over it fail.
 
-So the engine looks at the Mac's count each half a minute
+So the engine looks at the Mac's count every five seconds
 (`ContainerEngine+OpenFiles`). Over half of what one process may have, or a
 quarter of the Mac's, whichever is less, it has the guest drop its cached
 files: `vm.drop_caches`, set by the VM's own init at the host's word, as
 `/proc/sys` is read-only to the agents. Nothing open or unwritten is
-touched. It waits two minutes between drops, and twice as long each time
-(an hour at most) after one that frees little, unless the count has risen a
-good deal since. A drop that fails or doesn't answer is given up on after
+touched. It waits 15 seconds before the next, as agents starting together
+can fill the table within a minute; after one that frees little, two
+minutes, and twice as long each time (an hour at most), unless the count
+has risen a good deal since. A drop that fails or doesn't answer is given up on after
 20 seconds. Visor's log says the count before and after.
 
 ### Egress: the relay
@@ -920,7 +921,9 @@ intake's containment and caps).
   restarted under it (a crash, `/restart` for an image's update) or its
   wrapper ended. Three quick ends in a row (within a minute of starting)
   stop it instead, and so does a container held stopped or unable to take
-  it, each saying why; Start Agent tries again. An agent let go that hasn't
+  it, each saying why; Start Agent tries again. An agent that couldn't be
+  started is tried again after 5, 30 and 120 seconds before its session
+  stops, unless it was refused. An agent let go that hasn't
   ended within 10 seconds (30 after a hand-back) is sent TERM, then KILL.
 - **Migrating it to another computer** is refused while it's in the
   container (`POST /api/migration/offer` answers 409: move it back first),

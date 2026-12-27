@@ -13,6 +13,7 @@
 // with no way out.
 
 import Foundation
+import Synchronization
 
 public enum ToolsFolder {
     /// What the container runs from the folder: its relay to agent-proxy,
@@ -63,6 +64,13 @@ public enum ToolsFolder {
     @discardableResult
     public static func stage(from source: URL, layout: ContainerLayout, version: String,
                              required: [String] = ToolsFolder.required) throws -> URL {
+        // One container at a time: both share the folder.
+        try staging.withLock { _ in try stageAlone(from: source, layout: layout, version: version, required: required) }
+    }
+
+    private static let staging = Mutex(())
+
+    private static func stageAlone(from source: URL, layout: ContainerLayout, version: String, required: [String]) throws -> URL {
         guard let destination = layout.tools(version: version) else { throw ContainerAssetsError.invalidVersion(version) }
         try check(source, required: required)
         let files = FileManager.default

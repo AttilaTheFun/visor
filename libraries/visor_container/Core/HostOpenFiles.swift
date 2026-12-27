@@ -20,7 +20,9 @@ public struct HostOpenFiles: Equatable, Sendable {
     }
 
     /// Past this, the guest is told to forget: half of what one process
-    /// may have open, and never over a quarter of the Mac's.
+    /// may have open, and never over a quarter of the Mac's. Held against
+    /// all that's open, which no one process's count can be over: the VM's
+    /// own needn't be asked.
     public var enough: Int { min(mostPerProcess / 2, most / 4) }
     public var tooMany: Bool { open > enough }
     /// Four fifths of all the Mac may have open: programs start failing soon.

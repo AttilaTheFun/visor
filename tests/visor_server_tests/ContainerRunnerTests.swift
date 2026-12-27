@@ -1289,6 +1289,38 @@ extension ServerTests {
         #expect(record.notice?.contains("it couldn't start in the Sessions container: no egress") == true, "\(record.notice ?? "")")
     }
 
+    /// The container's own start failed under it: tried again by itself,
+    /// and carried on once it works.
+    @Test func anAgentThatCouldntStartIsTriedAgain() async throws {
+        let (started, wrapper, record) = try await placed("again")
+        server.containerRunner.startRetries = [.milliseconds(10), .milliseconds(10), .seconds(600)]
+        container.refusing.withLock { $0 = "the image couldn't be moved" }
+        wrapper.finish()
+        started.run.end(1)
+        #expect(await eventually { self.server.containerRunner.failedStarts["again"] == 3 ? true : nil } == true)
+        #expect(record.info.agentState == .starting, "it waits to be tried again")
+        // The person stops it meanwhile, then starts it.
+        container.refusing.withLock { $0 = nil }
+        let before = container.all.count
+        server.stopAgent(record)
+        #expect(record.info.agentState == .stopped)
+        server.startAgent(record)
+        let next = try #require(await eventually { self.container.all.count == before + 1 ? self.container.all.last : nil })
+        #expect(next.agent.session == "again" && next.agent.resumeSessionID == inContainer)
+        #expect(server.containerRunner.failedStarts["again"] == nil)
+    }
+
+    @Test func oneThatNeverStartsStopsAndSaysWhy() async throws {
+        let (started, wrapper, record) = try await placed("never")
+        server.containerRunner.startRetries = [.milliseconds(10), .milliseconds(10)]
+        container.refusing.withLock { $0 = "the image couldn't be moved" }
+        wrapper.finish()
+        started.run.end(1)
+        #expect(await eventually { record.info.agentState == .stopped ? true : nil } == true)
+        #expect(record.notice?.contains("couldn't start in the Sessions container: the image couldn't be moved") == true, "\(record.notice ?? "")")
+        #expect(server.containerRunner.failedStarts["never"] == nil)
+    }
+
     @Test func aNewSessionStartsInTheContainerWithItsFirstMessage() async throws {
         let result = await server.startSessionInContainer(title: "Born there", prompt: "hello from the start")
         guard case .success(let id) = result else {

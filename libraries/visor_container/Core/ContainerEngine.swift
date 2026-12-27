@@ -85,6 +85,7 @@ public actor ContainerEngine {
     var egress: String?
     var errors: [String] = []
     var idleLoop: Task<Void, Never>?
+    var openFilesLoop: Task<Void, Never>?
     /// Why it's held stopped (Stop, or turned off): its sessions' agents
     /// wait for Start Agent then. Nil once it starts again.
     var held: String?
@@ -143,13 +144,20 @@ public actor ContainerEngine {
 
     /// The server has started: the container started again if a session is
     /// placed in it, and the idle stop and the Mac's open files watched.
-    public func serverStarted(idleCheckEvery interval: Duration = .seconds(30)) async {
+    public func serverStarted(idleCheckEvery interval: Duration = .seconds(30), openFilesEvery look: Duration = .seconds(5)) async {
         if idleLoop == nil {
             idleLoop = Task { [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: interval)
-                    Task { [weak self] in await self?.giveBackOpenFiles() }
                     await self?.tick()
+                }
+            }
+        }
+        if openFilesLoop == nil {
+            openFilesLoop = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: look)
+                    await self?.giveBackOpenFiles()
                 }
             }
         }

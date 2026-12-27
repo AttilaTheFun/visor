@@ -249,9 +249,10 @@ extension VisorServer {
     /// runner first (its wrapper may dial in at once), with its own token,
     /// on its latest conversation, in the folder it works in there, and
     /// watched to its end. One that can't start, on its first move in,
-    /// brings its session straight back; later, stops it and says why.
+    /// brings its session straight back; later, it's tried again a few
+    /// times (`retrying`), then stops and says why.
     @discardableResult
-    func startInContainer(_ record: SessionRecord, first: Bool) async -> Result<Void, AgentJobRefusal> {
+    func startInContainer(_ record: SessionRecord, first: Bool, retrying: Bool = false) async -> Result<Void, AgentJobRefusal> {
         guard let move = record.move, !move.agent.isEmpty, let placed = container(of: record) else {
             return .failure(AgentJobRefusal("“\(record.info.title)” isn't placed in a container."))
         }
@@ -327,6 +328,7 @@ extension VisorServer {
             if let route, let refusal = await containerRouteRefusal(route, record.info.agent, in: placed) { throw refusal }
             let run = try await box.startAgent(request)
             containerRunner.started(agent, run: run)
+            containerRunner.failedStarts[id] = nil
             Self.log("container: \(agent) started in \(placed.rawValue) for \(record.info.title) (\(id)), carrying on \(move.resumeOnRunner) in \(move.workingDirectory)")
             Task { [weak self] in
                 let status = await run.wait()
@@ -356,6 +358,17 @@ extension VisorServer {
                 // The container off, or without its way out: it carries on
                 // when the container takes sessions again.
                 let byContainer = await box.status().takesSessions == false
+                guard record.move?.agent.lowercased() == agent, container(of: record) == placed else { return .failure(AgentJobRefusal(why)) }
+                // A refusal is an answer; anything else may pass (the
+                // container's own start failed, say).
+                let failed = containerRunner.failedStarts[id] ?? 0
+                if retrying, !byContainer, !(error is AgentJobRefusal), record.info.agentState == .starting, failed < containerRunner.startRetries.count {
+                    containerRunner.failedStarts[id] = failed + 1
+                    resumeInContainer(record, why: "trying again (\(failed + 1) of \(containerRunner.startRetries.count)), as it couldn't start, the agent in \(placed.named) of",
+                                      after: containerRunner.startRetries[failed])
+                    return .failure(AgentJobRefusal("It couldn't start in \(placed.named): \(why)"))
+                }
+                containerRunner.failedStarts[id] = nil
                 holdInContainer(record, "Its agent couldn't start in \(placed.named): \(why). "
                     + (byContainer ? "It carries on when \(placed.named) starts again; " : "")
                     + "Start Agent tries again; Move Back brings it to this computer.", byContainer: byContainer)
@@ -447,8 +460,9 @@ extension VisorServer {
         Self.log("\(why) \(record.info.title) (\(record.info.id)) as \(move.agent), carrying on \(move.resumeOnRunner)")
         Task { [weak self] in
             if pause > .zero { try? await Task.sleep(for: pause) }
-            guard let self, record.move?.agent == move.agent, self.container(of: record) == placed else { return }
-            await self.startInContainer(record, first: false)
+            // Stopped meanwhile: it stays so.
+            guard let self, record.move?.agent == move.agent, self.container(of: record) == placed, record.info.agentState == .starting else { return }
+            await self.startInContainer(record, first: false, retrying: true)
         }
         return true
     }
