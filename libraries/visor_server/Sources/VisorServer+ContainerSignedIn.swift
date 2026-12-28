@@ -136,6 +136,9 @@ extension VisorServer {
             let codex = record.info.agent == .codex
             guard codex || containerSignedInByItself(placed) else { continue }
             record.heldForSignIn = false
+            // Nothing waits any more: its agent moves as any other does
+            // (moveAgentsOntoContainerAccount).
+            guard codex || !record.info.queued.isEmpty else { continue }
             if codex || record.startedOnAccount == Self.noAccountOfItsOwn {
                 resumeDriven(record, why: "restarting, on \(placed.named)'s new sign-in, the agent of")
             } else {

@@ -177,6 +177,9 @@ extension EndToEndTests {
                                                claude: try Self.runfile("FAKE_CLAUDE"), driver: "http://127.0.0.1:\(port)",
                                                log: root.appendingPathComponent("container-wrapper.log"))
         defer { container.stopAll() }
+        // Signed in to Claude: what a session is sent waits otherwise.
+        try FileManager.default.createDirectory(at: sessions.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        try Data(#"{"claudeAiOauth":{}}"#.utf8).write(to: sessions.appendingPathComponent(".claude/.credentials.json"))
         server.sessionsContainer = container
         let placed = UUID().uuidString.lowercased()
         client.send(.start(id: placed, agent: .claude, cwd: "~", title: "A picture in the container", skipPermissions: true))
