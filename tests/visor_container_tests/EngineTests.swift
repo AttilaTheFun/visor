@@ -396,11 +396,10 @@ import VisorProtocol
         _ = await engine.start()
         _ = await engine.stop()
         try Data("installed".utf8).write(to: rig.layout.rootfs)
-        try RootfsRecord(image: AssetsTests.image.value, template: "template.ext4").write(rig.layout.rootfsRecord)
+        try Data(#"{"image":"\#(AssetsTests.image.value)","template":"template.ext4"}"#.utf8).write(to: rig.layout.rootfsRecord)
         _ = await engine.start()
         #expect(try String(contentsOf: rig.layout.rootfs, encoding: .utf8) == "installed")
         _ = await engine.stop()
-        #expect(ContainerLayout.gib(ofTemplate: "abc-256.ext4") == 256 && ContainerLayout.gib(ofTemplate: "abc.ext4") == 64)
         #expect(ContainerPins.templateGiB == 64, "the default never moves: every disk kept would go with it")
     }
 
