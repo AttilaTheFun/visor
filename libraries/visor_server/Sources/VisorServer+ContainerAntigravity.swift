@@ -29,6 +29,9 @@ extension VisorServer {
         var models: ModelList?
         var askedModels: Date?
         var installing = false
+        /// Its program or its sign-in and files are being removed: nothing of
+        /// its starts or signs in meanwhile.
+        var removing = false
         var problem: String?
 
         /// The program's file as this computer sees it: another once it has
@@ -224,6 +227,7 @@ extension VisorServer {
             return AgentJobRefusal("Antigravity runs in the Sessions container alone.")
         }
         guard antigravityProgram != nil else { return AgentJobRefusal(Self.antigravityNotInstalled) }
+        guard !antigravity.removing else { return AgentJobRefusal(Self.antigravityBeingRemoved) }
         do {
             let ran = try await container.run(Self.antigravityCommand(Self.antigravityFolderScript, sessions: sessions, limit: .seconds(30)))
             guard ran.status == 0 else { return AgentJobRefusal("Antigravity's folder couldn't be made ready: \(ClaudeSignIn.lastLine(ran.text))") }
@@ -237,6 +241,8 @@ extension VisorServer {
 
     nonisolated static let antigravityNotInstalled = "Antigravity isn't installed in the Sessions container: "
         + "install it in Settings › Sessions Container on the Mac."
+
+    nonisolated static let antigravityBeingRemoved = "Antigravity is being removed from the Sessions container."
 
     /// `/login` in one of its sessions: its page, then the code it shows.
     func antigravitySignIn() -> (any AgentSignIn)? {
@@ -264,6 +270,7 @@ extension VisorServer {
         guard status.takesSessions else { return AgentJobRefusal(Self.containerRefusal(status)) }
         // Asked for twice at once.
         guard !antigravity.installing else { return AgentJobRefusal("Antigravity is being installed.") }
+        guard !antigravity.removing else { return AgentJobRefusal(Self.antigravityBeingRemoved) }
         if action == .install {
             antigravity.installing = true
             antigravity.problem = nil
@@ -276,6 +283,11 @@ extension VisorServer {
         guard running.isEmpty else {
             return AgentJobRefusal("Stop the agent of “\(running[0].info.title)” first: it's running Antigravity.")
         }
+        guard !self.sessions.contains(where: { $0.info.agent == .antigravity && $0.signIn != nil }) else {
+            return AgentJobRefusal("A sign-in to Antigravity is under way: finish it, or send /login cancel in its session, first.")
+        }
+        antigravity.removing = true
+        defer { antigravity.removing = false }
         let script = action == .uninstall ? #"rm -rf "$VISOR_AGY/bin" "$VISOR_AGY/installing""# : #"rm -rf "$VISOR_AGY/gemini""#
         do {
             let ran = try await container.run(Self.antigravityCommand(script, sessions: sessions, limit: .seconds(60)))
