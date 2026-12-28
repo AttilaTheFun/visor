@@ -14,6 +14,11 @@ enum ServerTestCase {
     /// computer (CI's slots on the primary Mac) don't take each other's.
     /// 0, the system's choice again, should none be had.
     static func freePort() -> UInt16 { freeLoopbackPort() }
+
+    /// A stand-in container's Sessions folder, for a test that keeps nothing
+    /// in it: never `/Volumes/Sessions`, which is a real one, with its
+    /// sign-ins, where the tests run in an agent's container.
+    static let noSessions = "/nonexistent/visor-tests/Sessions"
 }
 
 /// At the file's level, where `bind` is the system's (in a test case,

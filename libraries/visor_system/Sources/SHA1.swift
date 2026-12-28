@@ -1,7 +1,8 @@
 import Foundation
 
-/// SHA-1, for the WebSocket handshake's accept key (RFC 6455 names it) and
-/// nothing else.
+/// SHA-1, where a format names it and nothing is kept safe by it: the
+/// WebSocket handshake's accept key (RFC 6455) and a Java trust store's end
+/// (JavaTrustStore). Nothing else.
 package enum SHA1 {
     package static func hash(_ data: Data) -> [UInt8] {
         var h: [UInt32] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0]

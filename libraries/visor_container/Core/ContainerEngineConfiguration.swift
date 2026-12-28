@@ -30,6 +30,8 @@ public struct ContainerEngineConfiguration: Equatable, Sendable {
     /// Claude Code's managed settings and CLAUDE.md, written afresh at each
     /// boot and shared read-only (the admin container's); nil: none.
     public var managedClaude: ContainerManagedClaude?
+    /// This computer's own lines for Bazel in it (ContainerSettings.bazelrc).
+    public var bazelrc: String?
 
     public init(enabled: Bool, cpus: Int, memoryGiB: Int, idleMinutes: Int, image: ImageDigest?, relayPort: Int?, checkouts: String? = nil,
                 claudeMCP: ContainerClaudeMCP? = nil, claudeInstructions: ContainerClaudeInstructions? = nil) {
