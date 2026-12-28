@@ -119,6 +119,9 @@ extension VisorServer {
         for record in sessions where record.heldForSignIn && container(of: record) == placed && !record.info.archived
             && !record.info.busy && !record.waits {
             record.heldForSignIn = false
+            // Nothing waits any more: its agent moves as any other does
+            // (moveAgentsOntoContainerAccount).
+            guard !record.info.queued.isEmpty else { continue }
             if record.startedOnAccount == Self.noAccountOfItsOwn {
                 resumeDriven(record, why: "restarting, on \(placed.named)'s new Claude sign-in, the agent of")
             } else {

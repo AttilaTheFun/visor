@@ -400,8 +400,11 @@ extension VisorServer {
             if clearsGoal, record.info.busy, !record.waits { record.process.interrupt() }
             return
         }
-        // No turn that could only fail: its container isn't signed in.
-        if waitsForSignIn(record) {
+        // No turn that could only fail: its container isn't signed in. Just
+        // signed in, with words still waiting for that: behind them.
+        let behind = record.heldForSignIn && !record.info.queued.isEmpty
+        if waitsForSignIn(record) || behind {
+            record.heldForSignIn = true
             record.enqueue(text, images: images, origin: origin)
             saveArchive()
             broadcastSessions()

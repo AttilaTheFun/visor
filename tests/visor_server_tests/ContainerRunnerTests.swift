@@ -549,6 +549,9 @@ extension ServerTests {
         try signIn(to: "own")
         server.containerClaudeSignIns = [:]
         container.loggedIn.withLock { $0 = true }
+        // Said before the watch has looked: behind what waits already.
+        server.deliver("Then this", to: record)
+        #expect(record.info.queued == ["Do this", "And that", "Then this"] && wrapper.sent.isEmpty)
         await server.askAfterNewClaudeCredentials(in: .sessions)
         server.moveAgentsOntoContainerAccount()
         server.deliverHeldForSignIn(in: .sessions)
@@ -556,8 +559,7 @@ extension ServerTests {
         #expect(record.startedOnAccount == "own/org")
         let again = dial(try #require(container.all.last { $0.agent.session == "unsigned" }))
         #expect(await eventually { again.sent.isEmpty ? nil : true } == true)
-        #expect(again.sent.count == 1 && again.sent.first?.contains("Do this") == true && again.sent.first?.contains("And that") == true,
-                "\(again.sent)")
+        #expect(again.sent.count == 1 && again.sent.first == ["Do this", "And that", "Then this"].joined(separator: SessionRecord.joinedSeparator), "\(again.sent)")
         #expect(record.info.queued.isEmpty && !record.heldForSignIn && wrapper.sent.isEmpty)
         again.finish()
     }
@@ -575,6 +577,29 @@ extension ServerTests {
         server.deliverHeldForSignIn(in: .sessions)
         #expect(await eventually { wrapper.sent.isEmpty ? nil : true } == true)
         #expect(wrapper.sent == ["Do this"] && starts(of: "again") == 1)
+        wrapper.finish()
+    }
+
+    /// Another session's mail waits for the sign-in as the person's words do,
+    /// unread, also over a restart of Visor; then it goes over once.
+    @Test func mailWaitsForTheContainersSignIn() async throws {
+        try signIn(to: "own")
+        let (_, wrapper, record) = try await placed("mailed")
+        try signOut()
+        let from = RelayEndpoint(server: "s2", serverName: "Studio", session: "other", sessionName: "Other")
+        _ = server.mail("by mail", from: from, to: record, messageID: "m-1", here: false)
+        server.deliver("Do this", to: record)
+        #expect(record.info.queued.count == 2 && record.queuedMail == ["m-1"] && record.mailbox.unread == 1)
+        // What a restart keeps is the queue, not why it waits.
+        record.heldForSignIn = false
+        server.resumePending()
+        #expect(record.heldForSignIn && record.info.queued.count == 2 && wrapper.sent.isEmpty)
+        try signIn(to: "own")
+        server.deliverHeldForSignIn(in: .sessions)
+        server.deliverHeldForSignIn(in: .sessions)
+        #expect(await eventually { wrapper.sent.isEmpty ? nil : true } == true)
+        #expect(wrapper.sent.count == 1 && wrapper.sent.first?.contains("by mail") == true && wrapper.sent.first?.hasSuffix("Do this") == true)
+        #expect(record.info.queued.isEmpty && record.mailbox.unread == 0 && starts(of: "mailed") == 1)
         wrapper.finish()
     }
 
