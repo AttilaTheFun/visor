@@ -62,7 +62,7 @@ extension ServerTests {
         // A row known nowhere: nothing, rather than some other page.
         let unknown = await record.earlier(before: "no-such-row")
         #expect((unknown.entries?.count) == 0)
-        #expect(unknown.more == false)
+        #expect(unknown.more == nil, "nor that there is nothing before it")
     }
 }
 }

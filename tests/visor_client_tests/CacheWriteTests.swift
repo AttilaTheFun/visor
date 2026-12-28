@@ -143,6 +143,44 @@ final class CacheWriteTests: XCTestCase {
         XCTAssertEqual(kept, ["z0", "z1", "z2"])
     }
 
+    /// A server just started can't say what its last rows follow: the
+    /// history held stays, up to the first of them.
+    func testAWholeThatMayHaveMoreBeforeItKeepsTheHistoryHeld() async throws {
+        let transcript = try open()
+        var whole = Envelope(type: "transcript")
+        whole.entries = rows("r", 250..<300) + [TranscriptEntry(id: "n", role: .assistant, text: "new")]
+        whole.reset = true; whole.revision = 1; whole.generation = 2; whole.more = true
+        transcript.sync(whole)
+        await settle()
+        XCTAssertEqual(kept.count, 301, "the history before r250 kept")
+        XCTAssertEqual(kept.first, "r0")
+        XCTAssertEqual(kept.last, "n")
+        XCTAssertEqual(transcript.entries.first?.id, "r200", "the rows held before it stay too")
+        XCTAssertEqual(transcript.entries.count, 101)
+        XCTAssertTrue(transcript.hasEarlier)
+
+        // Rows from before those shown, which the device keeps.
+        whole.entries = rows("r", 150..<300); whole.generation = 3
+        transcript.sync(whole)
+        await settle()
+        XCTAssertEqual(kept, rows("r", 0..<300).map(\.id))
+        XCTAssertTrue(transcript.hasEarlier)
+
+        // None yet: what there is stays.
+        whole.entries = []; whole.generation = 4
+        transcript.sync(whole)
+        await settle()
+        XCTAssertEqual(kept.count, 300)
+        XCTAssertEqual(transcript.entries.count, 150)
+
+        // The start of the conversation, as the server says: that alone.
+        whole.entries = rows("r", 290..<300); whole.generation = 5; whole.follows = ""; whole.more = false
+        transcript.sync(whole)
+        await settle()
+        XCTAssertEqual(kept, rows("r", 290..<300).map(\.id), "really cut")
+        XCTAssertFalse(transcript.hasEarlier)
+    }
+
     func testAClientBehindCatchesUpAPageAtATimeAndHoldsItsRevisionUntilTheLast() async throws {
         let transcript = try open()
         transcript.sync(delta(rows("a", 0..<50), after: ["r299"] + rows("a", 0..<49).map(\.id), revision: 20, later: true))

@@ -118,7 +118,7 @@ extension ServerTests {
         {"info":{"id":"moved","agent":"claude","cwd":"/work/fixture","title":"Moved","busy":false,"ended":false,"skipPermissions":true,
           "archived":false,"created":1764000030.5,"queued":["For the runner"],"delivered":[],"background":[],"side":[],"subagents":[],
           "mcp":[],"unreadMail":0,"notifications":true,"placement":"runner","system":"linux"},
-         "entries":[],"resumeID":"conv-m","shape":2,"queuedImages":[[]],"queuedOrigins":["system"],"driven":true,
+         "entries":[],"resumeID":"conv-m","shape":2,"queuedImages":[[]],"queuedOrigins":["system"],"driven":true,"moreBefore":true,"follows":"row-0",
          "move":{"agent":"runner-agent","session":"moved","title":"Moved","model":"sonnet","effort":"medium","resume":"conv-m",
                  "cwd":"/tmp/fixture/moved","sources":[{"repository":"https://example.com/fixture.git","ref":"main","name":"fixture"}],
                  "runsOn":"runner-1","workingDirectory":"/work/fixture","conversation":"conv-m2","skipPermissions":true}}
@@ -263,6 +263,7 @@ extension ServerTests {
         #expect(sessions[3].heldByContainer == true)
         #expect(sessions[3].wakeUps?.first?.id == "w-0a1b2c" && sessions[3].wakeUps?.first?.remaining == 3, "its wake-ups")
         #expect(sessions[4].driven == true)
+        #expect(sessions[4].moreBefore == true && sessions[4].follows == "row-0", "where its rows begin")
         #expect(sessions[4].move?.conversation == "conv-m2")
         #expect(sessions[4].move?.sources.first?.name == "fixture")
         #expect(sessions[0].info.container?.size?.cpus == 2)

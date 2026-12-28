@@ -1,3 +1,4 @@
+import Foundation
 import MessageCache
 import VisorProtocol
 
@@ -99,7 +100,11 @@ extension AgentServerConnection {
             transcript.loadingEarlier = false
             return
         }
-        let rows = envelope.entries ?? []
+        if (envelope.entries ?? []).isEmpty, envelope.more == nil {
+            return askBeforeTheNext(sessionID, transcript, before: before)
+        }
+        let rows = withoutCopies(envelope.entries ?? [], transcript, before: before)
+        transcript.earlierInstead = nil
         let more = envelope.more ?? false
         if !rows.isEmpty, let cache {
             let key = cacheKey(sessionID)
@@ -131,11 +136,47 @@ extension AgentServerConnection {
         }
     }
 
+    /// The server doesn't know the row it was asked about (a message, by
+    /// the id it had when it was sent): asked about the next one it may
+    /// know, one an agent wrote. None, and the thread goes no further back
+    /// for now: it may once the session moves on, or is opened again. A
+    /// server before 0.107.2 says there is nothing before such a row.
+    private func askBeforeTheNext(_ sessionID: String, _ transcript: SessionTranscript, before: String) {
+        let held = transcript.gathered + transcript.entries
+        let asked = transcript.earlierInstead ?? before
+        if let index = held.firstIndex(where: { $0.id == asked }), index < Self.askedInstead,
+           let next = held[(index + 1)...].first(where: { $0.role != .user }) {
+            transcript.earlierAsked = before
+            transcript.earlierInstead = next.id
+            server.loadEarlier(sessionID, before: next.id)
+            return
+        }
+        transcript.earlierInstead = nil
+        note("thread \(sessionID.prefix(8)): the server can't place its first row, so no earlier rows for now")
+        putGathered(sessionID, transcript, more: false)
+    }
+
+    /// The server's `rows`, before the row asked about in `before`'s place,
+    /// without its copies, by other ids, of the rows held from `before` on.
+    private func withoutCopies(_ rows: [TranscriptEntry], _ transcript: SessionTranscript, before: String) -> [TranscriptEntry] {
+        let held = transcript.gathered + transcript.entries
+        guard let instead = transcript.earlierInstead, let start = held.firstIndex(where: { $0.id == before }),
+              let end = held.firstIndex(where: { $0.id == instead }), start < end else { return rows }
+        func words(_ row: TranscriptEntry) -> String { row.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var kept = rows
+        for row in held[start..<end].reversed() {
+            if let last = kept.last, last.role == row.role, words(last) == words(row) || words(last).hasPrefix(words(row) + "\n\nAttached ") {
+                kept.removeLast()
+            }
+        }
+        return kept
+    }
+
     /// After the channel comes back: asks again for any page that was on
     /// its way when it dropped.
     func askEarlierAgain() {
         for (id, transcript) in transcripts {
-            if let before = transcript.earlierAsked { server.loadEarlier(id, before: before) }
+            if let before = transcript.earlierInstead ?? transcript.earlierAsked { server.loadEarlier(id, before: before) }
         }
     }
 }

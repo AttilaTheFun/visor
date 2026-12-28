@@ -312,6 +312,8 @@ public final class SessionTranscript {
     @ObservationIgnored var loadingEarlier = false
     /// The row the server was asked for the rows before, until it answers.
     @ObservationIgnored var earlierAsked: String?
+    /// The row after it asked about in its place, one the server didn't know.
+    @ObservationIgnored var earlierInstead: String?
     /// Earlier rows read and not yet put in: pages of tool calls alone,
     /// while the page before them is read.
     @ObservationIgnored var gathered: [TranscriptEntry] = []
@@ -545,6 +547,21 @@ public final class SessionTranscript {
                     replaced = false
                 }
                 write = .follow(after: follows, rows)
+            } else if envelope.follows == nil, envelope.more == true {
+                // There may be rows before these, and the server can't say
+                // which (it has just started): what is held stays, here and
+                // in the cache, up to the first of these where it has it.
+                if let first = rows.first?.id {
+                    if let index = old.firstIndex(where: { $0.id == first }) {
+                        next = Array(old[..<index]) + rows
+                        replaced = false
+                    }
+                    write = .rewrite(from: first, rows, all: rows)
+                } else {
+                    next = old
+                    replaced = false
+                    write = .upsert([], removed: [])
+                }
             } else {
                 write = .replace(rows)
             }
@@ -554,6 +571,7 @@ public final class SessionTranscript {
             // Earlier pages start over from these rows.
             loadingEarlier = false
             earlierAsked = nil
+            earlierInstead = nil
             gathered = []
             reachedStart = false
         }
@@ -600,6 +618,7 @@ public final class SessionTranscript {
         cameBack = nil
         loadingEarlier = false
         earlierAsked = nil
+        earlierInstead = nil
         gathered = []
         reachedStart = false
         hasEarlier = false

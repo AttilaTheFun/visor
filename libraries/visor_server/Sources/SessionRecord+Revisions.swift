@@ -61,6 +61,24 @@ extension SessionRecord {
         lettingGo = false
     }
 
+    /// The conversation's last rows, as they are served whole and kept:
+    /// whether there are rows before them, and the row the first follows
+    /// ("" for none, nil when it isn't known).
+    var lastRows: (rows: [TranscriptEntry], more: Bool, follows: String?) {
+        let rows = Array(entries.suffix(Self.servedRows))
+        let start = entries.count - rows.count
+        return (rows, start > 0 || moreBefore, start > 0 ? entries[start - 1].id : (moreBefore ? firstFollows : ""))
+    }
+
+    /// The rows kept over a restart are the conversation's last. Unless
+    /// they are known to be all of it, there may be more before them:
+    /// taken for the whole, a client let go of the history it had.
+    func takeUp(moreBefore more: Bool?, follows: String?) {
+        guard more != false || entries.count >= Self.servedRows else { return }
+        moreBefore = more == true || driven || entries.count >= Self.servedRows
+        firstFollows = moreBefore ? follows.flatMap { $0.isEmpty ? nil : $0 } : nil
+    }
+
     /// The words of the user's row `id`, or of the first after it: where a
     /// driven session's rows begin a turn.
     func prompt(atOrAfter id: String) -> String? {
@@ -106,7 +124,8 @@ extension SessionRecord {
         // Behind a row let go of: the rows held can't bring it up.
         let since = since.flatMap { $0 < letGoThrough ? nil : $0 }
         let delta = since.map { rows(since: $0, after: after, limit: Self.pageRows) }
-        var e = Envelope.transcript(session: info.id, entries: delta?.rows ?? Array(entries.suffix(Self.servedRows)), streaming: "",
+        let last = lastRows
+        var e = Envelope.transcript(session: info.id, entries: delta?.rows ?? last.rows, streaming: "",
                                     activity: activity, busy: info.busy, error: error)
         if let delta {
             e.after = delta.after
@@ -116,10 +135,9 @@ extension SessionRecord {
             // The rows as a whole: the client replaces what it holds from
             // the row the first of them follows, which it may keep.
             e.reset = true
-            let start = entries.count - min(entries.count, Self.servedRows)
-            e.follows = start > 0 ? entries[start - 1].id : (moreBefore ? firstFollows : "")
+            e.follows = last.follows
         }
-        e.more = moreBefore || entries.count > Self.servedRows
+        e.more = last.more
         e.notice = notice
         e.revision = revision
         e.generation = generation
@@ -127,7 +145,8 @@ extension SessionRecord {
     }
 
     /// The rows before one the client has, oldest of them first; `more`
-    /// says whether there are rows before those too.
+    /// says whether there are rows before those too, and is absent when that
+    /// can't be told: the row isn't known here, or there is no file to look in.
     func earlier(before id: String) async -> Envelope {
         var e = Envelope(type: "earlier")
         e.session = info.id
@@ -140,7 +159,7 @@ extension SessionRecord {
         }
         guard let indexer = await indexForPaging() else {
             e.entries = []
-            e.more = false
+            e.more = moreBefore ? nil : false
             return e
         }
         // Before the row asked about, wherever it is: the record's first, or
@@ -152,11 +171,16 @@ extension SessionRecord {
         // server sent, under its own id; a wrapper's row from before
         // agent_protocol 0.10.0): before the prompt it is, or the first
         // after it, by its words.
-        if driven, page.rows.isEmpty, !(await indexer.holds(id)), let words = prompt(atOrAfter: id) {
-            page = await indexer.earlier(beforePrompt: { Self.sameWords($0, words) }, limit: Self.pageRows)
+        var placed = true
+        if page.rows.isEmpty, !(await indexer.holds(id)) {
+            placed = false
+            if driven, let words = prompt(atOrAfter: id) {
+                page = await indexer.earlier(beforePrompt: { Self.sameWords($0, words) }, limit: Self.pageRows)
+                placed = !page.rows.isEmpty
+            }
         }
         e.entries = page.rows
-        e.more = page.more
+        e.more = placed ? page.more : nil
         return e
     }
 }
