@@ -31,8 +31,22 @@ extension HeadlessApp {
     /// driver answers from an app the simulator has opened and not yet put
     /// in front, and the home screen under it holds as still as any (it was
     /// 0.108.1's `ios/phone/sessions`). Told by its size: the wallpaper is
-    /// a photograph, 3.2 MB as a PNG; Visor's screens are under 0.9 MB.
-    static func isHomeScreen(_ png: Data) -> Bool { png.count > 2_000_000 }
+    /// a photograph, 3.2 MB as a PNG; Visor's screens are under 0.9 MB. More
+    /// than half of what this run's own home screen takes (proof_ios.sh
+    /// pictures it before Visor opens, and looks at every picture again
+    /// after), else of 3.2 MB.
+    static func isHomeScreen(_ png: Data) -> Bool { png.count * 2 > homeScreenSize }
+
+    static let homeScreenSize: Int = {
+        let size = ProcessInfo.processInfo.environment["VISOR_PROOF_HOME_SCREEN_BYTES"].flatMap { Int($0) } ?? 0
+        return size > 0 ? size : 3_200_000
+    }()
+
+    /// How long Visor must have been in front before an iPhone's picture is
+    /// kept, in seconds: two in a row can match inside the opening
+    /// animation, the screen's corners still turning, where the simulator is
+    /// slow.
+    static let openingSeconds: Double = 2
 
     /// How long the simulator is given to put the app in front, in seconds.
     static let frontSeconds: Double = 120
@@ -40,7 +54,8 @@ extension HeadlessApp {
     /// Pictures the screen as `name` (`device` as HeadlessApp.picture
     /// takes it), again until the picture is the same as the one before,
     /// for at most `budget` seconds: how many it took. On the iPhone that
-    /// starts once Visor is in front (`isHomeScreen`). Records an issue
+    /// starts once Visor is in front (`isHomeScreen`), and none is kept
+    /// for `openingSeconds` after. Records an issue
     /// when no picture comes, or none of Visor.
     @discardableResult
     func steadyPicture(_ name: String, device: String? = nil, within budget: Double = HeadlessApp.settleSeconds,
@@ -48,6 +63,7 @@ extension HeadlessApp {
         var deadline = ContinuousClock.now + .milliseconds(Int(budget * 1000))
         let front = ContinuousClock.now + .milliseconds(Int(Self.frontSeconds * 1000))
         var previous: Data?
+        var opened: ContinuousClock.Instant?
         var attempt = 0
         repeat {
             attempt += 1
@@ -67,7 +83,10 @@ extension HeadlessApp {
                 deadline = ContinuousClock.now + .milliseconds(Int(budget * 1000))
                 continue
             }
-            if picture == previous { return attempt }
+            let since = opened ?? ContinuousClock.now
+            opened = since
+            let open = !id.hasPrefix("ios/") || ContinuousClock.now - since >= .milliseconds(Int(Self.openingSeconds * 1000))
+            if picture == previous, open { return attempt }
             previous = picture
             Thread.sleep(forTimeInterval: 0.25)
         } while ContinuousClock.now < deadline
