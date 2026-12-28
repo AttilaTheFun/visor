@@ -164,6 +164,75 @@ extension ServerTests {
         #expect(["before", "after", "by mail"].allSatisfy(given.contains), "\(next.sent)")
     }
 
+    private func mail(_ text: String, _ id: String, to record: SessionRecord) {
+        let from = RelayEndpoint(server: "v", serverName: "Studio", session: "s-sender", sessionName: "Sender")
+        _ = server.mail(text, from: from, to: record, messageID: id, here: false)
+    }
+
+    /// A message handed to an agent that was restarted, or stopped, before
+    /// it wrote it down: not said to be on its way under each later turn,
+    /// and the session says once whose it was.
+    @Test(arguments: [true, false]) func whatARestartedAgentNeverWroteIsNotShownAgain(restarted: Bool) async throws {
+        let grace = VisorServer.untakenGrace
+        VisorServer.untakenGrace = .milliseconds(50)
+        defer { VisorServer.untakenGrace = grace }
+        let id = restarted ? "s-untaken" : "s-untaken-stop"
+        let record = native(id, conversation: "c-" + id)
+        mail("The handoff is complete", "m-7", to: record)
+        #expect(record.info.busy && record.info.delivered.count == 1, "on its way to the agent")
+
+        if restarted {
+            server.restartAgent(record)
+        } else {
+            server.stopAgent(record)
+            server.startAgent(record)
+        }
+        #expect(await eventually { record.notice?.contains("a message from “Sender”: ask it to read it again") == true }, "\(record.notice ?? "none")")
+        dial(id)
+        server.handle(.busy(false), from: record)
+        server.deliver("what is the status?", to: record)
+        #expect(record.info.busy)
+        #expect(record.info.delivered.contains("what is the status?"))
+        #expect(!record.info.delivered.contains { $0.contains("The handoff is complete") }, "\(record.info.delivered)")
+        #expect(!record.unwritten.contains { $0.text.contains("The handoff is complete") })
+    }
+
+    /// Mail that waited during a restart and was then read with read_inbox:
+    /// no turn of it, and no row under what is said next.
+    @Test func mailReadFromTheInboxAfterARestartIsNotShownAgain() throws {
+        let record = native("s-mail", conversation: "c-8")
+        server.handle(.busy(true), from: record)
+        mail("The handoff is complete", "m-8", to: record)
+        #expect(record.info.queued.count == 1)
+        // Restarted for its settings, say: a nudge first, then the mail, in
+        // a turn it is stopped in; read_inbox gives what is unread.
+        server.restartAgent(record)
+        let next = dial("s-mail").stream
+        server.handle(.busy(true), from: record)
+        mail("And the notes", "m-9", to: record)
+        let read = server.readInbox(Envelope(type: "agent_ask"), caller: record)
+        #expect(read.text?.contains("And the notes") == true)
+        #expect(record.info.queued.isEmpty, "read, so not handed over too")
+        #expect(next.sent.joined().components(separatedBy: "The handoff is complete").count == 2, "the first once, with the nudge: \(next.sent)")
+        // Its log writes that turn; then the person says something.
+        _ = record.take(fileRow: TranscriptEntry(id: "u-1", role: .user, text: try #require(next.sent.first)))
+        server.handle(.busy(false), from: record)
+        server.deliver("what is the status?", to: record)
+        #expect(record.info.delivered == ["what is the status?"])
+    }
+
+    /// The notice's words: the person's to say again, mail to read again,
+    /// nothing of the server's own or of a command.
+    @Test func whatWasNotTakenIsNamedByWhoSaidIt() {
+        let message = MailMessage(id: "m", from: RelayEndpoint(server: "v", serverName: "Studio", session: "s", sessionName: "Sender"),
+                                  to: RelayEndpoint(server: "v", session: "t"), text: "one\n\n---\n\ntwo", sent: 0, state: .read, changed: 0)
+        let turn = [VisorServer.restartNudge, "ship it", Mailbox.turn(of: message)].joined(separator: SessionRecord.joinedSeparator)
+        #expect(VisorServer.untakenNotice([turn], inbox: [message])
+            == "The agent ended before it took “ship it”: say it again. "
+            + "The agent ended before it took a message from “Sender”: ask it to read it again in its inbox.")
+        #expect(VisorServer.untakenNotice([VisorServer.restartNudge, "/goal ship it"], inbox: [message]) == nil)
+    }
+
     /// A wrapper that ends while its agent works and a message waits: one
     /// agent in its place, the message still waiting for it.
     @Test func aWrapperThatEndsWithAMessageWaitingIsReplacedByOne() async throws {

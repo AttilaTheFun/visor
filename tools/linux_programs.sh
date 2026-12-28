@@ -1,6 +1,6 @@
 #!/bin/bash
 # Visor's own Linux programs for the containers it makes: visor-server, which
-# is also visor-agent-host (its mcp-headers) when run by that name, and relay-client,
+# is also visor-agent-host (AgentHostCommand) when run by that name, and relay-client,
 # agent-proxy's end inside a relayed container (docs/agent-proxy.md), when
 # run by that name (both links to it beside it), built for Linux on arm64 and
 # linked fully static with Swift's Static Linux SDK (musl): it runs in any
@@ -102,6 +102,10 @@ ln -s visor-server "$OUT/relay-client"
 # mcp-headers, with no wrapper to ask (no AGENT_MCP_SOCKET), says why.
 answer="$(env -u AGENT_MCP_SOCKET "$OUT/visor-agent-host" mcp-headers 2>&1 || true)"
 case "$answer" in *'AGENT_MCP_SOCKET'*) ;; *) echo "$me: visor-agent-host mcp-headers answered: $answer" >&2; exit 1 ;; esac
+# codex-refresh is known to it (it was not, 0.91.1 to 0.107.1): with no
+# Codex folder named, it says so.
+answer="$(env -u CODEX_HOME "$OUT/visor-agent-host" codex-refresh 2>&1 || true)"
+case "$answer" in *'CODEX_HOME'*) ;; *) echo "$me: visor-agent-host codex-refresh answered: $answer" >&2; exit 1 ;; esac
 # relay-client's usage, without the container it's for (no network set up):
 # read whole before it is looked at, as grep -q, gone at its first match,
 # can leave the program writing to a closed pipe (status 141, 2 runs in 100).

@@ -6,6 +6,7 @@
 // rather than show them under every later turn as on their way.
 
 import Foundation
+import VisorProtocol
 
 extension VisorServer {
     /// How long the log is given to write what a gone agent was handed.
@@ -19,13 +20,42 @@ extension VisorServer {
         Task {
             try? await Task.sleep(for: grace)
             guard sessions.contains(where: { $0 === record }) else { return }
-            // A command (`/goal`) its log may never write: let go of quietly.
-            let untaken = record.dropUntaken(after: grace).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") }
-            guard !untaken.isEmpty else { return }
+            let untaken = record.dropUntaken(after: grace)
+            guard let words = Self.untakenNotice(untaken, inbox: record.mailbox.inbox) else { return }
             Self.log("session \(record.info.title): its agent went before it took \(untaken.count) message(s)")
-            let quoted = untaken.map { "“" + ($0.count > 60 ? String($0.prefix(60)) + "…" : $0) + "”" }.joined(separator: ", ")
-            broadcast(record.apply(.notice("The agent ended before it took \(quoted): say \(untaken.count == 1 ? "it" : "them") again.")),
-                      session: record)
+            broadcast(record.apply(.notice(words)), session: record)
         }
+    }
+
+    /// What the session says of these turns its agent never took, if
+    /// anything: the person's words are to be said again; another session's
+    /// message is in the inbox still, for the agent to read again. Nothing
+    /// of a command its log may never write (`/goal`), nor of what the
+    /// server itself said (a restart's nudge).
+    static func untakenNotice(_ turns: [String], inbox: [MailMessage]) -> String? {
+        var said: [String] = [], senders: [String] = []
+        for turn in turns {
+            // Several that waited go over as one turn.
+            var rest = turn
+            for message in inbox {
+                guard let range = rest.range(of: Mailbox.turn(of: message)) else { continue }
+                rest.removeSubrange(range)
+                senders.append(message.from.sessionName.isEmpty ? message.from.session : message.from.sessionName)
+            }
+            said += rest.components(separatedBy: SessionRecord.joinedSeparator)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty && !SessionRecord.isCommand($0) && !$0.hasPrefix("[Visor") }
+        }
+        var notices: [String] = []
+        if !said.isEmpty {
+            let quoted = said.map { "“" + ($0.count > 60 ? String($0.prefix(60)) + "…" : $0) + "”" }.joined(separator: ", ")
+            notices.append("The agent ended before it took \(quoted): say \(said.count == 1 ? "it" : "them") again.")
+        }
+        if !senders.isEmpty {
+            let one = senders.count == 1
+            notices.append("The agent ended before it took \(one ? "a message" : "messages") from \(senders.map { "“\($0)”" }.joined(separator: ", ")): "
+                + "ask it to read \(one ? "it" : "them") again in its inbox.")
+        }
+        return notices.isEmpty ? nil : notices.joined(separator: " ")
     }
 }

@@ -274,8 +274,22 @@ jobs:
           log="$RUNNER_TEMP/apple-juicebox.log"
           last="$({ grep -a 'ERROR: \|error: ' "$log" || tail -n 1 "$log"; } 2> /dev/null | tail -n 1 | cut -c1-300 || true)"
           echo "::warning title=Apple in juicebox failed::${last:-no error line, see the log of the step before}"
-      - if: always()
-        run: juicebox-ci down || true
+      # The signing keys come into this container further down, and juicebox's macOS sees its whole disk: nothing of it may
+      # be left by then, or a job that signs ends here. Looked for by the program it runs (a process can change its name;
+      # a zombie runs none), every thread's.
+      - name: juicebox ended
+        if: always()
+        run: |
+          juicebox-ci down || true
+          readlink /proc/1/exe > /dev/null || { echo "::error::can't see other processes' programs (not root?)"; exit 1; }
+          for i in $(seq 30); do
+            left="$(ls -l /proc/[0-9]*/task/[0-9]*/exe 2> /dev/null | grep -E '/(mldr|darlingserver)( \(deleted\))?$' || true)"
+            [ -n "$left" ] || { echo "juicebox: nothing left running"; exit 0; }
+            sleep 1
+          done
+          echo "$left" | head -n 20
+          if [ "$RELEASE" = true ]; then echo "::error::juicebox still runs after juicebox-ci down: no signing keys here"; exit 1; fi
+          echo "::warning::juicebox still runs after juicebox-ci down"
 
       # ---- The proof -------------------------------------------------------------------------------------------
       - name: The proof, and its comparison with the release before's
