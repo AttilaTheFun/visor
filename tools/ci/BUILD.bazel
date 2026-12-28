@@ -1,4 +1,5 @@
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 # CI's build of the apps where their tools run: Linux's on Linux, Apple's
 # on a Mac (ci.yml's container job, and container-apple by hand).
@@ -23,6 +24,18 @@ sh_binary(
 alias(
     name = "sign",
     actual = "@swiftpkg_build_tools//:sign",
+)
+
+# sign_builds.sh signs no app built without a release's settings.
+sh_test(
+    name = "sign_builds_test",
+    size = "small",
+    srcs = ["sign_builds_test.sh"],
+    data = [
+        "release_assets.sh",
+        "sign_builds.sh",
+    ],
+    visibility = ["//tests:__pkg__"],
 )
 
 # build_tools' `icons`: the app icon's images as Xcode draws them on a Mac

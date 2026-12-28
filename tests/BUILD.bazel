@@ -38,5 +38,6 @@ test_suite(
         "//tests/visor_speech_tests",
         "//tests/visor_ssh_tests:visor_ssh_linux_tests",
         "//tests/visor_update_install_tests",
+        "//tools/ci:sign_builds_test",
     ],
 )
