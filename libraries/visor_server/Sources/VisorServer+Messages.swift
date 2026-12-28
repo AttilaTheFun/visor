@@ -121,6 +121,10 @@ extension VisorServer {
             client?.send(.error("That agent is no longer available in Visor: start the session with Claude Code or Codex."))
             return
         }
+        guard agent.runsNatively else {
+            client?.send(.error("\(agent.title) runs in the Sessions container alone: choose it under Runs on."))
+            return
+        }
         // One moved or restored here (no client's) is kept all the same: it
         // says why its agent can't start, and starts once its route is here.
         if let client, let refusal = routeRefusal(envelope.route, for: agent) {
@@ -297,10 +301,10 @@ extension VisorServer {
         saveArchive()
         // Under a wrapper that takes a model change live (protocol 3): sent
         // down, and the harness that runs takes it, mid-turn or not, with
-        // no restart: Codex's model and effort, Claude's model. Claude's
+        // no restart: Codex's and Antigravity's model and effort, Claude's model. Claude's
         // effort is a launch option, so a change of it still restarts.
         if record.driven, let driven = record.process as? HandingBackProcess, driven.takesModelLive,
-           record.info.agent == .codex || (record.info.agent == .claude && !effortChanged) {
+           record.info.agent != .claude || !effortChanged {
             if modelChanged || effortChanged { driven.changeModel(model, effort: effort) }
             if let move = record.move {
                 var kept = move

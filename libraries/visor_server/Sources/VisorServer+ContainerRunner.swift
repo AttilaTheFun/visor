@@ -162,14 +162,13 @@ extension VisorServer {
     /// sessions, and, if its agent can't start, the session is removed.
     package func startSessionInContainer(agent: AgentKind = .claude, by route: AgentRoute? = nil, title: String = "", model: String? = nil, effort: String? = nil,
                                          prompt: String? = nil) async -> Result<String, AgentJobRefusal> {
-        guard Self.containerAgents.contains(agent) else {
-            return .failure(AgentJobRefusal("The Sessions container runs Claude Code and Codex sessions, not \(agent.title)."))
-        }
+        guard agent.startable else { return .failure(AgentJobRefusal("The Sessions container can't run \(agent.title).")) }
         guard let container = sessionsContainer, let drivenProcess else { return .failure(AgentJobRefusal(Self.noContainerEngine)) }
         let status = await container.status()
         guard status.takesSessions else { return .failure(AgentJobRefusal(Self.containerRefusal(status))) }
         guard let volume = container.sharedFolders.first else { return .failure(AgentJobRefusal(Self.noSessionsShared)) }
         if let route, let refusal = await containerRouteRefusal(route, agent, in: .sessions) { return .failure(refusal) }
+        if agent == .antigravity, let refusal = await antigravityRefusal(in: .sessions) { return .failure(refusal) }
         let id = UUID().uuidString.lowercased()
         let folder = SessionFolders(sessions: volume).folder(agent: agent, id: id)
         let named = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -323,6 +322,7 @@ extension VisorServer {
         do {
             // Never started as the plain agent instead, on another account.
             if let route, let refusal = await containerRouteRefusal(route, record.info.agent, in: placed) { throw refusal }
+            if record.info.agent == .antigravity, let refusal = await antigravityRefusal(in: placed) { throw refusal }
             let run = try await box.startAgent(request)
             containerRunner.started(agent, run: run)
             if placed == .sessions { askModelsAgain() }

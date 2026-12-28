@@ -64,8 +64,16 @@ extension SessionRecord {
     /// The conversation's last rows, as they are served whole and kept:
     /// whether there are rows before them, and the row the first follows
     /// ("" for none, nil when it isn't known).
-    var lastRows: (rows: [TranscriptEntry], more: Bool, follows: String?) {
-        let rows = Array(entries.suffix(Self.servedRows))
+    var lastRows: (rows: [TranscriptEntry], more: Bool, follows: String?) { lastRows(Self.servedRows) }
+
+    /// The rows written down with the session: its last, or, where no log of
+    /// its agent's has the rest (Antigravity's), many more.
+    var keptRows: (rows: [TranscriptEntry], more: Bool, follows: String?) {
+        lastRows(info.agent == .antigravity ? Self.keptWithoutALog : Self.servedRows)
+    }
+
+    private func lastRows(_ count: Int) -> (rows: [TranscriptEntry], more: Bool, follows: String?) {
+        let rows = Array(entries.suffix(count))
         let start = entries.count - rows.count
         return (rows, start > 0 || moreBefore, start > 0 ? entries[start - 1].id : (moreBefore ? firstFollows : ""))
     }

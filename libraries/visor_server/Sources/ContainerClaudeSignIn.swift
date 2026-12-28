@@ -31,14 +31,20 @@ final class ContainerClaudeSignIn: AgentSignIn {
     /// Starts `claude auth login`, with `arguments` after it, in `container`,
     /// with `environment` (its Claude folder, the guest's path, and
     /// agent-proxy's authorities).
-    init(container: any SessionsContainer, environment: [String: String], arguments: [String]) {
+    convenience init(container: any SessionsContainer, environment: [String: String], arguments: [String]) {
+        self.init(container: container, command: ["claude", "auth", "login"] + arguments, environment: environment)
+    }
+
+    /// Starts `command`, one that signs in as Claude Code's does: a page
+    /// printed, then the code it shows read (Antigravity's too).
+    init(container: any SessionsContainer, command arguments: [String], environment: [String: String]) {
         let shared = self.shared
         // What it has printed, told here once it has a page in it.
         let heard: @Sendable (String) -> Void = { [weak self] said in
             guard let found = ClaudeSignIn.url(in: said) else { return }
             Task { @MainActor in self?.found(found) }
         }
-        let command = ContainerCommand(arguments: ["claude", "auth", "login"] + arguments,
+        let command = ContainerCommand(arguments: arguments,
                                        environment: environment.merging(["BROWSER": "true"]) { _, new in new },
                                        limit: ClaudeSignIn.limit, stopping: { shared.stopped.withLock { $0 } },
                                        heard: heard, reply: { shared.code.withLock { $0 } })

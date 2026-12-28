@@ -1703,6 +1703,7 @@ public final class AgentServerConnection: Identifiable {
     /// `agent`'s models in the Sessions container by `route`, which may
     /// have it where the computer itself doesn't.
     public func containerCatalog(for agent: AgentKind, by route: AgentRoute?) -> AgentCatalog? {
+        if agent == .antigravity { return container?.antigravity?.catalog }
         guard let own = catalog(for: agent) else { return nil }
         guard let route, let there = container?.route(route, of: agent.rawValue) else { return own.by(route) }
         var routed = own

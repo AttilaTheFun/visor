@@ -205,7 +205,7 @@ struct AgentScreen: View {
         }
         // Signing Claude Code in again (`/login`): its page, to open here,
         // and the code it shows asked for when the user is back.
-        .signInToClaude(host: host, sessionID: sessionID, transcript: transcript)
+        .signInToClaude(host: host, sessionID: sessionID, agent: info?.agent, transcript: transcript)
         // The conversation went on elsewhere, beside the branch shown: the
         // user chooses which to carry on.
         .alert("This Conversation Went On Elsewhere", isPresented: Binding(get: { info?.otherBranch != nil }, set: { _ in })) {

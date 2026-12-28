@@ -174,14 +174,16 @@ extension VisorServer {
     /// says there (no file of the container's is seen here). Nil when it
     /// can't be run or says none.
     static func containerAgentBinary(_ kind: AgentKind, in box: any SessionsContainer) async -> AgentBinary? {
-        let command = ContainerCommand(arguments: [agentTool(kind), "--version"], limit: .seconds(30),
+        // Antigravity's is on Sessions, not on the image's PATH.
+        let program = kind == .antigravity ? box.sharedFolders.first.map(containerAntigravityProgram) : nil
+        let command = ContainerCommand(arguments: [program ?? agentTool(kind), "--version"], limit: .seconds(30),
                                        answered: { AgentBinary.version(printed: $0) != nil })
         guard let output = try? await box.run(command), let version = AgentBinary.version(printed: output.text) else { return nil }
         return AgentBinary(version: version)
     }
 
     /// The program an agent of `kind` runs.
-    static func agentTool(_ kind: AgentKind) -> String { kind == .codex ? "codex" : "claude" }
+    static func agentTool(_ kind: AgentKind) -> String { kind.startable ? kind.tool : "claude" }
 
     /// `record`'s agent restarted for `reason`, as Restart Agent does, with
     /// a notice saying onto what and who asked. One whose wrapper alone is

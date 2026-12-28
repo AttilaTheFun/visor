@@ -214,6 +214,9 @@ extension VisorServer {
             return moveOutOfAdmin(id, by: "Move Back", why: why).map { _ in () }
         }
         guard record.driven, !isDialIn(record) else { return .failure(AgentJobRefusal("“\(record.info.title)” runs on this computer already.")) }
+        guard record.info.agent.runsNatively || !record.info.agent.startable else {
+            return .failure(AgentJobRefusal("“\(record.info.title)” stays in the Sessions container: \(record.info.agent.title) runs there alone."))
+        }
         guard !resume.isEmpty else {
             return .failure(AgentJobRefusal("Which conversation “\(record.info.title)” carries on isn't known here: give it as `resume`."))
         }
