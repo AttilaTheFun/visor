@@ -994,6 +994,9 @@ public final class AgentServerConnection: Identifiable {
     /// How many rows of tool calls alone go in at once at most
     /// (`loadEarlier`); a longer run goes on when the thread asks again.
     static let gatheredRows = 4000
+    /// How far past a thread's first row the server is asked about one it
+    /// may know in its place.
+    static let askedInstead = 10
     /// How long they are read for before what there is goes in, and how
     /// long a page of the server's is waited for with rows in hand.
     static let gatheredFor: Duration = .seconds(3)

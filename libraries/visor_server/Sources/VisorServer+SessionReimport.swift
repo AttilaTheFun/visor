@@ -109,12 +109,14 @@ extension VisorServer {
     /// `unreadMail` and `mailChanged` (the mailbox's set), `mcp`
     /// (VisorServer+MCPProxy) and `pinned` (the store's, never the file's);
     /// and the session's `agentPID` and `host` (its agent's, this life's),
-    /// `interrupted` (set as the app goes), `shape` (the current one) and
-    /// `fork` (carried out once loaded).
+    /// `interrupted` (set as the app goes), `shape` (the current one),
+    /// `moreBefore` and `follows` (where the rows kept begin) and `fork`
+    /// (carried out once loaded).
     nonisolated static let loadStamped: Set<String> = [
         "busy", "ended", "agentState", "background", "subagents", "turn", "delivered", "container", "skipPermissions",
         "system", "inContainer", "placement", "adminContainer", "adminPlacement", "resumeCommand", "preview", "updated", "unreadMail", "mailChanged", "mcp",
         "pinned", "agentPID", "host", "interrupted", "shape", "fork",
+        "moreBefore", "follows",
     ]
 
     /// The keys whose values two builds' changes are joined in, by the ids

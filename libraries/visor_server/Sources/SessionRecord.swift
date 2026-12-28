@@ -348,13 +348,15 @@ public final class SessionRecord {
         kept.pinned = false
         // The outbox is written down with the session: what waits to be
         // sent, and the files it carries, survive a restart of the app.
-        return StoredSession(info: kept, entries: Array(entries.suffix(Self.servedRows)), resumeID: process.resumeID, shape: StoredSession.currentShape, interrupted: interrupted, agentPID: hostPathAgent?.pid, shownPrompts: Array(shownPrompts.suffix(Self.rememberedPrompts)), notice: notice, queuedImages: queuedImages, queuedOrigins: queuedOrigins, reportedUsage: reportedUsage, host: hostPathAgent?.host, head: head, leaf: leaf,
+        let last = lastRows
+        return StoredSession(info: kept, entries: last.rows, resumeID: process.resumeID, shape: StoredSession.currentShape, interrupted: interrupted, agentPID: hostPathAgent?.pid, shownPrompts: Array(shownPrompts.suffix(Self.rememberedPrompts)), notice: notice, queuedImages: queuedImages, queuedOrigins: queuedOrigins, reportedUsage: reportedUsage, host: hostPathAgent?.host, head: head, leaf: leaf,
                              otherBranch: otherBranch, branchKept: branchKept ? true : nil, fork: pendingFork,
                              watchedSubagents: watchedSubagents.isEmpty ? nil : watchedSubagents.sorted(),
                              closedSubagents: closedSubagents.isEmpty ? nil : closedSubagents.sorted(),
                              mcpSwitched: mcpSwitched.isEmpty ? nil : mcpSwitched,
                              mailbox: mailbox.isEmpty ? nil : mailbox, driven: driven ? true : nil,
                              move: driven ? move : nil, heldByContainer: heldByContainer ? true : nil,
+                             moreBefore: last.more, follows: last.follows,
                              wakeUps: wakeUps.isEmpty ? nil : wakeUps)
     }
 
