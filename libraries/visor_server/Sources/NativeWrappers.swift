@@ -126,6 +126,24 @@ package final class NativeWrappers: DrivenAgentDirectory {
         for (agent, placed) in agents where placed.session == session { release(agent, after: after) }
     }
 
+    /// Waits until no agent of `session` that was let go still runs, for
+    /// a next one that can't start beside it (Codex's, whose thread takes
+    /// one writer at a time: a second is refused, and answers nothing). As long as
+    /// letting go takes, KILL and all; false when one is there even then.
+    func waitForLetGo(session: String) async -> Bool {
+        let until = ContinuousClock.now + releaseGrace * 2 + .seconds(5)
+        while isLeaving(session: session) {
+            guard ContinuousClock.now < until else { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return true
+    }
+
+    /// Whether an agent of `session`'s was let go and hasn't ended yet.
+    func isLeaving(session: String) -> Bool {
+        agents.values.contains { $0.session == session && $0.released }
+    }
+
     /// Whether `session` has a wrapper running now (not let go).
     func runs(session: String) -> Bool {
         agents.values.contains { $0.session == session && !$0.released }
