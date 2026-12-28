@@ -38,6 +38,10 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// logged. The Sessions container's agents commit as the gate's bot,
     /// whatever its own says.
     public var gitEmail: String?
+    /// Lines for Bazel in the container (a bazelrc's: a remote cache, say),
+    /// read before a repository's own; nil: none. Every agent in it reads
+    /// them: never a secret.
+    public var bazelrc: String?
 
     public init() {}
 
@@ -132,7 +136,7 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         return hex.count == 64 && hex.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
     }
 
-    enum CodingKeys: String, CodingKey { case enabled, cpus, memoryGiB, idleMinutes, imageDigest, checkouts, gitEmail }
+    enum CodingKeys: String, CodingKey { case enabled, cpus, memoryGiB, idleMinutes, imageDigest, checkouts, gitEmail, bazelrc }
 
     // Field by field: one missing, or not what it should be, reads as its
     // default (an image digest that isn't one is dropped: the release's
@@ -149,5 +153,7 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         checkouts = folder.flatMap { $0.hasPrefix("/") && $0.count > 1 ? $0 : nil }
         let email = ((try? c.decodeIfPresent(String.self, forKey: .gitEmail)) ?? nil)?.trimmingCharacters(in: .whitespaces)
         gitEmail = email.flatMap { Self.refusal(gitEmail: $0) == nil ? $0 : nil }
+        let lines = ((try? c.decodeIfPresent(String.self, forKey: .bazelrc)) ?? nil)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        bazelrc = lines.flatMap { $0.isEmpty ? nil : $0 }
     }
 }

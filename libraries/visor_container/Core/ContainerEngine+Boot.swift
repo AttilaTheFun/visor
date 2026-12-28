@@ -112,6 +112,7 @@ extension ContainerEngine {
             await self?.mainEnded(status, generation: booting)
         }
         if trusted { await trustAuthorities(machine, layout) }
+        if trusted || configuration.bazelrc != nil { await setUpBazel(machine, layout, lines: configuration.bazelrc) }
         try await checkEgressAgain()
     }
 

@@ -34,7 +34,7 @@ extension ServerTests {
             return ContainerStatus(state: state, enabled: true, canRun: true, errors: [name])
         }
 
-        var sharedFolders: [String] { ["/Volumes/Sessions"] }
+        var sharedFolders: [String] { [ServerTestCase.noSessions] }
         func startAgent(_ agent: ContainerAgent) async throws -> any ContainerAgentRun { throw CancellationError() }
         func settingsChanged(_ settings: ServerSettings) { told.withLock { $0.append(settings) } }
         func loopbackPortIsFree(_ port: Int) -> Bool { true }

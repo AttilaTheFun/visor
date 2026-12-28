@@ -22,8 +22,8 @@ extension ServerTests {
         func start() async -> ContainerStatus { await status() }
         func stop() async -> ContainerStatus { await status() }
         func restart() async -> ContainerStatus { await status() }
-        var sharedFolders: [String] { ["/Volumes/Sessions"] }
-        var shares: [SharedFolder] { [SharedFolder(host: "/Volumes/Sessions", guest: "/Volumes/Sessions")] }
+        var sharedFolders: [String] { [ServerTestCase.noSessions] }
+        var shares: [SharedFolder] { [SharedFolder(host: ServerTestCase.noSessions, guest: ServerTestCase.noSessions)] }
         func startAgent(_ agent: ContainerAgent) async throws -> any ContainerAgentRun { throw CancellationError() }
         func settingsChanged(_ settings: ServerSettings) {}
         func loopbackPortIsFree(_ port: Int) -> Bool { true }
@@ -94,6 +94,32 @@ extension ServerTests {
         defer { next.stop() }
         #expect(claude(next) == ["Next 7"], "the last answer, not the build's list: \(claude(next))")
         #expect(next.catalogs().first { $0.agent == .claude }?.defaultModel == "next")
+    }
+
+    /// The container up while the agents are still being asked (one of them
+    /// slow to answer): asked again right after, not ten seconds later.
+    @Test func aContainerUpDuringAnAskIsAskedRightAfter() async throws {
+        let container = StartingContainer()
+        let server = VisorServer(port: ServerTestCase.freePort())
+        defer { server.stop() }
+        var settings = ContainerSettings()
+        settings.enabled = true
+        server.settings.container = settings
+        server.sessionsContainer = container
+        let slow = Mutex(true)
+        server.askCodexModels = {
+            while slow.withLock({ $0 }), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+            return .unchanged
+        }
+        server.keepModelsFresh()
+        #expect(await eventually { server.modelsBeingAsked })
+        try await Task.sleep(for: .milliseconds(200))
+        container.state.withLock { $0 = .running }
+        server.resumeHeldContainerSessions(in: .sessions)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(container.asked.withLock { $0 } == 0, "one ask at a time")
+        slow.withLock { $0 = false }
+        #expect(await eventually { self.claude(server) == ["Next 7"] }, "\(claude(server))")
     }
 
     /// Without an answer, asked again in seconds, then less often; with

@@ -178,9 +178,11 @@ extension VisorServer {
             var first = true
             var unanswered = 0
             while !Task.isCancelled {
+                modelsBeingAsked = true
+                modelsWantedAgain = false
                 // In the Sessions container while it's on (VisorServer+ContainerClaude).
                 async let claude = refreshClaudeModels()
-                async let codex = CodexHarness.refreshModels()
+                async let codex = askCodexModels()
                 async let routes = RouteModels.refresh { [weak self] in await self?.openRouterList()?.every }
                 async let contained: Void = refreshContainerRoutes()
                 let answers = await (claude, codex, routes)
@@ -188,10 +190,12 @@ extension VisorServer {
                 if answers.0 == .changed || answers.1 == .changed { KeptModels.save(to: Self.modelsURL) }
                 if answers.0 == .changed || answers.1 == .changed || answers.2 == .changed { broadcastCatalogs() }
                 guard !Task.isCancelled else { return }
+                modelsBeingAsked = false
                 modelsUnanswered = answers.0 == .unanswered || answers.1 == .unanswered
                 unanswered = modelsUnanswered ? unanswered + 1 : 0
                 let again = Self.modelsWait(unanswered: unanswered, soon: first || answers.0 == .doubted)
                 if !modelsUnanswered { first = false }
+                if modelsUnanswered, modelsWantedAgain { continue }
                 try? await Task.sleep(for: again)
             }
         }
@@ -207,8 +211,10 @@ extension VisorServer {
     }
 
     /// The Sessions container takes sessions now: an agent that didn't
-    /// answer for its models is asked again at once.
+    /// answer for its models is asked again at once, or right after the ask
+    /// under way, which may have begun before the container could answer.
     func askModelsAgain() {
+        if modelsBeingAsked { modelsWantedAgain = true }
         guard modelsUnanswered else { return }
         modelsUnanswered = false
         keepModelsFresh()
