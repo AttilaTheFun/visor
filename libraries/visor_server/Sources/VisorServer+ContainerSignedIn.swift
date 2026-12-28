@@ -1,5 +1,5 @@
 // Whether a container is signed in to Claude by itself (docs/containers.md,
-// "Claude's credential"): `/login` in a session there leaves Claude Code's
+// "Claude's sign-in"): `/login` in a session there leaves Claude Code's
 // own credentials in the agents' Claude folder on its own area (Sessions,
 // or the admin container's Admin area: neither sees the other's). Signed in
 // means both: that folder's `.credentials.json` is there (at its host's

@@ -6,8 +6,7 @@
 // container as the server's engine has it (`GET /api/container`: its state,
 // CPUs and memory, image, egress check and errors), with Start and Stop;
 // and whether its Claude is signed in (its own sign-in, from `/login` in a
-// session there: docs/containers.md, "Claude's credential"), with Remove the
-// old shared Claude token while agent-proxy still keeps one.
+// session there: docs/containers.md, "Claude's sign-in").
 // The admin container has a section of its own: its own switch, CPUs,
 // memory, Claude sign-in and status (`/api/container/admin`). Either may be on, or both.
 // The switch is off, and can't be turned on, unless this Mac can run it.
