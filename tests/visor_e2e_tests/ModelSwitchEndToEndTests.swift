@@ -4,6 +4,7 @@
 //
 // - Claude: its model changed between turns is sent as Claude Code's
 //   `set_model` (fake-claude logs it, and its next init says the model);
+//   one it refuses is told with why, and asked for again when chosen again;
 //   its effort, a launch option, still restarts it
 //   (aSessionsEffortReachesClaudeOnBothPathsAndAChangeRestartsIt).
 // - Codex: its model and effort go with its next `turn/start`.
@@ -34,6 +35,21 @@ extension EndToEndTests {
         #expect(record.move?.model == "claude-sonnet-5-5", "a later agent starts on it too")
 
         _ = try await turn(session, says: "second", turn: 2)
+        #expect(record.info.modelAsked == nil && record.info.modelRefused == nil, "it has it")
+
+        // One Claude refuses: told, with why; chosen again, asked for again.
+        let refusals = { ((try? String(contentsOf: self.fakeLog, encoding: .utf8)) ?? "").components(separatedBy: "model refused-model refused").count - 1 }
+        for time in 1...2 {
+            client.send(.settings(session: session, model: "refused-model", effort: nil))
+            let told = await eventually { refusals() == time && record.info.modelRefused == "no access to refused-model" ? true : nil }
+            #expect(told == true, "refused, time \(time)\n\(said)")
+            #expect(record.info.model == "refused-model" && record.info.reportedModel == "claude-sonnet-5-5", "chosen, and what it runs on, apart")
+        }
+        client.send(.settings(session: session, model: "claude-sonnet-5-5", effort: nil))
+        let back = await eventually { record.info.modelRefused == nil && record.info.modelAsked == nil ? true : nil }
+        #expect(back == true, "the one it has, chosen again")
+        _ = try await turn(session, says: "third", turn: 3)
+
         let still = try #require(await dialledIn(session), "still dialled in\n\(said)")
         #expect(still.pid == wrapper.pid && still.agent == wrapper.agent, "the same wrapper: no restart")
         server.stopAgent(record)

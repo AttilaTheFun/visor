@@ -33,6 +33,11 @@ struct Replay {
                 let id = object["request_id"] as? String ?? ""
                 let subtype = (object["request"] as? [String: Any])?["subtype"] as? String ?? ""
                 if subtype == "set_model", let next = (object["request"] as? [String: Any])?["model"] as? String, !next.isEmpty {
+                    if next.hasPrefix("refused") {
+                        log("model \(next) refused")
+                        write(["type": "control_response", "response": ["subtype": "error", "request_id": id, "error": "no access to \(next)"]])
+                        continue
+                    }
                     model = next
                     log("model set to \(next)")
                     write(["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": [:] as [String: Any]]])

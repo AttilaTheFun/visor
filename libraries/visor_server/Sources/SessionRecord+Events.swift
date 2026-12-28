@@ -55,7 +55,10 @@ extension SessionRecord {
             return .status(session: info.id, items: turn.items)
         case .busy(let value):
             // A turn beginning or ending: nothing of the last one's words.
-            if value != info.busy { responding = false }
+            if value != info.busy {
+                responding = false
+                noteModelTurn(began: value)
+            }
             info.busy = value
             noteDelivered()
             // A wake-up that has come and gone with no next one set: the
@@ -151,6 +154,12 @@ extension SessionRecord {
             // (info.model) is never changed here — a turn that fell back
             // to another model must not make that model stick.
             info.reportedModel = model
+            return nil
+        case .modelRefused(let model, let reason):
+            // An earlier choice's, when another was made since.
+            guard model == info.model else { return nil }
+            info.modelRefused = reason
+            info.modelAsked = nil
             return nil
         }
     }

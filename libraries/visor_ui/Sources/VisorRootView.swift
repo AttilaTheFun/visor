@@ -474,7 +474,7 @@ public struct VisorRootView: View {
         still.disablesAnimations = true
         withTransaction(still) {
             switch screen {
-            case "chat", "inspector", "inspector-container", "models", "learns-earlier", "arrivals", "burst", "torrent", "turn", "turn-tool", "turn-subagents", "turn-background", "question", "commands", "sign-in-code":
+            case "chat", "inspector", "inspector-container", "models", "model-refused", "learns-earlier", "arrivals", "burst", "torrent", "turn", "turn-tool", "turn-subagents", "turn-background", "question", "commands", "sign-in-code":
                 selection = .session(SessionSelection(serverID: VisorFixture.serverID, sessionID: VisorFixture.chatSession))
             case "goal", "earlier", "calls":
                 selection = .session(SessionSelection(serverID: VisorFixture.serverID, sessionID: VisorFixture.goalSession))

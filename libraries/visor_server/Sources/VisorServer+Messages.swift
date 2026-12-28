@@ -283,10 +283,17 @@ extension VisorServer {
         guard let record = session(envelope.session) else { return }
         let model = envelope.model ?? record.info.model
         let effort = envelope.effort ?? record.info.effort
-        guard model != record.info.model || effort != record.info.effort else { return }
-        let modelChanged = model != record.info.model
         let effortChanged = effort != record.info.effort
+        // The chosen model chosen again, when the agent didn't take it or
+        // ran on another: asked for once more, where that takes no restart.
+        let again = !effortChanged && envelope.model != nil && model == record.info.model && missedModel(record)
+        let modelChanged = model != record.info.model || again
+        guard modelChanged || effortChanged else { return }
+        let refused = record.info.modelRefused != nil
         record.setSettings(model: model, effort: effort)
+        if again { record.askModel() }
+        // Back to the one it stayed on when it refused another: it has it.
+        if refused, !again, catalog(for: record).isChosen(model, running: record.info.reportedModel) == true { record.modelTaken() }
         saveArchive()
         // Under a wrapper that takes a model change live (protocol 3): sent
         // down, and the harness that runs takes it, mid-turn or not, with
@@ -316,6 +323,14 @@ extension VisorServer {
             }
         }
         broadcastSessions()
+    }
+
+    /// Whether a session's agent, which takes a model with no restart, isn't
+    /// on the chosen one: it refused it, or its last turn ran on another.
+    private func missedModel(_ record: SessionRecord) -> Bool {
+        guard record.driven, (record.process as? HandingBackProcess)?.takesModelLive == true, record.info.modelAsked != true else { return false }
+        return record.info.modelRefused != nil
+            || catalog(for: record).isChosen(record.info.model, running: record.info.reportedModel) == false
     }
 
     private func performRename(_ envelope: Envelope) {

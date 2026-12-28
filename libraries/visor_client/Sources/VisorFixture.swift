@@ -135,6 +135,12 @@ public enum VisorFixture {
         // On `inspector-container`, in the Mac's Sessions container: its
         // folder there is its own, so Session details offers no other.
         if screen == "inspector-container" { chat.placement = .container }
+        // On `model-refused`, the model chosen for it isn't the one it runs.
+        if screen == "model-refused" {
+            chat.model = "sonnet"
+            chat.reportedModel = "opus"
+            chat.modelRefused = "This account has no access to that model."
+        }
         // What its thread waits on (FixtureAgentServer's subscribe), as its
         // computer lists it too: on the chat screen, the approval of its
         // tests; on the question screen, the question.

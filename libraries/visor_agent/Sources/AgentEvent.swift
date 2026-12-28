@@ -38,6 +38,9 @@ public enum AgentEvent: Sendable {
     case commands([SlashCommand])
     /// The model the agent says it is actually running.
     case model(String)
+    /// The model asked for that the agent didn't take, and why: it runs on
+    /// as it was.
+    case modelRefused(String, reason: String)
     /// What the agent's session has used, as the agent's own running
     /// total: which may start over when the agent is launched again.
     case spent(SessionUsage)

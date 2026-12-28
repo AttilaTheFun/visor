@@ -499,7 +499,33 @@ public final class SessionRecord {
 
     func setTitle(_ title: String) { info.title = title }
 
+    /// A turn has begun since the model was last chosen: its end settles
+    /// what the agent made of the choice (SessionInfo.modelAsked).
+    private var turnSinceModelAsked = false
+
+    /// Another model was asked for, or the same one again.
+    func askModel() {
+        info.modelAsked = true
+        info.modelRefused = nil
+        turnSinceModelAsked = false
+    }
+
+    /// The agent says it has the chosen model.
+    func modelTaken() {
+        info.modelAsked = nil
+        info.modelRefused = nil
+    }
+
+    func noteModelTurn(began: Bool) {
+        if began {
+            turnSinceModelAsked = true
+        } else if turnSinceModelAsked {
+            info.modelAsked = nil
+        }
+    }
+
     func setSettings(model: String?, effort: String?) {
+        if model != info.model { askModel() }
         info.model = model
         info.effort = effort
         process.model = model

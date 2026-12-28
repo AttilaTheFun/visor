@@ -729,7 +729,7 @@
     "//tools/shared_sign_in:extension.bzl%shared_sign_in": {
       "general": {
         "bzlTransitiveDigest": "aitzCIiMBEZj+mGDwULk91fqo3ADCL5Ko1OihUibW+o=",
-        "usagesDigest": "A22fvhP848CsdQJzmABLVjQzxPa6DlL2QL2I5lNY710=",
+        "usagesDigest": "Xt2fA/0m8bPmampZUtZEVyvUArkWxYFs3j5VlZ7NTw0=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_shared_sign_in": {
@@ -742,7 +742,7 @@
     "//tools/signing:extension.bzl%signing": {
       "general": {
         "bzlTransitiveDigest": "dSr3GkO2vhyxmc87InZ9I0svVrbdp7988KIWluLAdAk=",
-        "usagesDigest": "+C/9iiFV+R5Lyu3yEGaR7/rK9HMi61rIkuuRFOCkJ9U=",
+        "usagesDigest": "t0dn5RrReOAJB+Ak5GQNQgG5pkuxCfh3qitvGiKoRpM=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_signing": {
@@ -755,7 +755,7 @@
     "//tools/team_id:extension.bzl%team_id": {
       "general": {
         "bzlTransitiveDigest": "8gO49ZyRE2NqYoHs0v+qdskHp0qnYcjjhVhJM2iPeOo=",
-        "usagesDigest": "8FJVEsiHW98WZh9fnR8Cd7ZuX633hpy16IijdmsZ2V0=",
+        "usagesDigest": "JOZqkZT+0Li3Euf/tFXyy+hZPKx84exguyj/m9j1VHs=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_team_id": {
@@ -781,7 +781,7 @@
     "@@isomer+//tools/android:extensions.bzl%android_tools": {
       "os:linux,arch:aarch64": {
         "bzlTransitiveDigest": "fQQ4tcvpXIll2SShkelhgy80kaCU2XOZbujRrEXigtI=",
-        "usagesDigest": "uaxjKXutMlUE0+bp/G67ykxQnGD+2AavML33/u6di3A=",
+        "usagesDigest": "CqKwxjB3lMUK4ZFU4FRQN/9r6XEKwpX39sqw9oHN7bw=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,bazel_tools bazel_tools"
         ],
@@ -1030,7 +1030,7 @@
     "@@rules_android+//rules/android_sdk_repository:rule.bzl%android_sdk_repository_extension": {
       "general": {
         "bzlTransitiveDigest": "qHbR00gVzVzkxX+PRtv4UGcUFMtBz7TK9CNYUWH8nIE=",
-        "usagesDigest": "giiTxn3lZITyfqgv6HPNjiAMKHdn/EELpSO1JUwoi5Q=",
+        "usagesDigest": "jHK3d1gZhIOcvlVIKtNKYKsCUp050TAUruGY3MUJtc4=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "androidsdk": {
@@ -1043,7 +1043,7 @@
     "@@rules_applecross+//toolchain:extensions.bzl%apple_cross_toolchain": {
       "general": {
         "bzlTransitiveDigest": "/daMBJZTqoDXE/Zb8tx3OHo8jqb4Ko4ggSiVKNKapow=",
-        "usagesDigest": "3p6TAQUAK4PlFk97sqbj+1Js+tVbH9o1z43Y3vdTrq0=",
+        "usagesDigest": "cwF6R5Drvw9J0biVQ4GAy2hClH7ZiKtO2jqVEqPriro=",
         "recordedInputs": [
           "REPO_MAPPING:rules_applecross+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_applecross+,rules_swift rules_swift+",
@@ -1148,13 +1148,13 @@
     "@@rules_swift_package_manager+//:extensions.bzl%swift_deps": {
       "general": {
         "bzlTransitiveDigest": "huPflLSRYPVgR28MX4fGHlmRjBA+4D7SYjdX1fFSzrk=",
-        "usagesDigest": "Z2lNv88BHhINWy6qSUClL37bGIpxkShDcRdJSX+7J1E=",
+        "usagesDigest": "F/c2l86GadHkkZkgCVCh2bY2cM9dXUsFPw8FMrhGW0c=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,isomer_swift_package_patches isomer++isomer_swift_package_patches+isomer_swift_package_patches",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved 2361dbdb8482fef6bd83f7c56fa660d58e5390e6e7dea079e1e715f153243a1b"
+          "FILE:@@//third_party/swift_packages/Package.resolved 2734b1a0712379d04781c0dfd1001361d6ddee62e5a51eb51342b3003dcad37b"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
@@ -1314,9 +1314,9 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_agent_protocol",
-              "commit": "b5e2d5ecabb0bbc919eabceb6a15ab1dae36ec8e",
+              "commit": "f44b2f77bc45792e732c4ba2e93402b1376e67ee",
               "remote": "https://github.com/AttilaTheFun/agent_protocol.git",
-              "version": "0.21.2",
+              "version": "0.22.0",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
