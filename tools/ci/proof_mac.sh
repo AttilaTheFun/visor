@@ -60,10 +60,12 @@ cleanup() {
     exit "$status"
 }
 # The fixture's app has a server of its own, as Visor has: its data, caches,
-# socket and log, and its keychain items. Those that weren't there at the
-# start (new_places, new_services) go.
+# socket and log, its settings and its keychain items. Those that weren't
+# there at the start (new_places, new_services) go.
 leave_nothing() {
     local left=0 service
+    # Its settings, as before each screen (by `defaults`, which cfprefsd keeps them for).
+    [ -z "${identifier:-}" ] || defaults delete "$identifier" > /dev/null 2>&1 || true
     [ ${#new_places[@]} -eq 0 ] || rm -rf "${new_places[@]}" || left=1
     for service in ${new_services[@]+"${new_services[@]}"}; do
         # One item a call; a service has a few.
