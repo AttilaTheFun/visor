@@ -179,7 +179,7 @@ struct ModelSheet: View {
                     } footer: {
                         Text(session.agent == .claude
                              ? "Compacting asks Claude to summarise what has been said so far and carry on from the summary."
-                             : "Codex manages its own context; this is what its last turn carried.")
+                             : "\(session.agent.title) manages its own context; this is what its last turn carried.")
                     }
                 }
             }
