@@ -101,11 +101,11 @@ extension ServerTests {
 
     // MARK: - Helpers
 
-    /// A native session on `conversation`, its agent started under
+    /// A native session on `conversation` (its own unless said), its agent started under
     /// agent-wrapper (its start recorded); not yet said hello.
-    private func dialIn(_ id: String, title: String? = nil, conversation: String = "conv-1") throws -> SessionRecord {
+    private func dialIn(_ id: String, title: String? = nil, conversation: String? = nil) throws -> SessionRecord {
         let info = SessionInfo(id: id, agent: .claude, cwd: folder.path, title: title ?? id, created: 0)
-        let record = SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: folder.path, skipPermissions: true, resume: conversation),
+        let record = SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: folder.path, skipPermissions: true, resume: conversation ?? "conv-\(id)"),
                                    entries: [])
         server.sessions.append(record)
         #expect(server.startsNativeAgent(record), "started under agent-wrapper")
@@ -193,7 +193,7 @@ extension ServerTests {
         await until { self.startCount("idle") == 2 }
         #expect(startCount("idle") == 2, "restarted onto the shipped wrapper")
         let job = try #require(starts.last?.environment["AGENT_JOB"])
-        #expect(job.contains(#""resumeSessionID":"conv-1""#), "on the same conversation")
+        #expect(job.contains(#""resumeSessionID":"conv-idle""#), "on the same conversation")
         #expect(starts.last?.directory == folder.path, "in the same folder")
         #expect(record.notice?.contains("Its agent moved to agent-wrapper 0.20.0 (was 0.19.0).") == true)
         #expect(record.info.agentState == .starting, "until its new wrapper dials in")
@@ -385,7 +385,7 @@ extension ServerTests {
         #expect(reply.text?.contains("agent-wrapper 0.20.0") == true)
         #expect(startCount("target") == 2)
         let job = try #require(starts.last?.environment["AGENT_JOB"])
-        #expect(job.contains(#""resumeSessionID":"conv-1""#), "on the same conversation")
+        #expect(job.contains(#""resumeSessionID":"conv-target""#), "on the same conversation")
         #expect(target.notice?.contains("Its agent was moved to agent-wrapper 0.20.0 (was 0.19.0) by Asker.") == true)
         hello(target, version: "0.20.0")
         await settle()
@@ -541,7 +541,7 @@ extension ServerTests {
         #expect(reply.text?.contains("Claude Code 2.1.356") == true)
         #expect(startCount("target") == 2)
         let job = try #require(starts.last?.environment["AGENT_JOB"])
-        #expect(job.contains(#""resumeSessionID":"conv-1""#), "on the same conversation")
+        #expect(job.contains(#""resumeSessionID":"conv-target""#), "on the same conversation")
         #expect(target.notice?.contains("Its agent was restarted onto Claude Code 2.1.356 (was 2.1.325) by Asker.") == true)
         #expect(target.move?.agentBinary?.version == "2.1.356", "what its new agent started with")
     }

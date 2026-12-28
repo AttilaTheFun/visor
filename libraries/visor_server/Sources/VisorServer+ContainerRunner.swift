@@ -445,11 +445,7 @@ extension VisorServer {
         move.effort = record.info.effort ?? ""
         move.skipPermissions = record.info.skipPermissions
         record.move = move
-        if record.info.busy {
-            broadcast(record.apply(.activity(nil)), session: record)
-            handle(.busy(false), from: record)
-        }
-        setAgentState(record, .starting)
+        endTurn(record, as: .starting)
         saveArchiveNow()
         broadcastSessions()
         guard engine(for: placed) != nil else {
@@ -475,11 +471,7 @@ extension VisorServer {
         Self.log("\(record.info.title) (\(record.info.id)): \(words)")
         record.heldByContainer = byContainer
         broadcast(record.apply(.notice(Self.dated(words))), session: record)
-        if record.info.busy {
-            broadcast(record.apply(.activity(nil)), session: record)
-            handle(.busy(false), from: record)
-        }
-        setAgentState(record, .stopped)
+        endTurn(record, as: .stopped)
         saveArchiveNow()
         broadcastSessions()
     }

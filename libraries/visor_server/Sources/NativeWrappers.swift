@@ -131,6 +131,12 @@ package final class NativeWrappers: DrivenAgentDirectory {
         agents.values.contains { $0.session == session && !$0.released }
     }
 
+    /// `session`'s agent that runs now (not let go), and its wrapper's
+    /// process id (0 while it is being started).
+    func running(session: String) -> (agent: String, pid: Int32)? {
+        agents.first { $0.value.session == session && !$0.value.released }.map { ($0.key, $0.value.pid) }
+    }
+
     /// The wrappers no longer watched (this launch is going, and leaves
     /// them working for the next): an end now is the next launch's to hear.
     func stopWatching() {
