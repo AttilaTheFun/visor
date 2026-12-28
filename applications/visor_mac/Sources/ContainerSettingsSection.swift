@@ -176,14 +176,6 @@ struct ContainerSettingsSection: View {
                     Text(ContainerClaudeWords.footer(status.claudeSignedIn, admin: admin))
                         .font(.caption).foregroundColor(.secondary)
                 }
-                Spacer()
-                // The old shared token agent-proxy keeps for both, while it
-                // does: removed in the Sessions container's section.
-                if !admin, status.claudeCredential == true {
-                    Button(ContainerClaudeWords.removeOldToken) { act { try await client.removeContainerClaudeAccounts(status) } }
-                        .disabled(busy)
-                        .accessibilityIdentifier("container-claude-remove-old")
-                }
             }
         }
     }

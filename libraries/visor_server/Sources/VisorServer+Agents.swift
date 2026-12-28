@@ -320,6 +320,7 @@ extension VisorServer {
     /// that froze the Mac). A loop, not recursion, and it stops the moment
     /// a message was not taken.
     func deliverQueued(_ record: SessionRecord) {
+        guard !record.waits, !record.info.busy, !record.info.archived, !record.info.queued.isEmpty, !waitsForSignIn(record) else { return }
         while !record.waits, !record.info.busy, !record.info.archived {
             let mail = record.queuedMail
             guard let next = record.takeQueuedTurn() else { return }
@@ -397,6 +398,13 @@ extension VisorServer {
             saveArchive()
             broadcastSessions()
             if clearsGoal, record.info.busy, !record.waits { record.process.interrupt() }
+            return
+        }
+        // No turn that could only fail: its container isn't signed in.
+        if waitsForSignIn(record) {
+            record.enqueue(text, images: images, origin: origin)
+            saveArchive()
+            broadcastSessions()
             return
         }
         // The agent this message starts, under agent-wrapper when native

@@ -267,11 +267,9 @@ extension VisorServer {
         }
         // The container's own Claude sign-in, asked first where it isn't
         // known yet (never of the admin container for a session that may not
-        // run there: asking starts it). With no old shared token kept,
-        // agent-proxy has nothing to put in the placeholder's place, so none
-        // is given either way.
-        var signedIn = !hasClaudeCredential
-        if !signedIn, record.info.agent == .claude, record.info.route == nil, placed == .sessions || mayRunInAdmin(record.info.id) {
+        // run there: asking starts it).
+        var signedIn = false
+        if record.info.agent == .claude, record.info.route == nil, placed == .sessions || mayRunInAdmin(record.info.id) {
             signedIn = await containerSignedInForStart(in: placed)
         }
         guard record.move?.agent == move.agent, container(of: record) == placed else {
@@ -301,10 +299,9 @@ extension VisorServer {
             token: containerRunner.token(for: agent),
             // The container's Claude folder is on Sessions, so what its
             // agents say survives the container, and the host can read it;
-            // its credential is its own sign-in once it has one, else
-            // agent-proxy's, a placeholder here; it commits as the GitHub
-            // App's bot, where agent-proxy has one.
-            environment: Self.containerAgentEnvironment(record.info.agent, sessions: sessions, git: git, signedIn: signedIn, by: route)
+            // its credential is its own sign-in there; it commits as the
+            // GitHub App's bot, where agent-proxy has one.
+            environment: Self.containerAgentEnvironment(record.info.agent, sessions: sessions, git: git, by: route)
                 .merging(placed == .admin ? Self.adminGitEnvironment : [:]) { _, admin in admin })
         // Codex's MCP from agent-proxy's pass-through (Nimbus's), which it
         // can't read from Claude's `.claude.json`: each server by its URL

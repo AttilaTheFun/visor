@@ -38,7 +38,7 @@ extension VisorServer {
         let signIn: any AgentSignIn
         switch container(of: record) {
         case let placed?:
-            guard let engine = engine(for: placed), let environment = containerSignInEnvironment(in: placed),
+            guard let engine = engine(for: placed), let environment = containerClaudeEnvironment(in: placed),
                   let sessions = engine.sharedFolders.first else {
                 return tell(record, "The sign-in could not start: this server has no \(placed == .sessions ? "Sessions" : "admin") container.")
             }
@@ -59,16 +59,6 @@ extension VisorServer {
             }
         }
         follow(signIn, of: record)
-    }
-
-    /// The environment of `claude auth login` in `placed`: the
-    /// agents' own (their Claude folder and agent-proxy's authorities),
-    /// without the credential's placeholder, which would stand in for the
-    /// sign-in; nil when it shares no area.
-    func containerSignInEnvironment(in placed: PlacedContainer = .sessions) -> [String: String]? {
-        guard var environment = containerClaudeEnvironment(in: placed) else { return nil }
-        environment["CLAUDE_CODE_OAUTH_TOKEN"] = nil
-        return environment
     }
 
     /// `signIn` as `record`'s, its page and its end told to the session.
@@ -92,7 +82,7 @@ extension VisorServer {
                     self.restartAgent(record)
                 }
                 // In a container: its sign-in asked again first, so the
-                // agent starts without the placeholder, on its own.
+                // agent is known to start on it.
                 if let placed = self.container(of: record) {
                     Task { @MainActor [weak self] in
                         _ = await self?.checkContainerClaudeSignIn(in: placed, force: true)
@@ -100,6 +90,7 @@ extension VisorServer {
                         // The other sessions' agents there too, if it's
                         // another account than theirs.
                         self?.moveAgentsOntoContainerAccount(in: placed)
+                        self?.deliverHeldForSignIn(in: placed)
                     }
                 } else {
                     restart()

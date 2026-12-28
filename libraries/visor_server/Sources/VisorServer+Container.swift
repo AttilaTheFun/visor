@@ -1,10 +1,8 @@
 // The Sessions container, as the server serves it (docs/containers.md):
 // `GET /api/container`, its state, resources, image and errors, and
 // `POST /api/container/start`, `/stop` and `/restart`, each an admin's (as every REST
-// route is), each saying too whether agent-proxy keeps a Claude credential
-// for it, and its accounts (`POST` and `DELETE /api/container/claude`, and
-// `POST /api/container/claude/settings`: VisorServer+ContainerCredential); and turning it on giving agent-proxy a
-// relay port, its way out, where none is set. Without an engine (Linux, the
+// route is), each saying too whether it's signed in to Claude; and turning
+// it on giving agent-proxy a relay port, its way out, where none is set. Without an engine (Linux, the
 // app's own server, a test), it's off, and says why. The admin container's
 // the same at `/api/container/admin`, `…/admin/start`, `/stop` and
 // `/restart`: its own VM and relay token, on the same relay port.
@@ -24,9 +22,6 @@ extension VisorServer {
     /// `/api/container…`, answered once the engine has; `/api/container/admin…`
     /// the admin container's, as the Sessions container's.
     func routeContainer(_ request: HTTPRequest, parts: [String], respond: @escaping (HTTPResponse) -> Void) {
-        if parts.count >= 2, parts[1] == "claude" {
-            return routeClaudeCredential(request, rest: Array(parts.dropFirst(2)), respond: respond)
-        }
         let admin = parts.count >= 2 && parts[1] == "admin"
         let rest = admin ? [parts[0]] + parts.dropFirst(2) : parts
         let action = rest.count == 2 ? rest[1] : nil
@@ -51,9 +46,8 @@ extension VisorServer {
         }
     }
 
-    /// The admin container as `act` leaves it, with the Claude accounts
-    /// (agent-proxy's, the same for both) and, while it runs, whether it's
-    /// signed in by itself; off, saying why, without an engine.
+    /// The admin container as `act` leaves it, and, while it runs,
+    /// whether it's signed in to Claude; off, saying why, without an engine.
     func adminContainerStatus(_ act: (any SessionsContainer) async -> ContainerStatus) async -> ContainerStatus {
         var status: ContainerStatus
         if let engine = adminContainer {
@@ -62,19 +56,14 @@ extension VisorServer {
             status = ContainerStatus(state: .off, enabled: settings.adminContainer?.enabled ?? false,
                                      relayPort: settings.agentProxy?.relayPort, errors: [Self.noAdminContainerEngine])
         }
-        let claude = claudeAccountStatuses
-        status.claudeCredential = !claude.accounts.isEmpty
-        status.claudeAccounts = claude.accounts
-        status.claudeFailover = claude.failover
         if status.state == .running, adminContainer != nil {
             status.claudeSignedIn = await checkContainerClaudeSignIn(in: .admin, running: true).map { $0 && containerSignedInByItself(.admin) }
         }
         return status
     }
 
-    /// How the container stands, as `act` leaves it, whether agent-proxy
-    /// keeps a Claude credential for it, and, while it runs, whether it's
-    /// signed in by itself (VisorServer+ContainerSignedIn); off, saying why,
+    /// How the container stands, as `act` leaves it, and, while it runs,
+    /// whether it's signed in to Claude (VisorServer+ContainerSignedIn); off, saying why,
     /// without an engine.
     func containerStatus(_ act: (any SessionsContainer) async -> ContainerStatus) async -> ContainerStatus {
         var status: ContainerStatus
@@ -84,10 +73,6 @@ extension VisorServer {
             status = ContainerStatus(state: .off, enabled: settings.container?.enabled ?? false, relayPort: settings.agentProxy?.relayPort,
                                      errors: [Self.noContainerEngine])
         }
-        let claude = claudeAccountStatuses
-        status.claudeCredential = !claude.accounts.isEmpty
-        status.claudeAccounts = claude.accounts
-        status.claudeFailover = claude.failover
         if status.state == .running, sessionsContainer != nil {
             status.claudeSignedIn = await checkContainerClaudeSignIn(running: true).map { $0 && containerSignedInByItself() }
         }

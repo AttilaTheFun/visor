@@ -13,7 +13,6 @@
 // kept in a shell's history. The names:
 //
 //   github-token               the GitHub credential the gate attaches
-//   claude/oauth-token         the Claude credential the Anthropic interceptor attaches
 //   github-app/key             the GitHub App's private key, a PEM: with
 //   github-app/id              its id, the App's installation tokens are
 //   github-app/installation    attached instead (the installation optional)
@@ -22,6 +21,8 @@
 //   admin/nimbus/authorization the admin container's Nimbus key (its value the
 //                              key alone; on a Mac, the data-protection keychain alone)
 //
+// and, for secret-remove alone, what agent-proxy kept for Claude until 0.108
+// (claude/accounts, claude/oauth-token and claude/oauth-token/<name>);
 // each also with its `agent-proxy/` before it (as Shireworks named them).
 // agent-proxy takes a new one within a minute, without a restart.
 
@@ -38,7 +39,7 @@ public enum AgentProxyCommand {
         Usage: agent-proxy secret-set <name>      (the value on standard input, not a terminal)
                agent-proxy secret-remove <name>
 
-          <name>   github-token, claude/oauth-token, github-app/key, github-app/id,
+          <name>   github-token, github-app/key, github-app/id,
                    github-app/installation, mcp/token, mcp/<upstream>/<header>, or admin/nimbus/authorization
         """
 
@@ -73,8 +74,11 @@ public enum AgentProxyCommand {
         guard arguments.count == 2, ["secret-set", "secret-remove"].contains(arguments[0]) else {
             throw Failure(message: "takes secret-set or secret-remove, and a name\n\n\(usage)", status: 2)
         }
-        guard let name = AgentProxySettings.importableName(arguments[1]) else {
-            throw Failure(message: "\(arguments[1]) isn't one of agent-proxy's secrets: github-token, claude/oauth-token, github-app/key, "
+        let given = arguments[1].hasPrefix(AgentProxySettings.secretPrefix)
+            ? String(arguments[1].dropFirst(AgentProxySettings.secretPrefix.count)) : arguments[1]
+        let retired = arguments[0] == "secret-remove" && AgentProxySettings.isRetiredClaudeName(given)
+        guard let name = retired ? given : AgentProxySettings.importableName(arguments[1]) else {
+            throw Failure(message: "\(arguments[1]) isn't one of agent-proxy's secrets: github-token, github-app/key, "
                           + "github-app/id, github-app/installation, mcp/token, mcp/<upstream>/<header>, or admin/nimbus/authorization", status: 2)
         }
         let key = AgentProxySettings.secretKey(name)

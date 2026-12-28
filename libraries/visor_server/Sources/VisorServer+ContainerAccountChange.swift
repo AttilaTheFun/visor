@@ -12,8 +12,7 @@
 //   told so meanwhile, once.
 // - At most once in `accountMoveInterval`.
 //
-// An agent that started before its container was signed in by itself (on
-// agent-proxy's shared token, or on none) is moved onto the sign-in the same
+// An agent that started before its container was signed in is moved onto the sign-in the same
 // way once there is one. A native session's never is. The account is compared by the ids Claude Code keeps beside its
 // tokens, which a token's refresh leaves as they are. No token is kept, and
 // the ids are never logged or shown.
@@ -53,6 +52,7 @@ extension VisorServer {
                 for placed in PlacedContainer.allCases {
                     await self?.askAfterNewClaudeCredentials(in: placed)
                     self?.moveAgentsOntoContainerAccount(in: placed)
+                    self?.deliverHeldForSignIn(in: placed)
                 }
                 try? await Task.sleep(for: Self.accountLookEvery)
             }
@@ -60,10 +60,10 @@ extension VisorServer {
     }
 
     /// `claude auth status` asked in `placed` where an agent there started
-    /// without a sign-in of the container's, and credentials were written
-    /// since it was last asked: `claude auth login` run by hand there.
+    /// without a sign-in of the container's, or a session's words wait for
+    /// one, and credentials were written since it was last asked: `claude auth login` run by hand there.
     func askAfterNewClaudeCredentials(in placed: PlacedContainer) async {
-        guard sessions.contains(where: { $0.startedOnAccount == Self.noAccountOfItsOwn && container(of: $0) == placed }),
+        guard sessions.contains(where: { ($0.startedOnAccount == Self.noAccountOfItsOwn || $0.heldForSignIn) && container(of: $0) == placed }),
               !containerSignedInByItself(placed), let file = containerClaudeCredentialsFile(in: placed),
               let written = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date else { return }
         if let held = containerClaudeSignIns[placed], written <= held.asked { return }
@@ -100,7 +100,7 @@ extension VisorServer {
 
     private func startedOnAnotherAccount(_ record: SessionRecord, than account: String, in placed: PlacedContainer) -> Bool {
         guard !record.info.archived, let started = record.startedOnAccount, started != account else { return false }
-        // From the shared token, only onto a sign-in known to work.
+        // From none, only onto a sign-in known to work.
         return started != Self.noAccountOfItsOwn || containerSignedInByItself(placed)
     }
 
