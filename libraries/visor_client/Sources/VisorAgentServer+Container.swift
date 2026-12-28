@@ -23,6 +23,18 @@ extension VisorAgentServer {
         try Self.containerStatus(from: try await callText("POST", Self.containerPath(admin: admin) + "/stop", body: ""))
     }
 
+    /// Antigravity in the Sessions container: `install`ed there by Google's
+    /// installer, its program `uninstall`ed, or its sign-in and files there
+    /// removed (`forget`): how the container stands after.
+    public func antigravity(_ action: String) async throws -> ContainerStatus {
+        do {
+            return try Self.containerStatus(from: try await callText("POST", "/container/antigravity/" + action, body: ""))
+        } catch {
+            if let answer = VisorHost.http?.body(of: error), let said = Self.said(answer) { throw AgentServerError.message(said) }
+            throw error
+        }
+    }
+
     static func containerPath(admin: Bool) -> String { admin ? "/container/admin" : "/container" }
 
     /// How it stands, or nil from a server that doesn't say (before 0.64,

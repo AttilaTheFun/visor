@@ -14,7 +14,7 @@ extension SessionCatalog {
         switch agent {
         case .claude: ClaudeSessionFiles.configDirectory()
         case .codex: codexRoot()
-        case .unavailable: nil
+        case .antigravity, .unavailable: nil
         }
     }
 
@@ -47,7 +47,7 @@ extension SessionCatalog {
             guard let rollout = codexRollout(id: id), let root = agentFolder(.codex),
                   let place = relative(rollout, to: root) else { return [] }
             return [ConversationFile(url: rollout, place: place, folder: false)]
-        case .unavailable:
+        case .antigravity, .unavailable:
             return []
         }
     }
@@ -106,7 +106,7 @@ extension SessionCatalog {
         case .claude: parts.count == 3 && parts[0] == "projects" && parts[1] == "{project}" && [resume, resume + ".jsonl"].contains(parts[2])
         case .codex: parts.count == 5 && parts[0] == "sessions" && digits(parts[1], 4) && digits(parts[2], 2) && digits(parts[3], 2)
             && isCodexRollout(parts[4], id: resume)
-        case .unavailable: false
+        case .antigravity, .unavailable: false
         }
         guard shaped else { return nil }
         let resolved = parts.map { $0 == "{project}" ? ClaudeSessionFiles.projectDirectoryName(for: cwd) : $0 }

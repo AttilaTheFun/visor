@@ -1832,15 +1832,16 @@ extension ServerTests {
         dial(started).finish()
     }
 
-    /// The container's harness for each agent: Codex's for Codex, the
-    /// runner's otherwise (and a test's runner stays a test's); and an agent
+    /// The container's harness for each agent: its own for Codex and
+    /// Antigravity, the runner's otherwise (and a test's runner stays a test's); and an agent
     /// it doesn't run is refused.
     @Test func theContainersHarnessFollowsItsAgent() async {
         #expect(VisorServer.containerHarness(for: .codex, runner: "claude") == "codex")
         #expect(VisorServer.containerHarness(for: .claude, runner: "claude") == "claude")
         #expect(VisorServer.containerHarness(for: .codex, runner: "echo") == "echo")
         let refused = await server.startSessionInContainer(agent: .unavailable, title: "Nothing")
-        #expect(refusal(refused.map { _ in () })?.contains("Claude Code and Codex") == true)
+        #expect(refusal(refused.map { _ in () })?.contains("can't run") == true)
+        #expect(VisorServer.containerHarness(for: .antigravity, runner: "claude") == "antigravity")
         #expect(container.all.isEmpty)
     }
 

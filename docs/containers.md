@@ -698,7 +698,12 @@ says how many, and why); asked for by name, OpenRouter answers an error. The pri
 providers ask. OpenRouter counts some endpoints that may keep a request to look
 into abuse, never to train, as keeping nothing, unless its privacy settings
 (openrouter.ai/settings/privacy) say **ZDR only**. Search and other tools that
-OpenRouter runs itself aren't covered.
+OpenRouter runs itself aren't covered. Nor is counting a conversation's tokens
+(`/api/v1/messages/count_tokens`), which carries all of it: OpenRouter doesn't
+document that call, so whether it counts itself or asks a provider isn't known.
+
+A request that agent-proxy can't read, or that names its model, models,
+fallbacks or provider twice, isn't sent on: OpenRouter might read it another way.
 
 An agent directly on a Mac talks to OpenRouter itself, and Ori has no setting for
 this: there only the account's privacy settings count.
@@ -1063,6 +1068,51 @@ comes to the server.
   Signed in" or "Not signed in", and why the last refresh failed when it
   did. A refused refresh token there means `/login` again; anything else is
   tried again in 10 minutes. Each failure is logged once.
+
+### Antigravity
+
+Google's coding agent (`agy`), for sessions in the Sessions container only:
+never on the Mac itself, nor in the admin container.
+
+- **Installing.** It isn't in the image. Settings › Sessions Container ›
+  Antigravity › Install… runs Google's own installer
+  (`https://antigravity.google/cli/install.sh`) in the container, as the user
+  its agents run as (`POST /api/container/antigravity/install`). It works in
+  `<Sessions>/.antigravity/installing`, and the program moves to
+  `<Sessions>/.antigravity/bin/agy` only once it has said its version there. An
+  install that fails or is broken off counts for nothing. What the installer
+  said stays in `<Sessions>/.antigravity/install.log`; it runs signed out, so
+  no sign-in is in it.
+- **Updates.** It updates itself. Settings shows the version it says it is.
+- **Removing.** Remove… takes the program away, or its sign-in, settings and
+  conversations. Its sessions' agents are stopped first, by the person.
+- **Its files.** `~/.gemini` in the container leads to
+  `<Sessions>/.antigravity/gemini`, so its sign-in and conversations outlive the
+  container's image. The folder is its owner's alone (0700). **Any agent in the
+  Sessions container runs as that user, so it can read the sign-in and could
+  change the program.**
+- **Signing in.** `/login` in one of its sessions runs
+  `agy login --no-browser`: its page opens on the person's device, and the code
+  the page shows goes back. Visor never reads the sign-in, and agent-proxy
+  neither opens nor adds to what `agy` sends. What a session is sent before
+  there is a sign-in waits for it.
+- **Its agent.** agent-wrapper's `antigravity` harness: `agy acp`, a process for
+  each session, its telemetry off. Models and efforts are those it says the
+  account has.
+- **Limits.** It gets no MCP server that needs a token, as it would be handed
+  the token itself. Its sessions don't move to the Mac or another computer, and
+  can't branch from the middle. It has no log Visor reads, so the server keeps
+  a conversation's last 1,000 rows itself.
+
+Google's addresses it uses, as seen signed out with version 1.6.4. The
+container's way out is open, so this list isn't enforced:
+
+| For | Address |
+| --- | --- |
+| Installing | `antigravity.google` |
+| Updates | `antigravity-cli-auto-updater-974169037036.us-central1.run.app` |
+| Signing in | `accounts.google.com` |
+| Models | `daily-cloudcode-pa.googleapis.com` |
 
 ## The admin container (0.79)
 
