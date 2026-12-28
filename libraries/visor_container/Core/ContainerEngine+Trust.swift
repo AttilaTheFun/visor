@@ -1,5 +1,5 @@
 // agent-proxy's authorities trusted in the Sessions container (docs/containers.md,
-// "Claude's credential"): GitHub's, Anthropic's and the https entries'
+// "Claude's sign-in"): GitHub's, Anthropic's and the https entries'
 // certificates (public,
 // never a key), staged each boot on the Visor volume (`sessions/trust/`) and
 // shared read-only at /opt/visor/trust: each as a `.crt`, which the guest's

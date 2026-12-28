@@ -208,6 +208,9 @@ public final class SessionRecord {
     /// another account, and the one its session was told of
     /// (VisorServer+ContainerAccountChange).
     var startedOnAccount: String?
+    /// What it was sent waits for its container to be signed in to Claude
+    /// (VisorServer.waitsForSignIn).
+    var heldForSignIn = false
     var accountMoved: Date?
     var toldOfAccount: String?
 

@@ -5,8 +5,9 @@
 // made again on the new sign-in. In a session placed in a container, the
 // sign-in is that container's own: `claude auth login` runs there
 // (ContainerClaudeSignIn), into its Claude folder on its own area, never
-// this computer's or the other container's. A Codex session in the Sessions
-// container signs in Codex there instead (VisorServer+ContainerCodexLogin).
+// this computer's or the other container's. A Codex session signs in
+// Codex the same way, here or in the Sessions container
+// (VisorServer+ContainerCodexLogin).
 
 import Foundation
 import VisorAgent
@@ -23,9 +24,16 @@ extension VisorServer {
         return Array(words.dropFirst())
     }
 
-    /// The command that starts it, beside Claude Code's own.
-    static let signInCommand = SlashCommand(name: "login", description: "Sign in to Claude again, from here (when its sign-in has expired)",
-                                            argumentHint: "[--console]")
+    /// The command that starts it, beside `agent`'s own; nil for one Visor
+    /// can't sign in.
+    static func signInCommand(for agent: AgentKind) -> SlashCommand? {
+        switch agent {
+        case .claude: SlashCommand(name: "login", description: "Sign in to Claude again, from here (when its sign-in has expired)",
+                                   argumentHint: "[--console]")
+        case .codex: SlashCommand(name: "login", description: "Sign in to Codex again, from here (when its sign-in has expired)", argumentHint: "")
+        default: nil
+        }
+    }
 
     func startSignIn(_ record: SessionRecord, arguments: [String]) {
         record.signIn?.cancel()
@@ -38,16 +46,27 @@ extension VisorServer {
         let signIn: any AgentSignIn
         switch container(of: record) {
         case let placed?:
-            guard let engine = engine(for: placed), let environment = containerSignInEnvironment(in: placed),
+            guard let engine = engine(for: placed), let environment = containerClaudeEnvironment(in: placed),
                   let sessions = engine.sharedFolders.first else {
                 return tell(record, "The sign-in could not start: this server has no \(placed == .sessions ? "Sessions" : "admin") container.")
             }
             // Codex's: its device sign-in, its code told in the session.
             if record.info.agent == .codex {
                 guard placed == .sessions else { return tell(record, Self.adminCodexSignIn) }
-                return startContainerCodexSignIn(record, container: engine, sessions: sessions)
+                return followCodexSignIn(ContainerCodexSignIn(container: engine, environment: Self.containerCodexEnvironment(sessions: sessions)),
+                                         of: record, inContainer: true)
             }
             signIn = ContainerClaudeSignIn(container: engine, environment: environment, arguments: arguments)
+        case nil where record.info.agent == .codex:
+            // This computer's own, for all its native Codex sessions.
+            guard let codex = ToolPath.resolve("codex") else {
+                return tell(record, "Codex is not installed on this computer.")
+            }
+            do {
+                return followCodexSignIn(try CodexSignIn(codex: codex, environment: ToolPath.environment()), of: record, inContainer: false)
+            } catch {
+                return tell(record, "The sign-in could not start: \(error)")
+            }
         case nil:
             guard let claude = ToolPath.resolve("claude") else {
                 return tell(record, "Claude Code is not installed on this computer.")
@@ -59,16 +78,6 @@ extension VisorServer {
             }
         }
         follow(signIn, of: record)
-    }
-
-    /// The environment of `claude auth login` in `placed`: the
-    /// agents' own (their Claude folder and agent-proxy's authorities),
-    /// without the credential's placeholder, which would stand in for the
-    /// sign-in; nil when it shares no area.
-    func containerSignInEnvironment(in placed: PlacedContainer = .sessions) -> [String: String]? {
-        guard var environment = containerClaudeEnvironment(in: placed) else { return nil }
-        environment["CLAUDE_CODE_OAUTH_TOKEN"] = nil
-        return environment
     }
 
     /// `signIn` as `record`'s, its page and its end told to the session.
@@ -92,7 +101,7 @@ extension VisorServer {
                     self.restartAgent(record)
                 }
                 // In a container: its sign-in asked again first, so the
-                // agent starts without the placeholder, on its own.
+                // agent is known to start on it.
                 if let placed = self.container(of: record) {
                     Task { @MainActor [weak self] in
                         _ = await self?.checkContainerClaudeSignIn(in: placed, force: true)
@@ -100,6 +109,7 @@ extension VisorServer {
                         // The other sessions' agents there too, if it's
                         // another account than theirs.
                         self?.moveAgentsOntoContainerAccount(in: placed)
+                        self?.deliverHeldForSignIn(in: placed)
                     }
                 } else {
                     restart()

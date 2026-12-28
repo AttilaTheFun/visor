@@ -17,8 +17,8 @@ runs on the Studio, the steps are Logan's, with the commands written here.
   `Sessions`, `Admin` and `Sources`. After a stopped copy, run the same copy again, and check the counts afterwards.
 - **A warm cache hides a gap.** The Mini's caches and settings worked for reasons the Studio won't share. Check the
   container images, the egress and every host name named in the settings on the Studio itself. Don't assume them.
-- **Holders depend on key names.** The settings name keychain items by name: entries' tokens, `mcp/nimbus/api_key`,
-  `github-app/*` and `claude/oauth-token/<name>`. Set each again under exactly the same name; a new name breaks its
+- **Holders depend on key names.** The settings name keychain items by name: entries' tokens, `mcp/nimbus/api_key`
+  and `github-app/*`. Set each again under exactly the same name; a new name breaks its
   holder silently.
 
 ## 1. The day before
@@ -49,7 +49,6 @@ runs on the Studio, the steps are Logan's, with the commands written here.
    | `push.proxyToken` | login keychain | made new by its push proxy, if used |
    | `mcpHeader <endpoint> <header>` | login keychain | each `mcpEndpoints` header for native sessions, if any |
    | `agent-proxy/github-app/key`, `…/id`, `…/installation` (or `agent-proxy/github-token`) | login keychain | step 13 |
-   | `agent-proxy/claude/accounts`, `agent-proxy/claude/oauth-token` (the default account), `…/oauth-token/<name>` | login keychain | step 13, new tokens under the same names |
    | `agent-proxy/mcp/token`, `agent-proxy/mcp/<server>/<header>` (`mcp/nimbus/api_key`) | login keychain | step 13 |
    | `agent-proxy/entries/<name>` | login keychain | step 13, each entry's `token` |
    | `agent-proxy/admin/nimbus/authorization` | data-protection | step 13, always set again |
@@ -140,8 +139,6 @@ runs on the Studio, the steps are Logan's, with the commands written here.
     - `admin/nimbus/authorization`: the admin container's Nimbus key, if the Mini had one. It's in the data-protection
       keychain, which `security` can't list and no copy can move, so always set it again.
     - every `entries/<name>` and `mcp/<server>/<header>` from the step 2 list.
-    - `claude/oauth-token/<name>` for each Claude account: a new `claude setup-token` each, under the same name. Revoke
-      the Mini's once the Studio's work.
 14. **Remade, not moved:**
     - the app key, the admin token and the relay tokens: on the first start;
     - the agent-proxy authorities: on the first start;

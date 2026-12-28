@@ -496,112 +496,48 @@ same after. A server without the engine (Linux, the app's own server)
 answers `off`, saying why. Settings › Sessions Container shows it, with
 Start, Stop and Check Again.
 
-## Claude's credential
+## Claude's sign-in
 
-From 0.91 the container signs in to Claude by itself, as Claude Code is
-designed to: `/login` in a session there (below) leaves Claude Code's own
-credentials in the agents' Claude folder on Sessions, which Claude Code
-refreshes itself. The admin container signs in the same way, by `/login` in
-a session there, with credentials of its own in its Claude folder on the
-Admin area: neither container sees the other's, and all of this section
-holds for each. Until it has, its agents reach Claude through agent-proxy,
-which holds a shared token and adds it to their requests on the way out, as
-it does GitHub's token. That token stays kept until it's removed in
-Settings: nothing deletes it on its own.
+A container signs in to Claude by itself, as Claude Code is designed to:
+`/login` in a session there leaves Claude Code's own credentials in the
+agents' Claude folder on Sessions, which Claude Code refreshes itself. The
+admin container signs in the same way, by `/login` in a session there, with
+credentials of its own in its Claude folder on the Admin area: neither
+container sees the other's, and all of this section holds for each. Visor
+keeps no Claude credential for them, and there is no other way in.
 
-- **Which one an agent uses:** the container is signed in by itself when
-  `<Sessions>/.claude/.credentials.json` is there (at its host's path) and
-  `claude auth status` in the container, asked last, said `loggedIn`. The
-  server asks (without the placeholder, at most once a minute, nothing it
-  prints kept or logged) for Settings (only while the container runs), before
-  an agent starts there while it isn't known to be signed in (starting the
-  container, as the agent is about to), and right after `/login` signs in.
-  Not signed in, an agent starts with the placeholder
-  (`CLAUDE_CODE_OAUTH_TOKEN=visor-agent-proxy`) and agent-proxy puts the
-  shared token on its requests; signed in, it starts without it, sends its
-  own bearer, and agent-proxy passes that on as it came. With no old shared
-  token kept (removed, or never set), no agent gets the placeholder, since
-  agent-proxy would have nothing to put in its place. An agent running keeps
-  what it started with until it starts again ("Another account", below).
+- **Not signed in:** a Claude session in a container whose
+  `<Sessions>/.claude/.credentials.json` isn't there, or has no sign-in of
+  Claude's in it, starts no turn: what it's sent waits in its queue, and it
+  says "The Sessions container isn't signed in to Claude. Send /login here to
+  sign in; what was sent waits, and goes over then." Once the container is
+  signed in, from this session or another, what waited goes over by itself. A
+  session by Ori needs no such sign-in and isn't held. A sign-in Anthropic no
+  longer takes is found only by using it: Claude Code then says so itself.
+- **Signed in** is that file there (at its host's path) and `claude auth
+  status` in the container, asked last, saying `loggedIn`. The server asks
+  (at most once a minute, nothing it prints kept or logged) for Settings
+  (only while the container runs), before an agent starts there while it
+  isn't known (starting the container, as the agent is about to), and right
+  after `/login` signs in.
 - **Settings:** "Claude sign-in: Signed in", "Not signed in" (send `/login`
   in a session in the container) or, while the container is stopped,
   "Unknown" (`claudeSignedIn` in `GET /api/container`, and in
-  `GET /api/container/admin` for the admin container's section). While
-  agent-proxy still keeps the old shared token (`claudeCredential`), **Remove the Old
-  Shared Claude Token** deletes every account it keeps (`DELETE
-  /api/container/claude/<name>`, or `DELETE /api/container/claude` on a
-  server before 0.73). Adding a token (Sign In to Claude…), choosing the
-  active account and failover are no longer in Settings; the routes below
-  remain for a while.
-
-What follows is the shared token, as agent-proxy keeps and uses it until
-it's removed.
-
-- **What it is:** a `claude setup-token` token (`sk-ant-oat…`, long-lived,
-  inference only, with nothing to refresh), kept as agent-proxy's secret
-  `claude/oauth-token` (`agent-proxy/claude/oauth-token` with the server's
-  secrets: the keychain on a Mac), beside `github-token`. agent-proxy reads
-  it again at most once a minute (KeptSecret), so one set or removed counts
-  within a minute, without a restart.
-- **Signing in:** Settings › Sessions Container (the Mac's server settings),
-  or the computer's page in Visor's Settings on any client: **Sign In to
-  Claude…** (`container-sign-in`) asks for the token `claude setup-token`
-  printed on the Mac (in Terminal: it's a terminal program, and its token
-  is shown on its screen) and sends it to the server (`POST
-  /api/container/claude {text}`, an admin's), which keeps it once it looks
-  like one (it begins `sk-ant-oat`) and refuses anything else, saying so.
-  **Sign Out** removes it (`DELETE /api/container/claude`). `GET
-  /api/container` says only whether there is one (`claudeCredential`: "Claude
-  sign-in: Set" or "Not set"); nothing gives it back, and it's never logged.
-- **Several accounts (0.73):** each token is kept under a name, as
-  `claude/oauth-token/<name>`; the single `claude/oauth-token` of before is
-  the account named `default`, read and written there still.
-  `claude/accounts` (agent-proxy's secret too, but names alone) lists the
-  names, which is **active** (preferred; none: the first) and whether
-  agent-proxy **fails over** (on unless turned off; it counts with two or
-  more). Settings lists them (`container-claude-account-<name>`), each with
-  **Use This One** and **Remove**; **Add a Claude Account…** asks for a name
-  as well as the token, and **Switch Accounts at a Limit** is the failover
-  setting. Over REST: `POST /api/container/claude {name, token}` (`{text}`
-  still keeps `default`'s), `DELETE /api/container/claude/<name>` (or
-  `{name}`; none: `default`), and `POST /api/container/claude/settings
-  {active, failover}`. `GET /api/container` answers `claudeAccounts`: each
-  one's name, `active`, `inUse` (the one agent-proxy sent its latest request
-  with) and `state` (`ok`, `limited` until `until`, or `failing`: refused
-  as a credential lately), and `claudeFailover`. Never a token.
-- **Failover:** a request answered 429 is held until it has ended and read
-  (ClaudeLimit). It's a subscription's limit when its
-  `anthropic-ratelimit-unified-status` is `rejected` or its error says the
-  usage limit was reached (Claude Code shows "Claude AI usage limit
-  reached|<reset>"); any other 429, a burst or overload, goes back as it
-  came, for Claude Code's own retries. At a limit the account is marked
-  until its reset (`anthropic-ratelimit-unified-reset`, or a rejected
-  window's own reset, the time after the bar, `retry-after`; an hour when
-  none says) and, with failover on and another account not marked, the
-  request is sent once more with it, on a connection of its own, and the
-  refusal dropped: a refusal means Anthropic didn't take the request, so
-  this is the one answer that's ever sent again. Its body is kept as it
-  goes for that (up to 32 MiB; past that, no second try). Later requests
-  go with the next not marked, and with the active one again once its
-  limit has passed; a 401 marks one failing for ten minutes. Each switch is
-  a line of agent-proxy's log, by name; how they stand is written, names
-  alone, to `agent-proxy/claude-accounts.json` in the data folder, where
-  the server reads it for `GET /api/container`. A mark is for the token it
-  was made for: a name given a new token starts clear.
-- **What the container sees:** its agents (and the server's own `claude -p`
-  there) have `CLAUDE_CODE_OAUTH_TOKEN=visor-agent-proxy`, a placeholder that
-  has Claude Code start signed in, and `NODE_EXTRA_CA_CERTS=/opt/visor/trust/agent-proxy-ca.pem`.
-  Their requests to api.anthropic.com go out through the relay, where
-  agent-proxy's **Anthropic interceptor** opens them with a leaf of its
-  Anthropic authority (made once, beside GitHub's, as
+  `GET /api/container/admin` for the admin container's section).
+- **On the way out:** their requests to api.anthropic.com go through the
+  relay, where agent-proxy's **Anthropic interceptor** opens them with a leaf
+  of its Anthropic authority (made once, beside GitHub's, as
   `agent-proxy/anthropic-ca.pem` and its key; constrained to
-  api.anthropic.com alone, as GitHub's is to github.com), takes off whatever
-  came as `Authorization` or `x-api-key`, sets `Authorization: Bearer
-  <token>`, and merges `oauth-2025-04-20` into `anthropic-beta`. The token is
-  masked should an answer echo it. With none kept, each request is answered
-  401 in Anthropic's own form: "Sign In to Claude in Visor's Settings ›
-  Sessions Container". Each request is a line of the egress log (route
-  `anthropic`), without its headers or body.
+  api.anthropic.com alone, as GitHub's is to github.com). Each goes on as it
+  came, with the container's own bearer; one without is answered 401 in
+  Anthropic's own form, saying to send /login. Each is a line of the egress
+  log (route `anthropic`), without its headers or body.
+- **The shared token of before (0.69 to 0.108):** agent-proxy kept a `claude
+  setup-token` token (or several, by name) and put it on the requests of
+  agents not signed in. From 0.109 nothing reads it, sets it or says it's
+  there. One kept stays with the server's secrets until it's removed:
+  `agent-proxy secret-remove claude/oauth-token` (`claude/oauth-token/<name>`
+  and `claude/accounts` too, where there were several).
 - **The authorities in the guest:** agent-proxy's two certificates (GitHub's
   at `agentProxy.caCertificate` or `agent-proxy/ca.pem`, Anthropic's at
   `agent-proxy/anthropic-ca.pem` in the data folder; public, never a key)
@@ -614,15 +550,13 @@ it's removed.
 - **`/login`** in a session placed in a container signs in that
   container itself: `claude auth login` runs there (as the server's own
   `claude -p` does), with the agents' Claude folder on Sessions, or on the
-  Admin area in the admin container (`CLAUDE_CONFIG_DIR`), and without the
-  credential's placeholder. Its page is shown in the session as on this computer, and the code the page gives
-  is sent back to it (the command reads it from a file under
+  Admin area in the admin container (`CLAUDE_CONFIG_DIR`).
+  Its page is shown in the session as on this computer, and the code the page
+  gives is sent back to it (the command reads it from a file under
   `.visor-commands/`, made 0600 and removed after). The credentials are
   Claude Code's own, in that folder; they never pass through the server.
   Signed in, the server asks `claude auth status` again and restarts the
-  session's agent without the placeholder; agent-proxy's Anthropic
-  interceptor lets a request with a bearer of its own (not the placeholder)
-  go on as it came. A Codex session in the admin container is told there is
+  session's agent on it. A Codex session in the admin container is told there is
   no Codex sign-in there yet.
 - **Another account.** A container's sign-in is one file for all its
   Claude agents, but a running agent goes on with the account it started
@@ -632,11 +566,9 @@ it's removed.
   ends, one with something running in the background once that has ended. A
   session that has to wait is told so. It compares the account's ids in
   `.credentials.json`, so a token's refresh restarts nothing. An agent that
-  started before its container was signed in by itself, on agent-proxy's
-  shared token, is moved onto the sign-in the same way.
+  started before its container was signed in is moved onto the sign-in the same way.
 - **gh in the container** (from 0.71.1): its agents (and the server's own
-  `claude -p`) have `GH_TOKEN=visor-agent-proxy`, a placeholder like
-  Claude's, so gh sends its requests without a `gh auth login`; it is
+  `claude -p`) have `GH_TOKEN=visor-agent-proxy`, a placeholder, so gh sends its requests without a `gh auth login`; it is
   never a GitHub credential. agent-proxy's GitHub gate (docs/agent-proxy.md)
   takes off whatever authorization gh or git sends and puts the auth token
   (`github-token`) in its place. With no token configured, reads of the
@@ -724,10 +656,41 @@ with each one's models, asked there while it runs; Codex's once a week for an
 image, as `ori codex` starts with a very small request the key pays for). They start and move in as
 Claude Code and Codex do (`route: "ori"`), by the wrapper's `ori-claude` or
 `ori-codex`, with `ORI_OPENROUTER_BASE_URL=http://openrouter.agent.internal`
-and a placeholder for the key, and without the placeholder of Claude's own
-credential. Without a key, or without `ori` in the image, they are refused,
+and a placeholder for the key. Without a key, or without `ori` in the image, they are refused,
 saying which, never started as plain Claude Code or Codex. In the admin
 container they always are.
+
+The agent answers with every model the key may use, some hundreds, open ones
+included. Visor puts a few in front, its maker's own and the eight open models
+used most, each of another maker, and the rest under All Models; each shows its
+maker, its price per million tokens and whether its weights are open
+(`OpenRouterModels`, from OpenRouter's public list, which the Mac asks for
+without the key or anything of its own, only where there's an Ori to offer).
+Search for "open weights" or "free" there. Visor adds no model the agent didn't
+name, leaves its default as it is, and never switches to a model by itself.
+
+### Who sees what an agent sends
+
+The same model often runs at several providers, and some keep what they are
+sent or train on it. agent-proxy puts OpenRouter's own preferences on every
+request that runs a model (`OpenRouterPrivacy`), in place of any the agent gave:
+
+- `data_collection: "deny"`: no provider that collects what it's sent for
+  training;
+- `zdr: true`: only providers that keep nothing (Zero Data Retention), for every
+  model but Anthropic's and OpenAI's own. Some of those, such as Claude Opus 5.6,
+  have no such provider, and they are the companies Claude Code and Codex send to
+  anyway.
+
+A model that no such provider runs isn't offered in the container (All Models
+says how many, and why); asked for by name, OpenRouter answers an error. The prices shown there are the least those
+providers ask. OpenRouter counts some endpoints that may keep a request to look
+into abuse, never to train, as keeping nothing, unless its privacy settings
+(openrouter.ai/settings/privacy) say **ZDR only**. Search and other tools that
+OpenRouter runs itself aren't covered.
+
+An agent directly on a Mac talks to OpenRouter itself, and Ori has no setting for
+this: there only the account's privacy settings count.
 
 ### What an agent can do with the key
 
@@ -1065,7 +1028,11 @@ comes to the server.
   (auth.openai.com/codex/device) and the one-time code. Open the page on
   any device, enter the code, and Codex, which polls, signs in. Then the
   session's agent starts again on it. `/login cancel` gives it up; the code
-  expires after 15 minutes.
+  expires after 15 minutes. In a native Codex session it does the same for
+  this computer's own Codex sign-in, which its native sessions share.
+- **Not signed in** (no `auth.json` there), a Codex session there starts no
+  turn: what it's sent waits, and it says to send `/login`, as Claude's
+  sessions do ("Claude's sign-in").
 - **Refresh ahead.** Codex refreshes its sign-in itself a few minutes
   before it expires, but it sends its refresh request before it takes its
   file lock. So two sessions at that moment can both spend the one refresh
@@ -1116,8 +1083,7 @@ room for one VM at a time runs the admin one alone).
   `adminContainerGitEmail` ("GitHub as the owner", below).
 - **Its status:** `GET /api/container/admin`, and `POST
   /api/container/admin/start`, `/stop` and `/restart`, as the Sessions
-  container's. Its Claude sign-in is its own ("Claude's credential", above);
-  the old shared token agent-proxy keeps is one for both.
+  container's. Its Claude sign-in is its own ("Claude's sign-in", above).
 - **No session is placed in it yet:** it starts from Settings and stops after
   its idle minutes. Approval, the moves in and out, and the credentials
   attached to its streams alone follow.
@@ -1359,12 +1325,10 @@ conversations and rights.
   ones (by its id, nothing cloned into it, whatever repositories its
   conversation named, and one whose own repository has work not pushed
   refused), and a new session there; the container's Claude environment (the
-  placeholder and the authorities, never a credential), `/login` in a
-  container session pointing at Settings, and the credential's endpoint
-  (ContainerAPITests: kept, refused for its shape, never answered, Sign
-  Out). `//tests/visor_agent_proxy_tests` (AnthropicInterceptorTests): the
-  credential replacing the placeholder and `x-api-key`, the beta merged,
-  the 401 with none, the token never echoed or logged.
+  authorities, never a credential), `/login` in a container session, and
+  what a session is sent waiting until its container is signed in. `//tests/visor_agent_proxy_tests` (AnthropicInterceptorTests): a
+  container's own bearer passed on as it came, the 401 with none, the
+  credential never logged.
   `//tests/visor_container_tests`: the authorities staged, shared and
   trusted; and Nimbus's MCP put in its Claude's `.claude.json` at its boot,
   alone and only where it's served (at its URL with Visor's headersHelper,

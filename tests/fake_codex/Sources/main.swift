@@ -21,6 +21,10 @@
 // `turn/start` is answered at once with its turn (`turn-<n>`);
 // `thread/compact/start` with `{}`, then `thread/compacted`; anything else
 // with `{}`.
+//
+// Visor's own addition: `login --device-auth` prints a page and a one-time
+// code as Codex does, coloured, and is signed in half a second later, as
+// if the code had been entered; a line of the log says so.
 
 import Foundation
 
@@ -133,6 +137,16 @@ let arguments = CommandLine.arguments
 guard arguments.count >= 3 else {
     FileHandle.standardError.write(Data("fake-codex: … <recording> <log>\n".utf8))
     exit(2)
+}
+if arguments.dropFirst().first == "login" {
+    FileHandle.standardOutput.write(Data(("Follow these steps to sign in with ChatGPT using device code authorization:\n"
+        + "\u{1B}[94mhttps://auth.openai.com/codex/device\u{1B}[0m\n\nEnter this one-time code\n   \u{1B}[94mFAKE-C0DE1\u{1B}[0m\n").utf8))
+    Thread.sleep(forTimeInterval: 0.5)
+    let log = arguments[arguments.count - 1]
+    let kept = (try? String(contentsOfFile: log, encoding: .utf8)) ?? ""
+    try? (kept + arguments.dropFirst().dropLast(2).joined(separator: " ") + "\n").write(toFile: log, atomically: true, encoding: .utf8)
+    print("Successfully logged in")
+    exit(0)
 }
 do {
     var fake = try FakeCodex(recording: arguments[arguments.count - 2], log: arguments[arguments.count - 1])

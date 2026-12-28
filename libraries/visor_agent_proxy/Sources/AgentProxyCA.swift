@@ -12,7 +12,7 @@
 // A second authority, of the same make, is Anthropic's (`Scope.anthropic`):
 // constrained to api.anthropic.com alone, its leaves for that host alone,
 // kept as `agent-proxy/anthropic-ca.pem` and `-key.pem`. The Anthropic
-// interceptor shows its leaves (docs/containers.md, "Claude's credential").
+// interceptor shows its leaves (docs/containers.md, "Claude's sign-in").
 // Two, not one widened: a container that trusts GitHub's takes no leaf of it
 // for any other name, and the same holds for Anthropic's.
 //
