@@ -277,7 +277,10 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: test-logs
-          path: .ci/test-logs
+          # And the simulator's home screen's own log, where it ended as it started (tools/ci/proof_ios.sh).
+          path: |
+            .ci/test-logs
+            .ci/parts/*/logs/springboard-ended.log
           if-no-files-found: ignore
           retention-days: 1
 
