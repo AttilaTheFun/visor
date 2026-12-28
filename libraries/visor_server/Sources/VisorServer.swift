@@ -187,6 +187,12 @@ public final class VisorServer {
     var modelsRefresh: Task<Void, Never>?
     /// An agent didn't answer when last asked for its models.
     var modelsUnanswered = false
+    /// The agents are being asked for their models, and the Sessions
+    /// container came up meanwhile: asked again right after.
+    var modelsBeingAsked = false
+    var modelsWantedAgain = false
+    /// What asks this computer's Codex (keepModelsFresh); a test's own.
+    @ObservationIgnored var askCodexModels: @Sendable () async -> ModelRefresh = { await CodexHarness.refreshModels() }
     /// Approvals left waiting, said again (VisorServer+Push).
     var approvalReminders: Task<Void, Never>?
     /// The container's Codex sign-in kept fresh (VisorServer+ContainerCodexLogin).

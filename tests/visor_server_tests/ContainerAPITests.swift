@@ -41,7 +41,7 @@ extension ServerTests {
             return ContainerStatus(state: .running, enabled: true, canRun: true)
         }
 
-        var sharedFolders: [String] { ["/Volumes/Sessions"] }
+        var sharedFolders: [String] { [ServerTestCase.noSessions] }
 
         func startAgent(_ agent: ContainerAgent) async throws -> any ContainerAgentRun {
             throw CancellationError()

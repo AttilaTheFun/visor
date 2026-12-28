@@ -178,6 +178,34 @@ if devices:
 PY
 }
 
+# Whether an Apple package has a release's settings, before it's signed: each
+# key tools/signing and tools/shared_sign_in put into its Info.plist when
+# the build is given them (VISOR_UPDATE_APP_GROUP and the rest, release.yml's
+# "A release's Apple build settings"), there and not empty. A build that
+# never read them goes through without a word, and the app it makes would
+# never check for updates. Fails, naming what is missing.
+#
+#   release_asset_settings <package>
+release_asset_settings() {
+  python3 -I - "$1" << 'PY'
+import plistlib, re, sys, zipfile
+KEYS = ["UpdateKitAppGroup", "UpdateKitApplicationsBundleIDs", "GitHubSharedClientID", "GitHubSharedKeychainGroup",
+        "GitHubSharedLockGroup", "GitHubSharedKeychainService", "ShireworksRepository"]
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    plists = [n for n in archive.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist|[^/]+\.app/Contents/Info\.plist", n)]
+    if len(plists) != 1:
+        sys.exit(f"it holds {len(plists)} apps, not one")
+    info = plistlib.loads(archive.read(plists[0]))
+def there(value):
+    if isinstance(value, list):
+        return bool(value) and all(there(item) for item in value)
+    return isinstance(value, str) and bool(value.strip())
+missing = [key for key in KEYS if not there(info.get(key))]
+if missing:
+    sys.exit("its Info.plist has no " + ", ".join(missing))
+PY
+}
+
 # A signed package's Info.plist, as release_asset_file needs it: one value a
 # line (bundle id, name, version, build number, variant, executable UUID,
 # platform), then its link schemes as a JSON array. python3: the .ipa's

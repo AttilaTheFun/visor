@@ -129,6 +129,7 @@ final class MacSessionsContainer: SessionsContainer {
                                               entries: VisorServer.containerMCPEntries(settings.agentProxy, lease: AgentProxySettings.adminLease), strict: true))
             configuration.managedClaude = ContainerManagedClaude(instructions: VisorServer.adminClaudeInstructions(admin: sessions.guest),
                                                                  userFolder: claudeFolder)
+            configuration.bazelrc = container.bazelrc
             return configuration
         }
         let checkouts = container.checkouts.map { SharedFolder($0) } ?? sources
@@ -144,6 +145,7 @@ final class MacSessionsContainer: SessionsContainer {
                                           entries: VisorServer.containerMCPEntries(settings.agentProxy, lease: AgentProxySettings.sessionsLease)),
             claudeInstructions: ContainerClaudeInstructions(folder: claudeFolder, checkouts: checkouts?.guest, sessions: sessions.guest))
         configuration.checkoutsOnHost = checkouts?.host
+        configuration.bazelrc = container.bazelrc
         return configuration
     }
 
