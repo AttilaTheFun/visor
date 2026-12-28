@@ -567,6 +567,11 @@ keeps no Claude credential for them, and there is no other way in.
   session that has to wait is told so. It compares the account's ids in
   `.credentials.json`, so a token's refresh restarts nothing. An agent that
   started before its container was signed in is moved onto the sign-in the same way.
+  The Sessions container's Codex agents move the same way, after each `/login`
+  there (the same account's too) or when `auth.json` there names another
+  account; the server's own refresh of the sign-in moves nothing. A native
+  session's other agents are left running: they use a new sign-in from their
+  next start.
 - **gh in the container** (from 0.71.1): its agents (and the server's own
   `claude -p`) have `GH_TOKEN=visor-agent-proxy`, a placeholder, so gh sends its requests without a `gh auth login`; it is
   never a GitHub credential. agent-proxy's GitHub gate (docs/agent-proxy.md)
