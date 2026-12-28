@@ -67,7 +67,9 @@ import VisorProtocol
         func endpoint(_ id: String, _ input: String, _ output: String) -> [String: Any] {
             ["model_id": id, "pricing": ["prompt": input, "completion": output]]
         }
-        let endpoints = ["data": [endpoint("z-ai/glm-5.3", "0.000002", "0.000006"), endpoint("z-ai/glm-5.3", "0.000001", "0.000003")]]
+        var flex = endpoint("z-ai/glm-5.3", "0.0000005", "0.000001")
+        flex["service_tier"] = "flex"
+        let endpoints = ["data": [flex, endpoint("z-ai/glm-5.3", "0.000002", "0.000006"), endpoint("z-ai/glm-5.3", "0.000001", "0.000003")]]
         let contained = try #require(list.keepingNothing(try JSONSerialization.data(withJSONObject: endpoints)))
         let dressed = OpenRouterModels.dressed(claude, of: .claude, with: contained)
         #expect(dressed.models.filter(\.listed).map(\.id) == ["opus", "z-ai/glm-5.3"])

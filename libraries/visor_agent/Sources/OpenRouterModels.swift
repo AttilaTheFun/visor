@@ -72,7 +72,9 @@ package struct OpenRouterModels: Equatable, Sendable {
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let endpoints = object["data"] as? [[String: Any]], !endpoints.isEmpty else { return nil }
         var least: [String: (input: Double, output: Double)] = [:]
-        for endpoint in endpoints {
+        // Not the cheaper, slower or dearer, faster tiers, which a request
+        // gets only by asking.
+        for endpoint in endpoints where !(endpoint["service_tier"] is String) {
             guard let id = endpoint["model_id"] as? String, let pricing = endpoint["pricing"] as? [String: Any],
                   let input = Self.million(pricing["prompt"]), let output = Self.million(pricing["completion"]) else { continue }
             if let before = least[id], before.input + before.output <= input + output { continue }
