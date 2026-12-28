@@ -64,22 +64,25 @@ esac
 app="$(cd "${apps[0]}" && pwd -P)"
 name="$(basename "$app")"
 
+# A copy without its ticket, judged before anything reads the app's own:
+# from then on the Mac knows the ticket and takes the copy as well.
+unstapled_refused=""
+if [ -z "$ad_hoc" ]; then
+    mkdir "$work/unstapled"
+    ditto "$app" "$work/unstapled/$name"
+    rm "$work/unstapled/$name/Contents/CodeResources" || fail "$name has no notarization ticket stapled"
+    spctl --assess --type execute "$work/unstapled/$name" 2> /dev/null || unstapled_refused=1
+fi
 codesign --verify --deep --strict --verbose=2 "$app" || fail "$name's signature doesn't verify"
 details="$(codesign --display --verbose=4 "$app" 2>&1)"
 if [ -z "$ad_hoc" ]; then
     grep -q '^Authority=Developer ID Application: ' <<< "$details" || fail "$name isn't signed with Developer ID"
     grep -q '^CodeDirectory .*flags=.*runtime' <<< "$details" || fail "$name isn't signed with the hardened runtime"
-    # (Before the app itself: once Gatekeeper has read a ticket, it knows the app without it.)
     status=0
     xcrun stapler validate "$app" || status=$?
     if [ "$status" = 68 ]; then
-        echo "mac_app_opens: Apple's server can't be reached: whether $name's ticket is what Gatekeeper accepts it by"
-        mkdir "$work/unstapled"
-        ditto "$app" "$work/unstapled/$name"
-        rm "$work/unstapled/$name/Contents/CodeResources" || fail "$name has no notarization ticket stapled"
-        if spctl --assess --type execute --verbose=4 "$work/unstapled/$name"; then
-            fail "Gatekeeper accepts $name without its ticket, so this says nothing of the ticket"
-        fi
+        echo "mac_app_opens: Apple's server can't be reached: the ticket is judged by Gatekeeper alone"
+        [ -n "$unstapled_refused" ] || fail "Gatekeeper takes $name without its ticket too, so this says nothing of the ticket"
     elif [ "$status" != 0 ]; then
         fail "$name has no notarization ticket stapled"
     fi
