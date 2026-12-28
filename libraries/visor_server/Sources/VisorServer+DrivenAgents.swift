@@ -53,11 +53,7 @@ extension VisorServer {
             return refuseDriven(record, "No runner could be asked to carry it on: \(refusal.reason)")
         }
         record.move = move
-        if record.info.busy {
-            broadcast(record.apply(.activity(nil)), session: record)
-            handle(.busy(false), from: record)
-        }
-        setAgentState(record, .starting)
+        endTurn(record, as: .starting)
         Self.log("\(why) \(record.info.title) (\(record.info.id)) on a \(move.runsOn.isEmpty ? "any" : move.runsOn) runner as \(move.agent), "
             + "carrying on \(move.resumeOnRunner)\(move.workingDirectory.isEmpty ? "" : " in \(move.workingDirectory)")")
         saveArchiveNow()
@@ -81,11 +77,7 @@ extension VisorServer {
         containerRunner.release(session: record.info.id)
         nativeWrappers.release(session: record.info.id)
         if let drivenProcess { record.replaceProcess(drivenProcess(record.info)) }
-        if record.info.busy {
-            broadcast(record.apply(.activity(nil)), session: record)
-            handle(.busy(false), from: record)
-        }
-        setAgentState(record, .stopped)
+        endTurn(record, as: .stopped)
         saveArchiveNow()
         broadcastSessions()
     }

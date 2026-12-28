@@ -121,10 +121,15 @@ extension VisorServer {
     /// sent it and how to answer; those unread are marked read, and a
     /// sender here learns it in its outbox. One that waits in the queue as a
     /// turn is taken out of it: the agent has it now. `text` "all" asks for the read
-    /// ones too; `rows`, how many (1 to 50, 10 by default).
+    /// ones too; `rows`, how many (1 to 50, 10 by default). None to an agent
+    /// told to stop, in its last seconds: they are the next one's.
     func readInbox(_ ask: Envelope, caller: SessionRecord) -> Envelope {
         var reply = Envelope(type: "agent_result")
         reply.id = ask.id
+        if caller.driven, caller.info.agentState != .running {
+            reply.text = "This session's agent is being started or stopped: its messages wait for it. Try again in a moment."
+            return reply
+        }
         let all = ask.text == "all"
         let now = Date().timeIntervalSince1970
         let queued = Set(caller.queuedMail)

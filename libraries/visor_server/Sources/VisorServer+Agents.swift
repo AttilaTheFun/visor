@@ -260,6 +260,20 @@ extension VisorServer {
         broadcastSessions()
     }
 
+    /// A driven session's agent gone, or let go for the next one: its state
+    /// is `state` (starting, stopped) before its turn is ended, never
+    /// after. A turn's end hands over what waits, and to a session still
+    /// said to be running that started an agent for it, beside the one its
+    /// caller was about to start: two on one conversation.
+    func endTurn(_ record: SessionRecord, as state: AgentState) {
+        // The next agent is made as the session is now.
+        record.restartWhenIdle = false
+        setAgentState(record, state)
+        guard record.info.busy else { return }
+        broadcast(record.apply(.activity(nil)), session: record)
+        handle(.busy(false), from: record)
+    }
+
     /// The conversation carries on from the newest branch, at the user's
     /// word, rather than the one the session kept to: the chat is read
     /// again from it, and the agent (which holds the old branch while it

@@ -274,6 +274,21 @@ extension ServerTests {
         #expect(server.carriesDriven("d5", agent: jobs.queued[1].agent.uppercased()))
     }
 
+    /// A message waiting while a driven session is restarted waits for its
+    /// next agent, behind the nudge, and only one is asked for.
+    @Test func aRestartWithAMessageWaitingKeepsItForTheNextAgent() {
+        let jobs = Jobs()
+        server.jobs = jobs
+        server.drivenProcess = { _ in RunnerAgent() }
+        let record = driven("d9", runner: RunnerAgent())
+        server.handle(.busy(true), from: record)
+        server.deliver("waiting", to: record)
+        server.restartAgent(record)
+        #expect(jobs.queued.count == 1)
+        #expect(record.info.agentState == .starting && !record.info.busy)
+        #expect(record.info.queued == [VisorServer.restartNudge, "waiting"], "\(record.info.queued)")
+    }
+
     @Test func aDrivenSessionWhoseConversationIsUnknownIsNotStartedHere() {
         server.jobs = Jobs()
         server.drivenProcess = { _ in RunnerAgent() }

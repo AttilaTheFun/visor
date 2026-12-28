@@ -1,0 +1,233 @@
+// A native session has one agent at a time (VisorServer+NativeDialIn):
+// restarting one that works while a message waits started two on the same
+// conversation, since the turn's end handed the message over, and that
+// started an agent beside the restart's own.
+
+import Foundation
+import Synchronization
+@testable import VisorAgent
+import VisorProtocol
+@testable import VisorServer
+import VisorSystem
+import Testing
+
+/// Hosting that records the wrappers started, each with a process id of its
+/// own, and says each runs until the test ends it.
+private final class Hosting: AgentHosting {
+    let program: String
+    let starts = Mutex<[WrapperStart]>([])
+    let ended = Mutex<Set<Int32>>([])
+    private static let first: Int32 = 2_147_481_000
+
+    init(program: String) { self.program = program }
+
+    @MainActor func startWrapper(_ start: WrapperStart) throws -> Int32 {
+        starts.withLock {
+            $0.append(start)
+            return Self.first + Int32($0.count)
+        }
+    }
+
+    func wrapperEnded(_ pid: Int32) -> Int32? { ended.withLock { $0.contains(pid) } ? 1 : nil }
+
+    /// The agents started, by id, in order.
+    var agents: [String] { starts.withLock { $0.compactMap { $0.environment["AGENT_ID"]?.components(separatedBy: "@").first } } }
+}
+
+/// A dial-in session's process as the server holds it.
+@MainActor
+private final class WrapperStream: AgentProcess {
+    let events: AsyncStream<AgentEvent>
+    var skipPermissions = true
+    var model: String?
+    var effort: String?
+    var resumeID: String? { nil }
+    var resumeCommand: String? { nil }
+    var sent: [String] = []
+    var stopped = false
+
+    init() { (events, _) = AsyncStream.makeStream() }
+
+    func send(_ text: String) throws { sent.append(text) }
+    func start() throws {}
+    func interrupt() {}
+    func stop() { stopped = true }
+    func end(within deadline: Duration) async {}
+}
+
+extension ServerTests {
+@Suite @MainActor final class OneAgentPerSessionTests {
+    private let root: URL
+    private let hosting: Hosting
+    private let server: VisorServer
+    private let logged = LogLines()
+
+    private final class LogLines: Sendable {
+        let lines = Mutex<[String]>([])
+    }
+
+    init() throws {
+        TestPlatform.install()
+        root = FileManager.default.temporaryDirectory.appendingPathComponent("visor-one-agent-" + UUID().uuidString)
+        let helpers = root.appendingPathComponent("Helpers", isDirectory: true)
+        try FileManager.default.createDirectory(at: helpers, withIntermediateDirectories: true)
+        _ = FileManager.default.createFile(atPath: helpers.appendingPathComponent("agent-wrapper").path, contents: Data("#!/bin/sh\n".utf8),
+                                           attributes: [.posixPermissions: 0o755])
+        hosting = Hosting(program: helpers.appendingPathComponent("visor-agent-host").path)
+        VisorServer.storeRoot = root
+        VisorServer.secrets = MemorySecrets()
+        let logged = logged
+        ServerPlatform.current.log = { line in logged.lines.withLock { $0.append(line) } }
+        ServerPlatform.current.agentHosts = hosting
+        server = VisorServer(port: ServerTestCase.freePort())
+        server.drivenProcess = { _ in WrapperStream() }
+        server.nativeWrappers.driverURL = "unix:///tmp/visor-one-agent-test.sock"
+    }
+
+    isolated deinit {
+        server.nativeWrappers.stopWatching()
+        server.stop()
+        ServerPlatform.current.agentHosts = nil
+        try? FileManager.default.removeItem(at: root)
+    }
+
+    /// The wrapper of `id`'s agent dials in: its process now.
+    @discardableResult
+    private func dial(_ id: String) -> (record: SessionRecord, stream: WrapperStream) {
+        let stream = WrapperStream()
+        let record = server.takeDriven(SessionInfo(id: id, agent: .claude, cwd: root.path, title: id, created: 0), process: stream)
+        return (record, stream)
+    }
+
+    /// A native session whose agent runs, on `conversation`.
+    private func native(_ id: String, conversation: String) -> SessionRecord {
+        let record = dial(id).record
+        record.move = AgentJobMove(session: id, title: id, resume: conversation, cwd: root.path, runsOn: NativeWrappers.runsOn)
+        server.startAgent(record)
+        return dial(id).record
+    }
+
+    private func eventually(_ seconds: Double = 10, _ done: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !done(), Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
+        return done()
+    }
+
+    /// Restart Agent on a working session with a message waiting, twice in
+    /// a row: one agent started each time, the one the session then has,
+    /// and the message goes over once, behind the nudge.
+    @Test func aRestartWithAMessageWaitingStartsOneAgent() throws {
+        let record = native("s-restart", conversation: "c-1")
+        #expect(hosting.agents.count == 1)
+        for round in 1...2 {
+            server.handle(.busy(true), from: record)
+            server.deliver("waiting \(round)", to: record)
+            #expect(record.info.queued == ["waiting \(round)"], "it waits for the turn")
+
+            server.restartAgent(record)
+            #expect(hosting.agents.count == 1 + round, "one agent more: \(hosting.agents)")
+            #expect(hosting.agents.last == record.move?.agent, "the one the session has")
+            #expect(Set(hosting.agents).count == hosting.agents.count, "none started twice")
+            #expect(server.nativeWrappers.agents.values.filter { !$0.released }.count == 1)
+            #expect(record.info.agentState == .starting && !record.info.busy)
+            #expect(record.info.queued == [VisorServer.restartNudge, "waiting \(round)"], "both wait for the new agent")
+
+            let stream = dial("s-restart").stream
+            #expect(stream.sent.count == 1, "one turn")
+            #expect(stream.sent.first?.components(separatedBy: "waiting \(round)").count == 2, "the message once: \(stream.sent)")
+            #expect(stream.sent.first?.hasPrefix(VisorServer.restartNudge) == true, "the nudge first")
+            #expect(record.info.queued.isEmpty)
+        }
+    }
+
+    /// The agent before gets nothing once it's told to stop, though it may
+    /// take a few seconds to end: what is said, and the inbox, are the next
+    /// one's.
+    @Test func anAgentToldToStopGetsNothingMore() throws {
+        _ = native("s-last", conversation: "c-0")
+        let (record, old) = dial("s-last")
+        server.handle(.busy(true), from: record)
+        server.deliver("before", to: record)
+        server.restartAgent(record)
+        #expect(old.stopped)
+        server.deliver("after", to: record)
+        let (from, to) = (RelayEndpoint(server: "v", session: "s-other"), RelayEndpoint(server: "v", session: "s-last"))
+        record.mailbox.receive(MailMessage(id: "m-1", from: from, to: to, text: "by mail", sent: 0, state: .delivered, changed: 0))
+        let early = server.readInbox(Envelope(type: "agent_ask"), caller: record)
+        #expect(early.text?.contains("wait for it") == true && record.mailbox.unread == 1, "nothing read by it")
+
+        let next = dial("s-last").stream
+        #expect(old.sent.isEmpty, "\(old.sent)")
+        // The mail is a turn of its own; the queue goes over at its end.
+        server.handle(.busy(false), from: record)
+        let given = next.sent.joined()
+        #expect(["before", "after", "by mail"].allSatisfy(given.contains), "\(next.sent)")
+    }
+
+    /// A wrapper that ends while its agent works and a message waits: one
+    /// agent in its place, the message still waiting for it.
+    @Test func aWrapperThatEndsWithAMessageWaitingIsReplacedByOne() async throws {
+        let record = native("s-ended", conversation: "c-2")
+        let agent = try #require(record.move?.agent)
+        server.handle(.busy(true), from: record)
+        server.deliver("waiting", to: record)
+        server.nativeWrapperEnded(agent, status: 1)
+        #expect(await eventually { self.hosting.agents.count > 1 })
+        // Past the pause a second start would have come after.
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(hosting.agents.count == 2, "\(hosting.agents)")
+        #expect(hosting.agents.last == record.move?.agent)
+        #expect(record.info.queued == ["waiting"])
+    }
+
+    /// The third quick end in a row stops the session, with a message
+    /// waiting too: that starts nothing.
+    @Test func aSessionHeldAfterQuickEndsStaysStopped() throws {
+        let record = native("s-held", conversation: "c-3")
+        server.nativeWrappers.quickEnds["s-held"] = NativeWrappers.quickEndsAllowed - 1
+        server.handle(.busy(true), from: record)
+        server.deliver("waiting", to: record)
+        server.nativeWrapperEnded(try #require(record.move?.agent), status: 1)
+        #expect(record.info.agentState == .stopped)
+        #expect(hosting.agents.count == 1, "\(hosting.agents)")
+        #expect(record.info.queued == ["waiting"], "for Start Agent")
+    }
+
+    /// Stop Agent during the pause before an ended agent's next start.
+    @Test func anAgentStoppedBeforeItsDelayedStartIsNotStarted() async throws {
+        let record = native("s-stopped", conversation: "c-4")
+        server.nativeWrapperEnded(try #require(record.move?.agent), status: 1)
+        #expect(record.info.agentState == .starting && hosting.agents.count == 1)
+        server.stopAgent(record)
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(record.info.agentState == .stopped)
+        #expect(hosting.agents.count == 1, "nothing started after the stop: \(hosting.agents)")
+    }
+
+    /// Whatever asks for it, a session whose agent runs is started no
+    /// other, and the log says so.
+    @Test func aSecondStartIsRefusedAndLogged() throws {
+        let record = native("s-twice", conversation: "c-5")
+        #expect(server.startNativeWrapper(record), "its agent runs")
+        #expect(hosting.agents.count == 1)
+        #expect(record.info.agentState == .running, "and works on")
+        #expect(logged.lines.withLock { $0.contains { $0.contains("already runs (pid") } })
+    }
+
+    /// Nor is a second session's agent started on a conversation another's
+    /// works in; a fork of it, which copies it, is.
+    @Test func aConversationAnotherSessionsAgentWorksInIsNotStarted() throws {
+        _ = native("s-one", conversation: "c-6")
+        let other = dial("s-other").record
+        other.move = AgentJobMove(session: "s-other", title: "s-other", resume: "c-6", cwd: root.path, runsOn: NativeWrappers.runsOn)
+        server.startAgent(other)
+        #expect(hosting.agents.count == 1)
+        #expect(other.info.agentState == .stopped)
+        #expect(other.notice?.contains("is working in the same conversation") == true)
+
+        server.stopAgent(try #require(server.session("s-one")))
+        server.startAgent(other)
+        #expect(hosting.agents.count == 2, "once that one is stopped, it may")
+    }
+}
+}
