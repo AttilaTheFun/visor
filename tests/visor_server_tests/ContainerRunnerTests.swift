@@ -1622,6 +1622,30 @@ extension ServerTests {
         #expect(await eventually { container.all.count == 2 ? true : nil } == true, "its agent started again on the sign-in")
     }
 
+    /// A Codex session there with no Codex sign-in: what it's sent waits, and
+    /// goes over to an agent started once there is one, from this session or
+    /// another.
+    @Test func whatACodexSessionIsSentWaitsForItsSignIn() async throws {
+        guard case .success(let id) = await server.startSessionInContainer(agent: .codex, title: "Unsigned Codex", prompt: "Do this") else {
+            Issue.record("not started")
+            return
+        }
+        let record = try #require(server.session(id))
+        let first = dial(try #require(container.all.first))
+        #expect(await eventually { record.notice == VisorServer.signInFirst(.sessions, for: .codex) ? true : nil } == true, "\(record.notice ?? "")")
+        #expect(record.info.queued == ["Do this"] && first.sent.isEmpty)
+        let folder = sessions.appendingPathComponent(".codex")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: folder.appendingPathComponent("auth.json"))
+        server.deliverHeldForSignIn(in: .sessions)
+        #expect(await eventually { container.all.count == 2 ? true : nil } == true, "started again on it")
+        let again = dial(try #require(container.all.last))
+        #expect(await eventually { again.sent.isEmpty ? nil : true } == true)
+        #expect(again.sent == ["Do this"] && first.sent.isEmpty)
+        first.finish()
+        again.finish()
+    }
+
     /// The container's Codex sign-in, refreshed ahead: looked at only once
     /// it has one, its outcome in the container's status, and a failed
     /// refresh said there (never silently).
@@ -1653,10 +1677,10 @@ extension ServerTests {
 
     /// Codex's code, picked out of what it printed.
     @Test func codexsDeviceCodeIsFound() {
-        let found = ContainerCodexSignIn.device(in: "\u{1B}[1mOpen\u{1B}[0m https://auth.openai.com/codex/device \n code: \u{1B}[94mWXYZ-9876\u{1B}[0m\n")
+        let found = CodexSignIn.device(in: "\u{1B}[1mOpen\u{1B}[0m https://auth.openai.com/codex/device \n code: \u{1B}[94mWXYZ-9876\u{1B}[0m\n")
         #expect(found?.page == "https://auth.openai.com/codex/device" && found?.code == "WXYZ-9876")
-        #expect(ContainerCodexSignIn.device(in: "https://auth.openai.com/codex/device\n") == nil, "no code yet")
-        #expect(!ContainerCodexSignIn.isCode("one-time") && !ContainerCodexSignIn.isCode("--device-auth"))
+        #expect(CodexSignIn.device(in: "https://auth.openai.com/codex/device\n") == nil, "no code yet")
+        #expect(!CodexSignIn.isCode("one-time") && !CodexSignIn.isCode("--device-auth"))
     }
 
     /// Where Codex keeps the thread `thread` under the Codex folder `codex`.

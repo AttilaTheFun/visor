@@ -996,7 +996,11 @@ comes to the server.
   (auth.openai.com/codex/device) and the one-time code. Open the page on
   any device, enter the code, and Codex, which polls, signs in. Then the
   session's agent starts again on it. `/login cancel` gives it up; the code
-  expires after 15 minutes.
+  expires after 15 minutes. In a native Codex session it does the same for
+  this computer's own Codex sign-in, which its native sessions share.
+- **Not signed in** (no `auth.json` there), a Codex session there starts no
+  turn: what it's sent waits, and it says to send `/login`, as Claude's
+  sessions do ("Claude's sign-in").
 - **Refresh ahead.** Codex refreshes its sign-in itself a few minutes
   before it expires, but it sends its refresh request before it takes its
   file lock. So two sessions at that moment can both spend the one refresh

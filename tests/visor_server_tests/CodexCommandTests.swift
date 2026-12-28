@@ -192,7 +192,7 @@ extension ServerTests {
         defer { server.stop() }
         let record = SessionRecord(info: SessionInfo(id: "C", agent: .codex, cwd: "/tmp", title: "Codex", created: 0),
                                    process: IdleProcess(agent: .codex, cwd: "/tmp", skipPermissions: true, resume: nil), entries: [])
-        #expect((server.commands(for: record).map(\.name)) == ["goal", "compact", "review", "btw", "fork", "branch"])
+        #expect((server.commands(for: record).map(\.name)) == ["goal", "compact", "review", "btw", "fork", "branch", "login"])
     }
 }
 }

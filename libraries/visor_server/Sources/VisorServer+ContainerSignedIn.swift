@@ -93,37 +93,54 @@ extension VisorServer {
         return object["claudeAiOauth"] == nil
     }
 
-    /// Whether what `record` is sent must wait for a sign-in: a Claude
-    /// session, on its container's own account, in a container with none.
+    /// Whether the Sessions container has no Codex sign-in (its `auth.json`).
+    var containerCodexIsSignedOut: Bool {
+        guard let container = sessionsContainer, let folder = containerCodexFolderOnHost(container) else { return false }
+        return !FileManager.default.fileExists(atPath: folder.appendingPathComponent("auth.json").path)
+    }
+
+    /// Whether what `record` is sent must wait for a sign-in: a session on
+    /// its container's own account, in a container with none for its agent.
     /// Its session is told so, and how to sign in.
     func waitsForSignIn(_ record: SessionRecord) -> Bool {
-        guard record.info.agent == .claude, record.info.route == nil, let placed = container(of: record), containerIsSignedOut(placed) else {
+        guard record.info.route == nil, let placed = container(of: record), isSignedOut(record.info.agent, in: placed) else {
             record.heldForSignIn = false
             return false
         }
         record.heldForSignIn = true
-        tellSignIn(record, Self.signInFirst(placed))
+        tellSignIn(record, Self.signInFirst(placed, for: record.info.agent))
         return true
     }
 
+    private func isSignedOut(_ agent: AgentKind, in placed: PlacedContainer) -> Bool {
+        switch agent {
+        case .claude: containerIsSignedOut(placed)
+        case .codex: placed == .sessions && containerCodexIsSignedOut
+        default: false
+        }
+    }
+
     /// What a session whose container isn't signed in is told.
-    nonisolated static func signInFirst(_ placed: PlacedContainer) -> String {
-        "\(placed.Named) isn't signed in to Claude. Send /login here to sign in; what was sent waits, and goes over then."
+    nonisolated static func signInFirst(_ placed: PlacedContainer, for agent: AgentKind = .claude) -> String {
+        "\(placed.Named) isn't signed in to \(agent == .codex ? "Codex" : "Claude"). Send /login here to sign in; "
+            + "what was sent waits, and goes over then."
     }
 
     /// The sessions in `placed` whose words waited for a sign-in, now that
     /// there is one: an agent that started without it started again on it
     /// (what waits goes to the new one), any other given what waits.
+    /// Codex reads its sign-in as it starts: always started again.
     func deliverHeldForSignIn(in placed: PlacedContainer) {
-        guard !containerIsSignedOut(placed), containerSignedInByItself(placed) else { return }
         for record in sessions where record.heldForSignIn && container(of: record) == placed && !record.info.archived
-            && !record.info.busy && !record.waits {
+            && !record.info.busy && !record.waits && !isSignedOut(record.info.agent, in: placed) {
+            let codex = record.info.agent == .codex
+            guard codex || containerSignedInByItself(placed) else { continue }
             record.heldForSignIn = false
             // Nothing waits any more: its agent moves as any other does
             // (moveAgentsOntoContainerAccount).
-            guard !record.info.queued.isEmpty else { continue }
-            if record.startedOnAccount == Self.noAccountOfItsOwn {
-                resumeDriven(record, why: "restarting, on \(placed.named)'s new Claude sign-in, the agent of")
+            guard codex || !record.info.queued.isEmpty else { continue }
+            if codex || record.startedOnAccount == Self.noAccountOfItsOwn {
+                resumeDriven(record, why: "restarting, on \(placed.named)'s new sign-in, the agent of")
             } else {
                 deliverQueued(record)
             }

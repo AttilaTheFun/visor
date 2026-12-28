@@ -37,7 +37,7 @@ extension ServerTests {
         return Envelope.decode(text)
     }
 
-    @Test func testASessionOffersItsAgentsCommands() async {
+    @Test func testASessionOffersItsAgentsCommands() async throws {
         let ran = record("A")
         let fresh = record("B")
         server.sessions = [ran, fresh]
@@ -48,7 +48,9 @@ extension ServerTests {
 
         let own = await commands("A")
         #expect((own?.type) == "commands")
-        #expect((own?.commands) == (listed + SubSessionCommand.offered + [VisorServer.signInCommand]), "through JSON and back, hint and all; and Visor's own: /btw, /fork, /branch and /login")
+        let login = try #require(VisorServer.signInCommand(for: .claude))
+        let offered: [SlashCommand] = listed + SubSessionCommand.offered + [login]
+        #expect(own?.commands == offered, "through JSON and back, hint and all; and Visor's own: /btw, /fork, /branch and /login")
         // A session that has not run offers what its agent listed last.
         let other = await commands("B")
         #expect((other?.commands?.map(\.name)) == ["compact", "goal", "btw", "fork", "branch", "login"])
