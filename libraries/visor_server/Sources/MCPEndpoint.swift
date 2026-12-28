@@ -17,6 +17,12 @@ public struct MCPEndpoint: Codable, Equatable, Sendable {
     public var headers: [Header]
     /// Whether a session gets it unless the session switches it off.
     public var onByDefault: Bool
+    /// Where a secret header's value is kept, by the header's name, where it
+    /// isn't `secretKey`'s: agent-proxy's own (VisorServer+NativeMCPEntries).
+    /// Never in the settings.
+    var secretKeys: [String: String] = [:]
+
+    enum CodingKeys: String, CodingKey { case name, url, headers, onByDefault }
 
     public init(name: String, url: String, headers: [Header] = [], onByDefault: Bool = true) {
         self.name = name
@@ -71,7 +77,7 @@ public struct MCPEndpoint: Codable, Equatable, Sendable {
     func filledHeaders(session: String, title: String, repository: String, secrets: any SecretStore) -> [String: String] {
         var filled: [String: String] = [:]
         for header in headers {
-            let value = header.secret ? (secrets.get(Self.secretKey(endpoint: name, header: header.name)) ?? "") : header.value
+            let value = header.secret ? (secrets.get(secretKeys[header.name] ?? Self.secretKey(endpoint: name, header: header.name)) ?? "") : header.value
             filled[header.name] = value.replacingOccurrences(of: "$SESSION_ID", with: session)
                 .replacingOccurrences(of: "$SESSION_TITLE", with: title)
                 .replacingOccurrences(of: "$SESSION_REPOSITORY", with: repository)

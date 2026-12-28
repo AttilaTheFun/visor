@@ -63,7 +63,12 @@ private final class TLSHost: Sendable {
                 var buffer = context.channel.allocator.buffer(capacity: 2)
                 buffer.writeString("ok")
                 context.write(wrapOutboundOut(.body(.byteBuffer(buffer))), promise: nil)
-                context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
+                let sent = context.writeAndFlush(wrapOutboundOut(.end(nil)))
+                // As HTTP says: closed after the answer where it's asked.
+                if !head.isKeepAlive {
+                    let channel = context.channel
+                    sent.whenComplete { _ in channel.close(promise: nil) }
+                }
             }
         }
     }
@@ -123,6 +128,62 @@ final class EntryTunnelTLSTests: XCTestCase {
     override func tearDownWithError() throws {
         host?.stop()
         try group?.syncShutdownGracefully()
+    }
+
+    /// An https MCP server through the pass-through: reached inside TLS by its name with the entry's token, checked
+    /// by its certificate; one this computer doesn't trust, one of another name, or a server that speaks no TLS is
+    /// never sent the token, and the caller is told why.
+    func testThePassThroughReachesAnHTTPSServerByItsCertificateAlone() throws {
+        func answer(_ trust: TLSConfiguration, url: String) throws -> String {
+            let tls = try UpstreamTLS(trust, within: .seconds(5))
+            var proxy: NativeMCPProxy?
+            for _ in 0..<20 where proxy == nil {
+                proxy = NativeMCPProxy(port: UInt16.random(in: 20000...45000),
+                                       endpoints: { [NativeMCPProxy.Endpoint(name: "tools", url: url, headers: ["Authorization": "Bearer key-1"])] },
+                                       admits: { $0 == "one-token" }, secret: { _, _ in nil }, tls: tls)
+            }
+            let running = try XCTUnwrap(proxy, "no free port")
+            running.start()
+            defer { running.stop() }
+            let connection = agent_proxy_connect_tcp("127.0.0.1", running.port)
+            defer { close(connection) }
+            agent_proxy_set_receive_timeout(connection, 10)
+            let request = Array("POST /mcp/tools HTTP/1.1\r\nHost: x\r\nX-Visor-Proxy: one-token\r\nContent-Length: 2\r\n\r\n{}".utf8)
+            _ = request.withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
+            var answer = Data()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while true {
+                let count = buffer.withUnsafeMutableBytes { read(connection, $0.baseAddress, $0.count) }
+                if count <= 0 { break }
+                answer.append(contentsOf: buffer[0..<count])
+            }
+            return String(decoding: answer, as: UTF8.self)
+        }
+        // The stand-in under the one name a test's machine resolves.
+        let ca = try AgentProxyCA.make(now: Date(), scope: .entries)
+        let local = try TLSHost(ca: ca, host: "localhost", group: group)
+        defer { local.stop() }
+        var trust = TLSConfiguration.makeClientConfiguration()
+        trust.trustRoots = .certificates([try NIOSSLCertificate(bytes: Array(try ca.pem.utf8), format: .pem)])
+        let taken = try answer(trust, url: "https://localhost:\(local.port)/mcp?x=1")
+        XCTAssertTrue(taken.hasPrefix("HTTP/1.1 200"), taken)
+        let heard = local.heard.withLock { $0 }
+        XCTAssertEqual(heard.map { $0["request"] }, ["POST /mcp?x=1"])
+        XCTAssertEqual(heard.first?["authorization"], "Bearer key-1")
+        XCTAssertEqual(heard.first?["host"], "localhost:\(local.port)")
+        XCTAssertNil(heard.first?["x-visor-proxy"], "the sessions' token stops at the pass-through")
+
+        let untrusted = try answer(.makeClientConfiguration(), url: "https://localhost:\(local.port)/mcp")
+        XCTAssertTrue(untrusted.hasPrefix("HTTP/1.1 502") && untrusted.contains("certificate"), untrusted)
+        let anothers = try answer(upstreamTrust, url: "https://localhost:\(host.port)/mcp")
+        XCTAssertTrue(anothers.hasPrefix("HTTP/1.1 502") && anothers.contains("certificate"), anothers)
+        let plain = try XCTUnwrap(FakeEndpoint())
+        defer { plain.stop() }
+        let spokeNone = try answer(trust, url: "https://localhost:\(plain.port)/mcp")
+        XCTAssertTrue(spokeNone.hasPrefix("HTTP/1.1 502"), spokeNone)
+        XCTAssertEqual(local.heard.withLock { $0.count }, 1)
+        XCTAssertTrue(host.heard.withLock { $0.isEmpty }, "nothing sent where the certificate isn't its own")
+        XCTAssertFalse(plain.requests.withLock { $0 }.joined().contains("key-1"))
     }
 
     /// The relay, its entries' https host the stand-in (dialled at its port),

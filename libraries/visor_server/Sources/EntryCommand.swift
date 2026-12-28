@@ -17,7 +17,8 @@
 //   --session-header=<Name>           the calling agent, with them
 //   --no-auth                         no header: the host let through as it is
 //   --mcp, --no-mcp                   listed to the agents as an MCP server, or not
-//   --containers=sessions,admin
+//   --containers=sessions,admin,mac   where it applies (a new one: sessions);
+//                                     mac: the sessions on this computer itself
 //   --container-host=<host:port>      where the guests reach the server's own
 //                                     URLs (X-Forwarded-Host on container
 //                                     agents' MCP calls); --no-container-host
@@ -40,7 +41,7 @@ public enum EntryCommand {
     public static let usage = """
         Usage: agent-proxy entries
                agent-proxy entry-set <name> [--url=URL] [--header=NAME --token=SECRET [--prefix=WORD] [--session-header=NAME]]
-                   [--no-auth] [--mcp | --no-mcp] [--containers=sessions,admin]
+                   [--no-auth] [--mcp | --no-mcp] [--containers=sessions,admin,mac]
                    [--container-host=HOST:PORT | --no-container-host] [--withheld-tools=A,B]
                agent-proxy entry-remove <name>
         """

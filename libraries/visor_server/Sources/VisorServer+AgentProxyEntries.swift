@@ -10,6 +10,9 @@
 //                                           new one made with its url; the
 //                                           entry as it is now
 //   DELETE /api/agent-proxy/entries/<name>  taken out
+//   POST   /api/agent-proxy/entries/<name>/check
+//                                           whether an MCP entry answers now
+//                                           (VisorServer+EntryCheck)
 //
 // Admin routes, as every REST route is. A change is kept in settings.json,
 // which the relay reads at each request it proxies (EntriesReader): live, with
@@ -44,6 +47,7 @@ extension VisorServer {
                 var proxy = (settings.agentProxy ?? AgentProxySettings()).setting(entry)
                 // An MCP entry is served by the pass-through: made where there's none.
                 if entry.mcp, proxy.mcp == nil { proxy.mcp = AgentProxySettings.MCP() }
+                if entry.isForThisComputer { Self.makePassThroughToken() }
                 settings.agentProxy = proxy
                 Self.log("agent-proxy: entry \(name) \(current == nil ? "added" : "changed"): \(entry.url)")
                 containerSettingsChanged()
@@ -83,7 +87,8 @@ extension VisorServer {
             guard let url = object["url"] as? String else {
                 return .failure(EntryRefusal(message: "There's no entry \(name) yet: give its url to make one."))
             }
-            entry = AgentProxySettings.Entry(name: name, url: url)
+            // A new one is the Sessions container's alone, until more is asked for.
+            entry = AgentProxySettings.Entry(name: name, url: url, containers: [AgentProxySettings.Entry.sessionsContainer])
         }
         if let value = object["url"] {
             guard let url = value as? String else { return .failure(EntryRefusal(message: "url is a string.")) }
@@ -108,7 +113,7 @@ extension VisorServer {
             entry.mcp = mcp
         }
         if let value = object["containers"] {
-            guard let containers = value as? [String] else { return .failure(EntryRefusal(message: "containers is a list: sessions, admin.")) }
+            guard let containers = value as? [String] else { return .failure(EntryRefusal(message: "containers is a list: sessions, admin, mac.")) }
             entry.containers = containers
         }
         if let value = object["headers"] {

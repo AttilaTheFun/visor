@@ -13,20 +13,33 @@ extension VisorAgentServer {
         try Self.entries(from: try await entryCall("GET", "/agent-proxy/entries", body: ""))
     }
 
-    /// The entry `name` with `url` and `mcp`, and its auth where `header` and
-    /// `token` are given (left as it is where they aren't); made if there's
-    /// none: as it is after.
-    public func setAgentProxyEntry(_ name: String, url: String, mcp: Bool, header: String? = nil, token: String? = nil) async throws
-        -> AgentProxyEntryInfo {
+    /// The entry `name` with `url` and `mcp`, its auth where `header` and
+    /// `token` are given, and where it applies where `containers` are (each
+    /// left as it is where they aren't); made if there's none: as it is after.
+    public func setAgentProxyEntry(_ name: String, url: String, mcp: Bool, header: String? = nil, token: String? = nil, prefix: String? = nil,
+                                   containers: [String]? = nil) async throws -> AgentProxyEntryInfo {
         var fields: [String: JSONValue] = ["url": .string(url), "mcp": .bool(mcp)]
         if let header, let token, !header.isEmpty, !token.isEmpty {
-            fields["auth"] = .object(["header": .string(header), "token": .string(token)])
+            var auth: [String: JSONValue] = ["header": .string(header), "token": .string(token)]
+            if let prefix, !prefix.isEmpty { auth["prefix"] = .string(prefix) }
+            fields["auth"] = .object(auth)
         }
+        if let containers { fields["containers"] = .array(containers.map { .string($0) }) }
         let text = try await entryCall("PUT", "/agent-proxy/entries/" + Self.escape(name), body: JSONValue.object(fields).encoded())
         guard let entry = parseJSON(text).flatMap(AgentProxyEntryInfo.init(json:)) else {
             throw AgentServerError.message(Self.said(text) ?? "The server didn't say the entry back")
         }
         return entry
+    }
+
+    /// Whether the MCP entry `name`'s server answers now: how many tools it
+    /// gives agents, or why it can't be used.
+    public func checkAgentProxyEntry(_ name: String) async throws -> AgentProxyEntryCheck {
+        let text = try await entryCall("POST", "/agent-proxy/entries/" + Self.escape(name) + "/check", body: "")
+        guard let check = parseJSON(text).flatMap(AgentProxyEntryCheck.init(json:)) else {
+            throw AgentServerError.message(Self.said(text) ?? "The server didn't say whether it answers")
+        }
+        return check
     }
 
     /// The entry `name` taken out: the ones left.

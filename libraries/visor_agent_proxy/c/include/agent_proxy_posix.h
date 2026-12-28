@@ -114,6 +114,10 @@ int agent_proxy_open_log(const char *path);
 /// failure, or a passing shortage, waits for the next one.
 int agent_proxy_accept(int listener);
 
+/// Two sockets of this process's joined to each other, in `pair`: what's
+/// written to one is read from the other. 0, or -1 (errno says why).
+int agent_proxy_joined_sockets(int pair[2]);
+
 /// Ends both directions of a socket, waking whoever is blocked on it.
 void agent_proxy_shutdown(int socket);
 

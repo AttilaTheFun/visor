@@ -521,6 +521,13 @@ int agent_proxy_accept(int listener) {
     return connection;
 }
 
+int agent_proxy_joined_sockets(int pair[2]) {
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0) return -1;
+    fcntl(pair[0], F_SETFD, FD_CLOEXEC);
+    fcntl(pair[1], F_SETFD, FD_CLOEXEC);
+    return 0;
+}
+
 void agent_proxy_shutdown(int socket) {
     shutdown(socket, SHUT_RDWR);
 }
