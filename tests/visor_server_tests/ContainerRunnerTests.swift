@@ -344,10 +344,9 @@ extension ServerTests {
         try FileManager.default.createDirectory(at: ClaudeSessionFiles.home, withIntermediateDirectories: true)
         VisorServer.storeRoot = root
         VisorServer.secrets = MemorySecrets()
-        // An old shared Claude token kept, as on a server upgraded from
-        // before the container signed in by itself: agent-proxy puts it in
-        // the placeholder's place until then.
-        VisorServer.secrets.set(VisorServer.claudeCredentialKey, "sk-ant-oat01-stand-in")
+        // The container has a Claude sign-in, of no account it names.
+        try FileManager.default.createDirectory(at: sessions.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        try Data(#"{"claudeAiOauth":{}}"#.utf8).write(to: sessions.appendingPathComponent(".claude/.credentials.json"))
         server = VisorServer(port: UInt16(ServerTestCase.freePort()))
         listening = VisorDriver.Listening(host: "127.0.0.1", port: port, url: "http://127.0.0.1:\(port)", harness: "echo")
         listening.serve(server)
@@ -506,19 +505,132 @@ extension ServerTests {
 
     /// Check 6: the move, its agent started in the container with its own
     /// token, nothing claimed, and the token taken alone from its agent.
-    /// Once the container is signed in by itself (its credentials file on
-    /// Sessions, and `claude auth status` there saying so), an agent starts
-    /// in it without the credential's placeholder: it sends its own bearer,
-    /// which agent-proxy passes on.
-    @Test func aSignedInContainersAgentStartsWithoutThePlaceholder() async throws {
-        try FileManager.default.createDirectory(at: sessions.appendingPathComponent(".claude"), withIntermediateDirectories: true)
-        try Data("{}".utf8).write(to: sessions.appendingPathComponent(".claude/.credentials.json"))
-        server.containerClaudeSignIns[.sessions] = (true, Date())
+    /// Its agents are given no Claude credential, nor a stand-in for one,
+    /// signed in or not, an old shared token of Visor's still kept or not.
+    @Test func anAgentIsGivenNoClaudeCredential() async throws {
+        VisorServer.secrets.set("agent-proxy/claude/oauth-token", "sk-ant-oat01-stand-in")
+        try signIn(to: "own")
         let (started, wrapper, _) = try await placed("signed-in")
         #expect(started.agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil, "its own sign-in")
         #expect(started.agent.environment["CLAUDE_CONFIG_DIR"] == sessions.path + "/.claude")
         #expect(started.agent.environment["GH_TOKEN"] == "visor-agent-proxy", "gh's placeholder stays")
         wrapper.finish()
+        try signOut()
+        let (without, second, _) = try await placed("signed-out")
+        #expect(without.agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
+        #expect(!without.agent.environment.values.contains { $0.contains("sk-ant") })
+        second.finish()
+        #expect(VisorServer.secrets.get("agent-proxy/claude/oauth-token") == "sk-ant-oat01-stand-in", "the old one left as it was")
+    }
+
+    /// The container signed out of Claude, as before its first `/login`.
+    private func signOut() throws {
+        try FileManager.default.removeItem(at: sessions.appendingPathComponent(".claude/.credentials.json"))
+        server.containerClaudeSignIns = [:]
+    }
+
+    /// In a container with no Claude sign-in, a session starts no turn: what
+    /// it's sent waits, and it says to send /login. Signed in from another
+    /// session, what waited goes over, once, to an agent on that sign-in.
+    @Test func whatASessionIsSentWaitsForTheContainersSignIn() async throws {
+        try signOut()
+        let (_, wrapper, record) = try await placed("unsigned")
+        #expect(record.startedOnAccount == VisorServer.noAccountOfItsOwn)
+        server.deliver("Do this", to: record)
+        server.deliver("And that", to: record)
+        #expect(record.notice == VisorServer.signInFirst(.sessions) && record.notice?.contains("Send /login here") == true)
+        #expect(record.info.queued == ["Do this", "And that"] && !record.info.busy)
+        server.deliverHeldForSignIn(in: .sessions)
+        server.release(record)
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(wrapper.sent.isEmpty && record.info.queued == ["Do this", "And that"], "still waiting: \(wrapper.sent)")
+
+        // Signed in by hand there: the watch finds it.
+        try signIn(to: "own")
+        server.containerClaudeSignIns = [:]
+        container.loggedIn.withLock { $0 = true }
+        // Said before the watch has looked: behind what waits already.
+        server.deliver("Then this", to: record)
+        #expect(record.info.queued == ["Do this", "And that", "Then this"] && wrapper.sent.isEmpty)
+        await server.askAfterNewClaudeCredentials(in: .sessions)
+        server.moveAgentsOntoContainerAccount()
+        server.deliverHeldForSignIn(in: .sessions)
+        #expect(await eventually { self.starts(of: "unsigned") == 2 ? true : nil } == true, "started again on it")
+        #expect(record.startedOnAccount == "own/org")
+        let again = dial(try #require(container.all.last { $0.agent.session == "unsigned" }))
+        #expect(await eventually { again.sent.isEmpty ? nil : true } == true)
+        #expect(again.sent.count == 1 && again.sent.first == ["Do this", "And that", "Then this"].joined(separator: SessionRecord.joinedSeparator), "\(again.sent)")
+        #expect(record.info.queued.isEmpty && !record.heldForSignIn && wrapper.sent.isEmpty)
+        again.finish()
+    }
+
+    /// Signed out, then in again on the same account, under an agent that
+    /// goes on: what waited goes to that agent, not started again.
+    @Test func whatWaitedGoesToTheSameAgentOnTheSameAccount() async throws {
+        try signIn(to: "own")
+        let (_, wrapper, record) = try await placed("again")
+        try signOut()
+        server.deliver("Do this", to: record)
+        #expect(record.info.queued == ["Do this"])
+        try signIn(to: "own")
+        server.moveAgentsOntoContainerAccount()
+        server.deliverHeldForSignIn(in: .sessions)
+        #expect(await eventually { wrapper.sent.isEmpty ? nil : true } == true)
+        #expect(wrapper.sent == ["Do this"] && starts(of: "again") == 1)
+        wrapper.finish()
+    }
+
+    /// Another session's mail waits for the sign-in as the person's words do,
+    /// unread, also over a restart of Visor; then it goes over once.
+    @Test func mailWaitsForTheContainersSignIn() async throws {
+        try signIn(to: "own")
+        let (_, wrapper, record) = try await placed("mailed")
+        try signOut()
+        let from = RelayEndpoint(server: "s2", serverName: "Studio", session: "other", sessionName: "Other")
+        _ = server.mail("by mail", from: from, to: record, messageID: "m-1", here: false)
+        server.deliver("Do this", to: record)
+        #expect(record.info.queued.count == 2 && record.queuedMail == ["m-1"] && record.mailbox.unread == 1)
+        // What a restart keeps is the queue, not why it waits.
+        record.heldForSignIn = false
+        server.resumePending()
+        #expect(record.heldForSignIn && record.info.queued.count == 2 && wrapper.sent.isEmpty)
+        try signIn(to: "own")
+        server.deliverHeldForSignIn(in: .sessions)
+        server.deliverHeldForSignIn(in: .sessions)
+        #expect(await eventually { wrapper.sent.isEmpty ? nil : true } == true)
+        #expect(wrapper.sent.count == 1 && wrapper.sent.first?.contains("by mail") == true && wrapper.sent.first?.hasSuffix("Do this") == true)
+        #expect(record.info.queued.isEmpty && record.mailbox.unread == 0 && starts(of: "mailed") == 1)
+        wrapper.finish()
+    }
+
+    /// `/login` in the session itself: its words go over once it's signed in.
+    @Test func loginInASessionSendsWhatWaited() async throws {
+        try signOut()
+        let (_, wrapper, record) = try await placed("login-waits")
+        server.deliver("Do this", to: record)
+        server.deliver("/login", to: record)
+        #expect(record.info.queued == ["Do this"], "/login itself doesn't wait")
+        #expect(await eventually { record.signIn?.url } != nil)
+        try signIn(to: "own")
+        container.loggedIn.withLock { $0 = true }
+        record.signIn?.submit("the-code")
+        #expect(await eventually { self.starts(of: "login-waits") == 2 ? true : nil } == true)
+        let again = dial(try #require(container.all.last { $0.agent.session == "login-waits" }))
+        #expect(await eventually { again.sent.isEmpty ? nil : true } == true)
+        #expect(again.sent == ["Do this"] && wrapper.sent.isEmpty)
+        again.finish()
+    }
+
+    /// Whether a container is signed out, by its credentials file alone.
+    @Test func whatCountsAsSignedOut() throws {
+        let file = sessions.appendingPathComponent(".claude/.credentials.json")
+        #expect(!server.containerIsSignedOut(.sessions))
+        try Data(#"{"mcpOAuth":{"a":{}}}"#.utf8).write(to: file)
+        #expect(server.containerIsSignedOut(.sessions), "only its MCP servers' sign-ins")
+        try Data("{".utf8).write(to: file)
+        #expect(!server.containerIsSignedOut(.sessions), "not known: being written, say")
+        try FileManager.default.removeItem(at: file)
+        #expect(server.containerIsSignedOut(.sessions))
     }
 
     /// The container signed in to `account`, as `claude auth login` leaves it.
@@ -599,13 +711,12 @@ extension ServerTests {
         #expect(await eventually { self.starts(of: "acc3") == 2 ? true : nil } == true)
     }
 
-    /// An agent on agent-proxy's shared token is left alone until its
-    /// container is known to be signed in by itself (here by `claude auth
-    /// login` run by hand, which the watch asks after once); then it starts
-    /// again on the sign-in, without the placeholder.
-    @Test func anAgentOnTheSharedTokenMovesOntoTheContainersSignIn() async throws {
-        let (first, _, record) = try await placed("acc4")
-        #expect(first.agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
+    /// An agent that started without a sign-in is left alone until its
+    /// container is known to have one (here by `claude auth login` run by
+    /// hand, which the watch asks after once); then it starts again on it.
+    @Test func anAgentWithoutASignInMovesOntoTheContainersOwn() async throws {
+        try signOut()
+        let (_, _, record) = try await placed("acc4")
         #expect(record.startedOnAccount == VisorServer.noAccountOfItsOwn)
         try signIn(to: "own")
         server.containerClaudeSignIns = [:]
@@ -618,13 +729,12 @@ extension ServerTests {
         await server.askAfterNewClaudeCredentials(in: .sessions)
         server.moveAgentsOntoContainerAccount()
         #expect(await eventually { self.starts(of: "acc4") == 2 ? true : nil } == true)
-        #expect(container.all.last { $0.agent.session == "acc4" }?.agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
         #expect(record.startedOnAccount == "own/org")
     }
 
     /// A server just started, its container not running yet: an agent's
     /// start asks whether it's signed in (which starts it) rather than
-    /// giving the agent the old shared token's placeholder.
+    /// taking it as signed out.
     @Test func aStartInAStoppedContainerAsksForItsSignInFirst() async throws {
         try signIn(to: "own")
         server.containerClaudeSignIns = [:]
@@ -661,10 +771,9 @@ extension ServerTests {
         #expect(record.notice == nil, "its own folder: nothing to tell")
         #expect(agent.skipPermissions && record.info.skipPermissions, "the container is its sandbox")
         #expect(agent.environment["CLAUDE_CONFIG_DIR"] == sessions.path + "/.claude", "its Claude folder on Sessions")
-        // Not signed in by itself: its credential agent-proxy's, a
-        // placeholder here, never a token, and the proxy's authorities
-        // trusted by Claude Code's TLS.
-        #expect(agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
+        // Its sign-in is the container's own, in that folder: no
+        // credential here; the proxy's authorities trusted by its TLS.
+        #expect(agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
         #expect(agent.environment["NODE_EXTRA_CA_CERTS"] == "/opt/visor/trust/agent-proxy-ca.pem")
         #expect(!agent.environment.values.contains { $0.hasPrefix("sk-ant-") }, "no credential in its environment")
         // gh's token a placeholder too, which the GitHub gate takes off: never a GitHub credential.
@@ -750,8 +859,8 @@ extension ServerTests {
         #expect(environment["GIT_AUTHOR_EMAIL"] == "987+logan-shire-agent[bot]@users.noreply.github.com")
         #expect(environment["GIT_COMMITTER_NAME"] == "logan-shire-agent[bot]")
         #expect(environment["GIT_COMMITTER_EMAIL"] == "987+logan-shire-agent[bot]@users.noreply.github.com")
-        // Beside the placeholders, which it changes nothing of.
-        #expect(environment["GH_TOKEN"] == "visor-agent-proxy" && environment["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
+        // Beside gh's placeholder, which it changes nothing of.
+        #expect(environment["GH_TOKEN"] == "visor-agent-proxy")
         #expect(environment["NODE_EXTRA_CA_CERTS"] == "/opt/visor/trust/agent-proxy-ca.pem")
         #expect(environment["CLAUDE_CONFIG_DIR"] == sessions.path + "/.claude")
         #expect(asked.times == 2)
@@ -1826,7 +1935,7 @@ extension ServerTests {
 
     /// `/login` in a session placed in the Sessions container signs in the
     /// container: `claude auth login` run there, into its Claude folder on
-    /// Sessions, without the credential's placeholder; its page shown, the
+    /// Sessions; its page shown, the
     /// code sent back to it, and nothing on this computer or for its agent.
     @Test func loginInTheContainerSignsInTheContainer() async throws {
         let (_, wrapper, record) = try await placed("login")
@@ -1840,7 +1949,7 @@ extension ServerTests {
         #expect(ran.reply == "the-code")
         #expect(ran.command.arguments == ["claude", "auth", "login"])
         #expect(ran.command.environment["CLAUDE_CONFIG_DIR"] == sessions.path + "/.claude")
-        #expect(ran.command.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil, "the placeholder would stand in for the sign-in")
+        #expect(ran.command.environment["CLAUDE_CODE_OAUTH_TOKEN"] == nil)
         #expect(ran.command.environment["NODE_EXTRA_CA_CERTS"] == VisorServer.containerAuthoritiesInGuest)
         try? await Task.sleep(for: .milliseconds(200))
         #expect(!wrapper.sent.contains("/login"), "nothing for its agent")
@@ -1881,7 +1990,7 @@ extension ServerTests {
         }
         let one = try await placeInAdmin("adm1")
         let two = try await placeInAdmin("adm2")
-        #expect(starts("adm1").last?.agent.environment["CLAUDE_CODE_OAUTH_TOKEN"] == "visor-agent-proxy")
+        #expect(one.startedOnAccount == VisorServer.noAccountOfItsOwn)
 
         server.deliver("/login", to: one)
         #expect(await eventually { one.signIn?.url } != nil)

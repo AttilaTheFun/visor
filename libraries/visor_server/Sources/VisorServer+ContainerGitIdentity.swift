@@ -1,5 +1,5 @@
 // The git identity of the Sessions container's agents (docs/containers.md,
-// "Claude's credential", git's identity in the container; 0.72.1, from
+// "Claude's sign-in", git's identity in the container; 0.72.1, from
 // Logan's container test on 0.71.1: `git commit` there failed, "unable to
 // auto-detect email address (got root@visor-sessions.(none))"). Their
 // pushes go through agent-proxy's GitHub gate as the GitHub App, so their
