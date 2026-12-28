@@ -1797,6 +1797,9 @@ found) leaves its screens to launches of their own, and fails the test.
   simulator has put Visor in front, so the home screen is pictured first and
   each picture is compared with its size: one of the home screen is taken
   again, for two minutes at most, and one left at the end fails the proof.
+  Where the simulator's home screen ends as it first starts (juicebox's
+  S35), it is asked once more, with a warning, its last lines in the log and
+  a note in the proof's summary; a second failure fails the proof.
 - The Mac (`tools/ci/proof_mac.sh`, in juicebox, scroll bars always shown):
   Visor.app, signed ad hoc as its build left it, opened on each of the
   fixture's screens in the light look and pictured cropped to its window.
