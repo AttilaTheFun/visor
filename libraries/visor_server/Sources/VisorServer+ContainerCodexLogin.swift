@@ -1,4 +1,5 @@
-// Codex's sign-in in the Sessions container (docs/containers.md, "Codex's
+// Codex's sign-in: a native session's, this computer's own (CodexSignIn), and
+// the Sessions container's (docs/containers.md, "Codex's
 // sign-in"): one for all the container's Codex sessions, in its Codex
 // folder on Sessions (`<Sessions>/.codex/auth.json`), the container's own.
 //
@@ -108,34 +109,34 @@ extension VisorServer {
         }
     }
 
-    /// `/login` in a Codex session in the Sessions container: Codex's device
-    /// sign-in there, its page and code told in the session.
-    func startContainerCodexSignIn(_ record: SessionRecord, container: any SessionsContainer, sessions: String) {
-        let signIn = ContainerCodexSignIn(container: container, environment: Self.containerCodexEnvironment(sessions: sessions))
-        signIn.onCode = { [weak self, weak record] page, code in
+    /// `/login` in a Codex session: Codex's device sign-in, `signIn`, its page
+    /// and code told in the session; this computer's own, or `inContainer`.
+    func followCodexSignIn(_ signIn: any CodexDeviceSignIn, of record: SessionRecord, inContainer: Bool) {
+        let place = inContainer ? "in the Sessions container" : "on this computer"
+        signIn.onCode = { [weak self, weak record, weak signIn] page, code in
             guard let self, let record, record.signIn === signIn else { return }
-            self.tellSignIn(record, Self.codexDeviceNotice(page: page, code: code))
+            self.tellSignIn(record, Self.codexDeviceNotice(page: page, code: code, inContainer: inContainer))
         }
-        signIn.onEnd = { [weak self, weak record] signedIn, said in
+        signIn.onEnd = { [weak self, weak record, weak signIn] signedIn, said in
             guard let self, let record, record.signIn === signIn else { return }
             record.signIn = nil
-            if signedIn {
-                self.tellSignIn(record, "Signed in to Codex in the Sessions container. The agent starts afresh on the new sign-in.")
-                // Started on it whatever its state: one that failed for want
-                // of a sign-in (stopped after its quick ends) too.
-                if !record.info.archived { self.restartAgent(record) }
-                Task { await self.refreshContainerCodexSignIn() }
-            } else {
-                self.tellSignIn(record, "The sign-in did not finish" + (said.isEmpty ? "." : ": " + said))
+            guard signedIn else {
+                return self.tellSignIn(record, "The sign-in did not finish" + (said.isEmpty ? "." : ": " + said))
             }
+            self.tellSignIn(record, "Signed in to Codex \(place). The agent starts afresh on the new sign-in.")
+            // In the container, started on it whatever its state: one that
+            // failed for want of a sign-in (stopped after its quick ends)
+            // too. Here, a stopped agent is left stopped, as Claude's is.
+            if !record.info.archived, inContainer || record.info.agentState == .running { self.restartAgent(record) }
+            if inContainer { Task { await self.refreshContainerCodexSignIn() } }
         }
         record.signIn = signIn
-        Self.log("Codex sign-in for \(record.info.id) started in the Sessions container")
+        Self.log("Codex sign-in for \(record.info.id) started \(place)")
     }
 
     /// What the session is told of Codex's device sign-in.
-    nonisolated static func codexDeviceNotice(page: String, code: String) -> String {
-        "Sign in to Codex for the Sessions container: open \(page) on any device and enter the code \(code). "
+    nonisolated static func codexDeviceNotice(page: String, code: String, inContainer: Bool = true) -> String {
+        "Sign in to Codex \(inContainer ? "for the Sessions container" : "on this computer"): open \(page) on any device and enter the code \(code). "
             + "It expires in 15 minutes; /login cancel gives it up."
     }
 }
@@ -144,7 +145,7 @@ extension VisorServer {
 /// one-time code found in what it prints, then its end. Nothing is sent to
 /// it: Codex polls until the code is entered on the page.
 @MainActor
-final class ContainerCodexSignIn: AgentSignIn {
+final class ContainerCodexSignIn: CodexDeviceSignIn {
     /// No page waits for a code from here: the code goes the other way.
     var url: String? { nil }
     var onURL: (String) -> Void = { _ in }
@@ -162,11 +163,11 @@ final class ContainerCodexSignIn: AgentSignIn {
     init(container: any SessionsContainer, environment: [String: String]) {
         let shared = self.shared
         let heard: @Sendable (String) -> Void = { [weak self] said in
-            guard let found = Self.device(in: said) else { return }
+            guard let found = CodexSignIn.device(in: said) else { return }
             Task { @MainActor in self?.found(found.page, found.code) }
         }
-        let command = ContainerCommand(arguments: ["codex", "login", "--device-auth"], environment: environment,
-                                       limit: .seconds(16 * 60), stopping: { shared.stopped.withLock { $0 } }, heard: heard)
+        let command = ContainerCommand(arguments: ["codex"] + CodexSignIn.arguments, environment: environment,
+                                       limit: CodexSignIn.limit, stopping: { shared.stopped.withLock { $0 } }, heard: heard)
         Task { [weak self] in
             let signedIn: Bool, said: String
             do {
@@ -178,24 +179,6 @@ final class ContainerCodexSignIn: AgentSignIn {
                 said = (error as? LocalizedError)?.errorDescription ?? "\(error)"
             }
             self?.onEnd(signedIn, said)
-        }
-    }
-
-    /// Codex's device page and one-time code in what it printed, colours
-    /// and all: the first web address, and the first code shaped as Codex's
-    /// are (letters and digits, a dash between).
-    nonisolated static func device(in printed: String) -> (page: String, code: String)? {
-        let plain = ClaudeSignIn.plain(printed)
-        guard let page = ClaudeSignIn.url(in: plain) else { return nil }
-        let words = plain.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        guard let code = words.first(where: isCode) else { return nil }
-        return (page, code)
-    }
-
-    nonisolated static func isCode(_ word: String) -> Bool {
-        let parts = word.split(separator: "-", omittingEmptySubsequences: false)
-        return parts.count == 2 && parts.allSatisfy { part in
-            (4...8).contains(part.count) && part.allSatisfy { ($0.isUppercase || $0.isNumber) && $0.isASCII }
         }
     }
 

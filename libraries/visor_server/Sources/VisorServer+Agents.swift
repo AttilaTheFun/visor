@@ -376,10 +376,9 @@ extension VisorServer {
         // `/btw`, `/fork` and `/branch` are Visor's: a side question goes
         // at once, working or not, and a fork or branch is a new session.
         if images.isEmpty, performSubSessionCommand(text, on: record) { return }
-        // `/login` signs Claude Code in again (or Codex, in the Sessions
-        // container), beside the agent: no turn,
-        // and nothing for the agent, working or not.
-        if record.info.route != nil || record.info.agent == .claude || (record.info.agent == .codex && container(of: record) == .sessions), images.isEmpty,
+        // `/login` signs Claude Code or Codex in again, beside the agent: no
+        // turn, and nothing for the agent, working or not.
+        if record.info.route != nil || Self.signInCommand(for: record.info.agent) != nil, images.isEmpty,
            let arguments = Self.signInArguments(text) {
             startSignIn(record, arguments: arguments)
             broadcast(record.ephemeralEnvelope, session: record)
