@@ -1545,9 +1545,9 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_build_tools",
-              "commit": "cc86d4f98ed848fdd326ffc2a076aadf4a36b43f",
+              "commit": "2698e8c57b26b4eb8d2a901fd5fc9d5ad701fb91",
               "remote": "https://github.com/AttilaTheFun/build_tools.git",
-              "version": "0.11.3",
+              "version": "0.16.0",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",

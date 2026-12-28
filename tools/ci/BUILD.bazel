@@ -25,12 +25,21 @@ alias(
     actual = "@swiftpkg_build_tools//:sign",
 )
 
-# build_tools' mac-vm: a step that needs macOS, from a CI job on a Nimbus
-# runner, run in a macOS VM leased in the job's name, its folder copied in
-# and back (.github/actions/mac_vm, release.yml).
+# build_tools' `icons`: the app icon's images as Xcode draws them on a Mac
+# (artwork/app-icon/Visor.icon/Flattened) put into the apps a release built in
+# juicebox, whose GPU is a little off (release.yml), compiled again by
+# rules_applecross's actool.
 alias(
-    name = "mac_vm",
-    actual = "@swiftpkg_build_tools//:mac-vm",
+    name = "icons",
+    actual = "@swiftpkg_build_tools//:icons",
+)
+
+alias(
+    name = "actool",
+    actual = select({
+        "@platforms//cpu:aarch64": "@actool_linux_aarch64//:bin/actool",
+        "@platforms//cpu:x86_64": "@actool_linux_x86_64//:bin/actool",
+    }),
 )
 
 alias(
