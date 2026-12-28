@@ -81,7 +81,7 @@ let grpcProto: [Target.Dependency] = ["VisorClientProto", .product(name: "GRPCCo
 /// visor-agent-host's commands (AgentHostCommand), built beside the server.
 let system: [Target] = [
     .target(name: "CVisorPOSIX", path: "libraries/visor_server_posix/c"),
-    .target(name: "VisorMCPBridge", dependencies: ["VisorProtocol", "CVisorPOSIX"],
+    .target(name: "VisorMCPBridge", dependencies: ["VisorProtocol", "VisorSystem", "CVisorPOSIX"],
             path: "libraries/visor_mcp_bridge/Sources", swiftSettings: strict),
     .executableTarget(name: "VisorAgentHostMain", dependencies: ["VisorMCPBridge"],
                       path: "applications/visor_agent_host", exclude: ["BUILD.bazel"], swiftSettings: strict),

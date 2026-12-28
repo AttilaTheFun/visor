@@ -288,6 +288,7 @@ none is the defaults, off:
 | `idleMinutes` | 30 | Minutes with no session in it before it's stopped: 1 to 1440. |
 | `imageDigest` | none | An agent image digest in place of the release's. |
 | `checkouts` | the Sources volume | A folder of this Mac's (an absolute path) shared read-write at the same path, for the checkouts; none set, the Sources volume, when it's mounted. |
+| `bazelrc` | none | Lines for Bazel in the container, as a bazelrc has them (a remote cache, say). In the file alone; read at the container's next start. Every agent in it can read them: never a secret. `adminContainer` has its own. |
 
 A value in the file that isn't one (a tag for `imageDigest`, a CPU count
 of 0) reads as its default. One out of range that is a number is taken
@@ -611,6 +612,16 @@ it's removed.
   `update-ca-certificates`), so git and curl take the GitHub gate's leaves
   as Claude Code takes the Anthropic ones. Each is constrained to its own
   names: trusting them trusts nothing else.
+- **Bazel** has a Java of its own with its own list of authorities, so
+  right after that `visor-agent-host bazel-setup` (BazelSetup) writes, afresh
+  at each start, a Java trust store of the system's certificates,
+  `/etc/visor/cacerts.jks` (JavaTrustStore: no Java or keytool needed), and
+  `/etc/visor/bazelrc`, which points Bazel at it and ends with the settings'
+  own lines (`bazelrc`, under Settings). The image's `/etc/bazel.bazelrc` is
+  made to `try-import` it, so a repository's and a person's bazelrc win. It
+  covers what Bazel downloads itself; a program a rule starts (git, curl,
+  another Java) has its own trust. A Bazel server already running before an
+  authority changed needs `bazel shutdown`.
 - **`/login`** in a session placed in a container signs in that
   container itself: `claude auth login` runs there (as the server's own
   `claude -p` does), with the agents' Claude folder on Sessions, or on the

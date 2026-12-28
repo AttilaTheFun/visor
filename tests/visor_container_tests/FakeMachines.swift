@@ -70,6 +70,7 @@ actor FakeMachine: ContainerMachine {
         if process.arguments.first == "/bin/sh", process.arguments.last?.contains("update-ca-certificates") == true {
             return FakeProcess(ended: 0)
         }
+        if process.arguments.prefix(2) == ["/opt/visor/bin/visor-agent-host", "bazel-setup"] { return FakeProcess(ended: 0) }
         let made = FakeProcess(ended: nil)
         processes.append(made)
         return made
