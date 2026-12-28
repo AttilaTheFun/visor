@@ -22,6 +22,10 @@
 #   VISOR_PROOF_MAC_SCREENS  the screens, in place of all of them (a few,
 #                          by hand in a VM)
 #
+# What the app makes in the home folder and the keychain is removed at the end,
+# where it wasn't there before: a release's job opens the signed app later in
+# the same macOS, and launch_check wants one where Visor was never set up.
+#
 # Fails when a screen's window never showed, after every screen.
 set -euo pipefail
 me="$(basename "$0")"
@@ -42,6 +46,8 @@ work="$(mktemp -d)"
 pid=""
 finished=""
 scrollbars_set=""
+new_places=()
+new_services=()
 # macOS's bash (3.2) runs this with $? 0 when an unset variable stops the
 # script (set -eu): an end before the last line is a failure, whatever it says.
 cleanup() {
@@ -49,8 +55,23 @@ cleanup() {
     [ -n "$finished" ] || [ "$status" -ne 0 ] || status=1
     [ -z "$pid" ] || kill "$pid" 2> /dev/null || true
     [ -z "$scrollbars_set" ] || scrollbars_back
+    leave_nothing || status=1
     rm -rf "$work"
     exit "$status"
+}
+# The fixture's app has a server of its own, as Visor has: its data, caches,
+# socket and log, and its keychain items. Those that weren't there at the
+# start (new_places, new_services) go.
+leave_nothing() {
+    local left=0 service
+    [ ${#new_places[@]} -eq 0 ] || rm -rf "${new_places[@]}" || left=1
+    for service in ${new_services[@]+"${new_services[@]}"}; do
+        # One item a call; a service has a few.
+        for _ in $(seq 1 50); do security delete-generic-password -s "$service" > /dev/null 2>&1 || break; done
+        if security find-generic-password -s "$service" > /dev/null 2>&1; then left=1; fi
+    done
+    [ "$left" -eq 0 ] || echo "::error::The proof's app left something in the home folder or the keychain"
+    return "$left"
 }
 trap cleanup EXIT
 
@@ -60,6 +81,13 @@ app="$(find "$work" -maxdepth 1 -name '*.app' | sed -n 1p)"
 executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Contents/Info.plist")"
 identifier="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")"
 codesign --verify --verbose=1 "$app" 2>&1 | tail -2 || true
+for place in "$HOME/Library/Application Support/Visor" "$HOME/Library/Application Support/$identifier" "$HOME/.visor" \
+    "$HOME/Library/Logs/Visor-server.log"; do
+    [ -e "$place" ] || new_places+=("$place")
+done
+for service in "$identifier" "$identifier.server"; do
+    security find-generic-password -s "$service" > /dev/null 2>&1 || new_services+=("$service")
+done
 # The screen's size and the app's window (tools/ci/mac_windows.swift).
 xcrun swiftc -swift-version 6 -O -o "$work/mac_windows" "$(dirname "$0")/mac_windows.swift"
 screen_size="$("$work/mac_windows" screen)"
