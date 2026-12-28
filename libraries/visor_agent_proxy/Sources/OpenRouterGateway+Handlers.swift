@@ -107,9 +107,10 @@ extension OpenRouterGateway {
         /// A request that runs a model, whole: sent on with what it says of
         /// the providers it may run at.
         private func collectedWhole(_ context: ChannelHandlerContext) {
-            guard var (sent, body) = collected else { return }
+            guard let whole = collected else { return }
+            var sent = whole.sent
             collected = nil
-            switch OpenRouterPrivacy.asked(body, encoding: sent.head.headers.first(name: "content-encoding")) {
+            switch OpenRouterPrivacy.asked(whole.body, encoding: sent.head.headers.first(name: "content-encoding")) {
             case .failure(let refusal):
                 refuse(sent.head, refusal.status, refusal.words, why: "\(refusal.status.code)")
             case .success(let asked):
