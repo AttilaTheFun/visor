@@ -44,13 +44,14 @@ private final class WrapperStream: AgentProcess {
     var resumeID: String? { nil }
     var resumeCommand: String? { nil }
     var sent: [String] = []
+    var stopped = false
 
     init() { (events, _) = AsyncStream.makeStream() }
 
     func send(_ text: String) throws { sent.append(text) }
     func start() throws {}
     func interrupt() {}
-    func stop() {}
+    func stop() { stopped = true }
     func end(within deadline: Duration) async {}
 }
 
@@ -137,6 +138,28 @@ extension ServerTests {
             #expect(stream.sent.first?.hasPrefix(VisorServer.restartNudge) == true, "the nudge first")
             #expect(record.info.queued.isEmpty)
         }
+    }
+
+    /// The agent before gets nothing once it's told to stop, though it may
+    /// take a few seconds to end: what is said, and the inbox, are the next
+    /// one's.
+    @Test func anAgentToldToStopGetsNothingMore() throws {
+        _ = native("s-last", conversation: "c-0")
+        let (record, old) = dial("s-last")
+        server.handle(.busy(true), from: record)
+        server.deliver("before", to: record)
+        server.restartAgent(record)
+        #expect(old.stopped)
+        server.deliver("after", to: record)
+        let (from, to) = (RelayEndpoint(server: "v", session: "s-other"), RelayEndpoint(server: "v", session: "s-last"))
+        record.mailbox.receive(MailMessage(id: "m-1", from: from, to: to, text: "by mail", sent: 0, state: .delivered, changed: 0))
+        let early = server.readInbox(Envelope(type: "agent_ask"), caller: record)
+        #expect(early.text?.contains("wait for it") == true && record.mailbox.unread == 1, "nothing read by it")
+
+        let next = dial("s-last").stream
+        #expect(old.sent.isEmpty, "\(old.sent)")
+        let given = next.sent.joined()
+        #expect(["before", "after", "by mail"].allSatisfy(given.contains), "\(next.sent)")
     }
 
     /// A wrapper that ends while its agent works and a message waits: one
