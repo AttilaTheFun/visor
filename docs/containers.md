@@ -660,6 +660,38 @@ and a placeholder for the key. Without a key, or without `ori` in the image, the
 saying which, never started as plain Claude Code or Codex. In the admin
 container they always are.
 
+The agent answers with every model the key may use, some hundreds, open ones
+included. Visor puts a few in front, its maker's own and the eight open models
+used most, each of another maker, and the rest under All Models; each shows its
+maker, its price per million tokens and whether its weights are open
+(`OpenRouterModels`, from OpenRouter's public list, which the Mac asks for
+without the key or anything of its own, only where there's an Ori to offer).
+Search for "open weights" or "free" there. Visor adds no model the agent didn't
+name, leaves its default as it is, and never switches to a model by itself.
+
+### Who sees what an agent sends
+
+The same model often runs at several providers, and some keep what they are
+sent or train on it. agent-proxy puts OpenRouter's own preferences on every
+request that runs a model (`OpenRouterPrivacy`), in place of any the agent gave:
+
+- `data_collection: "deny"`: no provider that collects what it's sent for
+  training;
+- `zdr: true`: only providers that keep nothing (Zero Data Retention), for every
+  model but Anthropic's and OpenAI's own. Some of those, such as Claude Opus 5.6,
+  have no such provider, and they are the companies Claude Code and Codex send to
+  anyway.
+
+A model that no such provider runs isn't offered in the container (All Models
+says how many, and why); asked for by name, OpenRouter answers an error. The prices shown there are the least those
+providers ask. OpenRouter counts some endpoints that may keep a request to look
+into abuse, never to train, as keeping nothing, unless its privacy settings
+(openrouter.ai/settings/privacy) say **ZDR only**. Search and other tools that
+OpenRouter runs itself aren't covered.
+
+An agent directly on a Mac talks to OpenRouter itself, and Ori has no setting for
+this: there only the account's privacy settings count.
+
 ### What an agent can do with the key
 
 Any agent in the Sessions container, by Ori or not, can send OpenRouter
