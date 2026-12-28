@@ -40,6 +40,10 @@ enum OpenRouterPrivacy {
         guard var request = (try? JSONSerialization.jsonObject(with: Data(body))) as? [String: Any], let start = body.firstIndex(of: UInt8(ascii: "{")) else {
             return .failure(Refusal(status: .badRequest, words: "Visor can't read this request, so it wasn't sent to OpenRouter."))
         }
+        // Said twice, it could mean one thing here and another at OpenRouter.
+        guard !saysTwice(["model", "models", "fallbacks", "provider"], in: body) else {
+            return .failure(Refusal(status: .badRequest, words: "This request names its model or provider twice, so it wasn't sent to OpenRouter."))
+        }
         let keepsNothing = !isFirstParty(request)
         guard request["provider"] == nil else {
             var provider = request["provider"] as? [String: Any] ?? [:]
@@ -53,6 +57,40 @@ enum OpenRouterPrivacy {
         }
         let preferences = #""provider":{"data_collection":"deny""# + (keepsNothing ? #","zdr":true}"# : "}") + (request.isEmpty ? "" : ",")
         return .success(Array(body[...start]) + Array(preferences.utf8) + Array(body[(start + 1)...]))
+    }
+
+    /// Whether `body`, an object `JSONSerialization` could read, has one of
+    /// `names` more than once among its own keys, however they're written
+    /// (`"mod\u0065l"`); true too for one that isn't UTF-8, which this can't tell.
+    static func saysTwice(_ names: Set<String>, in body: [UInt8]) -> Bool {
+        guard !body.contains(0) else { return true }
+        var seen: Set<String> = [], depth = 0, index = 0
+        // Whether the next string is a key: after the object's `{` or a `,` in it.
+        var key = false
+        while index < body.count {
+            switch body[index] {
+            case UInt8(ascii: "{"), UInt8(ascii: "["):
+                depth += 1
+                key = depth == 1
+            case UInt8(ascii: "}"), UInt8(ascii: "]"):
+                depth -= 1
+                key = false
+            case UInt8(ascii: ","): key = depth == 1
+            case UInt8(ascii: "\""):
+                let start = index
+                index += 1
+                while index < body.count, body[index] != UInt8(ascii: "\"") { index += body[index] == UInt8(ascii: "\\") ? 2 : 1 }
+                guard index < body.count else { return true }
+                if key {
+                    guard let name = (try? JSONSerialization.jsonObject(with: Data(body[start...index]), options: .fragmentsAllowed)) as? String else { return true }
+                    if names.contains(name), !seen.insert(name).inserted { return true }
+                }
+                key = false
+            default: break
+            }
+            index += 1
+        }
+        return false
     }
 
     /// Whether it can only run a model of Anthropic's or OpenAI's own, which

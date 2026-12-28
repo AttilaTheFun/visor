@@ -687,7 +687,12 @@ says how many, and why); asked for by name, OpenRouter answers an error. The pri
 providers ask. OpenRouter counts some endpoints that may keep a request to look
 into abuse, never to train, as keeping nothing, unless its privacy settings
 (openrouter.ai/settings/privacy) say **ZDR only**. Search and other tools that
-OpenRouter runs itself aren't covered.
+OpenRouter runs itself aren't covered. Nor is counting a conversation's tokens
+(`/api/v1/messages/count_tokens`), which carries all of it: OpenRouter doesn't
+document that call, so whether it counts itself or asks a provider isn't known.
+
+A request that agent-proxy can't read, or that names its model, models,
+fallbacks or provider twice, isn't sent on: OpenRouter might read it another way.
 
 An agent directly on a Mac talks to OpenRouter itself, and Ori has no setting for
 this: there only the account's privacy settings count.
