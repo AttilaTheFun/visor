@@ -166,13 +166,17 @@ extension VisorServer {
 
     /// Asks the agents for their models now and every few hours (a new
     /// model, a changed plan), and tells the clients when a list changed.
-    /// Again a few minutes after launch, and after an answer that dropped
-    /// models: one given while the account was still being checked can be
-    /// the base models alone.
+    /// Again a few minutes after the first answer, and after one that
+    /// dropped models: one given while the account was still being checked
+    /// can be the base models alone. An agent that didn't answer (the
+    /// Sessions container still starting) is asked again in seconds, then
+    /// less and less often (modelsWait), and once the container takes
+    /// sessions (askModelsAgain).
     func keepModelsFresh() {
         modelsRefresh?.cancel()
         modelsRefresh = Task {
-            var soon = true
+            var first = true
+            var unanswered = 0
             while !Task.isCancelled {
                 // In the Sessions container while it's on (VisorServer+ContainerClaude).
                 async let claude = refreshClaudeModels()
@@ -181,12 +185,33 @@ extension VisorServer {
                 async let contained: Void = refreshContainerRoutes()
                 let answers = await (claude, codex, routes)
                 await contained
+                if answers.0 == .changed || answers.1 == .changed { KeptModels.save(to: Self.modelsURL) }
                 if answers.0 == .changed || answers.1 == .changed || answers.2 == .changed { broadcastCatalogs() }
-                let again: Duration = soon || answers.0 == .doubted ? .seconds(5 * 60) : .seconds(6 * 60 * 60)
-                soon = false
+                guard !Task.isCancelled else { return }
+                modelsUnanswered = answers.0 == .unanswered || answers.1 == .unanswered
+                unanswered = modelsUnanswered ? unanswered + 1 : 0
+                let again = Self.modelsWait(unanswered: unanswered, soon: first || answers.0 == .doubted)
+                if !modelsUnanswered { first = false }
                 try? await Task.sleep(for: again)
             }
         }
+    }
+
+    /// How long until the agents are asked for their models again: after
+    /// `unanswered` asks in a row without an answer, ten seconds at first
+    /// and half an hour at most; else a few minutes when `soon`, or hours.
+    static func modelsWait(unanswered: Int, soon: Bool) -> Duration {
+        let waits = [10, 20, 30, 60, 120, 300]
+        if unanswered > 0 { return .seconds(unanswered <= waits.count ? waits[unanswered - 1] : 30 * 60) }
+        return .seconds(soon ? 5 * 60 : 6 * 60 * 60)
+    }
+
+    /// The Sessions container takes sessions now: an agent that didn't
+    /// answer for its models is asked again at once.
+    func askModelsAgain() {
+        guard modelsUnanswered else { return }
+        modelsUnanswered = false
+        keepModelsFresh()
     }
 
     /// How many times, half a second apart, a port that couldn't be

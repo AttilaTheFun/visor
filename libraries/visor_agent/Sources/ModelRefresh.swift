@@ -9,4 +9,7 @@ public enum ModelRefresh: Sendable {
     case unchanged
     /// The answer dropped models and was not taken: ask again soon.
     case doubted
+    /// No answer, or an empty one (the agent isn't up yet, or couldn't be
+    /// asked): the list held stands, and it is asked again soon.
+    case unanswered
 }
