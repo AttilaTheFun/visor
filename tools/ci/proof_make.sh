@@ -113,7 +113,14 @@ print(f"proof.zip: {len(items)} screens of {commit[:7]} ({version}): " + ", ".jo
 summary = os.environ.get("GITHUB_STEP_SUMMARY")
 if summary:
     lines = [f"### Proof of {commit[:7]} ({version}), format 2", "",
-             "Reviews compares it with the prior release's, item by item.", "", "| Item | Size |", "| --- | --- |"]
+             "Reviews compares it with the prior release's, item by item.", ""]
+    # (what a platform's run had to ask twice: its part's notes.txt)
+    for part, folder in folders:
+        notes = os.path.join(folder, "notes.txt")
+        if os.path.isfile(notes):
+            with open(notes) as f:
+                lines += [f"**Note ({part}):** {line.strip()}" for line in f if line.strip()] + [""]
+    lines += ["| Item | Size |", "| --- | --- |"]
     lines += [f"| {item['id']} | {item['width']}×{item['height']} |" for item in items]
     with open(summary, "a") as f:
         f.write("\n".join(lines) + "\n")

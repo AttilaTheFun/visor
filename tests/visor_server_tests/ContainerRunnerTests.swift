@@ -1653,6 +1653,73 @@ extension ServerTests {
         again.finish()
     }
 
+    /// The container's Codex signed in to `account`, as Codex leaves it.
+    private func codexSignedIn(to account: String, token: String = "a") throws {
+        let folder = sessions.appendingPathComponent(".codex")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"tokens":{"access_token":"\#(token)","account_id":"\#(account)"}}"#.utf8)
+            .write(to: folder.appendingPathComponent("auth.json"), options: .atomic)
+    }
+
+    /// A Codex session in the container, its agent running.
+    private func codexSession(_ title: String) async throws -> SessionRecord {
+        guard case .success(let id) = await server.startSessionInContainer(agent: .codex, title: title) else { throw CancellationError() }
+        let record = try #require(server.session(id))
+        _ = dial(try #require(container.all.last { $0.agent.session == id }))
+        #expect(await eventually { record.info.agentState == .running ? true : nil } == true)
+        return record
+    }
+
+    /// `/login` in one Codex session there, on the same account: the others'
+    /// agents start again on it too, an idle one at once and a working one
+    /// when its turn ends. The sign-in refreshed moves nothing.
+    @Test func codexLoginMovesTheOtherSessionsThere() async throws {
+        try codexSignedIn(to: "one")
+        let asking = try await codexSession("Asks"), idle = try await codexSession("Idle"), working = try await codexSession("Works")
+        #expect(idle.startedOnAccount == "one#0")
+        server.handle(.busy(true), from: working)
+        try codexSignedIn(to: "one", token: "refreshed")
+        server.moveAgentsOntoContainerAccount()
+        #expect(idle.notice == nil && working.notice == nil && starts(of: idle.info.id) == 1, "refreshed: left alone")
+
+        server.deliver("/login", to: asking)
+        // Written by Codex, but not said yet: nothing moves on it alone.
+        server.moveAgentsOntoContainerAccount()
+        #expect(starts(of: idle.info.id) == 1)
+        #expect(await eventually { self.starts(of: idle.info.id) == 2 ? true : nil } == true)
+        #expect(idle.notice?.contains("has a new Codex sign-in: this session's agent started again on it") == true, "\(idle.notice ?? "")")
+        #expect(await eventually { self.starts(of: asking.info.id) == 2 ? true : nil } == true)
+        #expect(asking.startedOnAccount == "one#1" && idle.startedOnAccount == "one#1")
+        #expect(starts(of: working.info.id) == 1 && working.notice?.contains("when this turn ends") == true, "\(working.notice ?? "")")
+        server.handle(.busy(false), from: working)
+        #expect(await eventually { self.starts(of: working.info.id) == 2 ? true : nil } == true)
+
+        // Once each: looked at again, nothing more.
+        for record in [asking, idle, working] { _ = dial(try #require(container.all.last { $0.agent.session == record.info.id })) }
+        #expect(await eventually { [asking, idle, working].allSatisfy { $0.info.agentState == .running } ? true : nil } == true)
+        for record in [asking, idle, working] { record.accountMoved = nil }
+        server.moveAgentsOntoContainerAccount()
+        #expect([asking, idle, working].allSatisfy { starts(of: $0.info.id) == 2 })
+        // Another account signed in to by hand there.
+        try codexSignedIn(to: "two")
+        server.moveAgentsOntoContainerAccount()
+        #expect(await eventually { self.starts(of: idle.info.id) == 3 ? true : nil } == true)
+        #expect(idle.startedOnAccount == "two#1")
+    }
+
+    /// Until the container's Codex sign-in has been asked once, it's looked
+    /// at often: the container starts after the server does.
+    @Test func codexsSignInIsAskedSoonAfterTheContainerStarts() async throws {
+        #expect(!server.codexSignInUnasked, "none there")
+        try codexSignedIn(to: "one")
+        container.standing.withLock { $0.state = .stopped }
+        await server.refreshContainerCodexSignIn()
+        #expect(server.codexSignInUnasked)
+        container.standing.withLock { $0.state = .running }
+        await server.refreshContainerCodexSignIn()
+        #expect(!server.codexSignInUnasked && server.codexSignIn?.signedIn == true)
+    }
+
     /// The container's Codex sign-in, refreshed ahead: looked at only once
     /// it has one, its outcome in the container's status, and a failed
     /// refresh said there (never silently).
@@ -1832,15 +1899,16 @@ extension ServerTests {
         dial(started).finish()
     }
 
-    /// The container's harness for each agent: Codex's for Codex, the
-    /// runner's otherwise (and a test's runner stays a test's); and an agent
+    /// The container's harness for each agent: its own for Codex and
+    /// Antigravity, the runner's otherwise (and a test's runner stays a test's); and an agent
     /// it doesn't run is refused.
     @Test func theContainersHarnessFollowsItsAgent() async {
         #expect(VisorServer.containerHarness(for: .codex, runner: "claude") == "codex")
         #expect(VisorServer.containerHarness(for: .claude, runner: "claude") == "claude")
         #expect(VisorServer.containerHarness(for: .codex, runner: "echo") == "echo")
         let refused = await server.startSessionInContainer(agent: .unavailable, title: "Nothing")
-        #expect(refusal(refused.map { _ in () })?.contains("Claude Code and Codex") == true)
+        #expect(refusal(refused.map { _ in () })?.contains("can't run") == true)
+        #expect(VisorServer.containerHarness(for: .antigravity, runner: "claude") == "antigravity")
         #expect(container.all.isEmpty)
     }
 

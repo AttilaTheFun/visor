@@ -16,6 +16,12 @@
 // way once there is one. A native session's never is. The account is compared by the ids Claude Code keeps beside its
 // tokens, which a token's refresh leaves as they are. No token is kept, and
 // the ids are never logged or shown.
+//
+// Codex's agents in the Sessions container move the same way, by the account's
+// id in Codex's `auth.json` there. Each `/login` there counts as a new sign-in
+// too, whichever account it names: one is made again because the one before
+// stopped working, and an agent already running may go on with that. Visor's
+// own refresh of the sign-in (`codex-refresh`) changes neither.
 
 import Foundation
 import VisorProtocol
@@ -44,6 +50,38 @@ extension VisorServer {
         containerClaudeCredentialsFile(in: placed).flatMap { try? Data(contentsOf: $0) }.flatMap(Self.claudeAccount(in:))
     }
 
+    /// Codex's account in `auth.json`; nil when it can't be read or doesn't say.
+    nonisolated static func codexAccount(in auth: Data) -> String? {
+        guard let object = (try? JSONSerialization.jsonObject(with: auth)) as? [String: Any],
+              let tokens = object["tokens"] as? [String: Any],
+              let account = tokens["account_id"] as? String, !account.isEmpty else { return nil }
+        return account
+    }
+
+    /// The Sessions container's Codex sign-in now: its account, and which
+    /// `/login` there it is of this server's run.
+    func containerCodexAccount() -> String? {
+        guard let container = sessionsContainer, let folder = containerCodexFolderOnHost(container),
+              let account = (try? Data(contentsOf: folder.appendingPathComponent("auth.json"))).flatMap(Self.codexAccount(in:)) else { return nil }
+        return "\(account)#\(containerCodexLogins)"
+    }
+
+    /// The sign-in an agent of `kind` starts on in `placed` now; nil with none,
+    /// and for a kind that isn't moved.
+    private func containerAccount(of kind: AgentKind, in placed: PlacedContainer) -> String? {
+        switch kind {
+        case .claude: containerClaudeAccount(in: placed)
+        // Not while a `/login` is under way: Codex writes the file a moment
+        // before it says it's done, and each agent would start again twice.
+        case .codex: placed == .sessions && !isSigningInToContainerCodex ? containerCodexAccount() : nil
+        case .antigravity, .unavailable: nil
+        }
+    }
+
+    private var isSigningInToContainerCodex: Bool {
+        sessions.contains { $0.info.agent == .codex && $0.signIn != nil && container(of: $0) == .sessions }
+    }
+
     /// Each container's sign-in looked at every `accountLookEvery`.
     func keepAgentsOnContainerAccount() {
         accountWatch?.cancel()
@@ -63,7 +101,7 @@ extension VisorServer {
     /// without a sign-in of the container's, or a session's words wait for
     /// one, and credentials were written since it was last asked: `claude auth login` run by hand there.
     func askAfterNewClaudeCredentials(in placed: PlacedContainer) async {
-        guard sessions.contains(where: { ($0.startedOnAccount == Self.noAccountOfItsOwn || $0.heldForSignIn) && container(of: $0) == placed }),
+        guard sessions.contains(where: { $0.info.agent == .claude && ($0.startedOnAccount == Self.noAccountOfItsOwn || $0.heldForSignIn) && container(of: $0) == placed }),
               !containerSignedInByItself(placed), let file = containerClaudeCredentialsFile(in: placed),
               let written = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date else { return }
         if let held = containerClaudeSignIns[placed], written <= held.asked { return }
@@ -74,14 +112,17 @@ extension VisorServer {
     /// now: started again if it is idle, else its session told that it will
     /// be.
     func moveAgentsOntoContainerAccount(in placed: PlacedContainer = .sessions) {
-        guard let account = containerClaudeAccount(in: placed) else { return }
-        for record in sessions where container(of: record) == placed && startedOnAnotherAccount(record, than: account, in: placed) {
+        // Read once each, however many agents there are.
+        let claude = containerAccount(of: .claude, in: placed), codex = containerAccount(of: .codex, in: placed)
+        for record in sessions where record.startedOnAccount != nil && container(of: record) == placed {
+            guard let account = record.info.agent == .codex ? codex : claude,
+                  startedOnAnotherAccount(record, than: account, in: placed) else { continue }
             if canStartAgain(record), record.info.queued.isEmpty, !Self.justSent(record) {
                 startOnContainerAccount(record, in: placed)
-            } else if record.info.agentState == .running, record.toldOfAccount != account {
+            } else if record.info.agentState == .running, record.toldOfAccount != account, !record.heldForSignIn {
                 record.toldOfAccount = account
                 let when = record.info.busy ? "when this turn ends" : "once what it is waiting for has ended"
-                broadcast(record.apply(.notice(Self.dated("\(placed.Named) is signed in to another Claude account. This session's agent "
+                broadcast(record.apply(.notice(Self.dated("\(Self.newSignIn(record.info.agent, in: placed)). This session's agent "
                     + "still uses the one before: it starts again on the new one \(when), or now with Restart Agent."))), session: record)
             }
         }
@@ -92,7 +133,7 @@ extension VisorServer {
     /// what waits for it then goes to the new one.
     func moveOntoContainerAccountAtTurnEnd(_ record: SessionRecord) -> Bool {
         // Read only for an agent that could be moved.
-        guard record.startedOnAccount != nil, let placed = container(of: record), let account = containerClaudeAccount(in: placed),
+        guard record.startedOnAccount != nil, let placed = container(of: record), let account = containerAccount(of: record.info.agent, in: placed),
               startedOnAnotherAccount(record, than: account, in: placed), canStartAgain(record) else { return false }
         startOnContainerAccount(record, in: placed)
         return true
@@ -101,7 +142,12 @@ extension VisorServer {
     private func startedOnAnotherAccount(_ record: SessionRecord, than account: String, in placed: PlacedContainer) -> Bool {
         guard !record.info.archived, let started = record.startedOnAccount, started != account else { return false }
         // From none, only onto a sign-in known to work.
-        return started != Self.noAccountOfItsOwn || containerSignedInByItself(placed)
+        return started != Self.noAccountOfItsOwn || record.info.agent == .codex || containerSignedInByItself(placed)
+    }
+
+    /// What its sessions are told has changed.
+    private nonisolated static func newSignIn(_ kind: AgentKind, in placed: PlacedContainer) -> String {
+        kind == .codex ? "\(placed.Named) has a new Codex sign-in" : "\(placed.Named) is signed in to another Claude account"
     }
 
     /// Whether a restart now would cut nothing short.
@@ -113,9 +159,9 @@ extension VisorServer {
 
     private func startOnContainerAccount(_ record: SessionRecord, in placed: PlacedContainer) {
         record.accountMoved = Date()
-        Self.log("\(record.info.title) (\(record.info.id)): its agent starts again, as \(placed.named) is signed in to another Claude account")
-        broadcast(record.apply(.notice(Self.dated("\(placed.Named) is signed in to another Claude account: this session's agent started "
+        Self.log("\(record.info.title) (\(record.info.id)): its agent starts again: \(Self.newSignIn(record.info.agent, in: placed))")
+        broadcast(record.apply(.notice(Self.dated("\(Self.newSignIn(record.info.agent, in: placed)): this session's agent started "
             + "again on it."))), session: record)
-        resumeDriven(record, why: "restarting, on \(placed.named)'s new Claude account, the agent of")
+        resumeDriven(record, why: "restarting, on \(placed.named)'s new \(record.info.agent.title) sign-in, the agent of")
     }
 }

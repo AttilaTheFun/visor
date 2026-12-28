@@ -5,7 +5,9 @@
 // it on giving agent-proxy a relay port, its way out, where none is set. Without an engine (Linux, the
 // app's own server, a test), it's off, and says why. The admin container's
 // the same at `/api/container/admin`, `…/admin/start`, `/stop` and
-// `/restart`: its own VM and relay token, on the same relay port.
+// `/restart`: its own VM and relay token, on the same relay port. And
+// `POST /api/container/antigravity/install`, `/uninstall` and `/forget`
+// (VisorServer+ContainerAntigravity).
 
 import Foundation
 import VisorProtocol
@@ -22,6 +24,13 @@ extension VisorServer {
     /// `/api/container…`, answered once the engine has; `/api/container/admin…`
     /// the admin container's, as the Sessions container's.
     func routeContainer(_ request: HTTPRequest, parts: [String], respond: @escaping (HTTPResponse) -> Void) {
+        if request.method == "POST", parts.count == 3, parts[1] == "antigravity", let action = AntigravityAction(rawValue: parts[2]) {
+            Task {
+                if let refusal = await antigravityAct(action) { return respond(HTTPResponse(409, Envelope.error(refusal.reason).encoded())) }
+                respond(.json(await containerStatus { await $0.status() }.json.encoded()))
+            }
+            return
+        }
         let admin = parts.count >= 2 && parts[1] == "admin"
         let rest = admin ? [parts[0]] + parts.dropFirst(2) : parts
         let action = rest.count == 2 ? rest[1] : nil
@@ -76,13 +85,14 @@ extension VisorServer {
         if status.state == .running, sessionsContainer != nil {
             status.claudeSignedIn = await checkContainerClaudeSignIn(running: true).map { $0 && containerSignedInByItself() }
         }
-        status.agents = Self.containerAgents.map(\.rawValue)
+        status.agents = containerAgentsNow.map(\.rawValue)
         status.moves = Self.containerAgents.map(\.rawValue)
         status.routes = await offeredContainerRoutes(status)
         if let codexSignIn {
             status.codexSignedIn = codexSignIn.signedIn
             status.codexSignInProblem = codexSignIn.problem
         }
+        status.antigravity = antigravityStatus(status)
         return status
     }
 

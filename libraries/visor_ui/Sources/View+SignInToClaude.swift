@@ -1,4 +1,4 @@
-// Signing Claude Code in again (`/login`) from a session's chat. The page
+// Signing Claude Code (or Antigravity) in (`/login`) from a session's chat. The page
 // to sign in at is offered once, in an alert that opens it; when the user
 // comes back to Visor from it, the code the page showed is asked for in a
 // sheet of its own (SignInCodeSheet), and asked for again each time they
@@ -9,12 +9,13 @@
 import Foundation
 import SwiftUI
 import VisorClient
+import VisorProtocol
 
 extension View {
-    /// The sign-in Claude Code waits on in `sessionID`, if any: its page
-    /// offered, then its code asked for.
-    func signInToClaude(host: AgentServerConnection, sessionID: String, transcript: SessionTranscript) -> some View {
-        modifier(SignInToClaude(host: host, sessionID: sessionID, transcript: transcript))
+    /// The sign-in `agent` (Claude Code) waits on in `sessionID`, if any: its
+    /// page offered, then its code asked for.
+    func signInToClaude(host: AgentServerConnection, sessionID: String, agent: AgentKind?, transcript: SessionTranscript) -> some View {
+        modifier(SignInToClaude(host: host, sessionID: sessionID, name: agent == .antigravity ? "Antigravity" : "Claude", transcript: transcript))
     }
 }
 
@@ -23,6 +24,8 @@ extension View {
 private struct SignInToClaude: ViewModifier {
     let host: AgentServerConnection
     let sessionID: String
+    /// Who it signs in to.
+    let name: String
     let transcript: SessionTranscript
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
@@ -55,17 +58,19 @@ private struct SignInToClaude: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert("Sign In to Claude", isPresented: Binding(get: { offering }, set: { if !$0 { offered = transcript.signIn } })) {
+            .alert("Sign In to \(name)", isPresented: Binding(get: { offering }, set: { if !$0 { offered = transcript.signIn } })) {
                 Button("Open Sign-In Page") { open() }
                 Button("Later", role: .cancel) { offered = transcript.signIn }
             } message: {
-                Text("Sign in on the page that opens. Back in Visor, paste the code it shows.")
+                Text("Sign in on the page that opens. Back in Visor, paste the code it shows."
+                     + (name == "Antigravity" ? " Google may use your conversations to improve its products, depending on your account and settings: "
+                         + "antigravity.google/terms." : ""))
             }
             // A sheet, not an alert with a text field: an alert closes on
             // any of its buttons (Paste among them), and Isomer's lays its
             // content out in one row beside the buttons.
             .sheet(isPresented: $asking) {
-                SignInCodeSheet { [host, sessionID] code in host.sendMessage(sessionID, text: code) }
+                SignInCodeSheet(name: name) { [host, sessionID] code in host.sendMessage(sessionID, text: code) }
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active {

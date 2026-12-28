@@ -1,4 +1,4 @@
-// The code Claude's sign-in page shows once the user has signed in
+// The code Claude's (or Antigravity's) sign-in page shows once the user has signed in
 // (`<code>#<state>`), asked for when they come back to Visor from the page
 // (View+SignInToClaude): typed or pasted, then sent to the sign-in.
 
@@ -7,6 +7,8 @@ import VisorPasteboard
 
 @MainActor
 struct SignInCodeSheet: View {
+    /// Who it signs in to.
+    let name: String
     /// Sends the code, as it is: the caller's way to the sign-in.
     let send: (String) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -16,7 +18,7 @@ struct SignInCodeSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Text("Paste the code Claude showed after you signed in.")
+                    Text("Paste the code \(name) showed after you signed in.")
                     TextField("Code from the sign-in page", text: $code)
                         .autocorrectionDisabled()
                         // No capitals put in for the user: the code is

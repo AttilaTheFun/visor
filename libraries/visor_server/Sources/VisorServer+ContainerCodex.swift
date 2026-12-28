@@ -21,22 +21,26 @@ import VisorAgent
 import VisorProtocol
 
 extension VisorServer {
-    /// The agents a session in the Sessions container can run.
+    /// The agents every Sessions container can run, whose sessions can move
+    /// in and back too (Antigravity, once installed: containerAgentsNow).
     nonisolated static let containerAgents: [AgentKind] = [.claude, .codex]
 
-    /// The harness a container agent for `agent` runs: Codex's for Codex;
-    /// else the runner's (Claude's, or a test's).
+    /// The harness a container agent for `agent` runs: its own; else the
+    /// runner's (Claude's, or a test's).
     nonisolated static func containerHarness(for agent: AgentKind, runner: String) -> String {
-        agent == .codex && runner == "claude" ? "codex" : runner
+        agent != .claude && runner == "claude" ? agent.rawValue : runner
     }
 
     /// The environment of `agent`'s harness in the container, its Claude or
     /// Codex folder on the Sessions volume at `sessions`.
     nonisolated static func containerAgentEnvironment(_ agent: AgentKind, sessions: String, git: ContainerGitIdentity? = nil,
                                                       by route: AgentRoute? = nil) -> [String: String] {
-        (agent == .codex ? containerCodexEnvironment(sessions: sessions, git: git)
-            : containerClaudeEnvironment(sessions: sessions, git: git))
-            .merging(route.map(containerRouteEnvironment) ?? [:]) { _, route in route }
+        let own = switch agent {
+        case .codex: containerCodexEnvironment(sessions: sessions, git: git)
+        case .antigravity: containerAntigravityEnvironment(sessions: sessions, git: git)
+        case .claude, .unavailable: containerClaudeEnvironment(sessions: sessions, git: git)
+        }
+        return own.merging(route.map(containerRouteEnvironment) ?? [:]) { _, route in route }
     }
 
     /// Codex's environment in the container: its folder on Sessions, gh's

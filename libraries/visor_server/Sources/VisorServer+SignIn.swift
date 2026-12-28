@@ -31,7 +31,8 @@ extension VisorServer {
         case .claude: SlashCommand(name: "login", description: "Sign in to Claude again, from here (when its sign-in has expired)",
                                    argumentHint: "[--console]")
         case .codex: SlashCommand(name: "login", description: "Sign in to Codex again, from here (when its sign-in has expired)", argumentHint: "")
-        default: nil
+        case .antigravity: SlashCommand(name: "login", description: "Sign in to Antigravity with Google, from here", argumentHint: "")
+        case .unavailable: nil
         }
     }
 
@@ -56,6 +57,12 @@ extension VisorServer {
                 return followCodexSignIn(ContainerCodexSignIn(container: engine, environment: Self.containerCodexEnvironment(sessions: sessions)),
                                          of: record, inContainer: true)
             }
+            if record.info.agent == .antigravity {
+                guard !antigravity.removing else { return tell(record, Self.antigravityBeingRemoved) }
+                guard placed == .sessions, let google = antigravitySignIn() else { return tell(record, Self.antigravityNotInstalled) }
+                tell(record, Self.antigravityBeforeSignIn)
+                return follow(google, of: record)
+            }
             signIn = ContainerClaudeSignIn(container: engine, environment: environment, arguments: arguments)
         case nil where record.info.agent == .codex:
             // This computer's own, for all its native Codex sessions.
@@ -67,6 +74,8 @@ extension VisorServer {
             } catch {
                 return tell(record, "The sign-in could not start: \(error)")
             }
+        case nil where record.info.agent == .antigravity:
+            return tell(record, Self.antigravityNotInstalled)
         case nil:
             guard let claude = ToolPath.resolve("claude") else {
                 return tell(record, "Claude Code is not installed on this computer.")
@@ -90,7 +99,9 @@ extension VisorServer {
             guard let self, let record, record.signIn === signIn else { return }
             record.signIn = nil
             if signedIn {
-                self.tell(record, "Signed in to Claude again. The agent starts afresh on the new sign-in.")
+                let agent = record.info.agent
+                self.tell(record, agent == .antigravity ? "Signed in to Antigravity in the Sessions container. The agent starts afresh on the new sign-in."
+                    : "Signed in to Claude again. The agent starts afresh on the new sign-in.")
                 // Here, a stopped agent is left stopped: the next start is on
                 // the new sign-in. In the container, it's started on it
                 // whatever its state, as one stopped there was most likely
@@ -102,7 +113,13 @@ extension VisorServer {
                 }
                 // In a container: its sign-in asked again first, so the
                 // agent is known to start on it.
-                if let placed = self.container(of: record) {
+                if agent == .antigravity {
+                    Task { @MainActor [weak self] in
+                        _ = await self?.checkAntigravitySignIn(force: true)
+                        restart()
+                        self?.deliverHeldForSignIn(in: .sessions)
+                    }
+                } else if let placed = self.container(of: record) {
                     Task { @MainActor [weak self] in
                         _ = await self?.checkContainerClaudeSignIn(in: placed, force: true)
                         restart()
@@ -121,6 +138,11 @@ extension VisorServer {
         record.signIn = signIn
         Self.log("sign-in for \(record.info.id) started")
     }
+
+    /// What `/login` says in an Antigravity session before its page opens.
+    nonisolated static let antigravityBeforeSignIn = "Antigravity signs in with your Google account, under Google's terms "
+        + "(https://antigravity.google/terms). Google may use what you and the agent say to improve its products, depending on your "
+        + "account and settings: look at them once you're signed in. Any agent in the Sessions container can read this sign-in."
 
     /// The code the sign-in page showed: to the sign-in under way.
     func performSignIn(_ envelope: Envelope) {

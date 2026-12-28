@@ -38,6 +38,8 @@ private final class Hosting: AgentHosting {
 @MainActor
 private final class WrapperStream: AgentProcess {
     let events: AsyncStream<AgentEvent>
+    /// What the agent says.
+    let says: AsyncStream<AgentEvent>.Continuation
     var skipPermissions = true
     var model: String?
     var effort: String?
@@ -46,7 +48,7 @@ private final class WrapperStream: AgentProcess {
     var sent: [String] = []
     var stopped = false
 
-    init() { (events, _) = AsyncStream.makeStream() }
+    init() { (events, says) = AsyncStream.makeStream() }
 
     func send(_ text: String) throws { sent.append(text) }
     func start() throws {}
@@ -162,6 +164,36 @@ extension ServerTests {
         server.handle(.busy(false), from: record)
         let given = next.sent.joined()
         #expect(["before", "after", "by mail"].allSatisfy(given.contains), "\(next.sent)")
+    }
+
+    /// A message just sent, and Restart Agent as the agent begins on it:
+    /// what it said last, picked up but not yet handled, is not the next
+    /// one's. That left the session busy for good, the nudge and all that
+    /// was said since waiting for a turn's end that never came.
+    @Test(arguments: [true, false]) func whatTheAgentBeforeSaidLastIsNotTheNextOnes(landsBeforeTheNext: Bool) async throws {
+        let id = landsBeforeTheNext ? "s-late" : "s-later"
+        _ = native(id, conversation: "c-" + id)
+        let (record, old) = dial(id)
+        // Its listener waits for what it says next.
+        try await Task.sleep(for: .milliseconds(50))
+        server.deliver("go on", to: record)
+        #expect(old.sent == ["go on"] && record.info.busy)
+
+        // With no await between them, the listener has the event and has
+        // not handled it as it is told to stop.
+        old.says.yield(.busy(true))
+        server.restartAgent(record)
+        #expect(!record.info.busy && record.info.queued == [VisorServer.restartNudge])
+        if landsBeforeTheNext { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(!record.info.busy, "nothing runs yet")
+        let next = dial(id).stream
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(next.sent == [VisorServer.restartNudge], "the nudge once: \(next.sent), queued \(record.info.queued)")
+        #expect(record.info.queued.isEmpty)
+        next.says.yield(.busy(false))
+        #expect(await eventually { !record.info.busy })
+        server.deliver("what is the status?", to: record)
+        #expect(next.sent.last == "what is the status?", "\(next.sent), queued \(record.info.queued)")
     }
 
     private func mail(_ text: String, _ id: String, to record: SessionRecord) {

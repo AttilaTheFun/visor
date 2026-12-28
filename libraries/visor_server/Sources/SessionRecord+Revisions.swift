@@ -64,8 +64,16 @@ extension SessionRecord {
     /// The conversation's last rows, as they are served whole and kept:
     /// whether there are rows before them, and the row the first follows
     /// ("" for none, nil when it isn't known).
-    var lastRows: (rows: [TranscriptEntry], more: Bool, follows: String?) {
-        let rows = Array(entries.suffix(Self.servedRows))
+    var lastRows: (rows: [TranscriptEntry], more: Bool, follows: String?) { lastRows(Self.servedRows) }
+
+    /// The rows written down with the session: its last, or, where no log of
+    /// its agent's has the rest (Antigravity's), many more.
+    var keptRows: (rows: [TranscriptEntry], more: Bool, follows: String?) {
+        lastRows(info.agent == .antigravity ? Self.keptWithoutALog : Self.servedRows)
+    }
+
+    private func lastRows(_ count: Int) -> (rows: [TranscriptEntry], more: Bool, follows: String?) {
+        let rows = Array(entries.suffix(count))
         let start = entries.count - rows.count
         return (rows, start > 0 || moreBefore, start > 0 ? entries[start - 1].id : (moreBefore ? firstFollows : ""))
     }
@@ -74,7 +82,9 @@ extension SessionRecord {
     /// they are known to be all of it, there may be more before them:
     /// taken for the whole, a client let go of the history it had.
     func takeUp(moreBefore more: Bool?, follows: String?) {
-        guard more != false || entries.count >= Self.servedRows else { return }
+        // As many as are kept of it, or fewer: all of it, where that was known.
+        let mayBeCut = entries.count >= (info.agent == .antigravity ? Self.keptWithoutALog : Self.servedRows)
+        guard more != false || mayBeCut else { return }
         moreBefore = more == true || driven || entries.count >= Self.servedRows
         firstFollows = moreBefore ? follows.flatMap { $0.isEmpty ? nil : $0 } : nil
     }

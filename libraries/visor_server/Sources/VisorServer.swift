@@ -202,6 +202,14 @@ public final class VisorServer {
     /// How the container's Codex sign-in stood at its last look; nil
     /// before one, or with no sign-in there.
     var codexSignIn: CodexSignInState?
+    /// How many times `/login` has signed the Sessions container in to Codex
+    /// since this server started (VisorServer+ContainerAccountChange).
+    var containerCodexLogins = 0
+    /// How Antigravity stood in the container at its last looks, the look
+    /// under way, and where its installer is (tests: a stand-in's).
+    var antigravity = AntigravityLook()
+    var antigravityLooking: Task<Void, Never>?
+    var antigravityInstallerAddress = VisorServer.antigravityInstaller
     /// Tokens handed out by `hello` to clients the path (or the password)
     /// let in, for the socket's login; new each launch.
     var tokens: [String] = []
