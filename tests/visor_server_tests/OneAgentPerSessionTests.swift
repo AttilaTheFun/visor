@@ -158,6 +158,8 @@ extension ServerTests {
 
         let next = dial("s-last").stream
         #expect(old.sent.isEmpty, "\(old.sent)")
+        // The mail is a turn of its own; the queue goes over at its end.
+        server.handle(.busy(false), from: record)
         let given = next.sent.joined()
         #expect(["before", "after", "by mail"].allSatisfy(given.contains), "\(next.sent)")
     }
