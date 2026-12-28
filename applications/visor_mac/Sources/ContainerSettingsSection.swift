@@ -59,6 +59,7 @@ struct ContainerSettingsSection: View {
     @State private var busy = false
     /// The disk size picked, until the person says yes to an empty disk.
     @State private var newDisk: Int?
+    @State private var askingDisk = false
 
     var body: some View {
         Section {
@@ -139,21 +140,23 @@ struct ContainerSettingsSection: View {
             .accessibilityIdentifier(admin ? "admin-container-memory" : "container-memory")
             Text(resourcesNote).font(.caption).foregroundColor(.secondary)
             Picker("Disk", selection: Binding(get: { diskGiB ?? limits.defaultDiskGiB }, set: { gib in
-                if gib != diskGiB ?? limits.defaultDiskGiB { newDisk = gib }
+                guard gib != diskGiB ?? limits.defaultDiskGiB else { return }
+                // Back to the disk it runs on: that one is kept, so nothing to ask.
+                if gib == runningDiskGiB { return setDisk(gib, limits) }
+                newDisk = gib
+                askingDisk = true
             })) {
                 ForEach(Self.diskChoices(limits, set: diskGiB), id: \.self) { gib in
                     Text(gib == limits.defaultDiskGiB ? "Default (\(gib) GiB)" : "\(gib) GiB").tag(gib)
                 }
             }
             .accessibilityIdentifier(admin ? "admin-container-disk" : "container-disk")
-            .confirmationDialog("Start on an empty \(newDisk ?? 0) GiB disk?",
-                                isPresented: Binding(get: { newDisk != nil }, set: { if !$0 { newDisk = nil } })) {
-                Button("Use an Empty Disk", role: .destructive) {
-                    if let gib = newDisk { send(.disk(gib == limits.defaultDiskGiB ? .byDefault : .to(gib), admin: admin)) }
-                    newDisk = nil
-                }
-                Button("Cancel", role: .cancel) { newDisk = nil }
-            } message: {
+            // (The size stays in `newDisk` as the dialog closes: its title and its button's action still have it.)
+            .confirmationDialog("Start on an empty \(newDisk ?? limits.defaultDiskGiB) GiB disk?", isPresented: $askingDisk,
+                                presenting: newDisk) { gib in
+                Button("Use an Empty Disk", role: .destructive) { setDisk(gib, limits) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
                 Text("At its next start the container gets a new disk, and what's on its disk now is gone: what agents installed there, "
                      + "and builds' output. Sessions, sign-ins and checkouts are on this Mac's volumes, and stay.")
             }
@@ -182,12 +185,18 @@ struct ContainerSettingsSection: View {
         return choices.sorted()
     }
 
+    private func setDisk(_ gib: Int, _ limits: ServerControls.ContainerLimits) {
+        send(.disk(gib == limits.defaultDiskGiB ? .byDefault : .to(gib), admin: admin))
+    }
+
+    /// The size of the disk the container runs on now; nil while it doesn't run.
+    private var runningDiskGiB: Int? { status?.state == .running || status?.state == .noEgress ? status?.diskGiB : nil }
+
     /// What a new size does, and what the running container has until then.
     private func diskNote(_ limits: ServerControls.ContainerLimits) -> String {
         let note = "A new size starts an empty disk at the container's next start: what agents installed in it and builds' output are gone. "
             + "Sessions, sign-ins and checkouts stay. The disk takes this Mac's space only as it fills."
-        guard let has = status?.diskGiB, status?.state == .running || status?.state == .noEgress,
-              has != diskGiB ?? limits.defaultDiskGiB else { return note }
+        guard let has = runningDiskGiB, has != diskGiB ?? limits.defaultDiskGiB else { return note }
         return note + " It runs on its \(has) GiB disk until then."
     }
 
