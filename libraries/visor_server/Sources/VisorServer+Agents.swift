@@ -46,7 +46,10 @@ extension VisorServer {
     /// A session's agent's catalog, by its route; an empty one for an
     /// agent this server doesn't know.
     func catalog(for record: SessionRecord) -> AgentCatalog {
-        harnesses.harness(for: record.info.agent).map { catalog(of: $0).by(record.info.route) } ?? AgentCatalog(agent: record.info.agent, models: [])
+        if record.info.agent == .antigravity {
+            return AgentCatalog(agent: .antigravity, models: antigravity.models?.models ?? [], defaultModel: antigravity.models?.defaultModel)
+        }
+        return harnesses.harness(for: record.info.agent).map { catalog(of: $0).by(record.info.route) } ?? AgentCatalog(agent: record.info.agent, models: [])
     }
 
     private func catalog(of harness: any AgentHarness) -> AgentCatalog {

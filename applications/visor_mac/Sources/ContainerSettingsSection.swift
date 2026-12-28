@@ -89,6 +89,7 @@ struct ContainerSettingsSection: View {
             claudeRow
             if !admin { ContainerCodexSignInRow(status: status) }
             if !admin { OpenRouterKeyRow() }
+            if !admin { AntigravityRow(status: status, act: { action in act { try await client.antigravity(action) } }, busy: busy) }
             Text(imageLine)
                 .font(.caption).foregroundColor(.secondary)
                 .textSelection(.enabled)
@@ -105,7 +106,7 @@ struct ContainerSettingsSection: View {
             // While Settings is open, as the server's engine has it.
             while !Task.isCancelled {
                 await refresh()
-                try? await Task.sleep(for: .seconds(status?.state == .starting ? 2 : 10))
+                try? await Task.sleep(for: .seconds(status?.state == .starting || status?.antigravity?.installing == true ? 2 : 10))
             }
         }
     }

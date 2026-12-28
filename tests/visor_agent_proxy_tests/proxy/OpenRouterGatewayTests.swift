@@ -245,6 +245,14 @@ final class OpenRouterGatewayTests: XCTestCase {
                        #"{"model":"a/b","provider":{"data_collection":"deny","sort":"price","zdr":true}}"#)
         XCTAssertEqual(asked(#"{"model":"a/b","provider":null}"#), #"{"model":"a/b","provider":{"data_collection":"deny","zdr":true}}"#)
         XCTAssertEqual([asked("[]"), asked("no"), asked("{}", encoding: "zstd")], ["400", "400", "415"])
+        // What it says twice, one reader may take one way and another the
+        // other; the same words deeper in, or as a value, are only words.
+        for twice in [#"{"model":"claude-opus-5-6","model":"z-ai/glm-5.3"}"#, #"{"model":"claude-opus-5-6","x":[{"a":"\"}"}],"mod\u0065l":"a/b"}"#,
+                      #"{"provider":{},"model":"a/b","provider":null}"#, #"{"model":"gpt-6","models":[],"models":["a/b"]}"#] {
+            XCTAssertEqual(asked(twice), "400", twice)
+        }
+        XCTAssertTrue(asked(#"{"model":"gpt-6","input":[{"model":"a"},{"model":"b","model":"model"}],"x":"model","y":"\\"}"#).hasPrefix(own))
+        XCTAssertEqual(asked(#"{"model":"gpt-6"}"#.unicodeScalars.map { "\($0)\0" }.joined()), "400")
         // One that can't be read never goes on.
         XCTAssertTrue(ask("POST /api/v1/responses", body: "no").hasPrefix("HTTP/1.1 400"))
         XCTAssertTrue(ask("POST /api/v1/messages", headers: "Content-Encoding: zstd\r\n", body: "{}").hasPrefix("HTTP/1.1 415"))

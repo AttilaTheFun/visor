@@ -143,7 +143,7 @@ struct ModelSheet: View {
                     } footer: {
                         Text(session.agent == .claude
                              ? "A new effort restarts Claude once its current turn ends: the conversation continues, but what it runs in the background stops."
-                             : "Codex uses the new setting from its next turn.")
+                             : "\(session.agent.title) uses the new setting from its next turn.")
                     }
                 }
                 if let before = session.contextCompacted, session.contextUsed == nil {
@@ -179,7 +179,7 @@ struct ModelSheet: View {
                     } footer: {
                         Text(session.agent == .claude
                              ? "Compacting asks Claude to summarise what has been said so far and carry on from the summary."
-                             : "Codex manages its own context; this is what its last turn carried.")
+                             : "\(session.agent.title) manages its own context; this is what its last turn carried.")
                     }
                 }
             }

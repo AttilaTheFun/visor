@@ -1,11 +1,8 @@
 # Visor's release job (Logan, 2026-12-12: one pre-merge, one post-merge and one ad-hoc job to prepare a release per
 # repository; "fewer bigger jobs"). One job, `release`, by hand on main, on Nimbus' `ci-android` runner (local/ci with
-# Waydroid: Linux, Android, juicebox's macOS), reading and writing main's partition of Nimbus' Bazel cache. The Mac's
-# tests and the iPhone's and the Mac's pictures run in juicebox, the job's own container; APPLE_PROOF below puts them
-# back in a macOS VM. What still needs a real Mac (a release's Apple builds with Xcode 27.2's tools, the signed app
-# opened) runs in a macOS VM leased from Nimbus for that step (.github/actions/mac_vm), until juicebox has its clean
-# record for each (AttilaTheFun/juicebox docs/ci-burn-down.md); juicebox's own run of the Apple build goes beside it
-# as a shadow, not failing the job.
+# Waydroid: Linux, Android, juicebox's macOS), reading and writing main's partition of Nimbus' Bazel cache. Everything
+# that needs macOS (the Mac's tests, the iPhone's and the Mac's pictures, a release's Apple builds with Xcode 27.2's
+# tools, the signed apps opened) runs in juicebox, Apple's macOS in the job's own container: no macOS VM.
 #
 # `run: verify`: the tests and the proof (its pictures compared with the release before's), kept as the `proof`
 # artifact. `run: release`: those, then one build for each platform, signed once and notarized with the keys Nimbus'
@@ -27,11 +24,6 @@ on:
         type: choice
         options: [verify, prerelease, release]
         default: verify
-      apple_proof:
-        description: "Where the Mac's tests and the iPhone's and the Mac's pictures run: juicebox, in the job's container, or vm, a macOS VM as before."
-        type: choice
-        options: [juicebox, vm]
-        default: juicebox
 concurrency:
   group: release-${{ github.run_id }}
   cancel-in-progress: false
@@ -63,8 +55,6 @@ jobs:
     env:
       # A release's run or a pre-release's: they differ only in the last step.
       RELEASE: ${{ (inputs.run == 'release' || inputs.run == 'prerelease') && 'true' || 'false' }}
-      # Where the Mac's tests and the iPhone's and the Mac's pictures run: juicebox, or vm (a macOS VM, as before).
-      APPLE_PROOF: ${{ inputs.apple_proof }}
       # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
       VISOR_GIT_AUTH: "1"
       GH_TOKEN: ${{ github.token }}
@@ -73,7 +63,7 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
-          # Nothing of the job's token goes into the macOS VM with the folder (the mac_vm action).
+          # No token kept in .git: the builds and macOS see it.
           persist-credentials: false
       # Before anything is installed or built: a version already published, or its line, ends the run here.
       - name: The version
@@ -160,7 +150,6 @@ jobs:
       # iPhone's take about 8 minutes, 17 with nothing cached). What has run for 15 minutes is noted once, every
       # program's threads and what they wait on, by juicebox's own hang-sampler; the next step prints it on a failure.
       - name: The Mac's tests, and the iPhone's and the Mac's pictures (juicebox)
-        if: env.APPLE_PROOF == 'juicebox'
         run: |
           swiftc -O /root/juicebox/tools/ci/hang-sampler.swift -o "$RUNNER_TEMP/hang-sampler"
           "$RUNNER_TEMP/hang-sampler" --after 900 --out "$RUNNER_TEMP/hang" &
@@ -177,7 +166,7 @@ jobs:
           juicebox-ci run --timeout 1500 -- tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios-landscape landscape || failed=1
           exit $failed
       - name: What a command that stood still waited on (juicebox)
-        if: failure() && env.APPLE_PROOF == 'juicebox'
+        if: failure()
         run: |
           for f in "$RUNNER_TEMP"/hang/sample-*.txt; do
             [ -f "$f" ] || continue
@@ -203,7 +192,7 @@ jobs:
           PROOF_ANDROID_SERIAL="$serial" tools/ci/proof_android.sh .ci/proof-apps/android .ci/parts/part-android portrait
           PROOF_ANDROID_SERIAL="$serial" tools/ci/proof_android.sh .ci/proof-apps/android .ci/parts/part-android-landscape landscape
 
-      # ---- A release's Apple builds, and with APPLE_PROOF=vm the Mac's tests and the pictures (a macOS VM) --------
+      # ---- A release's Apple builds (juicebox) ---------------------------------------------------------------------
       # A release's build settings, which its builds are built with: the update check's app group and Applications'
       # bundle ids (UpdateKit), the team (shared sign-in) and the GitHub App's client id. Identifiers, not keys: the
       # repository's variables.
@@ -218,62 +207,41 @@ jobs:
           [ -n "$UPDATE_APP_GROUP" ] && [ -n "$UPDATE_APPLICATIONS_BUNDLE_IDS" ] \
             || { echo "::error::No VISOR_UPDATE_APP_GROUP or VISOR_UPDATE_APPLICATIONS_BUNDLE_IDS variable: a build published without them never checks for updates"; exit 1; }
           [ -n "$VISOR_TEAM_ID" ] || { echo "::error::No VISOR_TEAM_ID variable: a build without its team has no shared sign-in"; exit 1; }
+          [ -n "$SHARED_CLIENT_ID" ] || { echo "::error::No VISOR_GITHUB_SHARED_CLIENT_ID variable: a build without it has no shared sign-in"; exit 1; }
+          # As a config, which the build asks for by name: Bazel refuses a config no file it read has, where a file it
+          # passed over would go unsaid.
           mkdir -p .ci
-          {
-            printf 'common --repo_env=VISOR_UPDATE_APP_GROUP=%s\ncommon --repo_env=VISOR_UPDATE_APPLICATIONS_BUNDLE_IDS=%s\n' \
-              "$UPDATE_APP_GROUP" "$UPDATE_APPLICATIONS_BUNDLE_IDS"
-            printf 'common --repo_env=VISOR_TEAM_ID=%s\n' "$VISOR_TEAM_ID"
-            [ -z "$SHARED_CLIENT_ID" ] || printf 'common --repo_env=VISOR_GITHUB_SHARED_CLIENT_ID=%s\n' "$SHARED_CLIENT_ID"
-          } > .ci/release.bazelrc
-      - name: A release's Apple builds, or the Mac's tests and pictures (a macOS VM)
-        if: env.RELEASE == 'true' || env.APPLE_PROOF == 'vm'
-        uses: ./.github/actions/mac_vm
-        with:
-          env: |
-            RELEASE=${{ env.RELEASE }}
-            APPLE_PROOF=${{ env.APPLE_PROOF }}
-          out: .ci/test-logs .ci/parts .ci/packages
-          run: |
-            # The runner's .bazelrc.user imports Nimbus' settings by the runner's own path: none of it here.
-            rm -f .bazelrc.user
-            failed=0
-            if [ "$APPLE_PROOF" = vm ]; then
-              tools/ci/build_mac_tests.sh .ci/mac-tests.tar.gz && tools/ci/mac_tests_run.sh .ci/mac-tests.tar.gz --logs .ci/test-logs || failed=1
-              VISOR_CI_PACKAGE=.ci/proof-apps tools/ci/container_build.sh --config=drive --macos_cpus=arm64 --ios_multi_cpus=sim_arm64 \
-                //applications/visor_ios //applications/visor_mac || failed=1
-              tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios portrait || failed=1
-              tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios-landscape landscape || failed=1
-              tools/ci/proof_mac.sh .ci/proof-apps .ci/parts/part-mac || failed=1
-            fi
-            if [ "$RELEASE" = true ]; then
-              cat .ci/release.bazelrc >> .bazelrc.user
-              VISOR_CI_PACKAGE=.ci/packages tools/ci/container_build.sh --config=prod --config=ci_device --compilation_mode=opt \
-                --config=apple_cross_mac //applications/visor_ios //applications/visor_mac //applications/visor_disk_utility || failed=1
-              tools/ci/mac_app_signed.sh .ci/packages/visor_mac.zip com.apple.security.device.audio-input \
-                com.apple.developer.aps-environment keychain-access-groups || failed=1
-            fi
-            exit $failed
-      # juicebox's own run of the Apple build, a shadow beside the VM's (not failing the job until it has its record).
-      - name: Apple in juicebox (a shadow)
-        id: apple_juicebox
-        continue-on-error: true
-        # A juicebox that hangs (its darlingserver gone: juicebox#175) ends here, still not failing the job: 2-3 times its usual 5-6 minutes.
-        timeout-minutes: 15
+          printf 'common:release_settings --repo_env=%s\n' "VISOR_UPDATE_APP_GROUP=$UPDATE_APP_GROUP" \
+            "VISOR_UPDATE_APPLICATIONS_BUNDLE_IDS=$UPDATE_APPLICATIONS_BUNDLE_IDS" "VISOR_TEAM_ID=$VISOR_TEAM_ID" \
+            "VISOR_GITHUB_SHARED_CLIENT_ID=$SHARED_CLIENT_ID" > .ci/release.bazelrc
+      # Built in juicebox, then the app icon exactly as Xcode draws it on a Mac, which juicebox's emulated GPU does to a
+      # level or two: the images kept in the repository (artwork/app-icon/README.md), put in by build_tools' `icons`,
+      # which refuses any other difference. RUNNER_TEMP's copies are Linux's programs. Unsigned until "The builds signed".
+      - name: A release's Apple builds (juicebox)
+        if: env.RELEASE == 'true'
         run: |
-          set -o pipefail
-          {
-            juicebox-ci up
-            # Bazel's caches are under /var/cache, which only root can make there (juicebox#211: from ci:21 it's there).
-            juicebox-ci run --root --timeout 60 -- /bin/sh -c 'mkdir -p /private/var/cache && chown 501:20 /private/var/cache'
-            juicebox-ci run --timeout 780 -- tools/ci/container_build.sh
-          } 2>&1 | tee "$RUNNER_TEMP/apple-juicebox.log"
-      # Its failure doesn't fail the job, so it's said on the run's page.
-      - name: Apple in juicebox, failed
-        if: steps.apple_juicebox.outcome == 'failure'
-        run: |
-          log="$RUNNER_TEMP/apple-juicebox.log"
-          last="$({ grep -a 'ERROR: \|error: ' "$log" || tail -n 1 "$log"; } 2> /dev/null | tail -n 1 | cut -c1-300 || true)"
-          echo "::warning title=Apple in juicebox failed::${last:-no error line, see the log of the step before}"
+          bazel build //tools/ci:icons //tools/ci:actool
+          base="$(bazel info output_base)" root="$(bazel info execution_root)"
+          for tool in icons actool; do
+            path="$(bazel cquery --output=files "//tools/ci:$tool" 2> /dev/null | head -1)"
+            case "$path" in external/*) path="$base/$path" ;; *) path="$root/$path" ;; esac
+            cp -L "$path" "$RUNNER_TEMP/$tool"
+          done
+          bazel shutdown
+          # Bazel's settings for these builds alone, all of them here: this job's own back after. The job's import Nimbus'
+          # by a path juicebox's macOS doesn't have, and .bazelrc's try-import then passes over the whole file without a
+          # word. Left out: Nimbus' downloader config, whose placeholders only Linux's builds ask for.
+          cp .bazelrc.user "$RUNNER_TEMP/bazelrc.user"
+          trap 'cp "$RUNNER_TEMP/bazelrc.user" .bazelrc.user' EXIT
+          { printf 'common --%s\n' experimental_convenience_symlinks=ignore experimental_repository_downloader_retries=5
+            cat .ci/release.bazelrc; } > .bazelrc.user
+          juicebox-ci up
+          juicebox-ci run --timeout 3600 -- env VISOR_CI_PACKAGE=.ci/packages tools/ci/container_build.sh --config=prod \
+            --config=ci_device --config=release_settings --compilation_mode=opt --config=apple_cross_mac \
+            //applications/visor_ios //applications/visor_mac //applications/visor_disk_utility
+          "$RUNNER_TEMP/icons" put --icon artwork/app-icon/Visor.icon --actool "$RUNNER_TEMP/actool" .ci/packages/*
+          tools/ci/mac_app_signed.sh .ci/packages/visor_mac.zip com.apple.security.device.audio-input \
+            com.apple.developer.aps-environment keychain-access-groups
       # The signing keys come into this container further down, and juicebox's macOS sees its whole disk: nothing of it may
       # be left by then, or a job that signs ends here. Looked for by the program it runs (a process can change its name;
       # a zombie runs none), every thread's.
@@ -309,7 +277,10 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: test-logs
-          path: .ci/test-logs
+          # And the simulator's home screen's own log, where it ended as it started (tools/ci/proof_ios.sh).
+          path: |
+            .ci/test-logs
+            .ci/parts/*/logs/springboard-ended.log
           if-no-files-found: ignore
           retention-days: 1
 
@@ -339,14 +310,15 @@ jobs:
             --android-pin "$VISOR_ANDROID_PIN" .ci/packages/*.ipa .ci/packages/visor_mac.zip .ci/packages/visor_disk_utility.zip \
             .ci/android/*.apk
       # macOS accepts them: Visor.app opened for real (tools/ci/launch_check), and Disk Utility's.
-      - name: The signed Mac apps opened (a macOS VM)
+      - name: The signed Mac apps opened (juicebox)
         if: env.RELEASE == 'true'
-        uses: ./.github/actions/mac_vm
-        with:
-          run: |
-            rm -f .bazelrc.user
-            bazel run //tools/ci/launch_check -- "$(ls "$PWD"/.ci/assets/Visor-[0-9]*-macos.zip)"
-            tools/ci/mac_app_opens.sh .ci/assets/Visor-Disk-Utility-*-macos.zip
+        run: |
+          juicebox-ci up
+          # (macOS has a path of its own for this folder, so $PWD is the one it sees.)
+          juicebox-ci run --timeout 1800 -- /bin/bash -c 'bazel run //tools/ci/launch_check -- "$(ls "$PWD"/.ci/assets/Visor-[0-9]*-macos.zip)"'
+          juicebox-ci run --timeout 300 -- tools/ci/mac_app_opens.sh .ci/assets/Visor-Disk-Utility-*-macos.zip
+      - if: always()
+        run: juicebox-ci down || true
       # Still a pre-release: the next step marks a complete one a full release.
       - name: The draft
         if: env.RELEASE == 'true'

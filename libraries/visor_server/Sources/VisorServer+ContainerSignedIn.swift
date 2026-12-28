@@ -109,6 +109,12 @@ extension VisorServer {
         }
         record.heldForSignIn = true
         tellSignIn(record, Self.signInFirst(placed, for: record.info.agent))
+        // Signed in by hand there since: asked again, and given what waits.
+        if record.info.agent == .antigravity {
+            Task { [weak self] in
+                if await self?.checkAntigravitySignIn() == true { self?.deliverHeldForSignIn(in: placed) }
+            }
+        }
         return true
     }
 
@@ -116,30 +122,33 @@ extension VisorServer {
         switch agent {
         case .claude: containerIsSignedOut(placed)
         case .codex: placed == .sessions && containerCodexIsSignedOut
-        default: false
+        // As it last said itself; not asked yet isn't known to be signed out.
+        case .antigravity: placed == .sessions && antigravity.signedIn == false
+        case .unavailable: false
         }
     }
 
     /// What a session whose container isn't signed in is told.
     nonisolated static func signInFirst(_ placed: PlacedContainer, for agent: AgentKind = .claude) -> String {
-        "\(placed.Named) isn't signed in to \(agent == .codex ? "Codex" : "Claude"). Send /login here to sign in; "
+        "\(placed.Named) isn't signed in to \(agent == .claude ? "Claude" : agent.title). Send /login here to sign in; "
             + "what was sent waits, and goes over then."
     }
 
     /// The sessions in `placed` whose words waited for a sign-in, now that
     /// there is one: an agent that started without it started again on it
     /// (what waits goes to the new one), any other given what waits.
-    /// Codex reads its sign-in as it starts: always started again.
+    /// Codex and Antigravity read their sign-in as they start: always
+    /// started again.
     func deliverHeldForSignIn(in placed: PlacedContainer) {
         for record in sessions where record.heldForSignIn && container(of: record) == placed && !record.info.archived
             && !record.info.busy && !record.waits && !isSignedOut(record.info.agent, in: placed) {
-            let codex = record.info.agent == .codex
-            guard codex || containerSignedInByItself(placed) else { continue }
+            let startsAgain = record.info.agent != .claude
+            guard startsAgain || containerSignedInByItself(placed) else { continue }
             record.heldForSignIn = false
             // Nothing waits any more: its agent moves as any other does
             // (moveAgentsOntoContainerAccount).
-            guard codex || !record.info.queued.isEmpty else { continue }
-            if codex || record.startedOnAccount == Self.noAccountOfItsOwn {
+            guard startsAgain || !record.info.queued.isEmpty else { continue }
+            if startsAgain || record.startedOnAccount == Self.noAccountOfItsOwn {
                 resumeDriven(record, why: "restarting, on \(placed.named)'s new sign-in, the agent of")
             } else {
                 deliverQueued(record)

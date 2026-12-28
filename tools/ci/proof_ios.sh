@@ -30,7 +30,8 @@
 # <apps> holds visor_ios.ipa (built with --config=drive). Out come
 # <out>/screens/ios-<screen>.png (on its side, ios-<screen>-landscape.png; dark, ios-<screen>-dark.png),
 # <out>/logs/ (the test's log and the launchers') and <out>/device.txt (the
-# simulator and Xcode, for the proof's summary).
+# simulator and Xcode, for the proof's summary), and <out>/notes.txt where
+# the run had to ask something twice: each line goes into the summary.
 #
 #   DEVELOPER_DIR       the Xcode (default: Xcode 27.2, the SDK the apps are
 #                       built with, where the image has it; else its default)
@@ -159,8 +160,36 @@ xcrun simctl install "$udid" "$app"
 # most of it is over, 4 s on a Mac VM and up to 3 minutes in juicebox
 # (docs/burndown.md there, S46). The test's launches give up after 2.
 asked="$(date +%s)"
-xcrun simctl launch "$udid" com.apple.springboard > /dev/null
+if ! xcrun simctl launch "$udid" com.apple.springboard > /dev/null; then
+    # SpringBoard can end in a new simulator's first minutes in juicebox (docs/burndown.md there, S35). Its own log is
+    # kept in $out/logs (the simulator's is deleted with this run) with its last lines here, and it is asked once more: a
+    # second failure fails the run. Never without a word: a warning here, and a note in the proof's summary (proof_make.sh).
+    echo "::warning::The simulator's home screen ended as it started ($orientation) and was asked once more: a finding for juicebox (S35), its last words below"
+    echo "The simulator's home screen ended as it started ($orientation) and was asked once more (juicebox's S35)." >> "$out/notes.txt"
+    words="$out/logs/springboard-ended.log"
+    xcrun simctl spawn "$udid" log show --last 5m --info --debug --style compact --predicate 'process == "SpringBoard"' > "$words" 2>&1 || true
+    grep -E "Terminating app|[Aa]ssertion failure|before invalidate|must have a remote target|Fatal error" "$words" | cut -c 1-600 | tail -n 20 ||
+        true
+    echo "The last lines of any kind, of each SpringBoard there was:"
+    for pid in $(sed -n 's/.* SpringBoard\[\([0-9]*\):.*/\1/p' "$words" | sort -un); do
+        grep -F "SpringBoard[$pid:" "$words" | tail -n 8 | cut -c 1-300
+    done
+    xcrun simctl launch "$udid" com.apple.springboard > /dev/null
+fi
 echo "The home screen answered after $(($(date +%s) - asked)) s"
+# The home screen's own picture, once its wallpaper is there: a photograph,
+# 3.2 MB where Visor's screens are under 0.9 MB, so a picture more than half
+# its size was taken before Visor was in front (0.108.1's proof had one, and
+# passed). Without it that can't be told: no proof.
+home=0
+for _ in $(seq 30); do
+    xcrun simctl io "$udid" screenshot --mask=black "$work/home.png" > /dev/null 2>&1 || true
+    home="$(wc -c < "$work/home.png" 2> /dev/null | tr -d ' ' || true)"
+    [ "${home:-0}" -lt 2500000 ] || break
+    sleep 2
+done
+[ "${home:-0}" -ge 2500000 ] || { echo "::error::The home screen's picture is ${home:-0} bytes: too small to tell a picture of it from Visor's"; exit 1; }
+echo "The home screen's picture: $home bytes"
 # What pictured it: Xcode's version on a Mac; agent-sim's on Linux.
 if command -v xcodebuild > /dev/null; then
     xcode="$(xcodebuild -version | tr '\n' ' ' | sed 's/ *$//')"
@@ -189,7 +218,7 @@ pictured() {
     # (The launcher's simctl the same Xcode's.)
     (cd "$ROOT" && "$BAZEL" test --test_output=streamed --test_env=ISOMER_SIMULATOR="$udid" ${DEVELOPER_DIR:+--test_env=DEVELOPER_DIR} \
         --test_env=ISOMER_PROOF="$3" --test_env=VISOR_PROOF_SCREENS="$1" --test_env=VISOR_PROOF_APPEARANCE="$2" \
-        --test_env=VISOR_PROOF_ORIENTATION="$orientation" \
+        --test_env=VISOR_PROOF_ORIENTATION="$orientation" --test_env=VISOR_PROOF_HOME_SCREEN_BYTES="$home" \
         --test_env=VISOR_PROOF_SETTLE_SECONDS="${VISOR_PROOF_SETTLE_SECONDS:-30}" "$TEST") || ran=1
     echo "The screens took $(($(date +%s) - start)) s"
     logs="$(cd "$ROOT" && "$BAZEL" info bazel-testlogs 2> /dev/null)/tests/feature_map_tests/feature_map_proof_ios"
@@ -201,6 +230,11 @@ pictured() {
 pictured "$SCREENS" "" "$proof" "$out/logs" || status=1
 if [ "$orientation" = portrait ]; then pictured "$SITE_SCREENS" dark "$work/dark" "$out/logs/dark" || status=1; fi
 xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1 || true
+# Every picture taken, whatever the test said of it.
+while IFS= read -r picture; do
+    echo "::error::${picture#"$work"/} is the home screen's: Visor wasn't in front when it was taken"
+    status=1
+done < <(find "$proof" "$work/dark" -path '*/ios/*' -name '*.png' -size +"$((home / 2))c" 2> /dev/null)
 echo "::endgroup::"
 
 # The driver's pictures (screens/ios/<device>/<screen>.png) as the proof's

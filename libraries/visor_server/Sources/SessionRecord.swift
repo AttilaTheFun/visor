@@ -202,7 +202,7 @@ public final class SessionRecord {
     /// its turn yet (VisorServer+WrapperUpdate).
     var handedOver: ContinuousClock.Instant?
 
-    /// The Claude account its agent started on, in a container signed in by
+    /// The Claude or Codex account its agent started on, in a container signed in by
     /// itself; `VisorServer.noAccountOfItsOwn` where the container wasn't;
     /// nil for any other agent. With when it was last started again for
     /// another account, and the one its session was told of
@@ -351,7 +351,7 @@ public final class SessionRecord {
         kept.pinned = false
         // The outbox is written down with the session: what waits to be
         // sent, and the files it carries, survive a restart of the app.
-        let last = lastRows
+        let last = keptRows
         return StoredSession(info: kept, entries: last.rows, resumeID: process.resumeID, shape: StoredSession.currentShape, interrupted: interrupted, agentPID: hostPathAgent?.pid, shownPrompts: Array(shownPrompts.suffix(Self.rememberedPrompts)), notice: notice, queuedImages: queuedImages, queuedOrigins: queuedOrigins, reportedUsage: reportedUsage, host: hostPathAgent?.host, head: head, leaf: leaf,
                              otherBranch: otherBranch, branchKept: branchKept ? true : nil, fork: pendingFork,
                              watchedSubagents: watchedSubagents.isEmpty ? nil : watchedSubagents.sorted(),
@@ -387,7 +387,7 @@ public final class SessionRecord {
         switch info.agent {
         case .claude: return "cd \(folder) && claude --resume \(id)"
         case .codex: return "cd \(folder) && codex resume \(id)"
-        case .unavailable: return nil
+        case .antigravity, .unavailable: return nil
         }
     }
 
@@ -489,7 +489,13 @@ public final class SessionRecord {
     func listen(_ handle: @escaping (AgentEvent) -> Void) {
         let events = process.events
         listening?.cancel()
-        listening = Task { for await event in events { handle(event) } }
+        listening = Task {
+            for await event in events {
+                // Picked up as the agent was replaced: not the next one's.
+                guard !Task.isCancelled else { return }
+                handle(event)
+            }
+        }
     }
 
     /// What the agent says from here on is not heard.
@@ -541,6 +547,9 @@ public final class SessionRecord {
     /// and is kept here and in the store; the session file holds the rest,
     /// and a long thread is read from the end.
     static let servedRows = 100
+    /// How many are kept in the store of a session whose agent writes no
+    /// log the rest could be read from.
+    static let keptWithoutALog = 1000
     /// How many rows go in each page after that: earlier ones, and the
     /// changes a client that is behind catches up on.
     static let pageRows = 100

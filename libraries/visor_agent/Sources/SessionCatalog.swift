@@ -16,7 +16,8 @@ package enum SessionCatalog {
         switch agent {
         case .claude: return claude(cwd: wanted)
         case .codex: return codex(cwd: wanted)
-        case .unavailable: return []
+        // Antigravity keeps its conversations to itself, in the container.
+        case .antigravity, .unavailable: return []
         }
     }
 
@@ -40,7 +41,7 @@ package enum SessionCatalog {
     static func adoptHistory(agent: AgentKind, id: String, cwd: String) -> Bool {
         // Codex keeps its rollouts in one date tree and resumes by id
         // alone, so a rename never hides them from `codex resume`.
-        guard agent != .codex, !id.isEmpty, !cwd.isEmpty else { return false }
+        guard agent == .claude, !id.isEmpty, !cwd.isEmpty else { return false }
         let files = FileManager.default
         let root = ClaudeSessionFiles.projectsRoot(home: home)
         let target = root.appendingPathComponent(ClaudeSessionFiles.projectDirectoryName(for: cwd), isDirectory: true)
@@ -184,7 +185,7 @@ package enum SessionCatalog {
         switch agent {
         case .claude: entries = claudeTranscript(id: id, cwd: cwd)
         case .codex: entries = codexTranscript(id: id)
-        case .unavailable: entries = []
+        case .antigravity, .unavailable: entries = []
         }
         return Array(entries.suffix(limit))
     }

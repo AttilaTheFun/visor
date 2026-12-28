@@ -24,14 +24,18 @@ public final class IdleProcess: AgentProcess {
         self.cwd = cwd
         self.skipPermissions = skipPermissions
         resumeID = resume
-        tool = agent == .codex ? "codex" : "claude"
+        tool = agent.tool
         (events, _) = AsyncStream.makeStream()
     }
 
     public var resumeCommand: String? {
         guard let id = resumeID else { return nil }
         let folder = cwd.contains(" ") ? "'\(cwd)'" : cwd
-        return "cd \(folder) && " + (tool == "codex" ? "codex resume \(id)" : "claude --resume \(id)")
+        return switch tool {
+        case "codex": "cd \(folder) && codex resume \(id)"
+        case "claude": "cd \(folder) && claude --resume \(id)"
+        default: nil
+        }
     }
 
     public func send(_ text: String) throws { throw NotRunning() }

@@ -30,9 +30,9 @@ extension ServerTests {
     private func process() -> any AgentProcess { IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil) }
 
     /// A driven session of `count` rows, over a restart of the server.
-    private func restarted(_ id: String, rows count: Int) throws -> (VisorServer, SessionRecord) {
+    private func restarted(_ id: String, agent: AgentKind = .claude, rows count: Int) throws -> (VisorServer, SessionRecord) {
         let before = VisorServer(port: ServerTestCase.freePort())
-        let record = before.takeDriven(SessionInfo(id: id, agent: .claude, cwd: "/tmp", title: id, created: 0), process: process())
+        let record = before.takeDriven(SessionInfo(id: id, agent: agent, cwd: "/tmp", title: id, created: 0), process: process())
         record.move = AgentJobMove(agent: "a", session: id, title: id, resume: "", cwd: "/tmp", runsOn: "container")
         record.replaceEntriesForTesting(rows(0..<count))
         before.saveArchiveNow()
@@ -60,6 +60,19 @@ extension ServerTests {
         // With no file to look in, it can't say there is nothing before.
         let earlier = await record.earlier(before: "r200")
         #expect(earlier.entries?.isEmpty == true && earlier.more == nil)
+    }
+
+    /// Antigravity's conversation is in no log Visor reads: all its rows come
+    /// back, a page at a time.
+    @Test func aConversationWithNoLogIsKeptWhole() async throws {
+        let (server, record) = try restarted("s-agy", agent: .antigravity, rows: 300)
+        defer { server.stop() }
+        #expect(record.entries.count == 300)
+        let whole = record.transcriptEnvelope
+        #expect(whole.entries?.count == SessionRecord.servedRows && whole.entries?.first?.id == "r200" && whole.more == true)
+        let page = await record.earlier(before: "r200")
+        #expect(page.entries?.first?.id == "r100" && page.entries?.count == 100 && page.more == true)
+        #expect(await record.earlier(before: "r100").more == false)
     }
 
     @Test func aShortConversationIsAllOfIt() async throws {

@@ -5,8 +5,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/agent_protocol.git",
       "state" : {
-        "revision" : "f44b2f77bc45792e732c4ba2e93402b1376e67ee",
-        "version" : "0.22.0"
+        "revision" : "ffe7c2beca6e3e37a4750246eee6301070108ed9",
+        "version" : "0.23.0"
       }
     },
     {
@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/agent_ui.git",
       "state" : {
-        "revision" : "0ee93d51c37b91f726ef6899312812f28825f961",
-        "version" : "0.57.6"
+        "revision" : "4b64b5dfa6dcfc29d86e63cf52950d7f355c4ccb",
+        "version" : "0.57.7"
       }
     },
     {
@@ -32,8 +32,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/AttilaTheFun/build_tools.git",
       "state" : {
-        "revision" : "cc86d4f98ed848fdd326ffc2a076aadf4a36b43f",
-        "version" : "0.11.3"
+        "revision" : "2698e8c57b26b4eb8d2a901fd5fc9d5ad701fb91",
+        "version" : "0.16.0"
       }
     },
     {

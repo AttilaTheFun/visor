@@ -58,6 +58,9 @@ public struct ContainerStatus: Equatable, Sendable {
     public var codexSignedIn: Bool?
     /// Why the last refresh of Codex's sign-in failed, when it did.
     public var codexSignInProblem: String?
+    /// Antigravity there: whether it's installed, and how it stands. Nil from
+    /// a server that doesn't say, or whose container is off.
+    public var antigravity: ContainerAntigravity?
 
     public init(state: ContainerState, enabled: Bool = false, canRun: Bool = false, cpus: Int? = nil, memoryGiB: Int? = nil,
                 idleMinutes: Int? = nil, image: String? = nil, since: Double? = nil, processes: Int = 0, relayPort: Int? = nil,

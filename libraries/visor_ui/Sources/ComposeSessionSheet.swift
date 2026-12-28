@@ -372,7 +372,7 @@ struct ComposeSessionSheet: View {
 
     private var defaultTitle: String {
         // As the server names one in its container.
-        if containerChosen { return "Claude Code (container)" }
+        if containerChosen { return "\(chosen.title) (container)" }
         let siblings = host?.projects.first { $0.cwd == place }?.sessions.filter { $0.agent == agent && $0.route == chosen.route }.count ?? 0
         return "\(chosen.title) \(siblings + 1)"
     }
@@ -447,7 +447,7 @@ struct ComposeSessionSheet: View {
             Text("Where")
         } footer: {
             if containerChosen {
-                Text("It works in a folder of its own in the Sessions container, \(agent == .codex ? "Codex" : "Claude")/‹session› on the Sessions volume.")
+                Text("It works in a folder of its own in the Sessions container, \(agent == .claude ? "Claude" : agent.title)/‹session› on the Sessions volume.")
                     .accessibilityIdentifier("compose-place-note")
             }
         }

@@ -2,18 +2,21 @@
 public enum AgentKind: String, Codable, CaseIterable, Sendable {
     case claude
     case codex
+    /// Google's Antigravity (`agy`), in the Sessions container alone.
+    case antigravity
     /// A session kept under an agent Visor no longer offers ("openrouter",
     /// or any other name it does not know): it still opens, with what it
     /// said, but nothing can start it.
     case unavailable
 
     /// The agents a session can be started with.
-    public static var allCases: [AgentKind] { [.claude, .codex] }
+    public static var allCases: [AgentKind] { [.claude, .codex, .antigravity] }
 
     public var title: String {
         switch self {
         case .claude: "Claude Code"
         case .codex: "Codex"
+        case .antigravity: "Antigravity"
         case .unavailable: "Agent no longer available"
         }
     }
@@ -44,5 +47,8 @@ public enum AgentKind: String, Codable, CaseIterable, Sendable {
     }
 
     /// The command-line tool.
-    public var tool: String { rawValue }
+    public var tool: String { self == .antigravity ? "agy" : rawValue }
+
+    /// Whether it runs on a computer itself, not only in its container.
+    public var runsNatively: Bool { self == .claude || self == .codex }
 }

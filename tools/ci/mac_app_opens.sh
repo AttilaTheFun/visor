@@ -4,9 +4,13 @@
 # the hardened runtime, accepted by Gatekeeper (`spctl`) and its
 # notarization stapled (`stapler validate`); then opened as a user opens
 # it (`open`), and still running a few seconds later. CI runs it on
-# Visor Disk Utility's signed .zip on an `xcode-27` Mac (ci.yml's
-# alpha-launch and release-launch, beside Visor.app's launch_check), before
-# its release assets are proposed or attached. It's then quit.
+# Visor Disk Utility's signed .zip in juicebox (release.yml, beside
+# Visor.app's launch_check), before the draft is made. It's then quit.
+#
+# `stapler validate` asks Apple's server, which a CI job can't reach. Then
+# Gatekeeper says it alone: offline it accepts a notarized app only by the
+# ticket stapled to it, so a copy without its ticket has to be refused
+# before the app itself is accepted.
 #
 #   tools/ci/mac_app_opens.sh [--ad-hoc] [--sandboxed] [--hold <seconds>] <app .zip or .app>
 #
@@ -20,7 +24,7 @@
 # Opening Visor Disk Utility only reads the disks (`diskutil apfs list` and
 # `info`) and writes volumes.json for Visor in the user's Application
 # Support; it changes no volume without an administrator's password.
-# Run it on a CI Mac or a leased VM. macOS alone.
+# Run it in juicebox or on a leased VM. macOS alone.
 set -euo pipefail
 fail() { echo "mac_app_opens: $*" >&2; exit 1; }
 usage="usage: tools/ci/mac_app_opens.sh [--ad-hoc] [--sandboxed] [--hold <seconds>] <app .zip or .app>"
@@ -60,13 +64,30 @@ esac
 app="$(cd "${apps[0]}" && pwd -P)"
 name="$(basename "$app")"
 
+# A copy without its ticket, judged before anything reads the app's own:
+# from then on the Mac knows the ticket and takes the copy as well.
+unstapled_refused=""
+if [ -z "$ad_hoc" ]; then
+    mkdir "$work/unstapled"
+    ditto "$app" "$work/unstapled/$name"
+    rm "$work/unstapled/$name/Contents/CodeResources" || fail "$name has no notarization ticket stapled"
+    spctl --assess --type execute "$work/unstapled/$name" 2> /dev/null || unstapled_refused=1
+fi
 codesign --verify --deep --strict --verbose=2 "$app" || fail "$name's signature doesn't verify"
 details="$(codesign --display --verbose=4 "$app" 2>&1)"
 if [ -z "$ad_hoc" ]; then
     grep -q '^Authority=Developer ID Application: ' <<< "$details" || fail "$name isn't signed with Developer ID"
     grep -q '^CodeDirectory .*flags=.*runtime' <<< "$details" || fail "$name isn't signed with the hardened runtime"
-    spctl --assess --type execute --verbose=4 "$app" || fail "Gatekeeper refuses $name"
-    xcrun stapler validate "$app" || fail "$name has no notarization ticket stapled"
+    status=0
+    xcrun stapler validate "$app" || status=$?
+    if [ "$status" = 68 ]; then
+        echo "mac_app_opens: Apple's server can't be reached: the ticket is judged by Gatekeeper alone"
+        [ -n "$unstapled_refused" ] || fail "Gatekeeper takes $name without its ticket too, so this says nothing of the ticket"
+    elif [ "$status" != 0 ]; then
+        fail "$name has no notarization ticket stapled"
+    fi
+    assessed="$(spctl --assess --type execute --verbose=4 "$app" 2>&1)" || fail "Gatekeeper refuses $name: $assessed"
+    grep -qx 'source=Notarized Developer ID' <<< "$assessed" || fail "Gatekeeper doesn't take $name for notarized: $assessed"
 fi
 echo "mac_app_opens: $name: signed$([ -n "$ad_hoc" ] && echo " ad hoc" || echo ", Developer ID, notarized, accepted by Gatekeeper")"
 identifier="$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Info.plist")" || fail "$name has no bundle id"

@@ -29,7 +29,8 @@ package enum AgentLog {
             return ClaudeSessionFiles.locate(sessionID: id, cwd: cwd).map { ($0, .claude) }
         case .codex:
             return SessionCatalog.codexRollout(id: id).map { ($0, .codex) }
-        case .unavailable:
+        // Its rows are its wrapper's: it has no log to read.
+        case .antigravity, .unavailable:
             return nil
         }
     }
