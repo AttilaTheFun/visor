@@ -574,12 +574,27 @@ public final class NativeMCPProxy: Sendable {
         var buffer = [UInt8](repeating: 0, count: 64 << 10)
         var held = Data()
         var first = Data()
+        var opening = Data()
+        var begun = false
         while true {
             let count = buffer.withUnsafeMutableBytes { Foundation.read(upstream, $0.baseAddress, $0.count) }
             if count <= 0 { break }
             if first.count < 32 { first.append(contentsOf: buffer[0..<min(count, 32 - first.count)]) }
+            // Its status first. A redirect isn't handed on: a caller that followed it would take its token there.
+            if !begun {
+                opening.append(contentsOf: buffer[0..<count])
+                guard opening.count >= "HTTP/1.1 200".utf8.count else { continue }
+                let status = Self.status(of: Data(opening.prefix(32)))
+                guard !(300..<400).contains(status) else {
+                    return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) sent this to another address (\(status)). If it has moved, change its address.")
+                }
+                begun = true
+                if listing { held = opening } else { Self.send(client, opening) }
+                continue
+            }
             if listing { held.append(contentsOf: buffer[0..<count]) } else { Self.send(client, Data(buffer[0..<count])) }
         }
+        if !begun, !opening.isEmpty { Self.send(client, opening) }
         if listing { Self.send(client, Self.withoutTools(withheld, in: held)) }
         // An admin call's tools, to the trail once answered: their names and the status, never their arguments.
         if adminKey != nil, let admin, let session {

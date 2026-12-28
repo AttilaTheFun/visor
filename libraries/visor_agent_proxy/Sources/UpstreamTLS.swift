@@ -38,10 +38,15 @@ public final class UpstreamTLS: Sendable {
         let loop = group.next()
         let agreed = loop.makePromise(of: Void.self)
         let context = context
+        // Whose each socket is to close: ours until NIO has a channel on it
+        // (its initializer ran), the channel's alone from then on. Closed
+        // by both, its number may be another connection's by the second.
+        let farTaken = Locked(false), nearTaken = Locked(false)
         let far: Channel
         do {
             far = try ClientBootstrap(group: loop).channelInitializer { channel in
-                channel.eventLoop.makeCompletedFuture {
+                farTaken.withLock { $0 = true }
+                return channel.eventLoop.makeCompletedFuture {
                     let operations = channel.pipeline.syncOperations
                     try operations.addHandler(try NIOSSLClientHandler(context: context, serverHostname: host))
                     try operations.addHandler(Agreement(agreed))
@@ -49,28 +54,34 @@ public final class UpstreamTLS: Sendable {
             }.withConnectedSocket(connected).wait()
         } catch {
             agreed.fail(error)
+            if !farTaken.withLock({ $0 }) { close(connected) }
             close(pair[0])
             close(pair[1])
             return (nil, Self.words(error, host: host))
         }
         let late = loop.scheduleTask(in: within) { agreed.fail(ChannelError.connectTimeout(.seconds(0))) }
+        var near: Channel?
         do {
             try agreed.futureResult.wait()
             late.cancel()
-            let near = try ClientBootstrap(group: loop).channelOption(ChannelOptions.autoRead, value: false).withConnectedSocket(pair[1]).wait()
+            let joined = try ClientBootstrap(group: loop).channelOption(ChannelOptions.autoRead, value: false).channelInitializer { channel in
+                nearTaken.withLock { $0 = true }
+                return channel.eventLoop.makeSucceededVoidFuture()
+            }.withConnectedSocket(pair[1]).wait()
+            near = joined
             try loop.submit {
-                try near.pipeline.syncOperations.addHandler(Joint(to: far))
-                try far.pipeline.syncOperations.addHandler(Joint(to: near))
-                near.setOption(ChannelOptions.autoRead, value: true).whenFailure { _ in near.close(promise: nil) }
+                try joined.pipeline.syncOperations.addHandler(Joint(to: far))
+                try far.pipeline.syncOperations.addHandler(Joint(to: joined))
+                joined.setOption(ChannelOptions.autoRead, value: true).whenFailure { _ in joined.close(promise: nil) }
                 // The far end gone meanwhile: the near one is not left waiting on it.
-                if !far.isActive { near.close(promise: nil) }
+                if !far.isActive { joined.close(promise: nil) }
             }.wait()
             return (pair[0], "")
         } catch {
             late.cancel()
             far.close(promise: nil)
             close(pair[0])
-            close(pair[1])
+            if let near { near.close(promise: nil) } else if !nearTaken.withLock({ $0 }) { close(pair[1]) }
             return (nil, Self.words(error, host: host))
         }
     }
@@ -80,6 +91,7 @@ public final class UpstreamTLS: Sendable {
         switch error {
         case ChannelError.connectTimeout: "it didn't agree on TLS in time"
         case is NIOSSLExtraError, is BoringSSLError, NIOSSLError.handshakeFailed: "its certificate isn't one this computer trusts for \(host), or it doesn't speak TLS"
+        case ChannelError.eof, ChannelError.ioOnClosedChannel, ChannelError.alreadyClosed: "it closed the connection"
         default: "TLS failed (\(error))"
         }
     }

@@ -34,6 +34,8 @@ private final class FakeMCPServer: HTTPFetching {
 
     /// The addresses that refuse whatever they're shown (401).
     let refusing = Mutex<Set<String>>([])
+    /// The addresses that send every request on to another one (307).
+    let moved = Mutex<Set<String>>([])
     /// The addresses nothing listens at.
     let unreachable = Mutex<Set<String>>([])
 
@@ -51,6 +53,10 @@ private final class FakeMCPServer: HTTPFetching {
             throw CancellationError()
         }
         if unreachable.withLock({ $0.contains(request.url) }) { throw URLError(.cannotConnectToHost) }
+        if moved.withLock({ $0.contains(request.url) }) {
+            #expect(!request.followsRedirects, "its headers are for this address alone")
+            return .init(status: 307, body: Data(), headers: ["location": "http://elsewhere.example/mcp"])
+        }
         if refusing.withLock({ $0.contains(request.url) }) { return .init(status: 401, body: Data("no".utf8)) }
         if down.withLock({ $0.contains(request.url) }) {
             return .init(status: 502, body: Data("\(request.url) doesn't answer.".utf8))
@@ -282,6 +288,9 @@ extension ServerTests {
         endpoint.refusing.withLock { _ = $0.insert(url) }
         #expect(await check("tools").body == #"{"answers":false,"problem":"It refused the token."}"#)
         endpoint.refusing.withLock { $0 = [] }
+        endpoint.moved.withLock { _ = $0.insert(url) }
+        #expect(await check("tools").body.contains("sent this to another address (307)"))
+        endpoint.moved.withLock { $0 = [] }
         endpoint.unreachable.withLock { _ = $0.insert(url) }
         #expect(await check("tools").body == #"{"answers":false,"problem":"It doesn't answer. Is it running?"}"#)
     }

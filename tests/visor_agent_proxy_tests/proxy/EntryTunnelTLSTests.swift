@@ -11,6 +11,7 @@ import NIOCore
 import NIOHTTP1
 import NIOPosix
 import NIOSSL
+import NIOTLS
 @testable import VisorAgentProxy
 import XCTest
 
@@ -20,16 +21,21 @@ private final class TLSHost: Sendable {
     let heard = Locked<[[String: String]]>([])
     private let channel: Channel
 
-    init(ca: AgentProxyCA, host: String, group: EventLoopGroup) throws {
+    /// `leaves`: it closes as soon as TLS is agreed on.
+    init(ca: AgentProxyCA, host: String, group: EventLoopGroup, leaves: Bool = false) throws {
         let (leaf, key) = try ca.leaf(forEntry: host)
-        let context = try NIOSSLContext(configuration: .makeServerConfiguration(
+        var configuration = TLSConfiguration.makeServerConfiguration(
             certificateChain: [.certificate(try NIOSSLCertificate(bytes: Array(try leaf.serializeAsPEM().pemString.utf8), format: .pem))],
-            privateKey: .privateKey(try NIOSSLPrivateKey(bytes: Array(key.pemRepresentation.utf8), format: .pem))))
+            privateKey: .privateKey(try NIOSSLPrivateKey(bytes: Array(key.pemRepresentation.utf8), format: .pem)))
+        // In TLS 1.2 the server speaks last: its goodbye comes right behind.
+        if leaves { configuration.maximumTLSVersion = .tlsv12 }
+        let context = try NIOSSLContext(configuration: configuration)
         let heard = self.heard
         channel = try ServerBootstrap(group: group)
             .childChannelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture {
                     try channel.pipeline.syncOperations.addHandler(NIOSSLServerHandler(context: context))
+                    if leaves { return try channel.pipeline.syncOperations.addHandler(Leaver()) }
                     try channel.pipeline.syncOperations.configureHTTPServerPipeline()
                     try channel.pipeline.syncOperations.addHandler(Keeper(heard: heard))
                 }
@@ -39,6 +45,14 @@ private final class TLSHost: Sendable {
     }
 
     func stop() { try? channel.close().wait() }
+
+    final class Leaver: ChannelInboundHandler {
+        typealias InboundIn = ByteBuffer
+
+        func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+            if case TLSUserEvent.handshakeCompleted? = event as? TLSUserEvent { context.close(promise: nil) }
+        }
+    }
 
     final class Keeper: ChannelInboundHandler {
         typealias InboundIn = HTTPServerRequestPart
@@ -184,6 +198,48 @@ final class EntryTunnelTLSTests: XCTestCase {
         XCTAssertEqual(local.heard.withLock { $0.count }, 1)
         XCTAssertTrue(host.heard.withLock { $0.isEmpty }, "nothing sent where the certificate isn't its own")
         XCTAssertFalse(plain.requests.withLock { $0 }.joined().contains("key-1"))
+    }
+
+    /// A server that leaves as soon as TLS is agreed on, many times over:
+    /// each socket is closed once, by the one it belongs to. One closed
+    /// twice takes another connection's, opened since under its number.
+    func testAServerThatLeavesAfterTheHandshakeClosesNothingElse() throws {
+        let ca = try AgentProxyCA.make(now: Date(), scope: .entries)
+        let leaving = try TLSHost(ca: ca, host: "localhost", group: group, leaves: true)
+        defer { leaving.stop() }
+        let staying = try TLSHost(ca: ca, host: "localhost", group: group)
+        defer { staying.stop() }
+        var trust = TLSConfiguration.makeClientConfiguration()
+        trust.trustRoots = .certificates([try NIOSSLCertificate(bytes: Array(try ca.pem.utf8), format: .pem)])
+        let tls = try UpstreamTLS(trust, within: .seconds(5))
+        defer { tls.stop() }
+        var others: [Int32] = []
+        defer { others.forEach { close($0) } }
+        var refused = 0
+        for _ in 0..<200 {
+            let socket = agent_proxy_connect_tcp("127.0.0.1", UInt16(leaving.port))
+            guard socket >= 0 else { continue }
+            let (joined, why) = tls.open(socket, host: "localhost")
+            // Another connection's, at once under whatever number is free.
+            others.append(dup(0))
+            if let joined { close(joined) } else {
+                refused += 1
+                XCTAssertFalse(why.isEmpty)
+            }
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertGreaterThan(refused, 0, "none left early enough to try it")
+        XCTAssertEqual(others.filter { fcntl($0, F_GETFD) < 0 }.count, 0, "of \(others.count) others' sockets, closed under them")
+
+        let (joined, why) = tls.open(agent_proxy_connect_tcp("127.0.0.1", UInt16(staying.port)), host: "localhost")
+        let connection = try XCTUnwrap(joined, why)
+        defer { close(connection) }
+        agent_proxy_set_receive_timeout(connection, 10)
+        let request = Array("GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".utf8)
+        _ = request.withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
+        var answer = [UInt8](repeating: 0, count: 12)
+        XCTAssertEqual(answer.withUnsafeMutableBytes { read(connection, $0.baseAddress, $0.count) }, 12)
+        XCTAssertEqual(String(decoding: answer, as: UTF8.self), "HTTP/1.1 200")
     }
 
     /// The relay, its entries' https host the stand-in (dialled at its port),

@@ -168,7 +168,8 @@ final class FakeEndpoint: Sendable {
 
     let requests: Locked<[String]>
 
-    init?(answer: String = #"{"jsonrpc":"2.0","id":1,"result":{}}"#, contentType: String = "application/json", port: UInt16 = 0) {
+    init?(answer: String = #"{"jsonrpc":"2.0","id":1,"result":{}}"#, contentType: String = "application/json", port: UInt16 = 0,
+          status: String = "200 OK", header: String = "") {
         let requests = Locked<[String]>([])
         self.requests = requests
         guard let server = LoopbackServer(port: port, { connection in
@@ -181,7 +182,7 @@ final class FakeEndpoint: Sendable {
                 if let end = request.range(of: Data("\r\n\r\n".utf8)), request.count > end.upperBound { break }
             }
             requests.withLock { $0.append(String(decoding: request, as: UTF8.self)) }
-            let response = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(answer.utf8.count)\r\nConnection: close\r\n\r\n" + answer
+            let response = "HTTP/1.1 \(status)\r\n\(header)Content-Type: \(contentType)\r\nContent-Length: \(answer.utf8.count)\r\nConnection: close\r\n\r\n" + answer
             _ = Array(response.utf8).withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
             close(connection)
         }) else { return nil }
