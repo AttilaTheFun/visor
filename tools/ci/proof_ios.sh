@@ -230,11 +230,23 @@ pictured() {
 pictured "$SCREENS" "" "$proof" "$out/logs" || status=1
 if [ "$orientation" = portrait ]; then pictured "$SITE_SCREENS" dark "$work/dark" "$out/logs/dark" || status=1; fi
 xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1 || true
-# Every picture taken, whatever the test said of it.
-while IFS= read -r picture; do
-    echo "::error::${picture#"$work"/} is the home screen's: Visor wasn't in front when it was taken"
-    status=1
-done < <(find "$proof" "$work/dark" -path '*/ios/*' -name '*.png' -size +"$((home / 2))c" 2> /dev/null)
+# Every picture taken, whatever the test said of it. Listed in a file:
+# juicebox's macOS has no /dev/fd for a `done < <(find …)`, which passed
+# over this check without failing. How many were looked at is said.
+folders=("$proof")
+[ "$orientation" != portrait ] || folders+=("$work/dark")
+looked=0
+if find "${folders[@]}" -path '*/ios/*' -name '*.png' > "$work/pictures.txt"; then
+    while IFS= read -r picture; do
+        looked=$((looked + 1))
+        bytes="$(wc -c < "$picture" | tr -d ' ')"
+        [ "${bytes:-0}" -gt "$((home / 2))" ] || continue
+        echo "::error::${picture#"$work"/} is the home screen's: Visor wasn't in front when it was taken"
+        status=1
+    done < "$work/pictures.txt"
+fi
+echo "$looked pictures compared with the home screen's"
+[ "$looked" -gt 0 ] || { echo "::error::No picture could be compared with the home screen's"; status=1; }
 echo "::endgroup::"
 
 # The driver's pictures (screens/ios/<device>/<screen>.png) as the proof's
