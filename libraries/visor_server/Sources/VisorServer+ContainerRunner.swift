@@ -328,6 +328,7 @@ extension VisorServer {
             if let route, let refusal = await containerRouteRefusal(route, record.info.agent, in: placed) { throw refusal }
             let run = try await box.startAgent(request)
             containerRunner.started(agent, run: run)
+            if placed == .sessions { askModelsAgain() }
             containerRunner.failedStarts[id] = nil
             Self.log("container: \(agent) started in \(placed.rawValue) for \(record.info.title) (\(id)), carrying on \(move.resumeOnRunner) in \(move.workingDirectory)")
             Task { [weak self] in
@@ -520,6 +521,7 @@ extension VisorServer {
         for record in sessions where record.heldByContainer && !record.info.archived && self.container(of: record) == container {
             containerRunner.waiting.insert(record.info.id)
         }
+        if container == .sessions { askModelsAgain() }
         resumeContainerSessions()
     }
 
