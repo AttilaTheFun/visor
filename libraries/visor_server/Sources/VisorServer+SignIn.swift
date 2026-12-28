@@ -58,6 +58,7 @@ extension VisorServer {
                                          of: record, inContainer: true)
             }
             if record.info.agent == .antigravity {
+                guard !antigravity.removing else { return tell(record, Self.antigravityBeingRemoved) }
                 guard placed == .sessions, let google = antigravitySignIn() else { return tell(record, Self.antigravityNotInstalled) }
                 tell(record, Self.antigravityBeforeSignIn)
                 return follow(google, of: record)

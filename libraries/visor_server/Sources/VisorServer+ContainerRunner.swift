@@ -318,6 +318,8 @@ extension VisorServer {
         // (VisorServer+ContainerAccountChange).
         if record.info.agent == .claude, route == nil {
             record.startedOnAccount = (signedIn ? containerClaudeAccount(in: placed) : nil) ?? Self.noAccountOfItsOwn
+        } else if record.info.agent == .codex, route == nil, placed == .sessions {
+            record.startedOnAccount = containerCodexAccount() ?? Self.noAccountOfItsOwn
         }
         do {
             // Never started as the plain agent instead, on another account.

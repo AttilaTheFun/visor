@@ -27,6 +27,13 @@ extension VisorServer {
     /// How often the container's Codex sign-in is looked at.
     nonisolated static let codexRefreshEvery: Duration = .seconds(10 * 60)
 
+    /// How often until it has been asked once: the container starts after the
+    /// server does.
+    nonisolated static let codexFirstLookEvery: Duration = .seconds(15)
+
+    /// Whether the container has a Codex sign-in that hasn't been asked yet.
+    var codexSignInUnasked: Bool { codexSignIn == nil && sessionsContainer != nil && !containerCodexIsSignedOut }
+
     /// How the container's Codex sign-in stands, as the last refresh said.
     struct CodexSignInState: Equatable, Sendable {
         var outcome: String
@@ -104,7 +111,7 @@ extension VisorServer {
         codexRefresh = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refreshContainerCodexSignIn()
-                try? await Task.sleep(for: Self.codexRefreshEvery)
+                try? await Task.sleep(for: self?.codexSignInUnasked == true ? Self.codexFirstLookEvery : Self.codexRefreshEvery)
             }
         }
     }
@@ -123,12 +130,18 @@ extension VisorServer {
             guard signedIn else {
                 return self.tellSignIn(record, "The sign-in did not finish" + (said.isEmpty ? "." : ": " + said))
             }
-            self.tellSignIn(record, "Signed in to Codex \(place). The agent starts afresh on the new sign-in.")
+            if inContainer { self.containerCodexLogins += 1 }
+            self.tellSignIn(record, "Signed in to Codex \(place). The agent starts afresh on the new sign-in."
+                + (inContainer ? "" : " Other Codex sessions here use it from their next start."))
             // In the container, started on it whatever its state: one that
             // failed for want of a sign-in (stopped after its quick ends)
             // too. Here, a stopped agent is left stopped, as Claude's is.
             if !record.info.archived, inContainer || record.info.agentState == .running { self.restartAgent(record) }
-            if inContainer { Task { await self.refreshContainerCodexSignIn() } }
+            guard inContainer else { return }
+            // The other sessions' agents there too, and what waited for it.
+            self.moveAgentsOntoContainerAccount()
+            self.deliverHeldForSignIn(in: .sessions)
+            Task { await self.refreshContainerCodexSignIn() }
         }
         record.signIn = signIn
         Self.log("Codex sign-in for \(record.info.id) started \(place)")

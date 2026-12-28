@@ -225,6 +225,10 @@ extension ServerTests {
         server.deliver("/login", to: record)
         #expect(record.notice == VisorServer.antigravityBeforeSignIn)
         #expect(await eventually { record.signIn?.url == "https://accounts.google.com/o/oauth2/auth?stand-in=1" })
+        // Not removed under a sign-in being written.
+        record.info.agentState = .stopped
+        #expect(await server.antigravityAct(.forget)?.reason.contains("sign-in to Antigravity is under way") == true)
+        record.info.agentState = .running
         record.signIn?.submit("the-code")
         #expect(await eventually { record.signIn == nil && server.antigravity.signedIn == true }, "\(record.notice ?? "")")
         #expect(mode(home + "/gemini/token") == 0o600)
@@ -242,7 +246,15 @@ extension ServerTests {
         // Not removed under an agent that runs it.
         #expect(await server.antigravityAct(.uninstall)?.reason.contains("Neon") == true)
         record.info.agentState = .stopped
+        // Nothing of its starts, signs in or is installed while it goes.
+        server.antigravity.removing = true
+        #expect(await server.antigravityRefusal(in: .sessions)?.reason == VisorServer.antigravityBeingRemoved)
+        #expect(await server.antigravityAct(.install)?.reason == VisorServer.antigravityBeingRemoved)
+        server.deliver("/login", to: record)
+        #expect(record.signIn == nil && record.notice == VisorServer.antigravityBeingRemoved)
+        server.antigravity.removing = false
         #expect(await server.antigravityAct(.uninstall) == nil)
+        #expect(!server.antigravity.removing)
         #expect(await status().antigravity?.installed == false)
         #expect(FileManager.default.fileExists(atPath: home + "/gemini/token"), "its sign-in kept")
         #expect(await server.antigravityAct(.forget) == nil)
