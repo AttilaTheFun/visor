@@ -209,7 +209,7 @@ public struct AgentProxySettings: Codable, Equatable, Sendable {
     /// The GitHub credential the gate attaches for containers' sessions.
     public static let githubTokenName = "github-token"
     /// Whether `name` is one of the Claude secrets agent-proxy kept until
-    /// 0.108, when containers had no sign-in but its own: not read or set any
+    /// 0.109, when containers had no sign-in but its own: not read or set any
     /// more, still where they were until removed (`secret-remove`).
     public static func isRetiredClaudeName(_ name: String) -> Bool {
         name == "claude/oauth-token" || name == "claude/accounts" || name.hasPrefix("claude/oauth-token/")

@@ -140,7 +140,7 @@ extension AgentServerConnection {
     /// the id it had when it was sent): asked about the next one it may
     /// know, one an agent wrote. None, and the thread goes no further back
     /// for now: it may once the session moves on, or is opened again. A
-    /// server before 0.107.2 says there is nothing before such a row.
+    /// server before 0.108.1 says there is nothing before such a row.
     private func askBeforeTheNext(_ sessionID: String, _ transcript: SessionTranscript, before: String) {
         let held = transcript.gathered + transcript.entries
         let asked = transcript.earlierInstead ?? before

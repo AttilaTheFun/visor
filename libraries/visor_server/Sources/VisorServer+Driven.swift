@@ -270,6 +270,7 @@ extension VisorServer {
         // In the Sessions container: its agent ended there if it doesn't by
         // itself (one that handed back is finishing: three times as long).
         containerRunner.release(session: id, after: handedBack ? containerRunner.releaseGrace * 3 : nil)
+        noteAgentWent(record)
         record.driven = false
         record.move = nil
         if !cwd.isEmpty { record.info.cwd = cwd }
