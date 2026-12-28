@@ -78,7 +78,7 @@ let grpcProto: [Target.Dependency] = ["VisorClientProto", .product(name: "GRPCCo
                                       .product(name: "GRPCProtobuf", package: "grpc-swift-protobuf"),
                                       .product(name: "SwiftProtobuf", package: "swift-protobuf")]
 /// Linux: POSIX signals and sockets (shared with the Mac), and
-/// visor-agent-host (mcp-headers), built beside the server.
+/// visor-agent-host's commands (AgentHostCommand), built beside the server.
 let system: [Target] = [
     .target(name: "CVisorPOSIX", path: "libraries/visor_server_posix/c"),
     .target(name: "VisorMCPBridge", dependencies: ["VisorProtocol", "CVisorPOSIX"],
@@ -140,7 +140,7 @@ let system: [Target] = [
 ] + relayClient
 /// The tests are Bazel's swift_test targets (//tests:linux), not SwiftPM's.
 let tests: [Target] = []
-/// visor-agent-host (its `mcp-headers`), built with the server: `swift build
+/// visor-agent-host, built with the server: `swift build
 /// -c release` puts both in the same folder.
 let agentHost: [Product] = [.executable(name: "visor-agent-host", targets: ["VisorAgentHostMain"])]
 /// agent_protocol (its driver, dispatcher and wrapper), by release, and its
