@@ -45,7 +45,8 @@
 # an Alpha while its release isn't published and Production once it is
 # (Logan, 25 Dec 2026). So every build is `--config=prod`'s: each Apple
 # package's BuildVariant must be Production, and its version the first's
-# (every Info.plist stamped alike), or nothing is signed. APPLE_PROFILES may
+# (every Info.plist stamped alike), with a release's settings in each
+# (release_asset_settings), or nothing is signed. APPLE_PROFILES may
 # be a gzipped .tar (GitHub caps a secret at 48 KB), with
 # APPLE_PROFILES_2 … _9 beside it.
 #
@@ -182,7 +183,8 @@ with_secrets() {
     )
 }
 # Each Apple package is a Production build (its Info.plist's
-# BuildVariant), of one version, and each Mac app one released here,
+# BuildVariant) with a release's settings (its updates, the shared sign-in),
+# of one version, and each Mac app one released here,
 # before anything is signed. Visor.app's .zip (its disk image's, with
 # --dmg) apart from any other Mac app's.
 version="" visor_zips=() other_zips=()
@@ -191,6 +193,8 @@ for package in ${ipas[@]+"${ipas[@]}"} ${zips[@]+"${zips[@]}"}; do
     built="$(sed -n 5p <<< "$description")"
     [ "$built" = "$variant" ] \
         || fail "$(basename "$package") is a build of variant \"$built\", not $variant: build it with --config=prod"
+    settings="$(release_asset_settings "$package" 2>&1)" \
+        || fail "$(basename "$package") was built without a release's settings: $settings"
     stamped="$(sed -n 3p <<< "$description")"
     [ -n "$version" ] || version="$stamped"
     [ "$stamped" = "$version" ] || fail "$(basename "$package") is version \"$stamped\", not $version: stamp every Info.plist alike"

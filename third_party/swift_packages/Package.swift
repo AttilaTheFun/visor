@@ -81,10 +81,11 @@ let package = Package(
         // 0.21.2: a long Codex thread resumed without its whole history
         // on one line, which held up all it said next (agent_protocol#52);
         // 0.22.0: a model the harness refuses, with why
-        // (WrapperMessage.model_refused, agent_protocol#53).
+        // (WrapperMessage.model_refused, agent_protocol#53); 0.23.0:
+        // Antigravity, through its own ACP agent (agent_protocol#54).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.22.0"
+            exact: "0.23.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
@@ -135,8 +136,8 @@ let package = Package(
         // without (`sign apple --add-infoplist`, `--add-groups`: 0.7.0,
         // build_tools#18 and #20; 0.8.0 fills `$(AppIdentifierPrefix)` in them from
         // each app's profile, build_tools#22). It brings swift-subprocess.
-        // 0.11.0: its `mac-vm`, which a Nimbus runner's job leases a macOS
-        // VM for a step with (build_tools#23, #24; //tools/ci:mac_vm).
-        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.11.3"),
+        // 0.16.0: its `icons`, which puts Xcode's own images of the app icon
+        // into a release's builds (build_tools#43; //tools/ci:icons).
+        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.16.0"),
     ]
 )

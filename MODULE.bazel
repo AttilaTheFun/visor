@@ -315,6 +315,24 @@ signing_tool_archive(
     url = "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.92/dmg-linux-x86_64.tar.zst",
 )
 
+# rules_applecross's actool, for build_tools' `icons put` (//tools/ci:icons),
+# which puts Xcode's own images of the app icon into a release's builds: the
+# same version as Linux's builds use (above), here for a job that has no
+# apple_on_linux.
+signing_tool_archive(
+    name = "actool_linux_aarch64",
+    build_file_content = 'exports_files(["bin/actool"])',
+    sha256 = "dfd28f7a337491cd24fc99735930ce9c37f90548a2e7296d8cb9ea7c77cb8751",
+    url = "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.142/actool-linux-aarch64.tar.zst",
+)
+
+signing_tool_archive(
+    name = "actool_linux_x86_64",
+    build_file_content = 'exports_files(["bin/actool"])',
+    sha256 = "672e682ef356bcd4ba2458f2b1feebda463cef57229110001c64dd58e4ce2997",
+    url = "https://github.com/apple-cross-toolchain/rules_applecross/releases/download/ported-tools-0.0.142/actool-linux-x86_64.tar.zst",
+)
+
 # The builder's own signing values (the Apple team), from .bazelrc.user.
 signing = use_extension("//tools/signing:extension.bzl", "signing")
 use_repo(signing, "visor_signing")
