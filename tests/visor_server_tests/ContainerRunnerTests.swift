@@ -348,6 +348,7 @@ extension ServerTests {
         try FileManager.default.createDirectory(at: sessions.appendingPathComponent(".claude"), withIntermediateDirectories: true)
         try Data(#"{"claudeAiOauth":{}}"#.utf8).write(to: sessions.appendingPathComponent(".claude/.credentials.json"))
         server = VisorServer(port: UInt16(ServerTestCase.freePort()))
+        server.fetchOpenRouterModels = { OpenRouterModels(Data(#"{"data":[{"id":"openai/gpt-6-astra","name":"OpenAI: GPT-6 Astra","pricing":{"prompt":"0.000005","completion":"0.00003"},"supported_parameters":["tools"],"context_length":400000}]}"#.utf8)) }
         listening = VisorDriver.Listening(host: "127.0.0.1", port: port, url: "http://127.0.0.1:\(port)", harness: "echo")
         listening.serve(server)
         container = FakeContainer(shared: [sessions.path])
@@ -1541,6 +1542,8 @@ extension ServerTests {
         #expect(status.choices == [AgentChoice(.claude), AgentChoice(.claude, by: .ori), AgentChoice(.codex), AgentChoice(.codex, by: .ori)])
         #expect(status.route(.ori, of: "claude")?.models.map(\.id) == ["anthropic/claude-opus-5.6"])
         #expect(status.route(.ori, of: "codex")?.defaultModel == "openai/gpt-6-astra")
+        let priced = status.route(.ori, of: "codex")?.models.first
+        #expect(priced?.group == "OpenAI" && priced?.subtitle == "$5 in, $30 out per million tokens · 400K context", "\(priced?.subtitle ?? "")")
         #expect(ContainerStatus(json: status.json) == status, "the same over the wire")
         #expect(status.canMove("claude", by: .ori))
 

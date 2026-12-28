@@ -25,19 +25,24 @@ public enum RouteModels {
         }
     }
 
-    /// Asks each agent for its models by each route installed here.
-    public static func refresh() async -> ModelRefresh {
+    /// Asks each agent for its models by each route installed here, and
+    /// `list` (OpenRouter's own, asked only where there is one) what they are.
+    package static func refresh(list: @Sendable () async -> OpenRouterModels?) async -> ModelRefresh {
         var refreshed = ModelRefresh.unchanged
         for route in AgentRoute.known where ToolPath.resolve(route.rawValue) != nil {
-            if keep(await ClaudeHarness.askModels(by: route), route, .claude) { refreshed = .changed }
-            if keep(await CodexHarness.askModels(by: route), route, .codex) { refreshed = .changed }
+            let list = await list()
+            if keep(await ClaudeHarness.askModels(by: route), route, .claude, list) { refreshed = .changed }
+            if keep(await CodexHarness.askModels(by: route), route, .codex, list) { refreshed = .changed }
         }
         return refreshed
     }
 
     /// Whether the list kept changed: no answer, or an empty one, keeps it.
-    private static func keep(_ models: ModelList?, _ route: AgentRoute, _ agent: AgentKind) -> Bool {
-        guard let models, !models.models.isEmpty else { return false }
+    private static func keep(_ answer: ModelList?, _ route: AgentRoute, _ agent: AgentKind, _ list: OpenRouterModels?) -> Bool {
+        guard let answer, !answer.models.isEmpty else { return false }
+        let catalog = AgentRouteCatalog(route: route, models: answer.models, defaultModel: answer.defaultModel)
+        let dressed = OpenRouterModels.dressed(catalog, of: agent, with: list)
+        let models = ModelList(models: dressed.models, defaultModel: dressed.defaultModel)
         return asked.withLock { $0.updateValue(models, forKey: Key(route: route, agent: agent)) != models }
     }
 

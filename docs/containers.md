@@ -660,6 +660,15 @@ and a placeholder for the key. Without a key, or without `ori` in the image, the
 saying which, never started as plain Claude Code or Codex. In the admin
 container they always are.
 
+The agent answers with every model the key may use, some hundreds, open ones
+included. Visor puts a few in front, its maker's own and the eight open models
+used most, each of another maker, and the rest under All Models; each shows its
+maker, its price per million tokens and whether its weights are open
+(`OpenRouterModels`, from OpenRouter's public list, which the Mac asks for
+without the key or anything of its own, only where there's an Ori to offer).
+Search for "open weights" or "free" there. Visor adds no model the agent didn't
+name, leaves its default as it is, and never switches to a model by itself.
+
 ### What an agent can do with the key
 
 Any agent in the Sessions container, by Ori or not, can send OpenRouter
