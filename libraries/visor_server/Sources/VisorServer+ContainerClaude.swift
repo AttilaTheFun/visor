@@ -37,11 +37,11 @@ extension VisorServer {
     func refreshClaudeModels() async -> ModelRefresh {
         guard claudeRunsInContainer else { return await ClaudeHarness.refreshModels() }
         guard let container = sessionsContainer, let environment = containerClaudeEnvironment(),
-              await container.status().state == .running else { return .unchanged }
+              await container.status().state == .running else { return .unanswered }
         let command = ContainerCommand(arguments: ["claude"] + ClaudeHarness.modelsArguments, environment: environment,
                                        input: Data((ClaudeHarness.modelsRequest + "\n").utf8), limit: .seconds(60),
                                        answered: { ClaudeHarness.models(inOutput: $0) != nil })
-        guard let ran = try? await container.run(command) else { return .unchanged }
+        guard let ran = try? await container.run(command) else { return .unanswered }
         return ClaudeHarness.take(ClaudeHarness.models(inOutput: ran.text))
     }
 

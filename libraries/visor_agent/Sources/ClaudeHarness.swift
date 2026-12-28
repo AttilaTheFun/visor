@@ -61,7 +61,8 @@ public final class ClaudeHarness: AgentHarness {
 
     /// Claude Code's own list, as it answered `initialize` (its models,
     /// names, effort levels and which is the default for this account);
-    /// the fixed list until it has answered.
+    /// the fixed list until it has answered once (KeptModels: its last
+    /// answer is kept from one launch to the next).
     public func catalog() -> AgentCatalog {
         if tool == "claude", let asked = Self.asked.withLock({ $0.taken }) {
             return AgentCatalog(agent: kind, models: asked.models, defaultModel: Self.configuredModel() ?? asked.defaultModel,
@@ -98,7 +99,9 @@ public final class ClaudeHarness: AgentHarness {
     /// once: it is `doubted`, to be asked again soon, and taken if it
     /// still says so.
     public static func refreshModels() async -> ModelRefresh {
-        take(await askModels(by: nil))
+        // Not installed: nothing here to answer, soon or later.
+        guard ToolPath.resolve("claude") != nil else { return .unchanged }
+        return take(await askModels(by: nil))
     }
 
     /// The models as Claude Code says them now, by `route` where there's one.
@@ -132,7 +135,7 @@ public final class ClaudeHarness: AgentHarness {
 
     /// An answer taken, as the list held is replaced or doubted.
     package static func take(_ parsed: ModelList?) -> ModelRefresh {
-        guard let parsed, !parsed.models.isEmpty else { return .unchanged }
+        guard let parsed, !parsed.models.isEmpty else { return .unanswered }
         return asked.withLock { asked in
             if !accepts(parsed.models, over: asked.taken?.models), asked.doubted != parsed.models {
                 asked.doubted = parsed.models

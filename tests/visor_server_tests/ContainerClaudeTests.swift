@@ -171,7 +171,7 @@ extension ServerTests {
         let container = CommandContainer(state: .stopped, answer: "")
         server.sessionsContainer = container
         turnOn(true)
-        #expect(await server.refreshClaudeModels() == .unchanged)
+        #expect(await server.refreshClaudeModels() == .unanswered, "to be asked again once it runs")
         #expect(container.ran.withLock { $0 }.isEmpty)
     }
 

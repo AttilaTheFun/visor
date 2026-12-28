@@ -19,10 +19,10 @@ public final class AgentHarnesses: Sendable {
     /// Claude Code and Codex. The set Visor ships with.
     public static let standard = AgentHarnesses([
         ClaudeHarness(kind: .claude, tool: "claude", models: [
-            AgentModel(id: "fable", title: "Fable 5.1", subtitle: "The most intelligent model", efforts: ClaudeHarness.efforts),
-            AgentModel(id: "opus", title: "Opus 5", subtitle: "Deep reasoning for complex work", efforts: ClaudeHarness.efforts),
-            AgentModel(id: "sonnet", title: "Sonnet 5", subtitle: "Fast and capable for everyday tasks", efforts: ClaudeHarness.efforts),
-            AgentModel(id: "haiku", title: "Haiku 4.5", subtitle: "The quickest, for light work", efforts: ClaudeHarness.efforts),
+            AgentModel(id: "fable", title: "Fable 5.2", subtitle: "The most intelligent model", efforts: ClaudeHarness.efforts),
+            AgentModel(id: "opus", title: "Opus 5.6", subtitle: "Deep reasoning for complex work", efforts: ClaudeHarness.efforts),
+            AgentModel(id: "sonnet", title: "Sonnet 5.6", subtitle: "Fast and capable for everyday tasks", efforts: ClaudeHarness.efforts),
+            AgentModel(id: "haiku", title: "Haiku 5.5", subtitle: "The quickest, for light work", efforts: ClaudeHarness.efforts),
         ]),
         CodexHarness(),
     ])
