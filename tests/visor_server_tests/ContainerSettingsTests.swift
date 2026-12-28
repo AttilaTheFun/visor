@@ -41,6 +41,12 @@ import Testing
         #expect(try decoded(#"{"container":{"checkouts":7}}"#).container?.enabled == false, "the rest still read")
     }
 
+    @Test func bazelsLinesAreTextOrNone() throws {
+        #expect(try decoded(#"{"container":{"bazelrc":"build --jobs=4\n"}}"#).container?.bazelrc == "build --jobs=4")
+        #expect(try decoded(#"{"container":{"bazelrc":" \n"}}"#).container?.bazelrc == nil)
+        #expect(try decoded(#"{"container":{"bazelrc":7,"cpus":6}}"#).container?.cpus == 6, "the rest still read")
+    }
+
     @Test func whatIsntAFieldsValueReadsAsItsDefault() throws {
         let json = #"{"lan":true,"container":{"enabled":"yes","cpus":0,"memoryGiB":-2,"idleMinutes":0,"imageDigest":"ghcr.io/attilathefun/visor-agent:latest"}}"#
         let settings = try decoded(json)

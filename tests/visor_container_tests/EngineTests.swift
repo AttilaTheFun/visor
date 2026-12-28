@@ -177,10 +177,25 @@ import VisorProtocol
         #expect(staged == ["agent-proxy-ca.pem", "authority-1.crt", "authority-2.crt"], "no key, nothing missing")
         let bundle = try String(contentsOf: trust.appendingPathComponent("agent-proxy-ca.pem"), encoding: .utf8)
         #expect(bundle.contains("github") && bundle.contains("anthropic") && !bundle.contains("PRIVATE KEY"))
-        // Trusted first, then its egress check.
+        // Trusted first, then Bazel's Java, then its egress check.
         let execs = await machine.execs.map(\.arguments)
-        #expect(execs.count == 2 && execs.last == ["/opt/visor/bin/relay-client", "check"])
+        #expect(execs.count == 3 && execs[1] == ["/opt/visor/bin/visor-agent-host", "bazel-setup"])
+        #expect(execs.last == ["/opt/visor/bin/relay-client", "check"])
         #expect(execs.first.map { Array($0.prefix(2)) } == ["/bin/sh", "-c"] && execs.first?.last?.contains("update-ca-certificates") == true)
+        _ = await engine.stop()
+    }
+
+    /// This computer's own lines for Bazel go in as they are, with no
+    /// authorities to trust too.
+    @Test func bazelsLinesFromTheSettingsGoIn() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        rig.change { $0.bazelrc = "build --remote_cache=grpc://cache.example:1\nbuild --noremote_upload_local_results" }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        #expect(await machine.execs.first?.arguments == ["/opt/visor/bin/visor-agent-host", "bazel-setup",
+                                                        "build --remote_cache=grpc://cache.example:1\nbuild --noremote_upload_local_results"])
         _ = await engine.stop()
     }
 

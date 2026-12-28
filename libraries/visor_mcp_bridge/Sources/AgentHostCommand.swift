@@ -12,7 +12,9 @@ import Synchronization
 /// - `mcp-headers`: the headers a container agent's Claude shows
 ///   agent-proxy's MCP pass-through (its headersHelper);
 /// - `codex-refresh`: the container's Codex sign-in refreshed ahead of its
-///   expiry, under Codex's lock (CodexRefresh), one JSON line said.
+///   expiry, under Codex's lock (CodexRefresh), one JSON line said;
+/// - `bazel-setup`: Bazel's Java given the container's trust, and the
+///   computer's own lines for it, as the container boots (BazelSetup).
 public enum AgentHostCommand {
     public static let name = "visor-agent-host"
 
@@ -24,11 +26,15 @@ public enum AgentHostCommand {
             return MCPHeadersMain.run(environment)
         case "codex-refresh":
             return refreshCodex(environment)
+        case "bazel-setup":
+            guard let problem = BazelSetup.run(lines: arguments.dropFirst().first ?? "") else { return 0 }
+            FileHandle.standardError.write(Data((problem + "\n").utf8))
+            return 1
         case "--version":
             print(name)
             return 0
         default:
-            FileHandle.standardError.write(Data("usage: \(name) mcp-headers | codex-refresh\n".utf8))
+            FileHandle.standardError.write(Data("usage: \(name) mcp-headers | codex-refresh | bazel-setup\n".utf8))
             return 64
         }
     }
