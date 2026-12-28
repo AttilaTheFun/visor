@@ -71,7 +71,9 @@ import Testing
         flex["service_tier"] = "flex"
         let endpoints = ["data": [flex, endpoint("z-ai/glm-5.3", "0.000002", "0.000006"), endpoint("z-ai/glm-5.3", "0.000001", "0.000003")]]
         let contained = try #require(list.keepingNothing(try JSONSerialization.data(withJSONObject: endpoints)))
-        let dressed = OpenRouterModels.dressed(claude, of: .claude, with: contained)
+        var long = claude
+        long.models += (0..<5).map { model("new/one-\($0)", "New: One \($0)") }
+        let dressed = OpenRouterModels.dressed(long, of: .claude, with: contained)
         #expect(dressed.models.filter(\.listed).map(\.id) == ["opus", "z-ai/glm-5.3"])
         #expect(!dressed.models.contains { ["qwen/qwen4", "openrouter/auto", "nvidia/nemotron:free"].contains($0.id) })
         #expect(dressed.models.contains { $0.id == "openai/gpt-3" })
