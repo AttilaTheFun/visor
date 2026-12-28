@@ -264,8 +264,11 @@ extension VisorServer {
     /// is `state` (starting, stopped) before its turn is ended, never
     /// after. A turn's end hands over what waits, and to a session still
     /// said to be running that started an agent for it, beside the one its
-    /// caller was about to start: two on one conversation.
+    /// caller was about to start: two on one conversation. What it was
+    /// handed and never wrote down is no longer on its way (noteAgentWent):
+    /// it showed under every later turn otherwise.
     func endTurn(_ record: SessionRecord, as state: AgentState) {
+        noteAgentWent(record)
         // The next agent is made as the session is now.
         record.restartWhenIdle = false
         setAgentState(record, state)

@@ -302,6 +302,7 @@ extension VisorServer {
         guard isDialIn(record) else { return }
         let resume = nativeConversation(of: record)
         nativeWrappers.release(session: record.info.id)
+        noteAgentWent(record)
         record.driven = false
         record.move = nil
         record.replaceProcess(makeProcess(record.info, resume: resume.isEmpty ? nil : resume))
