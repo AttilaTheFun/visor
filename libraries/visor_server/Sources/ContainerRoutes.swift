@@ -1,4 +1,5 @@
 import Foundation
+import VisorAgent
 import VisorProtocol
 
 /// The ways the Sessions container's agents can be started besides as
@@ -19,4 +20,11 @@ struct ContainerRoutes: Equatable {
     var askedCodex: Date?
 
     static let codexStands: TimeInterval = 7 * 24 * 60 * 60
+}
+
+/// OpenRouter's public list of models, as last had: every one, and as it is
+/// for the Sessions container's agents (OpenRouterModels.keepingNothing).
+struct OpenRouterLists: Equatable, Sendable {
+    var every: OpenRouterModels
+    var contained: OpenRouterModels
 }

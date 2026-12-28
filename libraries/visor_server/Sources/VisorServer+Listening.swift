@@ -181,7 +181,7 @@ extension VisorServer {
                 // In the Sessions container while it's on (VisorServer+ContainerClaude).
                 async let claude = refreshClaudeModels()
                 async let codex = CodexHarness.refreshModels()
-                async let routes = RouteModels.refresh { [weak self] in await self?.openRouterList() }
+                async let routes = RouteModels.refresh { [weak self] in await self?.openRouterList()?.every }
                 async let contained: Void = refreshContainerRoutes()
                 let answers = await (claude, codex, routes)
                 await contained

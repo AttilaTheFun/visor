@@ -294,11 +294,11 @@ public final class VisorServer {
     var containerRoutes: ContainerRoutes?
     /// OpenRouter's public list of models, as last had, and what asks for it
     /// (openRouterList).
-    var openRouterModels: (list: OpenRouterModels, had: Date)?
-    @ObservationIgnored var fetchOpenRouterModels: @Sendable () async -> OpenRouterModels? = {
-        let request = OutgoingRequest(url: OpenRouterModels.address, headers: ["User-Agent": "Visor"], timeout: 20)
+    var openRouterModels: (lists: OpenRouterLists, had: Date)?
+    @ObservationIgnored var fetchOpenRouter: @Sendable (_ address: String) async -> Data? = { address in
+        let request = OutgoingRequest(url: address, headers: ["User-Agent": "Visor"], timeout: 20)
         guard let answer = try? await ServerPlatform.current.fetching.fetch(request), answer.status == 200 else { return nil }
-        return OpenRouterModels(answer.body)
+        return answer.body
     }
     /// The same being asked.
     var containerRoutesAsking: Task<Void, Never>?

@@ -60,6 +60,23 @@ import VisorProtocol
         #expect(said("openrouter/auto")[2] == "Price varies · 1M context")
     }
 
+    /// In the container, where requests run only at providers that keep
+    /// nothing: what none of them runs isn't offered, and the price is the
+    /// least of theirs. Anthropic's and OpenAI's own are as they were.
+    @Test func theContainersKeepNothing() throws {
+        func endpoint(_ id: String, _ input: String, _ output: String) -> [String: Any] {
+            ["model_id": id, "pricing": ["prompt": input, "completion": output]]
+        }
+        let endpoints = ["data": [endpoint("z-ai/glm-5.3", "0.000002", "0.000006"), endpoint("z-ai/glm-5.3", "0.000001", "0.000003")]]
+        let contained = try #require(list.keepingNothing(try JSONSerialization.data(withJSONObject: endpoints)))
+        let dressed = OpenRouterModels.dressed(claude, of: .claude, with: contained)
+        #expect(dressed.models.filter(\.listed).map(\.id) == ["opus", "z-ai/glm-5.3"])
+        #expect(!dressed.models.contains { ["qwen/qwen4", "openrouter/auto", "nvidia/nemotron:free"].contains($0.id) })
+        #expect(dressed.models.contains { $0.id == "openai/gpt-3" })
+        #expect(dressed.models.first { $0.id == "z-ai/glm-5.3" }?.subtitle?.hasPrefix("$1 in, $3 out") == true)
+        #expect(list.keepingNothing(Data("{}".utf8)) == nil)
+    }
+
     @Test func codexHasItsDefaultsMakersNewestInFront() {
         var codex = claude
         codex.models.removeAll { $0.id == "opus" }

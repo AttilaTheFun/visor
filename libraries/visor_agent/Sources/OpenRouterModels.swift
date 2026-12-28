@@ -22,15 +22,24 @@ package struct OpenRouterModels: Equatable, Sendable {
         var input: Double?
         var output: Double?
         var context: Int?
+        /// A provider runs it that keeps nothing it's sent.
+        var keepsNothing = true
+        /// OpenAI's or Anthropic's own (OpenRouterPrivacy.isFirstParty).
+        var isFirstParty: Bool {
+            (id.hasPrefix("anthropic/") || id.hasPrefix("openai/")) && !id.hasPrefix("openai/gpt-oss")
+        }
     }
 
     /// The most used first.
     var models: [Model]
-    private var byID: [String: Model]
-    private var byName: [String: Model]
+    private var byID: [String: Model] = [:]
+    private var byName: [String: Model] = [:]
 
     /// Where the public list is, the most used first.
     package static let address = "https://openrouter.ai/api/v1/models?sort=top-weekly"
+
+    /// Where the public list of the endpoints that keep nothing is.
+    package static let keepingNothingAddress = "https://openrouter.ai/api/v1/endpoints/zdr"
 
     /// How many models an agent lists before most are put behind All Models.
     static let short = 12
@@ -46,16 +55,52 @@ package struct OpenRouterModels: Equatable, Sendable {
         models = list.compactMap { entry in
             guard let id = entry["id"] as? String, let name = entry["name"] as? String else { return nil }
             let pricing = entry["pricing"] as? [String: Any] ?? [:]
-            func million(_ key: String) -> Double? {
-                (pricing[key] as? String).flatMap(Double.init).flatMap { $0 < 0 ? nil : $0 * 1_000_000 }
-            }
             return Model(id: id, name: name, openWeights: entry["is_open_weight"] as? Bool ?? false,
                          tools: (entry["supported_parameters"] as? [String] ?? []).contains("tools"),
-                         input: million("prompt"), output: million("completion"), context: entry["context_length"] as? Int)
+                         input: Self.million(pricing["prompt"]), output: Self.million(pricing["completion"]), context: entry["context_length"] as? Int)
         }
         guard !models.isEmpty else { return nil }
+        index()
+    }
+
+    /// As it is for the Sessions container's agents, whose requests run only
+    /// at providers that keep nothing, but for Anthropic's and OpenAI's own
+    /// models (agent-proxy's OpenRouterPrivacy): without the models no such
+    /// provider runs, each other one at the least such a provider asks for
+    /// it. `data`: the list of those endpoints; nil when it isn't one.
+    package func keepingNothing(_ data: Data) -> OpenRouterModels? {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let endpoints = object["data"] as? [[String: Any]], !endpoints.isEmpty else { return nil }
+        var least: [String: (input: Double, output: Double)] = [:]
+        for endpoint in endpoints {
+            guard let id = endpoint["model_id"] as? String, let pricing = endpoint["pricing"] as? [String: Any],
+                  let input = Self.million(pricing["prompt"]), let output = Self.million(pricing["completion"]) else { continue }
+            if let before = least[id], before.input + before.output <= input + output { continue }
+            least[id] = (input, output)
+        }
+        var list = self
+        list.models = models.map { model in
+            guard !model.isFirstParty else { return model }
+            var model = model
+            if let price = least[model.id] {
+                (model.input, model.output) = (price.input, price.output)
+            } else {
+                model.keepsNothing = false
+            }
+            return model
+        }
+        list.index()
+        return list
+    }
+
+    private mutating func index() {
         byID = Dictionary(models.map { ($0.id, $0) }) { first, _ in first }
         byName = Dictionary(models.map { (Self.plain($0.name), $0) }) { first, _ in first }
+    }
+
+    /// Dollars a million tokens, of a price a token; nil where it varies.
+    private static func million(_ price: Any?) -> Double? {
+        (price as? String).flatMap(Double.init).flatMap { $0 < 0 ? nil : $0 * 1_000_000 }
     }
 
     /// "Anthropic: Claude Opus 5.6" and "Opus 5.6" alike.
@@ -83,7 +128,8 @@ package struct OpenRouterModels: Equatable, Sendable {
         catalog.models = catalog.models.compactMap { model in
             let known = list?.known(model)
             // One that can't call tools (a picture's, a song's) can't be an agent's.
-            if let known, !known.tools, model.id != catalog.defaultModel { return nil }
+            // Nor can one its requests would find no provider for.
+            if let known, !known.tools || !known.keepsNothing, model.id != catalog.defaultModel { return nil }
             return dressed(model, known)
         }
         guard catalog.models.count > short else { return catalog }

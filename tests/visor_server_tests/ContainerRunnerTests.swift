@@ -348,7 +348,11 @@ extension ServerTests {
         try FileManager.default.createDirectory(at: sessions.appendingPathComponent(".claude"), withIntermediateDirectories: true)
         try Data(#"{"claudeAiOauth":{}}"#.utf8).write(to: sessions.appendingPathComponent(".claude/.credentials.json"))
         server = VisorServer(port: UInt16(ServerTestCase.freePort()))
-        server.fetchOpenRouterModels = { OpenRouterModels(Data(#"{"data":[{"id":"openai/gpt-6-astra","name":"OpenAI: GPT-6 Astra","pricing":{"prompt":"0.000005","completion":"0.00003"},"supported_parameters":["tools"],"context_length":400000}]}"#.utf8)) }
+        server.fetchOpenRouter = { address in
+            address == OpenRouterModels.address
+                ? Data(#"{"data":[{"id":"openai/gpt-6-astra","name":"OpenAI: GPT-6 Astra","pricing":{"prompt":"0.000005","completion":"0.00003"},"supported_parameters":["tools"],"context_length":400000}]}"#.utf8)
+                : nil
+        }
         listening = VisorDriver.Listening(host: "127.0.0.1", port: port, url: "http://127.0.0.1:\(port)", harness: "echo")
         listening.serve(server)
         container = FakeContainer(shared: [sessions.path])
