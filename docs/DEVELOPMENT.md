@@ -1455,12 +1455,14 @@ container agents.
     get. Applications calls a build an Alpha while its release isn't
     published and Production once it is (Logan, 25 Dec 2026).
     What an agent may start: docs/agent-proxy.md.
-  - **What needs a real Mac** (a release's Apple builds, the signed apps
-    opened) runs in a macOS VM leased from Nimbus for that step
-    (.github/actions/mac_vm). The Mac's tests and the iPhone's and the Mac's
-    pictures run in juicebox, Apple's macOS in the runner's own container;
-    `APPLE_PROOF: vm` in release.yml puts them back in a VM. Android's
-    pictures are taken in the runner itself, which is the phone (Waydroid).
+  - **What needs macOS** (the Mac's tests, the iPhone's and the Mac's
+    pictures, a release's Apple builds, the signed apps opened) runs in
+    juicebox, Apple's macOS in the runner's own container: no macOS VM.
+    juicebox's emulated GPU draws the app icon a level or two off, so
+    build_tools' `icons put` (`//tools/ci:icons`) puts Xcode's own images
+    of it, `Visor.icon/Flattened`, into the built apps before they are
+    signed. Android's pictures are taken in the runner itself, which is
+    the phone (Waydroid).
   - **Release builds: rules_applecross, not Xcode** (pinned). A release's
     iPhone app, Visor.app and Visor Disk Utility are built with
     rules_applecross's toolchain, not Xcode's own Swift
@@ -1782,7 +1784,7 @@ named, so `proof_make.sh` is unchanged. A walk that stops (an element not
 found) leaves its screens to launches of their own, and fails the test.
 
 - The iPhone (`tools/ci/proof_ios.sh <apps> <out> portrait|landscape`, in
-  juicebox, or in a macOS VM when release.yml's `APPLE_PROOF` says `vm`): the app on an iPhone 17 simulator of iOS 27.2, made
+  juicebox): the app on an iPhone 17 simulator of iOS 27.2, made
   for the run, its status bar held still, keyboard suggestions off and the
   light look. GitHub rolls a new image out over days, and the older one had
   iOS 27.0 alone, whose pictures differ from 27.2's in most screens: where
