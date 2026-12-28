@@ -137,8 +137,8 @@ let package = Package(
         // without (`sign apple --add-infoplist`, `--add-groups`: 0.7.0,
         // build_tools#18 and #20; 0.8.0 fills `$(AppIdentifierPrefix)` in them from
         // each app's profile, build_tools#22). It brings swift-subprocess.
-        // 0.11.0: its `mac-vm`, which a Nimbus runner's job leases a macOS
-        // VM for a step with (build_tools#23, #24; //tools/ci:mac_vm).
-        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.11.3"),
+        // 0.16.0: its `icons`, which puts Xcode's own images of the app icon
+        // into a release's builds (build_tools#43; //tools/ci:icons).
+        .package(url: "https://github.com/AttilaTheFun/build_tools.git", exact: "0.16.0"),
     ]
 )
