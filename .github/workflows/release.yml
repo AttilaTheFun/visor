@@ -207,13 +207,13 @@ jobs:
           [ -n "$UPDATE_APP_GROUP" ] && [ -n "$UPDATE_APPLICATIONS_BUNDLE_IDS" ] \
             || { echo "::error::No VISOR_UPDATE_APP_GROUP or VISOR_UPDATE_APPLICATIONS_BUNDLE_IDS variable: a build published without them never checks for updates"; exit 1; }
           [ -n "$VISOR_TEAM_ID" ] || { echo "::error::No VISOR_TEAM_ID variable: a build without its team has no shared sign-in"; exit 1; }
+          [ -n "$SHARED_CLIENT_ID" ] || { echo "::error::No VISOR_GITHUB_SHARED_CLIENT_ID variable: a build without it has no shared sign-in"; exit 1; }
+          # As a config, which the build asks for by name: Bazel refuses a config no file it read has, where a file it
+          # passed over would go unsaid.
           mkdir -p .ci
-          {
-            printf 'common --repo_env=VISOR_UPDATE_APP_GROUP=%s\ncommon --repo_env=VISOR_UPDATE_APPLICATIONS_BUNDLE_IDS=%s\n' \
-              "$UPDATE_APP_GROUP" "$UPDATE_APPLICATIONS_BUNDLE_IDS"
-            printf 'common --repo_env=VISOR_TEAM_ID=%s\n' "$VISOR_TEAM_ID"
-            [ -z "$SHARED_CLIENT_ID" ] || printf 'common --repo_env=VISOR_GITHUB_SHARED_CLIENT_ID=%s\n' "$SHARED_CLIENT_ID"
-          } > .ci/release.bazelrc
+          printf 'common:release_settings --repo_env=%s\n' "VISOR_UPDATE_APP_GROUP=$UPDATE_APP_GROUP" \
+            "VISOR_UPDATE_APPLICATIONS_BUNDLE_IDS=$UPDATE_APPLICATIONS_BUNDLE_IDS" "VISOR_TEAM_ID=$VISOR_TEAM_ID" \
+            "VISOR_GITHUB_SHARED_CLIENT_ID=$SHARED_CLIENT_ID" > .ci/release.bazelrc
       # Built in juicebox, then the app icon exactly as Xcode draws it on a Mac, which juicebox's emulated GPU does to a
       # level or two: the images kept in the repository (artwork/app-icon/README.md), put in by build_tools' `icons`,
       # which refuses any other difference. RUNNER_TEMP's copies are Linux's programs. Unsigned until "The builds signed".
@@ -228,13 +228,16 @@ jobs:
             cp -L "$path" "$RUNNER_TEMP/$tool"
           done
           bazel shutdown
-          # A release's settings for these builds alone: this job's own back after.
+          # Bazel's settings for these builds alone, all of them here: this job's own back after. The job's import Nimbus'
+          # by a path juicebox's macOS doesn't have, and .bazelrc's try-import then passes over the whole file without a
+          # word. Left out: Nimbus' downloader config, whose placeholders only Linux's builds ask for.
           cp .bazelrc.user "$RUNNER_TEMP/bazelrc.user"
           trap 'cp "$RUNNER_TEMP/bazelrc.user" .bazelrc.user' EXIT
-          cat .ci/release.bazelrc >> .bazelrc.user
+          { printf 'common --%s\n' experimental_convenience_symlinks=ignore experimental_repository_downloader_retries=5
+            cat .ci/release.bazelrc; } > .bazelrc.user
           juicebox-ci up
           juicebox-ci run --timeout 3600 -- env VISOR_CI_PACKAGE=.ci/packages tools/ci/container_build.sh --config=prod \
-            --config=ci_device --compilation_mode=opt --config=apple_cross_mac \
+            --config=ci_device --config=release_settings --compilation_mode=opt --config=apple_cross_mac \
             //applications/visor_ios //applications/visor_mac //applications/visor_disk_utility
           "$RUNNER_TEMP/icons" put --icon artwork/app-icon/Visor.icon --actool "$RUNNER_TEMP/actool" .ci/packages/*
           tools/ci/mac_app_signed.sh .ci/packages/visor_mac.zip com.apple.security.device.audio-input \
