@@ -185,6 +185,8 @@ public final class VisorServer {
     /// Told of each silent push of a session's state (tests listen).
     var onStatusPush: ((_ session: String, _ status: String) -> Void)?
     var modelsRefresh: Task<Void, Never>?
+    /// An agent didn't answer when last asked for its models.
+    var modelsUnanswered = false
     /// Approvals left waiting, said again (VisorServer+Push).
     var approvalReminders: Task<Void, Never>?
     /// The container's Codex sign-in kept fresh (VisorServer+ContainerCodexLogin).
@@ -309,6 +311,7 @@ public final class VisorServer {
         agentTokens = AgentTokens(secrets: Self.secrets, issuer: "")
         Self.forgetRetiredSecrets()
         RetiredFiles.moveAside(in: HostFolders.dataFolder)
+        KeptModels.load(from: Self.modelsURL)
         // gh_mcp retired: its settings out before agent-proxy reads them.
         let retired = settings.retireGitHubMCP()
         if !retired.isEmpty {
@@ -392,6 +395,8 @@ public final class VisorServer {
 
     /// Beside the sessions: the slash commands each agent last listed.
     static var commandsURL: URL { storeURL.deletingLastPathComponent().appendingPathComponent("commands.json", isDirectory: false) }
+    /// And each agent's models, as it last answered (KeptModels).
+    static var modelsURL: URL { storeURL.deletingLastPathComponent().appendingPathComponent("models.json", isDirectory: false) }
     /// And each agent's account, as its sessions last said.
     static var accountsURL: URL { storeURL.deletingLastPathComponent().appendingPathComponent("accounts.json", isDirectory: false) }
 

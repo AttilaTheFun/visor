@@ -43,7 +43,8 @@ public final class CodexHarness: AgentHarness {
     /// Asks Codex for its models: `codex app-server`, `initialize`, then
     /// `model/list`, then the process is ended — no thread is started.
     public static func refreshModels() async -> ModelRefresh {
-        guard let parsed = await askModels(by: nil), !parsed.models.isEmpty else { return .unchanged }
+        guard ToolPath.resolve("codex") != nil else { return .unchanged }
+        guard let parsed = await askModels(by: nil), !parsed.models.isEmpty else { return .unanswered }
         return asked.withLock { asked in
             let changed = asked != parsed
             asked = parsed
