@@ -37,12 +37,14 @@ final class EarlierPagesTests: XCTestCase {
     }
 
     /// Settles until `done`, for as long as a slow machine takes (two
-    /// seconds at most): the queue is another thread.
+    /// seconds at most): the queue is another thread. Then until the cache
+    /// has all it was given: rows are shown before they are written.
     private func settle(until done: () -> Bool) async {
         for _ in 0..<200 where !done() {
             await settle()
             if !done() { try? await Task.sleep(nanoseconds: 10_000_000) }
         }
+        await AgentServerConnection.cacheQueue.drain()
     }
 
     private func rows(_ prefix: String, _ count: Int) -> [TranscriptEntry] {
