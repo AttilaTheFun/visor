@@ -231,7 +231,7 @@ new one needs no restart.
 | `github-app/installation` | the App's installation's id. Optional: without it, the installation of the gate's owner | you |
 | `mcp/token` | the sessions' token, shown in `X-Visor-Proxy` by Visor's server for its native sessions; never in a container (its agents show their own) | you (on the Mini, Shireworks' `agent-proxy/mcp/token`, imported) |
 | `mcp/<upstream>/<header>` | an upstream's secret header (the header lower-cased) | you |
-| `claude/oauth-token`, `claude/oauth-token/<name>`, `claude/accounts` | the shared Claude token of 0.107 and before. Nothing reads or sets it; `secret-remove` alone still takes these names | nobody |
+| `claude/oauth-token`, `claude/oauth-token/<name>`, `claude/accounts` | the shared Claude token of 0.108 and before. Nothing reads or sets it; `secret-remove` alone still takes these names | nobody |
 | `openrouter/key` | the owner's OpenRouter key, for the Sessions container's streams alone (docs/containers.md, "OpenRouter's key"). In the data-protection keychain alone, never the server's store | you, in Settings on the Mac alone |
 | `relay-token` | the relay's token | agent-proxy, the first time |
 | `ca.pem`, `ca-key.pem` | the GitHub authority, made new (a private key never moves) | agent-proxy, the first time |
