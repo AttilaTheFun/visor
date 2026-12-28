@@ -365,6 +365,44 @@ import VisorProtocol
         _ = await engine.stop()
     }
 
+    /// Another size: a new, empty disk of it, at the next start alone, and
+    /// kept from then on; the size as it was: the disk as it was.
+    @Test func aNewDiskSizeStartsAnEmptyDiskOnce() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        #expect(await engine.start().diskGiB == 64)
+        try Data("installed".utf8).write(to: rig.layout.rootfs)
+        rig.change { $0.diskGiB = 256 }
+        #expect(await engine.status().diskGiB == 64, "the running one's")
+        #expect(try String(contentsOf: rig.layout.rootfs, encoding: .utf8) == "installed", "not while it runs")
+        #expect(await engine.stop().diskGiB == 256, "what it would start with")
+        #expect(await engine.start().state == .running)
+        let template = rig.layout.template(image: AssetsTests.image, gib: 256)
+        #expect(try Data(contentsOf: rig.layout.rootfs) == Data(contentsOf: template))
+        try Data("again".utf8).write(to: rig.layout.rootfs)
+        _ = await engine.stop()
+        _ = await engine.start()
+        #expect(try String(contentsOf: rig.layout.rootfs, encoding: .utf8) == "again", "kept")
+        _ = await engine.stop()
+    }
+
+    /// A record without a size in it (none is known of) is the default's:
+    /// an update alone never empties a disk.
+    @Test func aRecordWithoutASizeKeepsItsDisk() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        _ = await engine.stop()
+        try Data("installed".utf8).write(to: rig.layout.rootfs)
+        try Data(#"{"image":"\#(AssetsTests.image.value)","template":"template.ext4"}"#.utf8).write(to: rig.layout.rootfsRecord)
+        _ = await engine.start()
+        #expect(try String(contentsOf: rig.layout.rootfs, encoding: .utf8) == "installed")
+        _ = await engine.stop()
+        #expect(ContainerPins.templateGiB == 64, "the default never moves: every disk kept would go with it")
+    }
+
     @Test func theRootFilesystemIsKeptForTheSameImageAndClonedForANewOne() async throws {
         let rig = try await rig()
         defer { rig.remove() }

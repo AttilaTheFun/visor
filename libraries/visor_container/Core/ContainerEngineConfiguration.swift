@@ -9,6 +9,9 @@ public struct ContainerEngineConfiguration: Equatable, Sendable {
     public var enabled: Bool
     public var cpus: Int
     public var memoryGiB: Int
+    /// Its disk's size (ContainerSettings.diskGiB): another than the kept
+    /// disk's starts it on a new, empty one.
+    public var diskGiB = Int(ContainerPins.templateGiB)
     public var idleMinutes: Int
     /// The agent image: the release's or Settings'; nil when neither pins one.
     public var image: ImageDigest?

@@ -66,6 +66,8 @@ extension VisorServer {
         controls.settings.adminContainerEnabled = admin.enabled
         controls.settings.adminContainerCPUs = admin.cpus
         controls.settings.adminContainerMemoryGiB = admin.memoryGiB
+        controls.settings.containerDiskGiB = settings.container?.diskGiB
+        controls.settings.adminContainerDiskGiB = admin.diskGiB
         controls.settings.adminContainerIdleMinutes = admin.idleMinutes
         controls.settings.adminContainerGitEmail = admin.gitEmail ?? ""
         // Constants for clients that still show "Run agents apart from the
@@ -101,14 +103,14 @@ extension VisorServer {
         if let tlsIdentityPath = change.tlsIdentityPath { next.tlsIdentityPath = tlsIdentityPath }
         if let clientsKeepMessages = change.clientsKeepMessages { next.clientsKeepMessages = clientsKeepMessages }
         if change.containerEnabled != nil || change.containerCPUs != nil || change.containerMemoryGiB != nil
-            || change.containerIdleMinutes != nil {
+            || change.containerDiskGiB != nil || change.containerIdleMinutes != nil {
             var container = next.container ?? ContainerSettings()
             if let containerEnabled = change.containerEnabled { container.enabled = containerEnabled }
             if let problem = applyContainerResources(change, to: &container) { return problem }
             next.container = container
         }
         if change.adminContainerEnabled != nil || change.adminContainerCPUs != nil || change.adminContainerMemoryGiB != nil
-            || change.adminContainerIdleMinutes != nil || change.adminContainerGitEmail != nil {
+            || change.adminContainerDiskGiB != nil || change.adminContainerIdleMinutes != nil || change.adminContainerGitEmail != nil {
             var admin = next.adminContainer ?? ContainerSettings()
             if let enabled = change.adminContainerEnabled { admin.enabled = enabled }
             if let problem = applyAdminContainerResources(change, to: &admin) { return problem }

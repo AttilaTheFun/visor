@@ -285,6 +285,7 @@ none is the defaults, off:
 | `enabled` | `false` | Whether sessions may be placed in the container. It takes effect only where this Mac can run it. |
 | `cpus` | 8, leaving two of this Mac's | At least 1, at most this Mac's cores. |
 | `memoryGiB` | Half of what's free when it starts, at least 4, at most 24 | At least 4, at most all of this Mac's less 4 GiB. The default's cap of 24 leaves this Mac's own apps room; a setting may go past it. The Mini (32 GB) runs agents and Visor alone, with no Nimbus VMs (Logan, 26 Nov 2026), so 24 GiB of its 32 is fine there. Memory the guest frees isn't given back while it runs: the idle stop gives it back. |
+| `diskGiB` | 64 | The disk its root filesystem is on, 64 to 2048: what agents install in it, and builds' output. **Another size starts it on a new, empty disk** at its next start, so nothing but a person's change of it does; Sessions, the sign-ins and the checkouts are on shared folders and stay. It takes this Mac's space only as it fills. |
 | `idleMinutes` | 30 | Minutes with no session in it before it's stopped: 1 to 1440. |
 | `imageDigest` | none | An agent image digest in place of the release's. |
 | `checkouts` | the Sources volume | A folder of this Mac's (an absolute path) shared read-write at the same path, for the checkouts; none set, the Sources volume, when it's mounted. |
@@ -299,7 +300,8 @@ within this Mac's when the container starts (a `cpus` of 64 on a Mac of
 
 `PUT /api/settings` (an admin's, docs/protocol.md) changes them without
 editing the file or restarting Visor: `containerEnabled`,
-`containerCPUs`, `containerMemoryGiB` and `containerIdleMinutes`, each
+`containerCPUs`, `containerMemoryGiB`, `containerDiskGiB` and `containerIdleMinutes`
+(the admin container's with `admin` before: `adminContainerDiskGiB`), each
 kept in the settings file at once. A number is checked against this
 Mac's (`activeProcessorCount` and `physicalMemory`, as the engine reads
 them) and the limits in the table, and one outside them is refused (400,
@@ -320,6 +322,10 @@ the default of each on this Mac, and `note`, when a change is taken.
   someone asks for (`POST /api/container/restart`; each ends what runs in
   it), or Visor's own restart. Until then `GET /api/container` says what
   the running container has; stopped, what it would start with now.
+- **A new disk size at the container's next start,** on a new, empty disk
+  (Settings asks first, and `GET /api/container`'s `diskGiB` is the running
+  one's). The size goes by what the settings say alone: a release that
+  brings another image starts an empty disk too, of the size set.
 - **The idle minutes at once:** the idle stop reads them each time it looks
   (every 30 seconds).
 - **The switch at once:** turned off, the container is stopped.

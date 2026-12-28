@@ -48,7 +48,7 @@ extension ContainerEngine {
         let layout = try context.locate()
         self.layout = layout
         guard let image = configuration.image else { throw ContainerAssetsError.noImagePinned }
-        let assets = try await ContainerAssets(layout: layout, image: image, pins: context.pins, backend: context.assets, log: context.log).prepare()
+        let assets = try await ContainerAssets(layout: layout, image: image, diskGiB: configuration.diskGiB, pins: context.pins, backend: context.assets, log: context.log).prepare()
 
         // The relay-client link check, before the boot: a relay-client that
         // doesn't resolve inside the mount would leave it with no way out.
@@ -105,7 +105,7 @@ extension ContainerEngine {
         self.machine = machine
         self.relay = relay
         self.driverLink = driverLink
-        booted = (configuration.cpus, configuration.memoryGiB, image)
+        booted = (configuration.cpus, configuration.memoryGiB, configuration.diskGiB, image)
         idleSince = context.now()
         Task { [weak self] in
             let status = await machine.waitMain()
@@ -154,9 +154,8 @@ extension ContainerEngine {
     func prepareRootfs(_ layout: ContainerLayout, template: URL, image: ImageDigest) throws -> URL {
         let files = FileManager.default
         try files.createDirectory(at: layout.ownFolder, withIntermediateDirectories: true)
-        if files.fileExists(atPath: layout.rootfs.path), RootfsRecord.read(layout.rootfsRecord)?.image == image.value {
-            return layout.rootfs
-        }
+        let kept = files.fileExists(atPath: layout.rootfs.path) ? RootfsRecord.read(layout.rootfsRecord) : nil
+        if let kept, kept.image == image.value, kept.gib == ContainerLayout.gib(ofTemplate: template.lastPathComponent) { return layout.rootfs }
         context.log("container: a new root filesystem, cloned from \(template.lastPathComponent)")
         let partial = layout.ownFolder.appendingPathComponent(".rootfs.partial-\(UUID().uuidString).ext4")
         defer { try? files.removeItem(at: partial) }

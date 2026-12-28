@@ -15,6 +15,8 @@ public struct ContainerStatus: Equatable, Sendable {
     /// start with now.
     public var cpus: Int?
     public var memoryGiB: Int?
+    /// Its disk's size. Nil from a server that doesn't say.
+    public var diskGiB: Int?
     /// Minutes with nothing in it before it's stopped.
     public var idleMinutes: Int?
     /// The agent image's digest (`sha256:…`): the running container's, else

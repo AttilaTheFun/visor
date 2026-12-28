@@ -11,16 +11,19 @@ public actor ContainerAssets {
     /// The agent image: the release's (container.json) or Settings'; nil
     /// when neither pins one.
     public nonisolated let image: ImageDigest?
+    /// The size its root filesystem is unpacked at.
+    public nonisolated let diskGiB: Int
     private let backend: any ContainerAssetBackend
     private let log: @Sendable (String) -> Void
     /// The preparation under way, which a second caller waits for rather
     /// than fetching the same files beside it.
     private var preparing: Task<PreparedAssets, any Error>?
 
-    public init(layout: ContainerLayout, image: ImageDigest?, pins: ContainerPins = .current,
+    public init(layout: ContainerLayout, image: ImageDigest?, diskGiB: Int = Int(ContainerPins.templateGiB), pins: ContainerPins = .current,
                 backend: any ContainerAssetBackend, log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.layout = layout
         self.image = image
+        self.diskGiB = diskGiB
         self.pins = pins
         self.backend = backend
         self.log = log
@@ -39,7 +42,7 @@ public actor ContainerAssets {
         return ContainerAssetStatus(
             kernel: files.fileExists(atPath: layout.kernel.path) && record?.matches(pins.kernel) == true,
             initfs: files.fileExists(atPath: layout.initfs(digest: pins.initfs.digest).path),
-            template: image.map { files.fileExists(atPath: layout.template(image: $0).path) },
+            template: image.map { files.fileExists(atPath: layout.template(image: $0, gib: UInt64(diskGiB)).path) },
             image: image)
     }
 
@@ -125,14 +128,14 @@ public actor ContainerAssets {
     func prepareTemplate(_ image: ImageDigest) async throws -> URL {
         let reference = image.reference()
         try await pulled(reference, digest: image.value, what: "The agent image")
-        let destination = layout.template(image: image)
+        let destination = layout.template(image: image, gib: UInt64(diskGiB))
         if FileManager.default.fileExists(atPath: destination.path) {
             // Its last use, for pruning templates no container has used.
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: destination.path)
             return destination
         }
-        log("container: unpacking \(reference) (\(ContainerPins.templateGiB) GiB)")
-        let capacity = ContainerPins.templateGiB << 30
+        log("container: unpacking \(reference) (\(diskGiB) GiB)")
+        let capacity = UInt64(diskGiB) << 30
         try await unpacked(to: destination) {
             try await self.backend.unpackRootfs(reference, store: self.layout.store, to: $0, capacityBytes: capacity)
         }

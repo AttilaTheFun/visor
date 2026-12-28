@@ -2,7 +2,7 @@
 // /api/settings` changes them (docs/containers.md, Settings): each within
 // this computer's, or the change refused with why (never clamped), `null`
 // or `"default"` back to its default, kept in ServerSettings.container.
-// The CPUs and memory are taken at the container's next start: a running
+// The CPUs, memory and disk are taken at the container's next start: a running
 // VM isn't resized, and the server never restarts it for them, so its
 // sessions go on. The idle minutes are taken at once (the idle stop reads
 // them each time it looks).
@@ -12,38 +12,44 @@ import VisorProtocol
 extension VisorServer {
     /// When a change takes effect, as `containerLimits.note` says it.
     static let containerResourcesNote = "CPUs and memory are taken at the container's next start: after its idle stop, a Stop and Start, "
-        + "or Visor's restart. A running container isn't restarted for them. Idle minutes are taken at once."
+        + "or Visor's restart. A running container isn't restarted for them. A new disk size is taken then too, and starts an empty disk. "
+        + "Idle minutes are taken at once."
 
     /// What the container's CPUs, memory and idle minutes may be set to on
     /// this computer, and their defaults.
     var containerLimits: ServerControls.ContainerLimits {
         let host = hostResources()
-        return ServerControls.ContainerLimits(
+        var limits = ServerControls.ContainerLimits(
             minimumCPUs: ContainerSettings.minimumCPUs, maximumCPUs: ContainerSettings.maximumCPUs(cores: host.cores),
             defaultCPUs: ContainerSettings.defaultCPUs(cores: host.cores), minimumMemoryGiB: ContainerSettings.minimumMemoryGiB,
             maximumMemoryGiB: max(ContainerSettings.maximumMemoryGiB(physicalBytes: host.memoryBytes), 0),
             defaultMemoryCapGiB: ContainerSettings.defaultMemoryCapGiB, minimumIdleMinutes: ContainerSettings.idleMinutesRange.lowerBound,
             maximumIdleMinutes: ContainerSettings.idleMinutesRange.upperBound, defaultIdleMinutes: ContainerSettings.defaultIdleMinutes,
             note: Self.containerResourcesNote)
+        limits.minimumDiskGiB = ContainerSettings.diskGiBRange.lowerBound
+        limits.maximumDiskGiB = ContainerSettings.diskGiBRange.upperBound
+        limits.defaultDiskGiB = ContainerSettings.defaultDiskGiB
+        return limits
     }
 
     /// `change`'s CPUs, memory and idle minutes set in `container`;
     /// why not when one can't be, and `container` left as it was.
     func applyContainerResources(_ change: ServerControlsChange, to container: inout ContainerSettings) -> String? {
-        applyContainerResources(cpus: change.containerCPUs, memoryGiB: change.containerMemoryGiB, idleMinutes: change.containerIdleMinutes,
+        applyContainerResources(cpus: change.containerCPUs, memoryGiB: change.containerMemoryGiB, diskGiB: change.containerDiskGiB,
+                                idleMinutes: change.containerIdleMinutes,
                                 keys: "container", named: "the Sessions container", to: &container)
     }
 
     /// The admin container's, as the Sessions container's.
     func applyAdminContainerResources(_ change: ServerControlsChange, to container: inout ContainerSettings) -> String? {
-        applyContainerResources(cpus: change.adminContainerCPUs, memoryGiB: change.adminContainerMemoryGiB,
+        applyContainerResources(cpus: change.adminContainerCPUs, memoryGiB: change.adminContainerMemoryGiB, diskGiB: change.adminContainerDiskGiB,
                                 idleMinutes: change.adminContainerIdleMinutes, keys: "adminContainer", named: "the admin container",
                                 to: &container)
     }
 
     /// The amounts given set in `container` (`keys` prefixes their names in
     /// a refusal, `named` says which container in the log).
-    private func applyContainerResources(cpus: ServerControlsChange.Amount?, memoryGiB: ServerControlsChange.Amount?,
+    private func applyContainerResources(cpus: ServerControlsChange.Amount?, memoryGiB: ServerControlsChange.Amount?, diskGiB: ServerControlsChange.Amount?,
                                          idleMinutes: ServerControlsChange.Amount?, keys: String, named: String,
                                          to container: inout ContainerSettings) -> String? {
         let host = hostResources()
@@ -64,6 +70,14 @@ extension VisorServer {
             next.memoryGiB = gib
         case .unreadable(let value): return "\(keys)MemoryGiB is a whole number of GiB, or null for the default, not \(value.encoded())."
         }
+        switch diskGiB {
+        case nil: break
+        case .byDefault: next.diskGiB = nil
+        case .to(let gib):
+            if let problem = ContainerSettings.refusal(diskGiB: gib, named: named.capitalizedFirst) { return problem }
+            next.diskGiB = gib
+        case .unreadable(let value): return "\(keys)DiskGiB is a whole number of GiB, or null for the default, not \(value.encoded())."
+        }
         switch idleMinutes {
         case nil: break
         case .byDefault: next.idleMinutes = ContainerSettings.defaultIdleMinutes
@@ -76,6 +90,9 @@ extension VisorServer {
             let cpus = next.cpus.map { "\($0)" } ?? "the default"
             let memory = next.memoryGiB.map { "\($0) GiB" } ?? "the default"
             Self.log("\(named)'s CPUs are \(cpus), its memory \(memory): taken at its next start")
+        }
+        if next.resolvedDiskGiB != container.resolvedDiskGiB {
+            Self.log("\(named)'s disk is \(next.resolvedDiskGiB) GiB: a new, empty one at its next start")
         }
         container = next
         return nil

@@ -1,5 +1,5 @@
 // Settings' Sessions container section (docs/containers.md): its switch,
-// its CPUs and memory (the default, or a number within this Mac's, as the
+// its CPUs, memory and disk (the default, or a number within this Mac's, as the
 // server's `containerLimits` say: taken at its next start, which the
 // section says), the readiness row under them — this Mac (macOS 26 or later, Apple silicon,
 // virtualization), the Visor volume, and the assets on it — and the
@@ -20,6 +20,7 @@ import VisorClient
 import VisorContainer
 import VisorContainerCore
 import VisorProtocol
+import VisorServer
 import VisorUI
 
 /// The email the admin container's agents commit with, sent once it's
@@ -57,10 +58,13 @@ struct ContainerSettingsSection: View {
     @State private var status: ContainerStatus?
     @State private var problem: String?
     @State private var busy = false
+    /// The disk size picked, until the person says yes to an empty disk.
+    @State private var newDisk: Int?
+    @State private var askingDisk = false
 
     var body: some View {
         Section {
-            let readiness = readiness ?? Self.look(override: settings.containerImageDigest).readiness
+            let readiness = readiness ?? Self.look(override: settings.containerImageDigest, diskGiB: diskGiB).readiness
             Toggle(admin ? "Run approved sessions in an admin container" : "Run sessions in a container",
                    isOn: Binding(get: { readiness.isEnabled(setting: enabled) },
                                  set: { send(admin ? .adminContainer(enabled: $0) : ServerControlsChange(containerEnabled: $0)) }))
@@ -95,8 +99,8 @@ struct ContainerSettingsSection: View {
         } header: {
             Text(admin ? "Admin Container" : "Sessions Container")
         }
-        .task(id: settings.containerImageDigest) {
-            let look = Self.look(override: settings.containerImageDigest)
+        .task(id: "\(settings.containerImageDigest) \(diskGiB ?? 0)") {
+            let look = Self.look(override: settings.containerImageDigest, diskGiB: diskGiB)
             readiness = look.readiness
             image = look.image
         }
@@ -136,12 +140,35 @@ struct ContainerSettingsSection: View {
             }
             .accessibilityIdentifier(admin ? "admin-container-memory" : "container-memory")
             Text(resourcesNote).font(.caption).foregroundColor(.secondary)
+            Picker("Disk", selection: Binding(get: { diskGiB ?? limits.defaultDiskGiB }, set: { gib in
+                guard gib != diskGiB ?? limits.defaultDiskGiB else { return }
+                // Back to the disk it runs on: that one is kept, so nothing to ask.
+                if gib == runningDiskGiB { return setDisk(gib, limits) }
+                newDisk = gib
+                askingDisk = true
+            })) {
+                ForEach(Self.diskChoices(limits, set: diskGiB), id: \.self) { gib in
+                    Text(gib == limits.defaultDiskGiB ? "Default (\(gib) GiB)" : "\(gib) GiB").tag(gib)
+                }
+            }
+            .accessibilityIdentifier(admin ? "admin-container-disk" : "container-disk")
+            // (The size stays in `newDisk` as the dialog closes: its title and its button's action still have it.)
+            .confirmationDialog("Start on an empty \(newDisk ?? limits.defaultDiskGiB) GiB disk?", isPresented: $askingDisk,
+                                presenting: newDisk) { gib in
+                Button("Use an Empty Disk", role: .destructive) { setDisk(gib, limits) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("At its next start the container gets a new disk, and what's on its disk now is gone: what agents installed there, "
+                     + "and builds' output. Sessions, sign-ins and checkouts are on this Mac's volumes, and stay.")
+            }
+            Text(diskNote(limits)).font(.caption).foregroundColor(.secondary)
         }
     }
 
     /// This section's container's switch, CPUs and memory as set.
     private var enabled: Bool { admin ? settings.adminContainerEnabled : settings.containerEnabled }
     private var cpus: Int? { admin ? settings.adminContainerCPUs : settings.containerCPUs }
+    private var diskGiB: Int? { admin ? settings.adminContainerDiskGiB : settings.containerDiskGiB }
     private var memoryGiB: Int? { admin ? settings.adminContainerMemoryGiB : settings.containerMemoryGiB }
 
     /// What a picker offers: `least` to `most` (none where `most` is less),
@@ -150,6 +177,28 @@ struct ContainerSettingsSection: View {
         var choices = most >= least ? Array(least...most) : []
         if let set, !choices.contains(set) { choices = (choices + [set]).sorted() }
         return choices
+    }
+
+    /// The disk's sizes offered: each twice the one before.
+    static func diskChoices(_ limits: ServerControls.ContainerLimits, set: Int?) -> [Int] {
+        var choices = [64, 128, 256, 512, 1024, 2048].filter { $0 >= limits.minimumDiskGiB && $0 <= limits.maximumDiskGiB }
+        for other in [limits.defaultDiskGiB, set ?? limits.defaultDiskGiB] where !choices.contains(other) { choices.append(other) }
+        return choices.sorted()
+    }
+
+    private func setDisk(_ gib: Int, _ limits: ServerControls.ContainerLimits) {
+        send(.disk(gib == limits.defaultDiskGiB ? .byDefault : .to(gib), admin: admin))
+    }
+
+    /// The size of the disk the container runs on now; nil while it doesn't run.
+    private var runningDiskGiB: Int? { status?.state == .running || status?.state == .noEgress ? status?.diskGiB : nil }
+
+    /// What a new size does, and what the running container has until then.
+    private func diskNote(_ limits: ServerControls.ContainerLimits) -> String {
+        let note = "A new size starts an empty disk at the container's next start: what agents installed in it and builds' output are gone. "
+            + "Sessions, sign-ins and checkouts stay. The disk takes this Mac's space only as it fills."
+        guard let has = runningDiskGiB, has != diskGiB ?? limits.defaultDiskGiB else { return note }
+        return note + " It runs on its \(has) GiB disk until then."
     }
 
     /// When new CPUs and memory are taken, and what the running container
@@ -240,6 +289,7 @@ struct ContainerSettingsSection: View {
     static func detail(_ status: ContainerStatus) -> String {
         var parts: [String] = []
         if let cpus = status.cpus, let memory = status.memoryGiB { parts.append("\(cpus) CPUs, \(memory) GiB") }
+        if let disk = status.diskGiB { parts.append("\(disk) GiB disk") }
         if let image = status.image.flatMap({ ImageDigest($0) }) { parts.append("image \(image.short)") }
         if status.state == .running { parts.append("\(status.processes) process\(status.processes == 1 ? "" : "es")") }
         if let port = status.relayPort { parts.append("relay port \(port)") }
@@ -254,12 +304,12 @@ struct ContainerSettingsSection: View {
     }
 
     /// This Mac's readiness, and the image it would run.
-    static func look(override: String) -> (readiness: ContainerReadiness, image: ImageDigest?) {
+    static func look(override: String, diskGiB: Int?) -> (readiness: ContainerReadiness, image: ImageDigest?) {
         let volumes = DiskVolumes.locate(dataDirectory: MacPlaces.folders.data)
         let image = ContainerAssets.image(manifest: ContainerManifest.inResources(Bundle.main.resourceURL),
                                           override: override.isEmpty ? nil : override)
         let assets = (try? ContainerLayout.locate(volumes)).map {
-            ContainerAssets(layout: $0, image: image, backend: ContainerizationBackend()).status()
+            ContainerAssets(layout: $0, image: image, diskGiB: diskGiB ?? ContainerSettings.defaultDiskGiB, backend: ContainerizationBackend()).status()
         }
         return (ContainerReadiness(host: .current, volume: volumes.visor, assets: assets), image)
     }

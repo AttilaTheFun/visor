@@ -12,6 +12,8 @@ extension ServerControls.Settings {
         o["adminContainerEnabled"] = .bool(adminContainerEnabled)
         o["adminContainerCPUs"] = adminContainerCPUs.map { JSONValue.number(Double($0)) } ?? .null
         o["adminContainerMemoryGiB"] = adminContainerMemoryGiB.map { JSONValue.number(Double($0)) } ?? .null
+        o["containerDiskGiB"] = containerDiskGiB.map { JSONValue.number(Double($0)) } ?? .null
+        o["adminContainerDiskGiB"] = adminContainerDiskGiB.map { JSONValue.number(Double($0)) } ?? .null
         o["adminContainerIdleMinutes"] = .number(Double(adminContainerIdleMinutes))
         o["adminContainerGitEmail"] = .string(adminContainerGitEmail)
         return .object(o)
@@ -30,6 +32,8 @@ extension ServerControls.Settings {
         adminContainerEnabled = json["adminContainerEnabled"].bool ?? false
         adminContainerCPUs = json["adminContainerCPUs"].int
         adminContainerMemoryGiB = json["adminContainerMemoryGiB"].int
+        containerDiskGiB = json["containerDiskGiB"].int
+        adminContainerDiskGiB = json["adminContainerDiskGiB"].int
         adminContainerIdleMinutes = json["adminContainerIdleMinutes"].int ?? defaults.adminContainerIdleMinutes
         adminContainerGitEmail = json["adminContainerGitEmail"].string ?? ""
     }
@@ -41,7 +45,9 @@ extension ServerControls.ContainerLimits {
                  "defaultCPUs": .number(Double(defaultCPUs)), "minimumMemoryGiB": .number(Double(minimumMemoryGiB)),
                  "maximumMemoryGiB": .number(Double(maximumMemoryGiB)), "defaultMemoryCapGiB": .number(Double(defaultMemoryCapGiB)),
                  "minimumIdleMinutes": .number(Double(minimumIdleMinutes)), "maximumIdleMinutes": .number(Double(maximumIdleMinutes)),
-                 "defaultIdleMinutes": .number(Double(defaultIdleMinutes)), "note": .string(note)])
+                 "defaultIdleMinutes": .number(Double(defaultIdleMinutes)),
+                 "minimumDiskGiB": .number(Double(minimumDiskGiB)), "maximumDiskGiB": .number(Double(maximumDiskGiB)),
+                 "defaultDiskGiB": .number(Double(defaultDiskGiB)), "note": .string(note)])
     }
 
     /// Nil for what isn't one.
@@ -55,6 +61,9 @@ extension ServerControls.ContainerLimits {
                   minimumIdleMinutes: json["minimumIdleMinutes"].int ?? defaults.minimumIdleMinutes,
                   maximumIdleMinutes: json["maximumIdleMinutes"].int ?? defaults.maximumIdleMinutes,
                   defaultIdleMinutes: json["defaultIdleMinutes"].int ?? defaults.defaultIdleMinutes, note: json["note"].string ?? "")
+        minimumDiskGiB = json["minimumDiskGiB"].int ?? defaults.minimumDiskGiB
+        maximumDiskGiB = json["maximumDiskGiB"].int ?? defaults.maximumDiskGiB
+        defaultDiskGiB = json["defaultDiskGiB"].int ?? defaults.defaultDiskGiB
     }
 }
 

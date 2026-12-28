@@ -67,6 +67,14 @@ public struct ContainerLayout: Equatable, Sendable {
         templates.appendingPathComponent("\(image.hex)-\(gib).ext4")
     }
 
+    /// The size in a template's name (`template(image:gib:)`), the default
+    /// where it has none.
+    static func gib(ofTemplate name: String) -> Int {
+        guard name.hasSuffix(".ext4"), let said = name.dropLast(".ext4".count).split(separator: "-").last, name.contains("-"),
+              let gib = Int(said), gib > 0 else { return Int(ContainerPins.templateGiB) }
+        return gib
+    }
+
     public var toolsRoot: URL { root.appendingPathComponent("tools", isDirectory: true) }
 
     /// Visor's Linux programs for a version of Visor, or nil when the
