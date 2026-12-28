@@ -74,9 +74,16 @@ private final class EchoAnthropic: Sendable {
                 headers.add(name: "content-length", value: "\(body.count)")
                 // An answer that echoes the credential in a header too.
                 headers.add(name: "x-echo", value: seen["authorization"] ?? "")
+                // An account at its limit, and when that ends.
+                let limited = head.uri == "/limited"
+                if limited {
+                    headers.add(name: "anthropic-ratelimit-unified-status", value: "rejected")
+                    headers.add(name: "anthropic-ratelimit-unified-reset", value: "1798495200")
+                }
                 let channel = context.channel
                 let answer = {
-                    channel.write(HTTPServerResponsePart.head(HTTPResponseHead(version: .http1_1, status: .ok, headers: headers)), promise: nil)
+                    channel.write(HTTPServerResponsePart.head(HTTPResponseHead(version: .http1_1, status: limited ? .tooManyRequests : .ok,
+                                                                               headers: headers)), promise: nil)
                     channel.write(HTTPServerResponsePart.body(.byteBuffer(ByteBuffer(bytes: body))), promise: nil)
                     channel.writeAndFlush(HTTPServerResponsePart.end(nil), promise: nil)
                 }
@@ -270,6 +277,16 @@ final class AnthropicInterceptorTests: XCTestCase {
         let entries = egress.entries()
         XCTAssertTrue(entries.contains { $0.route == .anthropic && $0.method == "POST" && $0.pathClass == "/v1/messages" && $0.outcome == .forwarded },
                       "\(entries)")
+    }
+
+    /// At its usage limit, the agent has Anthropic's own answer, once: which
+    /// limit, and when it ends, for Claude Code to say.
+    func testAUsageLimitsAnswerIsTheAgentsToSay() throws {
+        let answer = try agent("/limited")
+        XCTAssertEqual(answer.status, 429)
+        XCTAssertTrue(answer.headers.contains("anthropic-ratelimit-unified-status: rejected"), "\(answer.headers)")
+        XCTAssertTrue(answer.headers.contains("anthropic-ratelimit-unified-reset: 1798495200"), "\(answer.headers)")
+        XCTAssertEqual(anthropic.requests.count, 1, "not tried again by the proxy")
     }
 
     /// A connection with no request in hand is closed once it has been quiet
