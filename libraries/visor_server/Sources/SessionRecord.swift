@@ -489,7 +489,13 @@ public final class SessionRecord {
     func listen(_ handle: @escaping (AgentEvent) -> Void) {
         let events = process.events
         listening?.cancel()
-        listening = Task { for await event in events { handle(event) } }
+        listening = Task {
+            for await event in events {
+                // Picked up as the agent was replaced: not the next one's.
+                guard !Task.isCancelled else { return }
+                handle(event)
+            }
+        }
     }
 
     /// What the agent says from here on is not heard.

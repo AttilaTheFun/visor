@@ -161,6 +161,19 @@ xcrun simctl install "$udid" "$app"
 asked="$(date +%s)"
 xcrun simctl launch "$udid" com.apple.springboard > /dev/null
 echo "The home screen answered after $(($(date +%s) - asked)) s"
+# The home screen's own picture, once its wallpaper is there: a photograph,
+# 3.2 MB where Visor's screens are under 0.9 MB, so a picture more than half
+# its size was taken before Visor was in front (0.108.1's proof had one, and
+# passed). Without it that can't be told: no proof.
+home=0
+for _ in $(seq 30); do
+    xcrun simctl io "$udid" screenshot --mask=black "$work/home.png" > /dev/null 2>&1 || true
+    home="$(wc -c < "$work/home.png" 2> /dev/null | tr -d ' ' || true)"
+    [ "${home:-0}" -lt 2500000 ] || break
+    sleep 2
+done
+[ "${home:-0}" -ge 2500000 ] || { echo "::error::The home screen's picture is ${home:-0} bytes: too small to tell a picture of it from Visor's"; exit 1; }
+echo "The home screen's picture: $home bytes"
 # What pictured it: Xcode's version on a Mac; agent-sim's on Linux.
 if command -v xcodebuild > /dev/null; then
     xcode="$(xcodebuild -version | tr '\n' ' ' | sed 's/ *$//')"
@@ -189,7 +202,7 @@ pictured() {
     # (The launcher's simctl the same Xcode's.)
     (cd "$ROOT" && "$BAZEL" test --test_output=streamed --test_env=ISOMER_SIMULATOR="$udid" ${DEVELOPER_DIR:+--test_env=DEVELOPER_DIR} \
         --test_env=ISOMER_PROOF="$3" --test_env=VISOR_PROOF_SCREENS="$1" --test_env=VISOR_PROOF_APPEARANCE="$2" \
-        --test_env=VISOR_PROOF_ORIENTATION="$orientation" \
+        --test_env=VISOR_PROOF_ORIENTATION="$orientation" --test_env=VISOR_PROOF_HOME_SCREEN_BYTES="$home" \
         --test_env=VISOR_PROOF_SETTLE_SECONDS="${VISOR_PROOF_SETTLE_SECONDS:-30}" "$TEST") || ran=1
     echo "The screens took $(($(date +%s) - start)) s"
     logs="$(cd "$ROOT" && "$BAZEL" info bazel-testlogs 2> /dev/null)/tests/feature_map_tests/feature_map_proof_ios"
@@ -201,6 +214,11 @@ pictured() {
 pictured "$SCREENS" "" "$proof" "$out/logs" || status=1
 if [ "$orientation" = portrait ]; then pictured "$SITE_SCREENS" dark "$work/dark" "$out/logs/dark" || status=1; fi
 xcrun simctl terminate "$udid" "$BUNDLE_ID" > /dev/null 2>&1 || true
+# Every picture taken, whatever the test said of it.
+while IFS= read -r picture; do
+    echo "::error::${picture#"$work"/} is the home screen's: Visor wasn't in front when it was taken"
+    status=1
+done < <(find "$proof" "$work/dark" -path '*/ios/*' -name '*.png' -size +"$((home / 2))c" 2> /dev/null)
 echo "::endgroup::"
 
 # The driver's pictures (screens/ios/<device>/<screen>.png) as the proof's
