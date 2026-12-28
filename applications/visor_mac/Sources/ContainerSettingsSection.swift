@@ -20,6 +20,7 @@ import VisorClient
 import VisorContainer
 import VisorContainerCore
 import VisorProtocol
+import VisorServer
 import VisorUI
 
 /// The email the admin container's agents commit with, sent once it's
