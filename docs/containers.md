@@ -532,9 +532,9 @@ keeps no Claude credential for them, and there is no other way in.
   came, with the container's own bearer; one without is answered 401 in
   Anthropic's own form, saying to send /login. Each is a line of the egress
   log (route `anthropic`), without its headers or body.
-- **The shared token of before (0.69 to 0.107):** agent-proxy kept a `claude
+- **The shared token of before (0.69 to 0.108):** agent-proxy kept a `claude
   setup-token` token (or several, by name) and put it on the requests of
-  agents not signed in. From 0.108 nothing reads it, sets it or says it's
+  agents not signed in. From 0.109 nothing reads it, sets it or says it's
   there. One kept stays with the server's secrets until it's removed:
   `agent-proxy secret-remove claude/oauth-token` (`claude/oauth-token/<name>`
   and `claude/accounts` too, where there were several).

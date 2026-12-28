@@ -21,7 +21,7 @@
 //   admin/nimbus/authorization the admin container's Nimbus key (its value the
 //                              key alone; on a Mac, the data-protection keychain alone)
 //
-// and, for secret-remove alone, what agent-proxy kept for Claude until 0.108
+// and, for secret-remove alone, what agent-proxy kept for Claude until 0.109
 // (claude/accounts, claude/oauth-token and claude/oauth-token/<name>);
 // each also with its `agent-proxy/` before it (as Shireworks named them).
 // agent-proxy takes a new one within a minute, without a restart.

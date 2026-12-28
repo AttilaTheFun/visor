@@ -5,7 +5,7 @@
 // request in it goes on as it came, with the bearer of the container's own
 // sign-in (`/login` in a session there), which is the container's to make,
 // refresh and spend. agent-proxy keeps no Claude credential and adds none
-// (0.72 to 0.107 it did). A request without one of its own is answered 401
+// (0.72 to 0.108 it did). A request without one of its own is answered 401
 // in Anthropic's own error form, saying to send /login. Each request is a
 // line of the egress log (route `anthropic`): its method, its path's class
 // and whether it went on; never a body, a header or a credential.
@@ -143,7 +143,7 @@ public final class AnthropicInterceptor: GitHubIntercepting, Sendable {
     }
 
     /// The placeholder agents in a container had for a credential until
-    /// 0.108: none of their own.
+    /// 0.109: none of their own.
     static let placeholder = "visor-agent-proxy"
 
     /// Whether a request brings a credential of its own: an `Authorization`
