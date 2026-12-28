@@ -27,14 +27,26 @@ extension HeadlessApp {
         return seconds
     }
 
+    /// Whether an iPhone's picture is of the home screen, not of Visor: the
+    /// driver answers from an app the simulator has opened and not yet put
+    /// in front, and the home screen under it holds as still as any (it was
+    /// 0.108.1's `ios/phone/sessions`). Told by its size: the wallpaper is
+    /// a photograph, 3.2 MB as a PNG; Visor's screens are under 0.9 MB.
+    static func isHomeScreen(_ png: Data) -> Bool { png.count > 2_000_000 }
+
+    /// How long the simulator is given to put the app in front, in seconds.
+    static let frontSeconds: Double = 120
+
     /// Pictures the screen as `name` (`device` as HeadlessApp.picture
     /// takes it), again until the picture is the same as the one before,
-    /// for at most `budget` seconds: how many it took. Records an issue
-    /// when no picture comes.
+    /// for at most `budget` seconds: how many it took. On the iPhone that
+    /// starts once Visor is in front (`isHomeScreen`). Records an issue
+    /// when no picture comes, or none of Visor.
     @discardableResult
     func steadyPicture(_ name: String, device: String? = nil, within budget: Double = HeadlessApp.settleSeconds,
                        sourceLocation: SourceLocation = #_sourceLocation) throws -> Int {
-        let deadline = ContinuousClock.now + .milliseconds(Int(budget * 1000))
+        var deadline = ContinuousClock.now + .milliseconds(Int(budget * 1000))
+        let front = ContinuousClock.now + .milliseconds(Int(Self.frontSeconds * 1000))
         var previous: Data?
         var attempt = 0
         repeat {
@@ -45,6 +57,16 @@ extension HeadlessApp {
                 return attempt
             }
             let picture = try Data(contentsOf: Self.proofFolder.appendingPathComponent("screens/\(id).png"))
+            if id.hasPrefix("ios/"), Self.isHomeScreen(picture) {
+                print("[proof] \(name): the home screen, Visor not in front yet")
+                guard ContinuousClock.now < front else {
+                    Issue.record("\(name): still the home screen after \(Self.frontSeconds) s", sourceLocation: sourceLocation)
+                    return attempt
+                }
+                Thread.sleep(forTimeInterval: 0.25)
+                deadline = ContinuousClock.now + .milliseconds(Int(budget * 1000))
+                continue
+            }
             if picture == previous { return attempt }
             previous = picture
             Thread.sleep(forTimeInterval: 0.25)
