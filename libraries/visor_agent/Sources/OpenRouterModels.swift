@@ -127,12 +127,24 @@ package struct OpenRouterModels: Equatable, Sendable {
     /// apart all the same), and a long one with a few in front.
     package static func dressed(_ catalog: AgentRouteCatalog, of agent: AgentKind, with list: OpenRouterModels?) -> AgentRouteCatalog {
         var catalog = catalog
+        var kept = 0
         catalog.models = catalog.models.compactMap { model in
             let known = list?.known(model)
             // One that can't call tools (a picture's, a song's) can't be an agent's.
             // Nor can one its requests would find no provider for.
-            if let known, !known.tools || !known.keepsNothing, model.id != catalog.defaultModel { return nil }
+            if let known, model.id != catalog.defaultModel {
+                if !known.tools { return nil }
+                // OpenRouter's own routers aren't a model with providers.
+                if !known.keepsNothing {
+                    if !known.id.hasPrefix("openrouter/") { kept += 1 }
+                    return nil
+                }
+            }
             return dressed(model, known)
+        }
+        if kept > 0 {
+            catalog.leftOut = (kept == 1 ? "1 more model isn't" : "\(kept) more models aren't")
+                + " offered here: every provider at OpenRouter that runs \(kept == 1 ? "it" : "them") may keep what it's sent."
         }
         guard catalog.models.count > short else { return catalog }
 

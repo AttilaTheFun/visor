@@ -41,6 +41,9 @@ struct AllModelsSheet: View {
                 if groups.isEmpty {
                     Text("No model matches “\(search.trimmed)”.").foregroundColor(.secondary).font(.footnote)
                 }
+                if let leftOut = catalog.leftOut {
+                    Text(leftOut).foregroundColor(.secondary).font(.footnote).accessibilityIdentifier("models-left-out")
+                }
                 ForEach(groups, id: \.name) { group in
                     Section(group.name) {
                         ForEach(group.models) { model in

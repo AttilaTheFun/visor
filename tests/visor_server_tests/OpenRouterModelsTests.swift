@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 @testable import VisorAgent
-import VisorProtocol
+@testable import VisorProtocol
 
 /// The models an agent has by Ori, with OpenRouter's public list beside them.
 @Suite struct OpenRouterModelsTests {
@@ -45,9 +45,9 @@ import VisorProtocol
     @Test func aLongListHasItsOwnAndTheMostUsedOpenModelsInFront() {
         let dressed = OpenRouterModels.dressed(claude, of: .claude, with: list)
         #expect(dressed.models.filter(\.listed).map(\.id) == ["opus", "z-ai/glm-5.3-flash", "qwen/qwen4"], "one of each maker, no variant")
-        #expect(dressed.models.prefix(3).allSatisfy(\.listed) && dressed.defaultModel == "opus", "the default as the agent had it")
+        #expect(dressed.models.prefix(3).filter(\.listed).count == 3 && dressed.defaultModel == "opus", "the default as the agent had it")
         #expect(Set(dressed.models.map(\.id)) == Set(claude.models.map(\.id)).subtracting(["google/lyria-4"]), "no others; none without tools")
-        #expect(dressed.models.allSatisfy { $0.efforts == ["high"] })
+        #expect(dressed.models.filter { $0.efforts == ["high"] }.count == dressed.models.count && dressed.leftOut == nil)
     }
 
     @Test func eachSaysItsMakerAndPrice() {
@@ -75,6 +75,11 @@ import VisorProtocol
         #expect(dressed.models.filter(\.listed).map(\.id) == ["opus", "z-ai/glm-5.3"])
         #expect(!dressed.models.contains { ["qwen/qwen4", "openrouter/auto", "nvidia/nemotron:free"].contains($0.id) })
         #expect(dressed.models.contains { $0.id == "openai/gpt-3" })
+        #expect(dressed.leftOut?.hasPrefix("3 more models aren't offered here") == true, "\(dressed.leftOut ?? "")")
+        var catalog = AgentCatalog(agent: .claude, models: [])
+        catalog.routes = [dressed]
+        let read = AgentCatalog(json: catalog.json)
+        #expect(read?.routes == [dressed] && read?.by(.ori).leftOut == dressed.leftOut, "the same over the wire")
         #expect(dressed.models.first { $0.id == "z-ai/glm-5.3" }?.subtitle?.hasPrefix("$1 in, $3 out") == true)
         #expect(list.keepingNothing(Data("{}".utf8)) == nil)
     }
@@ -94,7 +99,8 @@ import VisorProtocol
         let dressed = OpenRouterModels.dressed(claude, of: .claude, with: nil)
         #expect(dressed.models.first { $0.id == "z-ai/glm-5.3" }?.group == "Z.ai" && dressed.models.filter(\.listed).map(\.id) == ["opus"])
         let short = AgentRouteCatalog(route: .ori, models: [model("a/b", "A: B"), model("c/d", "D")])
-        #expect(OpenRouterModels.dressed(short, of: .claude, with: nil).models.allSatisfy(\.listed))
+        let whole = OpenRouterModels.dressed(short, of: .claude, with: nil)
+        #expect(whole.models.filter(\.listed).count == 2 && whole.leftOut == nil)
         #expect(OpenRouterModels(Data("{}".utf8)) == nil && OpenRouterModels(Data("no".utf8)) == nil)
     }
 

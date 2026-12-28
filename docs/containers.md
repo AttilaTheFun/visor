@@ -682,8 +682,8 @@ request that runs a model (`OpenRouterPrivacy`), in place of any the agent gave:
   have no such provider, and they are the companies Claude Code and Codex send to
   anyway.
 
-A model that no such provider runs isn't offered in the container; asked for by
-name, OpenRouter answers an error. The prices shown there are the least those
+A model that no such provider runs isn't offered in the container (All Models
+says how many, and why); asked for by name, OpenRouter answers an error. The prices shown there are the least those
 providers ask. OpenRouter counts some endpoints that may keep a request to look
 into abuse, never to train, as keeping nothing, unless its privacy settings
 (openrouter.ai/settings/privacy) say **ZDR only**. Search and other tools that
