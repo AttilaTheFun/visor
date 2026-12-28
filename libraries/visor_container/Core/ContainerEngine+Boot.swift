@@ -65,6 +65,7 @@ extension ContainerEngine {
         let trusted = stageAuthorities(layout)
         configuration.claudeMCP?.write(log: context.log)
         configuration.claudeInstructions?.write(log: context.log)
+        SessionsIgnore.write(in: context.sessionsOnHost, log: context.log)
         var managed: [ContainerBootSpec.Share] = []
         if let claude = configuration.managedClaude {
             let folder = layout.ownFolder.appendingPathComponent("claude-code", isDirectory: true)

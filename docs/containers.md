@@ -868,6 +868,15 @@ there. One there already, or a link by that name, is never written over;
 none is made while the container shares no checkouts' folder, which the
 import needs.
 
+## Searches in the Sessions folder
+
+Claude Code (2.1.356) lists its session's whole folder at every start, with
+`rg --files --hidden`: each clone's .git with it, thousands of files, each
+one the VM then keeps open on the Mac. At each boot the engine makes
+`<Sessions>/.ignore` where there's none (SessionsIgnore), which ripgrep
+reads for every folder below: `.git/` is left out. One there already is
+never written over. A search that names a .git folder still looks in it.
+
 ## Placing sessions (the container runner)
 
 A session is **on this Mac** or **in this Mac's Sessions container**; another
