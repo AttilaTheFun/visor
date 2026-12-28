@@ -316,12 +316,13 @@ extension VisorServer {
         } catch {
             problem = (error as? LocalizedError)?.errorDescription ?? "\(error)"
         }
+        // Its version and its sign-in known before it's said to be there.
+        if problem == nil { await refreshAntigravity() }
         antigravity.installing = false
         antigravity.problem = problem.map {
             "Antigravity wasn't installed: \($0). What the installer said is in "
                 + container.onHost(Self.containerAntigravityFolder(sessions: sessions)) + "/install.log"
         }
         Self.log("container: " + (antigravity.problem ?? "Antigravity installed"))
-        if problem == nil { await refreshAntigravity() }
     }
 }

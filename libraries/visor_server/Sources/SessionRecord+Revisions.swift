@@ -82,7 +82,9 @@ extension SessionRecord {
     /// they are known to be all of it, there may be more before them:
     /// taken for the whole, a client let go of the history it had.
     func takeUp(moreBefore more: Bool?, follows: String?) {
-        guard more != false || entries.count >= Self.servedRows else { return }
+        // As many as are kept of it, or fewer: all of it, where that was known.
+        let mayBeCut = entries.count >= (info.agent == .antigravity ? Self.keptWithoutALog : Self.servedRows)
+        guard more != false || mayBeCut else { return }
         moreBefore = more == true || driven || entries.count >= Self.servedRows
         firstFollows = moreBefore ? follows.flatMap { $0.isEmpty ? nil : $0 } : nil
     }
