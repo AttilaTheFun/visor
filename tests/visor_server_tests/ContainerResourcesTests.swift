@@ -101,6 +101,21 @@ extension ServerTests {
     }
 
     @Test func cpusAndMemoryAreSetAndKept() async throws {
+        // The disk's, each container's own; out of its limits, refused.
+        #expect(await put(#"{"containerDiskGiB":256}"#).status == 200)
+        #expect(server.settings.container?.resolvedDiskGiB == 256 && server.settings.adminContainer?.diskGiB == nil)
+        #expect(await put(#"{"adminContainerDiskGiB":128}"#).status == 200)
+        #expect(server.settings.adminContainer?.diskGiB == 128)
+        for (body, why) in [(#"{"containerDiskGiB":32}"#, "64 to 2048"), (#"{"containerDiskGiB":4096}"#, "64 to 2048"), (#"{"containerDiskGiB":"big"}"#, "whole number")] {
+            let refused = await put(body)
+            #expect(refused.status == 400 && refused.body.contains(why), "\(refused.body)")
+        }
+        #expect(server.settings.container?.diskGiB == 256, "as it was")
+        #expect(await put(#"{"containerCPUs":10}"#).status == 200)
+        #expect(server.settings.container?.diskGiB == 256, "no other change moves it")
+        #expect(await put(#"{"containerDiskGiB":null}"#).status == 200)
+        #expect(server.settings.container?.diskGiB == nil && server.settings.container?.resolvedDiskGiB == 64)
+        #expect(ServerControlsChange(json: ServerControlsChange.disk(.to(512), admin: true).json).adminContainerDiskGiB == .to(512))
         let changed = await put(#"{"containerCPUs":10,"containerMemoryGiB":24,"containerIdleMinutes":45}"#)
         #expect(changed.status == 200, "\(changed.body)")
         let now = try #require(controls(changed))

@@ -16,6 +16,8 @@ extension ServerControlsChange {
         if let containerCPUs { o["containerCPUs"] = containerCPUs.json }
         if let containerMemoryGiB { o["containerMemoryGiB"] = containerMemoryGiB.json }
         if let containerIdleMinutes { o["containerIdleMinutes"] = containerIdleMinutes.json }
+        if let containerDiskGiB { o["containerDiskGiB"] = containerDiskGiB.json }
+        if let adminContainerDiskGiB { o["adminContainerDiskGiB"] = adminContainerDiskGiB.json }
         if let adminContainerEnabled { o["adminContainerEnabled"] = .bool(adminContainerEnabled) }
         if let adminContainerCPUs { o["adminContainerCPUs"] = adminContainerCPUs.json }
         if let adminContainerMemoryGiB { o["adminContainerMemoryGiB"] = adminContainerMemoryGiB.json }
@@ -36,6 +38,8 @@ extension ServerControlsChange {
         adminContainerEnabled = json["adminContainerEnabled"].bool
         adminContainerCPUs = Amount(json: json, key: "adminContainerCPUs")
         adminContainerMemoryGiB = Amount(json: json, key: "adminContainerMemoryGiB")
+        containerDiskGiB = Amount(json: json, key: "containerDiskGiB")
+        adminContainerDiskGiB = Amount(json: json, key: "adminContainerDiskGiB")
         adminContainerIdleMinutes = Amount(json: json, key: "adminContainerIdleMinutes")
         adminContainerGitEmail = json["adminContainerGitEmail"].string
     }

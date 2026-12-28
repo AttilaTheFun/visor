@@ -17,6 +17,12 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// Its memory in GiB; nil for the default, sized when it starts from
     /// what's free then (ContainerSettings.defaultMemoryGiB).
     public var memoryGiB: Int?
+    /// Its disk's size in GiB; nil for the default. It's what's in the
+    /// container but not on a shared folder: what agents installed, and
+    /// builds' output. Another size starts it on a new, empty disk, so only
+    /// a person changes it; the default never moves with a release, or
+    /// every disk kept would go with it.
+    public var diskGiB: Int?
     /// Minutes with no session in it before it's stopped (its memory given
     /// back: what the guest frees isn't, while it runs).
     public var idleMinutes = ContainerSettings.defaultIdleMinutes
@@ -52,6 +58,10 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     public static let minimumMemoryGiB = 4
     /// The least CPUs a setting may give it.
     public static let minimumCPUs = 1
+    /// The disk's default, and what a setting may be. It takes this Mac's
+    /// space only as it's filled.
+    public static let defaultDiskGiB = 64
+    public static let diskGiBRange = 64...2048
     /// The idle minutes' default, and what a setting may be: a minute to a
     /// day.
     public static let defaultIdleMinutes = 30
@@ -84,6 +94,17 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
             return "\(named) can have at most \(max(most, 0)) GiB of memory, this computer's \(physicalBytes >> 30) GiB less 4."
         }
         return nil
+    }
+
+    /// Why `diskGiB` can't be set; nil when it can.
+    public static func refusal(diskGiB: Int, named: String = "The Sessions container") -> String? {
+        guard !diskGiBRange.contains(diskGiB) else { return nil }
+        return "\(named)'s disk is \(diskGiBRange.lowerBound) to \(diskGiBRange.upperBound) GiB."
+    }
+
+    /// The disk it starts with: the setting, within what one may be, or the default.
+    public var resolvedDiskGiB: Int {
+        diskGiB.map { min(max($0, Self.diskGiBRange.lowerBound), Self.diskGiBRange.upperBound) } ?? Self.defaultDiskGiB
     }
 
     /// Why `idleMinutes` can't be set; nil when it can.
@@ -136,7 +157,7 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         return hex.count == 64 && hex.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
     }
 
-    enum CodingKeys: String, CodingKey { case enabled, cpus, memoryGiB, idleMinutes, imageDigest, checkouts, gitEmail, bazelrc }
+    enum CodingKeys: String, CodingKey { case enabled, cpus, memoryGiB, diskGiB, idleMinutes, imageDigest, checkouts, gitEmail, bazelrc }
 
     // Field by field: one missing, or not what it should be, reads as its
     // default (an image digest that isn't one is dropped: the release's
@@ -146,6 +167,7 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         enabled = ((try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? nil) ?? false
         cpus = ((try? c.decodeIfPresent(Int.self, forKey: .cpus)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
         memoryGiB = ((try? c.decodeIfPresent(Int.self, forKey: .memoryGiB)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
+        diskGiB = ((try? c.decodeIfPresent(Int.self, forKey: .diskGiB)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
         idleMinutes = ((try? c.decodeIfPresent(Int.self, forKey: .idleMinutes)) ?? nil).flatMap { $0 > 0 ? $0 : nil } ?? Self.defaultIdleMinutes
         let digest = ((try? c.decodeIfPresent(String.self, forKey: .imageDigest)) ?? nil)?.trimmingCharacters(in: .whitespaces)
         imageDigest = digest.flatMap { Self.isImageDigest($0) ? $0 : nil }

@@ -25,6 +25,9 @@ public struct ServerControlsChange: Equatable, Sendable {
     /// computer's (docs/containers.md, Settings), or refused.
     public var containerCPUs: Amount?
     public var containerMemoryGiB: Amount?
+    /// Its disk's size in GiB (ContainerSettings.diskGiB): at its next start,
+    /// on a new, empty disk.
+    public var containerDiskGiB: Amount?
     /// Minutes with nothing in it before it's stopped
     /// (ContainerSettings.idleMinutes): taken at once.
     public var containerIdleMinutes: Amount?
@@ -32,6 +35,7 @@ public struct ServerControlsChange: Equatable, Sendable {
     public var adminContainerEnabled: Bool?
     public var adminContainerCPUs: Amount?
     public var adminContainerMemoryGiB: Amount?
+    public var adminContainerDiskGiB: Amount?
     public var adminContainerIdleMinutes: Amount?
     /// The email its agents commit with; empty for the default.
     public var adminContainerGitEmail: String?
@@ -64,6 +68,13 @@ public struct ServerControlsChange: Equatable, Sendable {
         self.containerCPUs = containerCPUs
         self.containerMemoryGiB = containerMemoryGiB
         self.containerIdleMinutes = containerIdleMinutes
+    }
+
+    /// A change of a container's disk alone.
+    public static func disk(_ size: Amount, admin: Bool) -> ServerControlsChange {
+        var change = ServerControlsChange()
+        if admin { change.adminContainerDiskGiB = size } else { change.containerDiskGiB = size }
+        return change
     }
 
     /// A change of the admin container's alone.

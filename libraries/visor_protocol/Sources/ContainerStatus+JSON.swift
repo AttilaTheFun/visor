@@ -5,6 +5,7 @@ extension ContainerStatus {
                                       "errors": .array(errors.map { .string($0) })]
         if let cpus { o["cpus"] = .number(Double(cpus)) }
         if let memoryGiB { o["memoryGiB"] = .number(Double(memoryGiB)) }
+        if let diskGiB { o["diskGiB"] = .number(Double(diskGiB)) }
         if let idleMinutes { o["idleMinutes"] = .number(Double(idleMinutes)) }
         if let image { o["image"] = .string(image) }
         if let since { o["since"] = .number(since) }
@@ -28,6 +29,7 @@ extension ContainerStatus {
                   since: json["since"].double, processes: json["processes"].int ?? 0, relayPort: json["relayPort"].int,
                   egress: json["egress"].string, errors: json["errors"].array?.compactMap(\.string) ?? [],
                   held: json["held"].string, claudeSignedIn: json["claudeSignedIn"].bool)
+        diskGiB = json["diskGiB"].int
         agents = json["agents"].array?.compactMap(\.string)
         moves = json["moves"].array?.compactMap(\.string)
         codexSignedIn = json["codexSignedIn"].bool

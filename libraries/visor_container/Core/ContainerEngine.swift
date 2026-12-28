@@ -70,7 +70,7 @@ public actor ContainerEngine {
     var driverLink: UnixBridge?
     var layout: ContainerLayout?
     /// What the running container was started with.
-    var booted: (cpus: Int, memoryGiB: Int, image: ImageDigest)?
+    var booted: (cpus: Int, memoryGiB: Int, diskGiB: Int, image: ImageDigest)?
     /// Each boot's number: what a late word from an earlier one is told apart by.
     var generation = 0
     var starting: Task<Void, any Error>?
@@ -100,11 +100,13 @@ public actor ContainerEngine {
         let configuration = context.configuration()
         let canRun = context.host.canRunContainer
         let shown: ContainerState = machine == nil && starting == nil && (!configuration.enabled || !canRun) ? .off : state
-        return ContainerStatus(state: shown, enabled: configuration.enabled, canRun: canRun,
+        var status = ContainerStatus(state: shown, enabled: configuration.enabled, canRun: canRun,
                                cpus: booted?.cpus ?? configuration.cpus, memoryGiB: booted?.memoryGiB ?? configuration.memoryGiB,
                                idleMinutes: configuration.idleMinutes, image: (booted?.image ?? configuration.image)?.value,
                                since: since.timeIntervalSince1970, processes: executions.count, relayPort: configuration.relayPort,
                                egress: egress, errors: errors, held: machine == nil && starting == nil ? held : nil)
+        status.diskGiB = booted?.diskGiB ?? configuration.diskGiB
+        return status
     }
 
     /// Started if it isn't running (Settings' Start, `POST /api/container/start`);
