@@ -86,10 +86,8 @@ extension VisorServer {
     @discardableResult
     func resumeNative(_ record: SessionRecord, why: String, after pause: Duration = .zero) -> Bool {
         guard var move = record.move, isDialIn(record) else { return false }
-        if !move.agent.isEmpty {
-            record.process.stop()
-            nativeWrappers.release(move.agent)
-        }
+        if !move.agent.isEmpty { record.process.stop() }
+        nativeWrappers.release(session: record.info.id)
         guard dialsInNatively else {
             leaveDialIn(record)
             return false
@@ -106,11 +104,7 @@ extension VisorServer {
         record.move = move
         // Its resume command carries on the conversation it now resumes.
         record.refreshResume()
-        if record.info.busy {
-            broadcast(record.apply(.activity(nil)), session: record)
-            handle(.busy(false), from: record)
-        }
-        setAgentState(record, .starting)
+        endTurn(record, as: .starting)
         Self.log("\(why) \(record.info.title) (\(record.info.id)) under agent-wrapper as \(move.agent)"
             + (move.resume.isEmpty ? "" : ", carrying on \(move.resume)"))
         saveArchiveNow()
@@ -118,7 +112,8 @@ extension VisorServer {
         if pause > .zero {
             Task { [weak self] in
                 try? await Task.sleep(for: pause)
-                guard let self, record.move?.agent == move.agent, self.isDialIn(record) else { return }
+                // Stopped meanwhile, or another started: not this one.
+                guard let self, self.wantsNative(record, move.agent) else { return }
                 self.startNativeWrapper(record)
             }
         } else {
@@ -138,6 +133,15 @@ extension VisorServer {
             return holdNative(record, "Its agent can't start under agent-wrapper here: there is no driver or no agent-wrapper.")
         }
         let info = record.info
+        // Never two agents on one conversation, whatever asked for this one.
+        if let running = nativeWrappers.running(session: info.id) {
+            Self.log("native: \(move.agent) not started for \(info.title) (\(info.id)): its agent \(running.agent) already runs (pid \(running.pid))")
+            return true
+        }
+        if let other = otherOnConversation(of: record) {
+            return holdNative(record, "Its agent didn't start: the agent of \(other.info.title) is working in the same conversation. "
+                + "Stop that one, then Start Agent.")
+        }
         if let refusal = routeRefusal(info.route, for: info.agent) { return holdNative(record, refusal) }
         let agent = NativeWrappers.key(move.agent)
         let folder = (info.cwd as NSString).expandingTildeInPath
@@ -213,6 +217,18 @@ extension VisorServer {
         return true
     }
 
+    /// Another session whose agent runs here now on the conversation
+    /// `record`'s would carry on. One that is to copy it (a fork not yet
+    /// made), either way round, isn't on it.
+    private func otherOnConversation(of record: SessionRecord) -> SessionRecord? {
+        let conversation = nativeConversation(of: record)
+        guard !conversation.isEmpty, record.pendingFork == nil else { return nil }
+        return sessions.first { other in
+            other !== record && other.info.agent == record.info.agent && isDialIn(other) && other.pendingFork == nil
+                && nativeConversation(of: other) == conversation && nativeWrappers.runs(session: other.info.id)
+        }
+    }
+
     /// Watches `agent`'s wrapper, `pid`, for its end, until it ends or the
     /// watch is cancelled (this launch is going).
     private func watchWrapper(_ agent: String, pid: Int32) -> Task<Void, Never> {
@@ -259,11 +275,7 @@ extension VisorServer {
     private func holdNative(_ record: SessionRecord, _ words: String) -> Bool {
         Self.log("\(record.info.title) (\(record.info.id)): \(words)")
         broadcast(record.apply(.notice(Self.dated(words))), session: record)
-        if record.info.busy {
-            broadcast(record.apply(.activity(nil)), session: record)
-            handle(.busy(false), from: record)
-        }
-        setAgentState(record, .stopped)
+        endTurn(record, as: .stopped)
         saveArchiveNow()
         broadcastSessions()
         return false

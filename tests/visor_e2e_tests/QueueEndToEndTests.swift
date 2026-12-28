@@ -47,4 +47,39 @@ extension EndToEndTests {
         #expect(record.info.queued.isEmpty)
         server.stopAgent(record)
     }
+
+    /// Restart Agent while a tool runs and a message waits, twice in a
+    /// row, under the real agent-wrapper: one agent each time (a second one
+    /// started beside it on the same conversation), and the last message is
+    /// answered once.
+    @Test func aRestartWithAMessageWaitingStartsOneWrapper() async throws {
+        setenv("FAKE_CLAUDE_RECORDING", try Self.runfile("LONG_TOOL_RECORDING"), 1)
+        setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
+        defer { unsetenv("VISOR_AGENT_WRAPPER") }
+        try await start()
+        let session = UUID().uuidString.lowercased()
+        client.send(.start(id: session, agent: .claude, cwd: "~", title: "Restart with a message waiting", skipPermissions: true))
+        let record = try #require(await eventually { server.session(session) }, "the session started")
+        client.send(.subscribe(session: session))
+        client.send(.send(session: session, text: "first"))
+        var agents: [String] = []
+        for round in 1...2 {
+            let agent = try #require(await dialledIn(session), "its agent dialled in\n\(said)").agent
+            agents.append(agent)
+            let works = await eventually(30) { record.info.busy ? true : nil }
+            try #require(works == true, "it works\n\(said)")
+            client.send(.send(session: session, text: "waiting \(round)"))
+            let waits = await eventually(5) { record.info.queued.isEmpty ? nil : true }
+            try #require(waits == true, "the message waits\n\(said)")
+            server.restartAgent(record)
+            #expect(server.nativeWrappers.agents.values.filter { !$0.released }.count == 1)
+        }
+        agents.append(try #require(await dialledIn(session), "the last agent dialled in\n\(said)").agent)
+        let answered = await eventually(60) { client.replies(session, containing: "waiting 2").isEmpty ? nil : true }
+        #expect(answered == true, "the message that waited is answered\n\(said)")
+        #expect(client.replies(session, containing: "waiting 2").count == 1, "once")
+        let started = TestPlatform.lines.withLock { $0.filter { $0.contains("native: ") && $0.contains(" started for ") } }
+        #expect(started.count == 3 && Set(agents).count == 3, "one start each: \(started)")
+        server.stopAgent(record)
+    }
 }
