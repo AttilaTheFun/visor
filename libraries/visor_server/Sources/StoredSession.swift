@@ -61,7 +61,7 @@ struct StoredSession: Codable {
     var heldByContainer: Bool?
     /// Whether the conversation has rows before the first of `entries`, and
     /// the row that one follows, where it's known: what a client that has
-    /// those joins these onto. Nil in a file from before 0.107.2.
+    /// those joins these onto. Nil in a file from before 0.108.1.
     var moreBefore: Bool?
     var follows: String?
     /// Its pending wake-ups (wake_me): kept across a restart.
