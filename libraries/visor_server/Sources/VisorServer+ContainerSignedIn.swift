@@ -1,17 +1,18 @@
 // Whether a container is signed in to Claude by itself (docs/containers.md,
-// "Claude's credential"): `/login` in a session there leaves Claude Code's
+// "Claude's sign-in"): `/login` in a session there leaves Claude Code's
 // own credentials in the agents' Claude folder on its own area (Sessions,
 // or the admin container's Admin area: neither sees the other's). Signed in
 // means both: that folder's `.credentials.json` is there (at its host's
 // path), and `claude auth status` in the container, asked last, said
-// `loggedIn`. Until then its agents keep the credential's placeholder and
-// agent-proxy puts its own credential on their requests; from then on they
-// start without it, send their own bearer, and agent-proxy passes that on as
-// it came.
+// `loggedIn`. Its agents send that sign-in's bearer, which agent-proxy passes
+// on as it came: there is no other way in, and Visor keeps no credential for
+// them. While a container has no sign-in, a Claude session there starts no
+// turn: what it's sent waits, and the session says to send /login
+// (waitsForSignIn). It goes over once the container is signed in, from this
+// session or another.
 //
-// `claude auth status` runs without the placeholder (which would stand in
-// for a sign-in); its answer is held a minute, and nothing it prints is kept
-// or logged. It's asked by Settings (`claudeSignedIn` in the container's
+// `claude auth status`'s answer is held a minute, and nothing it prints is
+// kept or logged. It's asked by Settings (`claudeSignedIn` in the container's
 // status) and by the account's watch only while the container runs, before
 // an agent starts there while it isn't known to be signed in (which starts
 // the container, as the agent is about to), and after `/login` signs in.
@@ -50,7 +51,7 @@ extension VisorServer {
                                     starting: Bool = false) async -> Bool? {
         let now = Date()
         if !force, let held = containerClaudeSignIns[placed], now.timeIntervalSince(held.asked) < Self.claudeSignedInFresh { return held.signedIn }
-        guard let container = engine(for: placed), let environment = containerSignInEnvironment(in: placed) else { return nil }
+        guard let container = engine(for: placed), let environment = containerClaudeEnvironment(in: placed) else { return nil }
         if !starting {
             let isRunning: Bool
             if let running { isRunning = running } else { isRunning = await container.status().state == .running }
@@ -63,12 +64,11 @@ extension VisorServer {
         return signedIn
     }
 
-    /// Whether an agent starting in `placed` goes without the placeholder:
-    /// asked first where its credentials are there but it isn't known to be
+    /// Whether an agent starting in `placed` starts on its own sign-in: asked
+    /// first where its credentials are there but it isn't known to be
     /// signed in (a server just started, or a sign-in made there since).
     /// Asked in a container that isn't running too: the agent's start would
-    /// start it anyway, and on the placeholder it would use the old shared
-    /// token's account. With no answer, credentials that name an account
+    /// start it anyway. With no answer, credentials that name an account
     /// are taken as a sign-in.
     func containerSignedInForStart(in placed: PlacedContainer = .sessions) async -> Bool {
         guard hasClaudeCredentialsFile(in: placed) else { return false }
@@ -79,6 +79,72 @@ extension VisorServer {
         containerClaudeAsking[placed] = nil
         if answer == nil, containerClaudeSignIns[placed] == nil { return containerClaudeAccount(in: placed) != nil }
         return containerSignedInByItself(placed)
+    }
+
+    /// Whether `placed` has no Claude sign-in, by its credentials file alone
+    /// (nothing asked of the container): none, or one without Claude's
+    /// (Claude Code keeps its MCP servers' sign-ins in it too). One that
+    /// can't be read isn't known to be signed out.
+    func containerIsSignedOut(_ placed: PlacedContainer) -> Bool {
+        guard let file = containerClaudeCredentialsFile(in: placed) else { return false }
+        guard FileManager.default.fileExists(atPath: file.path) else { return true }
+        guard let data = try? Data(contentsOf: file),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+        return object["claudeAiOauth"] == nil
+    }
+
+    /// Whether the Sessions container has no Codex sign-in (its `auth.json`).
+    var containerCodexIsSignedOut: Bool {
+        guard let container = sessionsContainer, let folder = containerCodexFolderOnHost(container) else { return false }
+        return !FileManager.default.fileExists(atPath: folder.appendingPathComponent("auth.json").path)
+    }
+
+    /// Whether what `record` is sent must wait for a sign-in: a session on
+    /// its container's own account, in a container with none for its agent.
+    /// Its session is told so, and how to sign in.
+    func waitsForSignIn(_ record: SessionRecord) -> Bool {
+        guard record.info.route == nil, let placed = container(of: record), isSignedOut(record.info.agent, in: placed) else {
+            record.heldForSignIn = false
+            return false
+        }
+        record.heldForSignIn = true
+        tellSignIn(record, Self.signInFirst(placed, for: record.info.agent))
+        return true
+    }
+
+    private func isSignedOut(_ agent: AgentKind, in placed: PlacedContainer) -> Bool {
+        switch agent {
+        case .claude: containerIsSignedOut(placed)
+        case .codex: placed == .sessions && containerCodexIsSignedOut
+        default: false
+        }
+    }
+
+    /// What a session whose container isn't signed in is told.
+    nonisolated static func signInFirst(_ placed: PlacedContainer, for agent: AgentKind = .claude) -> String {
+        "\(placed.Named) isn't signed in to \(agent == .codex ? "Codex" : "Claude"). Send /login here to sign in; "
+            + "what was sent waits, and goes over then."
+    }
+
+    /// The sessions in `placed` whose words waited for a sign-in, now that
+    /// there is one: an agent that started without it started again on it
+    /// (what waits goes to the new one), any other given what waits.
+    /// Codex reads its sign-in as it starts: always started again.
+    func deliverHeldForSignIn(in placed: PlacedContainer) {
+        for record in sessions where record.heldForSignIn && container(of: record) == placed && !record.info.archived
+            && !record.info.busy && !record.waits && !isSignedOut(record.info.agent, in: placed) {
+            let codex = record.info.agent == .codex
+            guard codex || containerSignedInByItself(placed) else { continue }
+            record.heldForSignIn = false
+            // Nothing waits any more: its agent moves as any other does
+            // (moveAgentsOntoContainerAccount).
+            guard codex || !record.info.queued.isEmpty else { continue }
+            if codex || record.startedOnAccount == Self.noAccountOfItsOwn {
+                resumeDriven(record, why: "restarting, on \(placed.named)'s new sign-in, the agent of")
+            } else {
+                deliverQueued(record)
+            }
+        }
     }
 
     /// What `claude auth status` said: its JSON's `loggedIn` where it printed

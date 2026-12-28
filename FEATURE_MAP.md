@@ -72,7 +72,6 @@ flowchart TD
     SubPage["Fork, Branch,<br/>Side Questions, Subagent"]
     Settings["Settings"]
     Computer["Computer settings"]
-    ClaudeSignIn["Sign In to Claude<br/>(the Sessions container's credential)"]
 
     Launch -->|"no computer yet"| Onboarding
     Launch -->|"account not signed in"| SignIn
@@ -142,9 +141,6 @@ flowchart TD
 
     Settings -->|"tap settings-computer-‹name›"| Computer
     Settings -->|"tap settings-add-computer"| AddComputer
-    Computer -->|"tap container-sign-in"| ClaudeSignIn
-    ClaudeSignIn -->|"type container-claude-name ‹name›, container-claude-token ‹token›, tap container-claude-save"| Computer
-    ClaudeSignIn -->|"tap container-claude-save, refused: container-claude-error"| ClaudeSignIn
     Settings -->|"tap settings-done or settings-back"| Sessions
 ```
 
@@ -187,8 +183,7 @@ that opens it directly (see "Driving it" below).
 | Attachment preview | a sheet with "Done"; on the iPhone it is Quick Look, whose button is "close" | "Done" ("close" on the iPhone), "Share" | none (the `chat` fixture's two attachments are both labelled "Open the attachment": tap them by `attachment-‹file›`) |
 | Fork, Branch, Side Questions, Subagent | its title: "Fork of …", "Branch of …", "Side Questions", or the subagent's description | the chat's | none |
 | Settings | `settings-appearance` listed | `settings-computer-‹name›`, `settings-add-computer`, `settings-notifications` (this device's notifications, a switch), `settings-appearance`, `account-sign-out`, `settings-done` (a sheet) or `settings-back` (a pane) | `settings` (Mac's proof) |
-| Computer settings | `share-log` or "Network paths" listed | `use-ssh`, `relay-toggle`, `back-up-sessions`, `show-qr`, `qr-code`, `copy-http-code`, `copy-https-code`, `copy-ssh-code`, `share-log`, `copy-ssh-key`, `show-key-qr`, `forget-device` (reached over SSH); its Sessions container's `container-claude-state` ("Claude sign-in": "Set" or "Not set", the credential's presence alone), `container-sign-in` ("Sign In to Claude…", "Add a Claude Account…" once there's one), each account's `container-claude-account-<name>` ("Active", "In reserve" or "In use", and "at its limit for …" or "refused by Claude"), `container-claude-use-<name>` ("Use This One", on one not active), `container-claude-remove-<name>` ("Remove"), `container-claude-failover` ("Switch Accounts at a Limit", with two or more); from a server before 0.73, `container-claude-sign-out` (while set) | none |
-| Sign In to Claude | a sheet; `container-claude-token` and `container-claude-save` listed | `container-claude-token` (a secure field: the token `claude setup-token` printed), `container-claude-save` ("Save"), `container-claude-cancel` ("Cancel"), `container-claude-error` (the computer's refusal: one that isn't `sk-ant-oat…`; the sheet stays open) | none: `sessions`, tap `settings`, `settings-computer-Snapshot Mac`, then `container-sign-in`. The fixture's computer keeps no credential at first; one that begins `sk-ant-oat` is kept (the state "Set", never the token), anything else refused |
+| Computer settings | `share-log` or "Network paths" listed | `use-ssh`, `relay-toggle`, `back-up-sessions`, `show-qr`, `qr-code`, `copy-http-code`, `copy-https-code`, `copy-ssh-code`, `share-log`, `copy-ssh-key`, `show-key-qr`, `forget-device` (reached over SSH); its Sessions container's `container-claude-state` ("Claude sign-in": "Signed in", "Not signed in" or "Unknown"; it signs in by `/login` in a session there) | none |
 
 The fixture's canned data: one computer, "Snapshot Mac", with the sessions
 `fixture-chat` ("Offline sync", Claude, a goal and a pending Bash
@@ -228,7 +223,7 @@ The graph is the same everywhere; what a node is differs with the width:
   opens it with the sidebar hidden).
 - **The Mac only:** the menu bar's Visor menu and this Mac's server's
   Settings window (password, network paths, push, the Sessions
-  Container with its own `container-sign-in` and its CPUs and memory,
+  Container with its Claude sign-in and its CPUs and memory,
   `container-cpus` and `container-memory`, Where it runs with Start at
   Login: the server's API at its socket file, the server in the app's own
   process) are outside this graph:

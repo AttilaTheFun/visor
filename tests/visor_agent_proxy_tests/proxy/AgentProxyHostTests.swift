@@ -87,7 +87,7 @@ import VisorServer
         #expect(AgentProxySettings.importableName("mcp/token") == "mcp/token")
         #expect(AgentProxySettings.importableName("agent-proxy/mcp/token") == "mcp/token", "as Shireworks named it")
         #expect(AgentProxySettings.importableName("github-token") == "github-token")
-        #expect(AgentProxySettings.importableName("claude/oauth-token") == "claude/oauth-token")
+        #expect(AgentProxySettings.importableName("claude/oauth-token") == nil, "no Claude credential is agent-proxy's any more")
         for app in ["github-app/key", "github-app/id", "github-app/installation"] {
             #expect(AgentProxySettings.importableName(app) == app)
             #expect(AgentProxySettings.importableName("agent-proxy/" + app) == app)
@@ -130,6 +130,16 @@ import VisorServer
         #expect(secrets.get("agent-proxy/github-token") == nil)
         _ = try AgentProxyCommand.run(["secret-remove", "mcp/token"], secrets: secrets, input: try piped(""), inputIsTerminal: true)
         #expect(secrets.get("agent-proxy/mcp/token") == nil)
+        // What it kept for Claude before: removed when asked, never set.
+        for name in ["claude/oauth-token", "claude/oauth-token/work", "claude/accounts"] {
+            secrets.set("agent-proxy/" + name, "old")
+            #expect(throws: AgentProxyCommand.Failure.self) {
+                try AgentProxyCommand.run(["secret-set", name], secrets: secrets, input: try piped("x"), inputIsTerminal: false)
+            }
+            #expect(secrets.get("agent-proxy/" + name) == "old")
+            _ = try AgentProxyCommand.run(["secret-remove", "agent-proxy/" + name], secrets: secrets, input: try piped(""), inputIsTerminal: true)
+            #expect(secrets.get("agent-proxy/" + name) == nil)
+        }
         // The App's key is a PEM, every line of it kept (a stand-in's, not a key).
         let pem = "-----BEGIN RSA PRIVATE KEY-----\nAAAA\nBBBB\n-----END RSA PRIVATE KEY-----"
         let kept = try AgentProxyCommand.run(["secret-set", "github-app/key"], secrets: secrets, input: try piped(pem + "\n"), inputIsTerminal: false)

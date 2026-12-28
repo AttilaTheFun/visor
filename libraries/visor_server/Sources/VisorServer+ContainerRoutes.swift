@@ -64,6 +64,24 @@ extension VisorServer {
         return abs(Date().timeIntervalSince(failed.at)) < Self.containerRoutesRetry
     }
 
+    /// OpenRouter's public list of models: held an hour, and the one before
+    /// kept while it can't be had.
+    func openRouterList() async -> OpenRouterLists? {
+        if let held = openRouterModels, abs(Date().timeIntervalSince(held.had)) < 60 * 60 { return held.lists }
+        let fetch = fetchOpenRouter
+        async let models = fetch(OpenRouterModels.address)
+        async let endpoints = fetch(OpenRouterModels.keepingNothingAddress)
+        guard let every = await models.flatMap({ OpenRouterModels($0) }) else {
+            _ = await endpoints
+            return openRouterModels?.lists
+        }
+        let contained = await endpoints.flatMap { every.keepingNothing($0) }
+        let lists = OpenRouterLists(every: every, contained: contained ?? every)
+        // Without its other half, asked again next time.
+        if contained != nil { openRouterModels = (lists, Date()) }
+        return lists
+    }
+
     /// Asks the container, only while it runs, which routes its image has
     /// and each agent's models by them.
     func refreshContainerRoutes() async {
@@ -80,7 +98,7 @@ extension VisorServer {
             }
             guard ran.status == 0 else { continue }
             for agent in Self.containerAgents {
-                let before = containerRoutes?.catalogs[agent]?.first { $0.route == route }
+                let before = containerRoutes?.answers[agent]?.first { $0.route == route }
                 if agent == .codex {
                     if let before, !before.models.isEmpty, containerRoutes?.image == status.image, let askedCodex,
                        abs(Date().timeIntervalSince(askedCodex)) < ContainerRoutes.codexStands {
@@ -101,7 +119,11 @@ extension VisorServer {
                 catalogs[agent, default: []].append(answer.flatMap { $0.models.isEmpty ? nil : $0 } ?? before ?? AgentRouteCatalog(route: route))
             }
         }
+        let list = catalogs.isEmpty ? nil : await openRouterList()?.contained
+        let offered = Dictionary(uniqueKeysWithValues: catalogs.map { agent, answers in
+            (agent, answers.map { OpenRouterModels.dressed($0, of: agent, with: list) })
+        })
         containerRoutesFailed = nil
-        containerRoutes = ContainerRoutes(catalogs: catalogs, since: status.since, image: status.image, askedCodex: askedCodex)
+        containerRoutes = ContainerRoutes(catalogs: offered, answers: catalogs, since: status.since, image: status.image, askedCodex: askedCodex)
     }
 }

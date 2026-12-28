@@ -38,6 +38,9 @@ struct OpenRouterKeyRow: View {
             Text("Optional. For Ori Claude and Ori Codex in the Sessions container. Any agent there can spend with this key without asking, "
                  + "so make one for this alone and set its spending limit at openrouter.ai. It stays in this Mac's keychain; agents never see it.")
                 .font(.caption).foregroundColor(.secondary)
+            Text("Open models run there only at providers that keep nothing they're sent, and no model at one that trains on it. For Ori directly "
+                 + "on this Mac, only your OpenRouter account decides: Zero Data Retention, at openrouter.ai/settings/privacy.")
+                .font(.caption).foregroundColor(.secondary)
         }
         .task {
             while !Task.isCancelled {

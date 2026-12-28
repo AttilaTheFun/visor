@@ -28,13 +28,6 @@
 //   gate attaches, minted here, when its key and id are both kept;
 // - `github-token`, the GitHub credential the gate attaches otherwise; none
 //   (and no App): what needs one is refused;
-// - `claude/oauth-token`, the Claude credential the Anthropic interceptor
-//   attaches (Settings › Sessions Container); none: each request to
-//   api.anthropic.com is refused, saying where to sign in. From 0.73, more
-//   than one, each named (`claude/oauth-token/<name>`, the legacy one
-//   `default`), with `claude/accounts` naming them, the active one and
-//   whether to fail over (ClaudeAccountsSource); how they stand is written
-//   to `agent-proxy/claude-accounts.json` for the server (names alone);
 // - `ca.pem` and `ca-key.pem`, the GitHub authority, `anthropic-ca.pem`
 //   and `anthropic-ca-key.pem`, Anthropic's, and `entries-ca.pem` and
 //   `entries-ca-key.pem`, the https entries': each made here the first time,
@@ -235,11 +228,9 @@ public enum AgentProxyHost {
             GitHubInterceptor.make(secrets: store, caCertificate: gitHubCertificate, gateRules: gateRules, token: { githubToken.value },
                                    app: app, egress: egress, admin: admin, log: said)
         }
-        log("reading the Claude accounts")
-        let claude = ClaudeAccountsSource(secrets: secrets).pool(report: ClaudeAccountsReport.file(in: places.dataDirectory), log: log)
         let anthropicCertificate = places.anthropicCertificate
         let makeAnthropic: @Sendable (@escaping @Sendable (String) -> Void) -> AnthropicInterceptor? = { said in
-            AnthropicInterceptor.make(secrets: store, caCertificate: anthropicCertificate, pool: claude, egress: egress, log: said)
+            AnthropicInterceptor.make(secrets: store, caCertificate: anthropicCertificate, egress: egress, log: said)
         }
         // Each in place now, or made again every 30 s until it can be (its
         // authority unreadable: a locked keychain), with no restart; GitHub's

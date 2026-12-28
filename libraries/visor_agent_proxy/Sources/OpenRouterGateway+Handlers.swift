@@ -21,7 +21,17 @@ extension OpenRouterGateway {
         typealias OutboundOut = HTTPServerResponsePart
 
         enum Phase {
-            case idle, connecting, forwarding, answered
+            /// `collecting`: a request that runs a model, read whole before
+            /// it goes on (OpenRouterPrivacy).
+            case idle, collecting, connecting, forwarding, answered
+        }
+
+        /// A request as it goes on.
+        struct Sent {
+            var head: HTTPRequestHead
+            let key: String
+            let path: String
+            let showsKey: Bool
         }
 
         let gateway: OpenRouterGateway
@@ -30,6 +40,8 @@ extension OpenRouterGateway {
         /// The stream's close, unless a request comes first.
         private var resting: Scheduled<Void>?
         private var waiting: [HTTPClientRequestPart] = []
+        /// The request being read whole: as it goes on, and its body so far.
+        private var collected: (sent: Sent, body: [UInt8])?
         /// Whether the request has come whole, and its answer gone whole.
         private var ended = false
         private var responded = false
@@ -62,13 +74,15 @@ extension OpenRouterGateway {
             switch unwrapInboundIn(data) {
             case .head(let head):
                 waiting = []
+                collected = nil
                 ended = false
                 responded = false
                 begin(context, head)
             case .body(let buffer):
-                pass(.body(.byteBuffer(buffer)))
+                if phase == .collecting { collect(buffer) } else { pass(.body(.byteBuffer(buffer))) }
             case .end:
                 ended = true
+                if phase == .collecting { collectedWhole(context) }
                 pass(.end(nil))
                 settle()
             }
@@ -78,7 +92,32 @@ extension OpenRouterGateway {
             switch phase {
             case .connecting: waiting.append(part)
             case .forwarding: upstream?.writeAndFlush(part, promise: nil)
-            case .idle, .answered: break
+            case .idle, .collecting, .answered: break
+            }
+        }
+
+        private func collect(_ buffer: ByteBuffer) {
+            guard let sent = collected?.sent else { return }
+            collected?.body += buffer.readableBytesView
+            guard let length = collected?.body.count, length > OpenRouterPrivacy.longest else { return }
+            collected = nil
+            refuse(sent.head, OpenRouterPrivacy.tooLong.status, OpenRouterPrivacy.tooLong.words, why: "too long")
+        }
+
+        /// A request that runs a model, whole: sent on with what it says of
+        /// the providers it may run at.
+        private func collectedWhole(_ context: ChannelHandlerContext) {
+            guard let whole = collected else { return }
+            var sent = whole.sent
+            collected = nil
+            switch OpenRouterPrivacy.asked(whole.body, encoding: sent.head.headers.first(name: "content-encoding")) {
+            case .failure(let refusal):
+                refuse(sent.head, refusal.status, refusal.words, why: "\(refusal.status.code)")
+            case .success(let asked):
+                for name in ["transfer-encoding", "expect"] { sent.head.headers.remove(name: name) }
+                sent.head.headers.replaceOrAdd(name: "content-length", value: "\(asked.count)")
+                waiting = [.body(.byteBuffer(ByteBuffer(bytes: asked)))]
+                forward(context, sent)
             }
         }
 
@@ -91,6 +130,7 @@ extension OpenRouterGateway {
         func channelInactive(context: ChannelHandlerContext) {
             phase = .answered
             waiting = []
+            collected = nil
             upstream?.close(promise: nil)
             context.fireChannelInactive()
         }
@@ -112,13 +152,24 @@ extension OpenRouterGateway {
             case .failure(let why):
                 return refuse(head, why.later ? .serviceUnavailable : .unauthorized, why.description, why: why.description)
             }
-            var sent = HTTPRequestHead(version: .http1_1, method: head.method, uri: head.uri)
-            sent.headers = OpenRouterGateway.outgoing(head.headers, key: key)
+            var outgoing = HTTPRequestHead(version: .http1_1, method: head.method, uri: head.uri)
+            outgoing.headers = OpenRouterGateway.outgoing(head.headers, key: key)
+            let sent = Sent(head: outgoing, key: key, path: path, showsKey: showsKey)
+            if OpenRouterPrivacy.paths.contains(path) {
+                collected = (sent, [])
+                phase = .collecting
+            } else {
+                forward(context, sent)
+            }
+        }
+
+        private func forward(_ context: ChannelHandlerContext, _ sent: Sent) {
             phase = .connecting
             _ = context.channel.setOption(ChannelOptions.autoRead, value: false)
             let bound = NIOLoopBound(self, eventLoop: context.eventLoop)
-            let outgoing = sent
-            connect(context, UpstreamHandler(client: context.channel, request: bound, key: key, path: path, showsKey: showsKey)).whenComplete { result in
+            let outgoing = sent.head
+            let answers = UpstreamHandler(client: context.channel, request: bound, key: sent.key, path: sent.path, showsKey: sent.showsKey)
+            connect(context, answers).whenComplete { result in
                 bound.value.connected(result, outgoing)
             }
         }

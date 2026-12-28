@@ -15,6 +15,8 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
     /// The routes it can be started by here, each with its models: beside
     /// its own, so a client that knows none sees one catalog an agent.
     public var routes: [AgentRouteCatalog] = []
+    /// Why a route's list leaves models out (AgentRouteCatalog.leftOut).
+    public var leftOut: String?
 
     public init(agent: AgentKind, models: [AgentModel], defaultModel: String? = nil, available: Bool = true, note: String? = nil,
                 account: AgentAccount? = nil) {
@@ -31,7 +33,9 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
     public func by(_ route: AgentRoute?) -> AgentCatalog {
         guard let route else { return self }
         let found = routes.first { $0.route == route }
-        return AgentCatalog(agent: agent, models: found?.models ?? [], defaultModel: found?.defaultModel, available: available && found != nil)
+        var catalog = AgentCatalog(agent: agent, models: found?.models ?? [], defaultModel: found?.defaultModel, available: available && found != nil)
+        catalog.leftOut = found?.leftOut
+        return catalog
     }
 
     /// The agents installed on a computer, as its `catalogs` say, in the
@@ -54,7 +58,8 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
         let wanted = id ?? defaultModel
         if let wanted, let exact = models.first(where: { $0.id == wanted }) { return exact }
         // Claude reports the full name ("claude-fable-5-1") for an alias ("fable").
-        if let wanted, let byPrefix = models.first(where: { wanted.contains($0.id) }) { return byPrefix }
+        // The longest one: "z-ai/glm-5.3-flash-1224" is that flash, not "z-ai/glm-5.3".
+        if let wanted, let byPrefix = models.filter({ wanted.contains($0.id) }).max(by: { $0.id.count < $1.id.count }) { return byPrefix }
         // And its list names some by alias with a context mark ("opus[1m]",
         // "claude-fable-5-1[1m]"), which a reported or older name reaches
         // without the mark. Not for provider/model ids, where a name inside
