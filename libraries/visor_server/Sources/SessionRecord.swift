@@ -387,7 +387,7 @@ public final class SessionRecord {
         switch info.agent {
         case .claude: return "cd \(folder) && claude --resume \(id)"
         case .codex: return "cd \(folder) && codex resume \(id)"
-        case .unavailable: return nil
+        case .antigravity, .unavailable: return nil
         }
     }
 

@@ -41,7 +41,7 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
     /// The agents installed on a computer, as its `catalogs` say, in the
     /// order they're offered; every one while it hasn't said (none).
     public static func installed(in catalogs: [AgentCatalog]) -> [AgentKind] {
-        guard !catalogs.isEmpty else { return AgentKind.allCases }
+        guard !catalogs.isEmpty else { return AgentKind.allCases.filter(\.runsNatively) }
         return AgentKind.allCases.filter { kind in catalogs.contains { $0.agent == kind && $0.available } }
     }
 
