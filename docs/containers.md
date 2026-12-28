@@ -288,7 +288,7 @@ none is the defaults, off:
 | `idleMinutes` | 30 | Minutes with no session in it before it's stopped: 1 to 1440. |
 | `imageDigest` | none | An agent image digest in place of the release's. |
 | `checkouts` | the Sources volume | A folder of this Mac's (an absolute path) shared read-write at the same path, for the checkouts; none set, the Sources volume, when it's mounted. |
-| `bazelrc` | none | Lines for Bazel in the container, as a bazelrc has them (a remote cache, say). In the file alone; read at the container's next start. Every agent in it can read them: never a secret. `adminContainer` has its own. |
+| `bazelrc` | none | Lines for Bazel in the container, as a bazelrc has them (a remote cache, say). In the file alone; read at the container's next start. No `import` in them: when its file isn't there, Bazel skips every line after it without a word (the certificates' lines come before these, and stay). Every agent in it can read them: never a secret. `adminContainer` has its own. |
 
 A value in the file that isn't one (a tag for `imageDigest`, a CPU count
 of 0) reads as its default. One out of range that is a number is taken
