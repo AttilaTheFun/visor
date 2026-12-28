@@ -17,7 +17,7 @@ runs on the Studio, the steps are Logan's, with the commands written here.
   `Sessions`, `Admin` and `Sources`. After a stopped copy, run the same copy again, and check the counts afterwards.
 - **A warm cache hides a gap.** The Mini's caches and settings worked for reasons the Studio won't share. Check the
   container images, the egress and every host name named in the settings on the Studio itself. Don't assume them.
-- **Holders depend on key names.** The settings name keychain items by name: entries' tokens, `mcp/nimbus/api_key`,
+- **Holders depend on key names.** The settings name keychain items by name: entries' tokens, `mcp/nimbus/api_key`
   and `github-app/*`. Set each again under exactly the same name; a new name breaks its
   holder silently.
 
