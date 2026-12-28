@@ -83,6 +83,7 @@ extension VisorServer {
             let record = SessionRecord(info: info, process: process, entries: entries,
                                        shownPrompts: item.shownPrompts ?? [], notice: item.notice)
             record.driven = driven
+            record.takeUp(moreBefore: item.moreBefore, follows: item.follows)
             record.move = driven ? item.move : nil
             record.refreshResume()
             record.interrupted = item.interrupted ?? false

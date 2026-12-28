@@ -59,6 +59,11 @@ struct StoredSession: Codable {
     /// or couldn't take it (SessionRecord.heldByContainer): started again
     /// with the container. Nil for any other.
     var heldByContainer: Bool?
+    /// Whether the conversation has rows before the first of `entries`, and
+    /// the row that one follows, where it's known: what a client that has
+    /// those joins these onto. Nil in a file from before 0.107.2.
+    var moreBefore: Bool?
+    var follows: String?
     /// Its pending wake-ups (wake_me): kept across a restart.
     var wakeUps: [WakeUp]?
     static let currentShape = 2
@@ -69,7 +74,7 @@ struct StoredSession: Codable {
          head: String? = nil, leaf: String? = nil, otherBranch: String? = nil, branchKept: Bool? = nil,
          fork: PendingFork? = nil, watchedSubagents: [String]? = nil, closedSubagents: [String]? = nil, mcpSwitched: [String: Bool]? = nil,
          mailbox: Mailbox? = nil, driven: Bool? = nil, move: AgentJobMove? = nil, heldByContainer: Bool? = nil,
-         wakeUps: [WakeUp]? = nil) {
+         moreBefore: Bool? = nil, follows: String? = nil, wakeUps: [WakeUp]? = nil) {
         self.info = info
         self.entries = entries
         self.resumeID = resumeID
@@ -94,6 +99,8 @@ struct StoredSession: Codable {
         self.driven = driven
         self.move = move
         self.heldByContainer = heldByContainer
+        self.moreBefore = moreBefore
+        self.follows = follows
         self.wakeUps = wakeUps
     }
 
@@ -128,6 +135,8 @@ struct StoredSession: Codable {
         driven = try c.decodeIfPresent(Bool.self, forKey: .driven)
         move = try c.decodeIfPresent(AgentJobMove.self, forKey: .move)
         heldByContainer = try c.decodeIfPresent(Bool.self, forKey: .heldByContainer)
+        moreBefore = try c.decodeIfPresent(Bool.self, forKey: .moreBefore)
+        follows = try c.decodeIfPresent(String.self, forKey: .follows)
         wakeUps = try? c.decodeIfPresent([WakeUp].self, forKey: .wakeUps)
     }
 }

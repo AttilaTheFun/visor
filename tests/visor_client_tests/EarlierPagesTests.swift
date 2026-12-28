@@ -55,7 +55,7 @@ final class EarlierPagesTests: XCTestCase {
         try AgentServerConnection.cache.setSyncState(SyncState(revision: 3, generation: 1), for: key)
     }
 
-    private func earlier(_ rows: [TranscriptEntry], more: Bool) -> AgentServerEvent {
+    private func earlier(_ rows: [TranscriptEntry], more: Bool?) -> AgentServerEvent {
         var e = Envelope(type: "earlier")
         e.session = "S"
         e.entries = rows
@@ -132,6 +132,48 @@ final class EarlierPagesTests: XCTestCase {
         delta.revision = 5
         transcript.sync(delta)
         XCTAssertFalse(transcript.hasEarlier, "the server's more is about its own last rows")
+    }
+
+    /// The first row kept is a message by the id it had when it was sent,
+    /// which the server doesn't know: asked before the next row in its
+    /// place, and the message's copy in the page isn't a second one.
+    func testARowTheServerCannotPlaceIsNotTheStart() async throws {
+        let sent = TranscriptEntry(id: "sent-here", role: .user, text: "hello")
+        try keep([sent] + rows("s", 10))
+        let transcript = host.transcript(for: "S")
+        host.loadEarlier("S")
+        await settle()
+        XCTAssertEqual(server.earlierAsked.map(\.before), ["sent-here"])
+        server.deliver(earlier([], more: nil))
+        await settle()
+        XCTAssertEqual(server.earlierAsked.map(\.before), ["sent-here", "s0"])
+        server.deliver(earlier(rows("e", 20) + [TranscriptEntry(id: "by-file", role: .user, text: "hello\n")], more: true))
+        await settle { !transcript.loadingEarlier }
+        XCTAssertEqual(transcript.entries.map(\.id), rows("e", 20).map(\.id) + ["sent-here"] + rows("s", 10).map(\.id))
+        XCTAssertTrue(transcript.hasEarlier)
+        XCTAssertEqual(AgentServerConnection.cache.count(in: key), 31, "kept so too")
+    }
+
+    /// None of its rows known to the server: no more asked for over and
+    /// over, and the thread may go further back once it moves on.
+    func testAThreadTheServerCannotPlaceAsksAgainOnceItMovesOn() async throws {
+        try keep(rows("s", 4))
+        let transcript = host.transcript(for: "S")
+        host.loadEarlier("S")
+        for _ in 0..<8 {
+            await settle()
+            server.deliver(earlier([], more: nil))
+        }
+        await settle { !transcript.loadingEarlier }
+        XCTAssertEqual(server.earlierAsked.map(\.before), ["s0", "s1", "s2", "s3"])
+        XCTAssertFalse(transcript.hasEarlier)
+        XCTAssertEqual(transcript.entries.count, 4)
+        var delta = Envelope(type: "transcript")
+        delta.entries = [TranscriptEntry(id: "new", role: .assistant, text: "new")]
+        delta.after = ["s3"]
+        delta.revision = 4; delta.generation = 1; delta.more = true
+        transcript.sync(delta)
+        XCTAssertTrue(transcript.hasEarlier)
     }
 
     /// The server's last page, larger than one shown: the rest are still
