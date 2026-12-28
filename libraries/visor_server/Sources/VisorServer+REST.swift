@@ -235,6 +235,7 @@ extension VisorServer {
         case ("PUT", 1, "mcp"): restSetMCP(call)
         case (_, 1, "settings"): restSettings(call)
         case (_, 2...3, "agent-proxy") where parts[1] == "entries": restAgentProxyEntries(call)
+        case ("POST", 4, "agent-proxy") where parts[1] == "entries" && parts[3] == "restart": restRestartForEntry(call)
         case ("GET", 1, "session-table"): restSessionTable(call)
         case ("POST", 1, "quit"): restQuit(call)
         case ("POST", 1, "sessions"): restStartSession(call)

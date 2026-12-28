@@ -42,6 +42,12 @@ extension VisorAgentServer {
         return check
     }
 
+    /// The idle sessions whose agents don't have the MCP entry `name` yet
+    /// started again, so they do.
+    public func restartForAgentProxyEntry(_ name: String) async throws {
+        _ = try await entryCall("POST", "/agent-proxy/entries/" + Self.escape(name) + "/restart", body: "")
+    }
+
     /// The entry `name` taken out: the ones left.
     public func removeAgentProxyEntry(_ name: String) async throws -> [AgentProxyEntryInfo] {
         try Self.entries(from: try await entryCall("DELETE", "/agent-proxy/entries/" + Self.escape(name), body: ""))

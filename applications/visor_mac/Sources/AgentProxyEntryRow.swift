@@ -13,6 +13,7 @@ struct AgentProxyEntryRow: View {
     let save: (_ url: String, _ containers: [String]) -> Void
     let replaceToken: (_ typed: String) -> Void
     let askCheck: () -> Void
+    let restartIdle: () -> Void
     let remove: () -> Void
     @State private var url: String?
     @State private var typedToken = ""
@@ -31,6 +32,17 @@ struct AgentProxyEntryRow: View {
             if let check {
                 Text(check.words).font(.caption).foregroundColor(failed ? .red : .green).textSelection(.enabled)
                     .accessibilityIdentifier("entry-check-said-\(entry.name)")
+            }
+            if entry.idleWithout + entry.workingWithout > 0 {
+                HStack {
+                    Text(without).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("entry-without-\(entry.name)")
+                    Spacer()
+                    if entry.idleWithout > 0 {
+                        Button(entry.idleWithout == 1 ? "Restart Idle Session" : "Restart \(entry.idleWithout) Idle Sessions") { restartIdle() }
+                            .disabled(busy).accessibilityIdentifier("entry-restart-\(entry.name)")
+                    }
+                }
             }
             HStack {
                 TextField("Address", text: Binding(get: { url ?? entry.url }, set: { url = $0 }))
@@ -61,6 +73,15 @@ struct AgentProxyEntryRow: View {
             }), mcp: entry.mcp)
             .disabled(busy)
         }
+    }
+
+    /// Who doesn't have it yet.
+    private var without: String {
+        let all = entry.idleWithout + entry.workingWithout
+        let first = all == 1 ? "1 running session started before this server was added, and doesn't have it yet."
+            : "\(all) running sessions started before this server was added, and don't have it yet."
+        return entry.workingWithout == 0 ? first : first + " \(entry.workingWithout) of them \(entry.workingWithout == 1 ? "is" : "are") at work: "
+            + "Restart Agent there once done."
     }
 
     private var failed: Bool {

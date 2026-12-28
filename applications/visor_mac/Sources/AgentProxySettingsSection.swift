@@ -46,6 +46,7 @@ struct AgentProxySettingsSection: View {
                                        }
                                    },
                                    askCheck: { act(checking: entry.name) {} },
+                                   restartIdle: { act { try await client.restartForAgentProxyEntry(entry.name) } },
                                    remove: { remove(entry) })
             }
             if let problem {
@@ -82,8 +83,8 @@ struct AgentProxySettingsSection: View {
         } header: {
             Text("Add an MCP Server")
         } footer: {
-            Text("A running agent gets a new server at its next start: use Restart Agent in its session. A Claude session that started while a "
-                 + "server was off needs Restart Agent too; Codex tries the server again at each turn.")
+            Text("A session that's already running gets a new server when its agent next starts. A Claude session that started while a server was "
+                 + "off needs Restart Agent once it's back; Codex tries again at each turn.")
                 .font(.caption).foregroundColor(.secondary)
         }
     }

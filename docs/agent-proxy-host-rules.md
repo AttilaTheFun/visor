@@ -103,6 +103,9 @@ printf '%s' "$KEY" | Visor agent-proxy secret-set entries/studio-mcp
   fields given. Each token is said as set or not, never its value.
 - **Check:** `POST /api/agent-proxy/entries/<name>/check` asks an MCP entry's server for its tools now, with its token:
   `{"answers": true, "tools": 12}`, or `{"answers": false, "problem": "It refused the token."}`.
+- **Restart:** a container's agent is told of its servers as it starts. Each MCP entry says how many running agents
+  started without it (`without: {idle, working}`), and `POST /api/agent-proxy/entries/<name>/restart` starts the idle
+  ones again; one at work is never cut short. Settings has the button.
 - **Settings:** a Proxy & MCP Servers section with the list, and a form that adds an MCP server: its name, address and
   token, and a switch for each place it applies. The token is typed on this Mac and goes straight to its keychain, over
   no API. `Authorization: Bearer <token>` unless another header is given under Advanced. Check says whether it answers.
