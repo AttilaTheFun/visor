@@ -201,7 +201,8 @@ final class OpenRouterGatewayTests: XCTestCase {
         XCTAssertFalse(all.lowercased().contains("set-cookie"), all)
         let heard = try XCTUnwrap(router.heard.withLock { $0 }.first)
         XCTAssertEqual(heard.line, "POST /api/v1/messages?beta=true")
-        XCTAssertEqual(heard.body, body)
+        XCTAssertEqual(heard.body, #"{"provider":{"data_collection":"deny","zdr":true},"model":"a/b","stream":true}"#)
+        XCTAssertEqual(heard.headers["content-length"], ["\(heard.body.utf8.count)"])
         XCTAssertEqual(heard.headers["authorization"], ["Bearer " + Self.key])
         XCTAssertEqual(heard.headers["host"], ["openrouter.ai"])
         XCTAssertEqual(heard.headers["x-title"], ["a harness"])
@@ -217,6 +218,37 @@ final class OpenRouterGatewayTests: XCTestCase {
                       "\(entries)")
         let logged = try String(contentsOf: egress.file, encoding: .utf8) + lines.all.joined()
         XCTAssertFalse(logged.contains(Self.key))
+    }
+
+    /// Every request that runs a model says which providers it may run at,
+    /// whatever the agent sent; the rest of it as it came.
+    func testARequestRunsOnlyWhereItIsNotKept() {
+        func asked(_ body: String, encoding: String? = nil) -> String {
+            switch OpenRouterPrivacy.asked(Array(body.utf8), encoding: encoding) {
+            case .success(let bytes): String(decoding: bytes, as: UTF8.self)
+            case .failure(let refusal): "\(refusal.status.code)"
+            }
+        }
+        XCTAssertEqual(asked(#" { "model" : "z-ai/glm-5.3", "n": 1.0, "s": "a\/b" }"#),
+                       #" {"provider":{"data_collection":"deny","zdr":true}, "model" : "z-ai/glm-5.3", "n": 1.0, "s": "a\/b" }"#)
+        let own = #"{"provider":{"data_collection":"deny"},"#
+        for model in ["claude-opus-5-6", "anthropic/claude-opus-5.6", "~anthropic/claude-opus-latest", "openai/gpt-6.3-astra"] {
+            XCTAssertEqual(asked(#"{"model":"\#(model)"}"#), own + #""model":"\#(model)"}"#)
+        }
+        for body in [#"{"model":"openai/gpt-oss-120b"}"#, #"{"model":"claude-opus-5-6","models":["a/b"]}"#, #"{"model":"claude-opus-5-6","fallbacks":[]}"#,
+                     #"{"input":"x"}"#, "{}"] {
+            XCTAssertTrue(asked(body).hasPrefix(#"{"provider":{"data_collection":"deny","zdr":true}"#), asked(body))
+            XCTAssertNotNil(try? JSONSerialization.jsonObject(with: Data(asked(body).utf8)), asked(body))
+        }
+        // Its own preferences stay, but for these; written any way.
+        XCTAssertEqual(asked(#"{"model":"a/b","provi\u0064er":{"zdr":false,"data_collection":"allow","sort":"price"}}"#),
+                       #"{"model":"a/b","provider":{"data_collection":"deny","sort":"price","zdr":true}}"#)
+        XCTAssertEqual(asked(#"{"model":"a/b","provider":null}"#), #"{"model":"a/b","provider":{"data_collection":"deny","zdr":true}}"#)
+        XCTAssertEqual([asked("[]"), asked("no"), asked("{}", encoding: "zstd")], ["400", "400", "415"])
+        // One that can't be read never goes on.
+        XCTAssertTrue(ask("POST /api/v1/responses", body: "no").hasPrefix("HTTP/1.1 400"))
+        XCTAssertTrue(ask("POST /api/v1/messages", headers: "Content-Encoding: zstd\r\n", body: "{}").hasPrefix("HTTP/1.1 415"))
+        XCTAssertTrue(router.heard.withLock { $0 }.isEmpty)
     }
 
     func testOnlyWhatRunsAModelGoesOn() {

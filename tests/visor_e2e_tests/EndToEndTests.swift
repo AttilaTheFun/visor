@@ -395,7 +395,9 @@ import Testing
     /// A native Codex session under the real agent-wrapper (its codex
     /// harness, agent_protocol#21), fake-codex as its `codex`: a message's
     /// reply comes over the wrapper's stream and its turn ends, the
-    /// session carrying Codex's thread on; Stop Agent ends the wrapper.
+    /// session carrying Codex's thread on; `/login` signs Codex in here,
+    /// its page and code told in the session, and starts the wrapper again
+    /// on the new sign-in; Stop Agent ends the wrapper.
     @Test func aNativeCodexSessionDialsInUnderTheWrapper() async throws {
         setenv("VISOR_AGENT_WRAPPER", try Self.runfile("AGENT_WRAPPER"), 1)
         defer { unsetenv("VISOR_AGENT_WRAPPER") }
@@ -421,8 +423,21 @@ import Testing
         #expect(record.info.placement == .host && record.info.agent == .codex)
         #expect(record.move?.conversation == "01a22a57-ed69-7960-ab41-03c605280d5b", "Codex's thread, which its next agent resumes")
 
+        client.send(.send(session: session, text: "/login"))
+        let told = VisorServer.codexDeviceNotice(page: "https://auth.openai.com/codex/device", code: "FAKE-C0DE1", inContainer: false)
+        #expect(await eventually { record.notice == told ? true : nil } == true, "\(record.notice ?? "no notice")\n\(said)")
+        #expect(await eventually { record.notice?.hasPrefix("Signed in to Codex on this computer") == true ? true : nil } == true,
+                "\(record.notice ?? "no notice")\n\(said)")
+        #expect(codexSaid().contains("login --device-auth\n") && !codexSaid().contains("/login"), "nothing for the agent: \(codexSaid())")
+        var again: (agent: String, pid: Int32)?
+        for _ in 0..<60 where again == nil {
+            if let now = await dialledIn(session, seconds: 1), now.pid != wrapper.pid { again = now }
+        }
+        let restarted = try #require(again, "a new wrapper dialled in, on the new sign-in\n\(said)")
+        #expect(await gone(wrapper.pid), "the one before ended")
+
         server.stopAgent(record)
-        #expect(await gone(wrapper.pid), "Stop Agent ended the wrapper")
+        #expect(await gone(restarted.pid), "Stop Agent ended the wrapper")
     }
 
     /// Claude's folder's name for `cwd`, as Claude Code makes it

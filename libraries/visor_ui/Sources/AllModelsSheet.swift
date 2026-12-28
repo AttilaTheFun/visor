@@ -4,7 +4,7 @@ import VisorClient
 import VisorProtocol
 
 /// Every model a provider offers, by maker, with a search over names,
-/// makers and ids at the top.
+/// makers, ids and what's said of each ("open weights", "free") at the top.
 @MainActor
 struct AllModelsSheet: View {
     let catalog: AgentCatalog
@@ -17,7 +17,7 @@ struct AllModelsSheet: View {
         let query = search.trimmed.lowercased()
         let matching = catalog.models.filter { model in
             query.isEmpty || model.title.lowercased().contains(query) || model.id.lowercased().contains(query)
-                || (model.group ?? "").lowercased().contains(query)
+                || (model.group ?? "").lowercased().contains(query) || (model.subtitle ?? "").lowercased().contains(query)
         }
         var byGroup: [String: [AgentModel]] = [:]
         for model in matching { byGroup[model.group ?? "Other", default: []].append(model) }
@@ -40,6 +40,9 @@ struct AllModelsSheet: View {
                 }
                 if groups.isEmpty {
                     Text("No model matches “\(search.trimmed)”.").foregroundColor(.secondary).font(.footnote)
+                }
+                if let leftOut = catalog.leftOut {
+                    Text(leftOut).foregroundColor(.secondary).font(.footnote).accessibilityIdentifier("models-left-out")
                 }
                 ForEach(groups, id: \.name) { group in
                     Section(group.name) {

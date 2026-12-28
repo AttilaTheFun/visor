@@ -187,6 +187,12 @@ public final class VisorServer {
     var modelsRefresh: Task<Void, Never>?
     /// An agent didn't answer when last asked for its models.
     var modelsUnanswered = false
+    /// The agents are being asked for their models, and the Sessions
+    /// container came up meanwhile: asked again right after.
+    var modelsBeingAsked = false
+    var modelsWantedAgain = false
+    /// What asks this computer's Codex (keepModelsFresh); a test's own.
+    @ObservationIgnored var askCodexModels: @Sendable () async -> ModelRefresh = { await CodexHarness.refreshModels() }
     /// Approvals left waiting, said again (VisorServer+Push).
     var approvalReminders: Task<Void, Never>?
     /// The container's Codex sign-in kept fresh (VisorServer+ContainerCodexLogin).
@@ -292,6 +298,14 @@ public final class VisorServer {
     /// themselves, as last asked there (VisorServer+ContainerRoutes); nil
     /// before it was, or since the container started again.
     var containerRoutes: ContainerRoutes?
+    /// OpenRouter's public list of models, as last had, and what asks for it
+    /// (openRouterList).
+    var openRouterModels: (lists: OpenRouterLists, had: Date)?
+    @ObservationIgnored var fetchOpenRouter: @Sendable (_ address: String) async -> Data? = { address in
+        let request = OutgoingRequest(url: address, headers: ["User-Agent": "Visor"], timeout: 20)
+        guard let answer = try? await ServerPlatform.current.fetching.fetch(request), answer.status == 200 else { return nil }
+        return answer.body
+    }
     /// The same being asked.
     var containerRoutesAsking: Task<Void, Never>?
     /// When the container last couldn't be asked, and since when it ran.

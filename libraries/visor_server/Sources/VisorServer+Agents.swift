@@ -323,6 +323,7 @@ extension VisorServer {
     /// that froze the Mac). A loop, not recursion, and it stops the moment
     /// a message was not taken.
     func deliverQueued(_ record: SessionRecord) {
+        guard !record.waits, !record.info.busy, !record.info.archived, !record.info.queued.isEmpty, !waitsForSignIn(record) else { return }
         while !record.waits, !record.info.busy, !record.info.archived {
             let mail = record.queuedMail
             guard let next = record.takeQueuedTurn() else { return }
@@ -378,10 +379,9 @@ extension VisorServer {
         // `/btw`, `/fork` and `/branch` are Visor's: a side question goes
         // at once, working or not, and a fork or branch is a new session.
         if images.isEmpty, performSubSessionCommand(text, on: record) { return }
-        // `/login` signs Claude Code in again (or Codex, in the Sessions
-        // container), beside the agent: no turn,
-        // and nothing for the agent, working or not.
-        if record.info.route != nil || record.info.agent == .claude || (record.info.agent == .codex && container(of: record) == .sessions), images.isEmpty,
+        // `/login` signs Claude Code or Codex in again, beside the agent: no
+        // turn, and nothing for the agent, working or not.
+        if record.info.route != nil || Self.signInCommand(for: record.info.agent) != nil, images.isEmpty,
            let arguments = Self.signInArguments(text) {
             startSignIn(record, arguments: arguments)
             broadcast(record.ephemeralEnvelope, session: record)
@@ -400,6 +400,16 @@ extension VisorServer {
             saveArchive()
             broadcastSessions()
             if clearsGoal, record.info.busy, !record.waits { record.process.interrupt() }
+            return
+        }
+        // No turn that could only fail: its container isn't signed in. Just
+        // signed in, with words still waiting for that: behind them.
+        let behind = record.heldForSignIn && !record.info.queued.isEmpty
+        if waitsForSignIn(record) || behind {
+            record.heldForSignIn = true
+            record.enqueue(text, images: images, origin: origin)
+            saveArchive()
+            broadcastSessions()
             return
         }
         // The agent this message starts, under agent-wrapper when native
