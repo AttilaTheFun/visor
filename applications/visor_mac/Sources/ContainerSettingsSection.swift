@@ -77,6 +77,7 @@ struct ContainerSettingsSection: View {
                     .font(.caption).foregroundColor(.secondary)
             }
             resourcesRows
+            ContainerRosettaRow(isOn: admin ? settings.adminContainerRosetta : settings.containerRosetta, running: status?.rosetta, admin: admin, send: send)
             if admin { AdminCommitEmailRow(email: settings.adminContainerGitEmail) { send(.adminContainer(gitEmail: $0)) } }
             if admin { AdminGitHubTokenRow() }
             ForEach(readiness.checks) { check in
@@ -301,6 +302,7 @@ struct ContainerSettingsSection: View {
         var parts: [String] = []
         if let cpus = status.cpus, let memory = status.memoryGiB { parts.append("\(cpus) CPUs, \(memory) GiB") }
         if let disk = status.diskGiB { parts.append("\(disk) GiB disk") }
+        if status.rosetta == true { parts.append("Rosetta") }
         if let image = status.image.flatMap({ ImageDigest($0) }) { parts.append("image \(image.short)") }
         if status.state == .running { parts.append("\(status.processes) process\(status.processes == 1 ? "" : "es")") }
         if let port = status.relayPort { parts.append("relay port \(port)") }

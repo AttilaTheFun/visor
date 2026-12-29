@@ -33,6 +33,21 @@ public struct HTTPRequest: Sendable {
     /// A header's value, its name in any case.
     public func header(_ name: String) -> String? { headers.first { $0.name.lowercased() == name.lowercased() }?.value }
 
+    /// What a header's name is made of (RFC 9110's token).
+    private static let nameBytes = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!#$%&'*+-.^_`|~".utf8)
+
+    /// Whether each header is one name and one line, to any server: no space
+    /// or line break in a name, none that ends a line in a value, and one
+    /// length at most, a number.
+    var hasPlainHeaders: Bool {
+        let lengths = headers.filter { $0.name.lowercased() == "content-length" }
+        guard lengths.count <= 1, lengths.allSatisfy({ !$0.value.isEmpty && $0.value.utf8.allSatisfy { (0x30...0x39).contains($0) } }) else { return false }
+        return headers.allSatisfy { header in
+            !header.name.isEmpty && header.name.utf8.allSatisfy(Self.nameBytes.contains)
+                && !header.value.utf8.contains { $0 == 0x0D || $0 == 0x0A || $0 == 0 }
+        }
+    }
+
     /// The request on `connection`, up to its body's length when that is at
     /// most `bodyLimit` (else what came with the head, the rest left unread:
     /// `unreadBody`); nil for one that isn't HTTP. A head is at most 1 MB.

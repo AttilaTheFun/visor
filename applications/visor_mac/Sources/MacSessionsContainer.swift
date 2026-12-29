@@ -99,6 +99,7 @@ final class MacSessionsContainer: SessionsContainer {
             placedSessions: placed,
             openFiles: { HostOpenFiles.current },
             log: { ServerPlatform.current.log($0) })
+        context.rosetta = { .current }
         context.imageAccess = {
             let settings = kept.current
             return try ContainerImageKeys.access(admin ? Self.adminSettings(settings).image : settings.container?.image)
@@ -137,6 +138,7 @@ final class MacSessionsContainer: SessionsContainer {
                                                                  userFolder: claudeFolder)
             configuration.bazelrc = container.bazelrc
             configuration.diskGiB = container.resolvedDiskGiB
+            configuration.rosetta = container.rosetta
             if let address { configuration.imageRepository = address.repository }
             configuration.imageChosen = address != nil || container.imageDigest != nil
             return configuration
@@ -157,6 +159,7 @@ final class MacSessionsContainer: SessionsContainer {
         if let address { configuration.imageRepository = address.repository }
         configuration.imageChosen = address != nil || container.imageDigest != nil
         configuration.diskGiB = container.resolvedDiskGiB
+        configuration.rosetta = container.rosetta
         configuration.bazelrc = container.bazelrc
         return configuration
     }

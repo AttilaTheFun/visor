@@ -12,6 +12,9 @@ public struct ContainerEngineConfiguration: Equatable, Sendable {
     /// Its disk's size (ContainerSettings.diskGiB): another than the kept
     /// disk's starts it on a new, empty one.
     public var diskGiB = Int(ContainerPins.templateGiB)
+    /// Whether programs made for Intel are to run in it (Rosetta), where
+    /// this Mac has it.
+    public var rosetta = false
     public var idleMinutes: Int
     /// The agent image: the release's or Settings'; nil when neither pins one.
     public var image: ImageDigest?

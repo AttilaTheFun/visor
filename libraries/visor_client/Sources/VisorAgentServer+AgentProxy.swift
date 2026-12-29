@@ -15,14 +15,19 @@ extension VisorAgentServer {
 
     /// The entry `name` with `url` and `mcp`, its auth where `header` and
     /// `token` are given, and where it applies where `containers` are (each
-    /// left as it is where they aren't); made if there's none: as it is after.
+    /// left as it is where they aren't), read-only under `readingPaths`
+    /// where those are given; made if there's none: as it is after.
     public func setAgentProxyEntry(_ name: String, url: String, mcp: Bool, header: String? = nil, token: String? = nil, prefix: String? = nil,
-                                   containers: [String]? = nil) async throws -> AgentProxyEntryInfo {
+                                   containers: [String]? = nil, readingPaths: [String]? = nil) async throws -> AgentProxyEntryInfo {
         var fields: [String: JSONValue] = ["url": .string(url), "mcp": .bool(mcp)]
         if let header, let token, !header.isEmpty, !token.isEmpty {
             var auth: [String: JSONValue] = ["header": .string(header), "token": .string(token)]
             if let prefix, !prefix.isEmpty { auth["prefix"] = .string(prefix) }
             fields["auth"] = .object(auth)
+        }
+        if let readingPaths {
+            fields["readOnly"] = .bool(true)
+            fields["paths"] = .array(readingPaths.map { .string($0) })
         }
         if let containers { fields["containers"] = .array(containers.map { .string($0) }) }
         let text = try await entryCall("PUT", "/agent-proxy/entries/" + Self.escape(name), body: JSONValue.object(fields).encoded())

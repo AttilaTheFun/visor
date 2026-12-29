@@ -172,7 +172,8 @@ final class FakeEndpoint: Sendable {
                 let count = buffer.withUnsafeMutableBytes { read(connection, $0.baseAddress, $0.count) }
                 if count <= 0 { break }
                 request.append(contentsOf: buffer[0..<count])
-                if let end = request.range(of: Data("\r\n\r\n".utf8)), request.count > end.upperBound { break }
+                // (A read has no body to wait for.)
+                if let end = request.range(of: Data("\r\n\r\n".utf8)), request.count > end.upperBound || request.starts(with: Data("GET ".utf8)) { break }
             }
             requests.withLock { $0.append(String(decoding: request, as: UTF8.self)) }
             let response = "HTTP/1.1 \(status)\r\n\(header)Content-Type: \(contentType)\r\nContent-Length: \(answer.utf8.count)\r\nConnection: close\r\n\r\n" + answer
@@ -180,6 +181,55 @@ final class FakeEndpoint: Sendable {
             close(connection)
         }) else { return nil }
         self.server = server
+    }
+}
+
+/// Answers each connection once it has a request's head, and keeps every
+/// byte that came on it, before the answer and after, until it's closed.
+final class Recorder: Sendable {
+    let server: LoopbackServer
+    var port: UInt16 { server.port }
+
+    func stop() { server.stop() }
+
+    private let state: Locked<(connections: [Int32: String], ended: [String])>
+
+    init?() {
+        let state = Locked<(connections: [Int32: String], ended: [String])>(([:], []))
+        self.state = state
+        guard let server = LoopbackServer({ connection in
+            state.withLock { $0.connections[connection] = "" }
+            var heard = Data()
+            var answered = false
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while true {
+                let count = buffer.withUnsafeMutableBytes { read(connection, $0.baseAddress, $0.count) }
+                if count <= 0 { break }
+                heard.append(contentsOf: buffer[0..<count])
+                if !answered, heard.range(of: Data("\r\n\r\n".utf8)) != nil {
+                    answered = true
+                    let answer = Array("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok".utf8)
+                    _ = answer.withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
+                    agent_proxy_shutdown_write(connection)
+                }
+            }
+            state.withLock {
+                $0.connections[connection] = nil
+                $0.ended.append(String(decoding: heard, as: UTF8.self))
+            }
+            close(connection)
+        }) else { return nil }
+        self.server = server
+    }
+
+    /// Every connection's bytes since the last call, once all have ended.
+    func heard() -> [String] {
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline, state.withLock({ !$0.connections.isEmpty }) { usleep(2000) }
+        return state.withLock { state in
+            defer { state.ended = [] }
+            return state.ended + state.connections.values.map { "still open: " + $0 }
+        }
     }
 }
 

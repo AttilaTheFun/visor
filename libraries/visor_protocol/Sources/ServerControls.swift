@@ -36,6 +36,8 @@ public struct ServerControls: Equatable, Sendable {
         /// Its disk's size in GiB as set; nil for the default. Another one
         /// starts it on a new, empty disk.
         public var containerDiskGiB: Int?
+        /// Whether programs made for Intel run in it, under Rosetta.
+        public var containerRosetta = false
         /// Minutes with nothing in it before it's stopped.
         public var containerIdleMinutes: Int
         /// The admin container's switch, CPUs, memory and idle minutes, as
@@ -45,6 +47,7 @@ public struct ServerControls: Equatable, Sendable {
         public var adminContainerCPUs: Int?
         public var adminContainerMemoryGiB: Int?
         public var adminContainerDiskGiB: Int?
+        public var adminContainerRosetta = false
         public var adminContainerIdleMinutes = 30
         /// The email the admin container's agents commit with; empty for
         /// the GitHub account's noreply address.
