@@ -464,6 +464,8 @@ extension VisorServer {
     func resumeInContainer(_ record: SessionRecord, why: String, after pause: Duration = .zero) -> Bool {
         guard var move = record.move, let placed = container(of: record) else { return false }
         takeBackHeld(record)
+        // Marked for the version in use, it has it with this start.
+        programMoves.remove(record.info.id)
         // The agent before is told to stop, and ended there if it doesn't.
         if !move.agent.isEmpty {
             record.process.stop()
