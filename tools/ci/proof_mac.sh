@@ -50,6 +50,7 @@ pid=""
 finished=""
 screen=""
 faults=()
+unpictured=0
 scrollbars_set=""
 new_places=()
 new_services=()
@@ -88,12 +89,27 @@ fault() {
     echo "::error::$screen: $1"
     faults+=("$screen: $1")
 }
+# A command ended after so many seconds (macOS has no `timeout`). Watched, not
+# by an alarm: one is never delivered where the signal came blocked.
+within() {
+    perl -e 'use POSIX ":sys_wait_h"; my $end = time + shift; my $pid = fork // die "fork: $!\n";
+        if (!$pid) { exec @ARGV or die "$ARGV[0]: $!\n" }
+        while (waitpid($pid, WNOHANG) == 0) {
+            if (time >= $end) { kill "KILL", $pid; waitpid $pid, 0; die "ended: it took too long\n" }
+            select undef, undef, undef, 0.1;
+        }
+        exit($? & 127 ? 1 : $? >> 8)' "$@"
+}
 # The app's window pictured in `file`, tried up to five times, two seconds
 # apart, each given 20 seconds. The site's (the dark look): the window alone,
 # clear around its corners. The rest: its place on the screen.
+# After two screens in a row without one, each has a single try until one is
+# pictured again: with none to be had, the summary still comes within the
+# step's 1500 seconds.
 picture() {
-    local file="$1" try frame number why="" part
-    for try in 1 2 3 4 5; do
+    local file="$1" try tries=5 frame number why="" part
+    [ "$unpictured" -lt 2 ] || tries=1
+    for try in $(seq 1 "$tries"); do
         # Gone, `open` would start another, on no fixture.
         kill -0 "$pid" 2> /dev/null || { fault "the app ended before its picture"; return 1; }
         # In front again, should another window have come over it.
@@ -106,17 +122,19 @@ picture() {
             why="no window of the app on the screen"
         else
             if [ "$look" = dark ]; then part=(-o "-l$number"); else part=("-R$frame"); fi
-            if why="$(perl -e 'alarm 20; exec @ARGV' screencapture -x "${part[@]}" "$file" 2>&1)" && [ -s "$file" ]; then
+            if why="$(within 20 screencapture -x "${part[@]}" "$file" 2>&1)" && [ -s "$file" ]; then
                 echo "$screen: the window at $frame"
-                [ "$try" -eq 1 ] || echo "::warning::$screen: pictured at try $try of 5"
+                [ "$try" -eq 1 ] || echo "::warning::$screen: pictured at try $try of $tries"
+                unpictured=0
                 return 0
             fi
             why="no picture of the window at $frame (${why:-screencapture said nothing})"
         fi
-        echo "$screen: try $try of 5: $why"
+        echo "$screen: try $try of $tries: $why"
     done
     rm -f "$file"
-    fault "$why, after 5 tries"
+    unpictured=$((unpictured + 1))
+    fault "$why, after $tries $([ "$tries" -eq 1 ] && echo try || echo tries)"
     return 1
 }
 
