@@ -77,7 +77,7 @@ public final class VisorServer {
             if settings.lan != oldValue.lan || settings.vpn != oldValue.vpn { refusedPaths.removeAll() }
             // Asking nothing: a server with no password yet starts now.
             if settings.asksNothing, !oldValue.asksNothing, listener == nil { start() }
-            if settings.mcpEndpoints != oldValue.mcpEndpoints {
+            if settings.mcpEndpoints != oldValue.mcpEndpoints || settings.agentProxy != oldValue.agentProxy {
                 fillMCPSwitches()
                 broadcastSessions()
             }

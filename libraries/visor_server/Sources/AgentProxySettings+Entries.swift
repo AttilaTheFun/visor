@@ -29,7 +29,8 @@ extension AgentProxySettings {
         public var containerHost: String?
         /// Listed to the agents as an MCP server.
         public var mcp: Bool
-        /// The containers it applies to: `sessions`, `admin`, or both.
+        /// Where it applies: the containers `sessions` and `admin`, and,
+        /// for an MCP entry, `mac`, the sessions run on this computer itself.
         public var containers: [String]
 
         public struct Auth: Codable, Equatable, Sendable {
@@ -58,6 +59,10 @@ extension AgentProxySettings {
         public static let sessionsContainer = "sessions"
         public static let adminContainer = "admin"
         public static let allContainers = [sessionsContainer, adminContainer]
+        /// The sessions run on this computer itself, in no container: an MCP
+        /// entry's tools are among theirs (VisorServer+NativeMCPEntries).
+        public static let thisComputer = "mac"
+        public static let allPlaces = allContainers + [thisComputer]
 
         public init(name: String, url: String, auth: Auth? = nil, headers: [String: String] = [:], mcp: Bool = false,
                     containers: [String] = Entry.allContainers, withheldTools: [String] = [], containerHost: String? = nil) {
@@ -145,8 +150,14 @@ extension AgentProxySettings {
             if withheldTools.contains(where: { $0.isEmpty || $0.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) }) {
                 return "\(name)'s withheld tools are tools' names."
             }
-            if containers.isEmpty || containers.contains(where: { !Self.allContainers.contains($0) }) {
-                return "\(name)'s containers are sessions and/or admin."
+            if containers.isEmpty || containers.contains(where: { !Self.allPlaces.contains($0) }) {
+                return "\(name)'s containers are sessions, admin and/or mac (the sessions on this computer itself)."
+            }
+            if containers.contains(Self.thisComputer), mcp, !MCPEndpoint.validName(name) {
+                return "\(name) is too long a name for the sessions on this computer itself (mac): at most 24, without __."
+            }
+            if containers.contains(Self.thisComputer), !mcp {
+                return "\(name): only an MCP server is for the sessions on this computer itself (mac): their other requests don't go through the proxy."
             }
             return nil
         }

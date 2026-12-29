@@ -132,6 +132,22 @@ final class NativeMCPProxyTests: XCTestCase {
     /// secret headers added exactly as for a native session's call, and the token stops here. Any other token
     /// (another's, an expired or a forged one: the server says it's no one's) is refused before anything is passed on;
     /// only a JWT's shape is asked about, and the sessions' token never is.
+    /// A server's redirect isn't handed to the agent, which would take its
+    /// token along: it's told, and the other address hears nothing.
+    func testARedirectIsntHandedOn() throws {
+        let other = try XCTUnwrap(FakeEndpoint())
+        defer { other.stop() }
+        let sending = try XCTUnwrap(FakeEndpoint(status: "307 Temporary Redirect", header: "Location: http://127.0.0.1:\(other.port)/mcp\r\n"))
+        defer { sending.stop() }
+        for withheld in [[], ["secret_tool"]] {
+            let proxy = try proxy([NativeMCPProxy.Endpoint(name: "tools", url: "http://127.0.0.1:\(sending.port)/mcp", withheldTools: withheld)])
+            defer { proxy.stop() }
+            let answer = try ask(proxy.port, "/mcp/tools", token: "one-token", body: #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+            XCTAssertTrue(answer.status.contains("502") && answer.body.contains("another address (307)"), "\(answer)")
+        }
+        XCTAssertTrue(other.requests.withLock { $0.isEmpty })
+    }
+
     func testAContainerAgentsOwnTokenGoesOnAsItsSession() throws {
         let endpoint = try XCTUnwrap(FakeEndpoint())
         defer { endpoint.stop() }

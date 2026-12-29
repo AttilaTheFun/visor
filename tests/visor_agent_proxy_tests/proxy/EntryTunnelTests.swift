@@ -233,6 +233,16 @@ import VisorServer
         #expect(reader.mcpEndpoints(for: .native, excluding: ["mcp"]).isEmpty, "an upstream of that name stands")
     }
 
+    @Test func anEntryForThisComputersSessionsIsTheirsAlone() throws {
+        let (reader, folder) = try reader([
+            #"{"name":"here","url":"http://mac.example:7482/mcp","auth":{"header":"API_KEY","token":"entries/mcp"},"mcp":true,"containers":["mac"]}"#,
+            #"{"name":"both","url":"http://mac.example:7483/mcp","mcp":true,"containers":["sessions","mac"]}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(reader.mcpNames(for: .native) == ["here", "both"])
+        #expect(reader.mcpNames(for: .sessions) == ["both"] && reader.mcpNames(for: .admin).isEmpty)
+    }
+
     @Test func anEntryThatCantBeOneIsPassedOverHoweverItWasWritten() throws {
         let (reader, folder) = try reader([
             #"{"name":"github","url":"http://api.github.com:8080/x","auth":{"header":"Authorization","token":"entries/rest"}}"#,
