@@ -1814,6 +1814,9 @@ found) leaves its screens to launches of their own, and fails the test.
 - The Mac (`tools/ci/proof_mac.sh`, in juicebox, scroll bars always shown):
   Visor.app, signed ad hoc as its build left it, opened on each of the
   fixture's screens in the light look and pictured cropped to its window.
+  Two of them (`container-waiting`, `container-gave-up`) are Settings'
+  container section alone, over a stand-in for the server's answers
+  (`FixtureContainer`): its buttons can be clicked there, and no container runs.
   Not through the driver yet: Isomer's Mac launcher takes no launch
   arguments (the caret held lit, visor#244) and its screen is the
   runner's 1024 by 768 unless the script makes it 1920 by 1080. So the
