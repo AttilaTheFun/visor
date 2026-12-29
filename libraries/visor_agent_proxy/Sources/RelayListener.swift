@@ -103,7 +103,8 @@ public final class RelayListener: Sendable {
         agent_proxy_ignore_broken_pipes()
         let descriptor = agent_proxy_listen(UInt16(port), 0)
         guard descriptor >= 0 else { return nil }
-        listener = ListeningSocket(descriptor)
+        guard let listener = ListeningSocket(descriptor) else { return nil }
+        self.listener = listener
         self.relayTokens = relayTokens
         self.proxy = proxy
         self.dns = dns

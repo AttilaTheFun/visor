@@ -11,7 +11,7 @@ final class ListeningSocketTests: XCTestCase {
     /// the connections of the one opened next.
     func testAStoppedListenerTakesNothingOfTheNextOnes() throws {
         let (first, port) = try XCTUnwrap(loopbackListener(port: 0))
-        let stopped = ListeningSocket(first)
+        let stopped = try XCTUnwrap(ListeningSocket(first))
         let taken = Locked(0)
         let opened = Locked<(Int32, UInt16)?>(nil)
         let ready = DispatchSemaphore(value: 0)
@@ -38,7 +38,7 @@ final class ListeningSocketTests: XCTestCase {
         XCTAssertEqual(taken.withLock { $0 }, 1, "the second listener's connection went to the first")
 
         let theirs = Locked(0)
-        let going = ListeningSocket(second)
+        let going = try XCTUnwrap(ListeningSocket(second))
         let came = DispatchSemaphore(value: 0)
         going.start { connection in
             close(connection)
@@ -51,13 +51,13 @@ final class ListeningSocketTests: XCTestCase {
 
     /// Its port can be listened on again as soon as it's stopped, with an
     /// accept waiting or before it ever started; stopping twice is nothing;
-    /// and its number is let go, however the two threads meet.
-    func testItsPortIsFreeAtOnceAndItsNumberSoon() throws {
+    /// and its number is let go too, however the two threads meet.
+    func testItsPortAndNumberAreFreeAtOnce() throws {
         var port: UInt16 = 0
         for turn in 0..<1000 {
             let (descriptor, had) = try XCTUnwrap(loopbackListener(port: port), "turn \(turn)")
             port = had
-            let listener = ListeningSocket(descriptor)
+            let listener = try XCTUnwrap(ListeningSocket(descriptor))
             if turn % 2 == 0 {
                 listener.start { close($0) }
                 let client = agent_proxy_connect_tcp("127.0.0.1", port)
@@ -66,16 +66,7 @@ final class ListeningSocketTests: XCTestCase {
             }
             listener.stop()
             listener.stop()
-            let until = Date().addingTimeInterval(2)
-            while Self.isNothing(descriptor), Date() < until { usleep(100) }
-            guard !Self.isNothing(descriptor) else { return XCTFail("turn \(turn): the number is still held") }
+            XCTAssertEqual(fcntl(descriptor, F_GETFD), -1, "turn \(turn): its number is let go")
         }
-    }
-
-    /// Whether `descriptor` is open on /dev/null, as a stopped listener's
-    /// is until its thread closes it.
-    private static func isNothing(_ descriptor: Int32) -> Bool {
-        var status = stat()
-        return fstat(descriptor, &status) == 0 && status.st_mode & S_IFMT == S_IFCHR
     }
 }

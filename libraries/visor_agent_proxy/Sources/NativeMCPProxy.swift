@@ -139,9 +139,9 @@ public final class NativeMCPProxy: Sendable {
                  log: (@Sendable (String) -> Void)? = nil) {
         agent_proxy_ignore_broken_pipes()
         let listener = agent_proxy_listen(port, 0)
-        guard listener >= 0 else { return nil }
+        guard listener >= 0, let listener = ListeningSocket(listener) else { return nil }
         self.port = port
-        self.listener = ListeningSocket(listener)
+        self.listener = listener
         self.endpoints = endpoints
         self.admits = admits
         self.secret = secret

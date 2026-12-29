@@ -68,9 +68,9 @@ final class LoopbackServer: Sendable {
     private let listener: ListeningSocket
 
     init?(port wanted: UInt16 = 0, _ handle: @escaping @Sendable (Int32) -> Void) {
-        guard let (socket, port) = loopbackListener(port: wanted) else { return nil }
+        guard let (socket, port) = loopbackListener(port: wanted), let listener = ListeningSocket(socket) else { return nil }
         self.port = port
-        listener = ListeningSocket(socket)
+        self.listener = listener
         listener.start { connection in
             Thread.detachNewThread { handle(connection) }
         }

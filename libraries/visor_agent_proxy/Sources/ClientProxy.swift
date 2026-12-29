@@ -42,7 +42,7 @@ public final class ClientProxy: Sendable {
         guard (1...65535).contains(front.port) else { return nil }
         agent_proxy_ignore_broken_pipes()
         listeners = [agent_proxy_listen(UInt16(front.port), 1), agent_proxy_listen6(UInt16(front.port))]
-            .filter { $0 >= 0 }.map(ListeningSocket.init)
+            .filter { $0 >= 0 }.compactMap(ListeningSocket.init)
         guard !listeners.isEmpty else { return nil }
         self.front = front
     }
