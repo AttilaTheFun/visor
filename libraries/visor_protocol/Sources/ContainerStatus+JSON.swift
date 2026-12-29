@@ -20,6 +20,7 @@ extension ContainerStatus {
         if let codexSignedIn { o["codexSignedIn"] = .bool(codexSignedIn) }
         if let codexSignInProblem { o["codexSignInProblem"] = .string(codexSignInProblem) }
         if let antigravity { o["antigravity"] = antigravity.json }
+        if let idleRestart { o["idleRestart"] = idleRestart.json }
         return .object(o)
     }
 
@@ -39,5 +40,6 @@ extension ContainerStatus {
         routes = json["routes"].object?.mapValues { $0.array?.compactMap(AgentRouteCatalog.init(json:)) ?? [] }
         codexSignInProblem = json["codexSignInProblem"].string
         antigravity = ContainerAntigravity(json: json["antigravity"])
+        idleRestart = ContainerIdleRestart(json: json["idleRestart"])
     }
 }

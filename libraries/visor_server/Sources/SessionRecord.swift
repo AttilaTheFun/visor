@@ -218,6 +218,9 @@ public final class SessionRecord {
     /// What it was sent waits for its container to be signed in to Claude
     /// (VisorServer.waitsForSignIn).
     var heldForSignIn = false
+    /// What it was sent waits for its container's restart
+    /// (VisorServer.waitsForRestart).
+    var heldForRestart = false
     var accountMoved: Date?
     var toldOfAccount: String?
 

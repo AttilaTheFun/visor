@@ -119,7 +119,7 @@ struct ContainerSettingsSection: View {
             // While Settings is open, as the server's engine has it.
             while !Task.isCancelled {
                 await refresh()
-                try? await Task.sleep(for: .seconds(status?.state == .starting || status?.antigravity?.installing == true ? 2 : 10))
+                try? await Task.sleep(for: .seconds(status?.state == .starting || (status?.idleRestart.map { $0.phase != .gaveUp } ?? false) || status?.antigravity?.installing == true ? 2 : 10))
             }
         }
     }
@@ -255,7 +255,14 @@ struct ContainerSettingsSection: View {
                     }
                 }
                 Spacer()
-                if status.state == .running {
+                if status.state == .running, status.idleRestart?.phase == .restarting {
+                    ProgressView().controlSize(.small)
+                } else if status.state == .running {
+                    if status.idleRestart?.phase != .waiting {
+                        Button("Restart When Idle") { act { try await client.restartContainerWhenIdle(admin: admin) } }.disabled(busy)
+                            .help("Its sessions finish what they do and start nothing new; it restarts once none works. After an hour it gives up.")
+                            .accessibilityIdentifier(admin ? "admin-container-restart-idle" : "container-restart-idle")
+                    }
                     Button("Restart") { act { try await client.restartContainer(admin: admin) } }.disabled(busy)
                         .help("Downloads and checks a new image first, if one is set, and restarts only then. What agents are doing in it is interrupted.")
                 }
@@ -267,6 +274,9 @@ struct ContainerSettingsSection: View {
                 }
             }
         }
+        ContainerIdleRestartRow(status: status, admin: admin, busy: busy, now: { act { try await client.restartContainer(admin: admin) } },
+                                cancel: { act { try await client.cancelContainerRestart(admin: admin) } },
+                                again: { act { try await client.restartContainerWhenIdle(admin: admin) } })
         if let problem { Text(problem).font(.caption).foregroundColor(.red) }
     }
 
