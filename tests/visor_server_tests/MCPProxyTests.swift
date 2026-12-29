@@ -32,6 +32,13 @@ private final class FakeMCPServer: HTTPFetching {
     /// timeout, and fails.
     let slow = Mutex<Set<String>>([])
 
+    /// The addresses that refuse whatever they're shown (401).
+    let refusing = Mutex<Set<String>>([])
+    /// The addresses that send every request on to another one (307).
+    let moved = Mutex<Set<String>>([])
+    /// The addresses nothing listens at.
+    let unreachable = Mutex<Set<String>>([])
+
     /// The `tools/list` requests sent to `url`.
     func lists(of url: String) -> Int {
         heard.withLock { $0.filter { $0.url == url && $0.message["method"].string == "tools/list" }.count }
@@ -45,6 +52,12 @@ private final class FakeMCPServer: HTTPFetching {
             try? await Task.sleep(for: .seconds(request.timeout))
             throw CancellationError()
         }
+        if unreachable.withLock({ $0.contains(request.url) }) { throw URLError(.cannotConnectToHost) }
+        if moved.withLock({ $0.contains(request.url) }) {
+            #expect(!request.followsRedirects, "its headers are for this address alone")
+            return .init(status: 307, body: Data(), headers: ["location": "http://elsewhere.example/mcp"])
+        }
+        if refusing.withLock({ $0.contains(request.url) }) { return .init(status: 401, body: Data("no".utf8)) }
         if down.withLock({ $0.contains(request.url) }) {
             return .init(status: 502, body: Data("\(request.url) doesn't answer.".utf8))
         }
@@ -195,6 +208,91 @@ extension ServerTests {
         // On again, back to its default: nothing kept for it.
         server.perform(.mcp(session: "S1", endpoint: "gh", on: true), from: nil)
         #expect(record.stored.mcpSwitched == nil)
+    }
+
+    private func entry(_ name: String, _ body: String) async -> HTTPResponse {
+        await withCheckedContinuation { done in
+            server.route(HTTPRequest(method: "PUT", path: "/api/agent-proxy/entries/" + name, headers: ["authorization": "Bearer pw"], body: body)) {
+                done.resume(returning: $0)
+            }
+        }
+    }
+
+    private func check(_ name: String, bearer: String = "pw") async -> HTTPResponse {
+        await withCheckedContinuation { done in
+            server.route(HTTPRequest(method: "POST", path: "/api/agent-proxy/entries/\(name)/check", headers: ["authorization": "Bearer " + bearer],
+                                     body: "")) { done.resume(returning: $0) }
+        }
+    }
+
+    /// An MCP entry marked for this computer's own sessions is among their
+    /// tools, through the pass-through with the sessions' token (made here
+    /// where there's none), never with the entry's own; one that isn't
+    /// marked so is not.
+    @Test func testAnEntryForThisComputerIsAmongItsSessionsTools() async throws {
+        let token = "agent-proxy/mcp/token"
+        #expect(await entry("tools", #"{"url":"http://127.0.0.1:9000/mcp","auth":{"header":"Authorization","prefix":"Bearer","token":"entries/tools"},"mcp":true}"#).status == 200)
+        #expect(server.settings.agentProxy?.entries.first?.containers == ["sessions"])
+        #expect(try await ask("mcp_tools").text == "[]", "the Sessions container's alone, until it's asked for here")
+        #expect(VisorServer.secrets.get(token) == nil)
+        #expect(await entry("tools", #"{"containers":["sessions","mac"]}"#).status == 200)
+        let made = try #require(VisorServer.secrets.get(token))
+        #expect(made.count == 64)
+        VisorServer.secrets.set("agent-proxy/entries/tools", "key-9")
+        #expect(server.session("S1")?.info.mcp == [MCPSwitch(name: "tools", on: true)])
+        let tools = try #require(parseJSON(try await ask("mcp_tools").text ?? "")?.array)
+        #expect(tools.map { $0["name"].string } == ["tools__pr_create"])
+        let heard = try #require(endpoint.heard.withLock { $0.last })
+        #expect(heard.url == "http://127.0.0.1:7439/mcp/tools")
+        #expect(heard.headers["X-Visor-Proxy"] == made && heard.headers["CLIENT_ID"] == "S1")
+        #expect(!heard.headers.values.joined().contains("key-9"), "the entry's own token is the pass-through's to put on")
+        #expect(server.settings.mcpEndpoints.isEmpty, "nothing kept twice")
+        // Set again, the token stays; no longer for them, gone at once.
+        #expect(await entry("tools", #"{"withheldTools":["x"]}"#).status == 200 && VisorServer.secrets.get(token) == made)
+        #expect(await entry("tools", #"{"containers":["admin"]}"#).status == 200)
+        #expect(server.session("S1")?.info.mcp == [])
+        #expect(try await ask("mcp_tools").text == "[]")
+    }
+
+    /// The server going off and coming back under a running session: its
+    /// tools stay listed, a call says it doesn't answer, and works again
+    /// after, with nothing restarted.
+    @Test func testAnEntrysServerComingBackIsUsedAgain() async throws {
+        let url = "http://127.0.0.1:7439/mcp/tools", call = #"{"tool":"tools__pr_create","arguments":{"title":"x"}}"#
+        #expect(await entry("tools", #"{"url":"http://127.0.0.1:9000/mcp","mcp":true,"containers":["mac"]}"#).status == 200)
+        #expect(try await ask("mcp_tools").text?.contains("tools__pr_create") == true)
+        endpoint.down.withLock { _ = $0.insert(url) }
+        #expect(try await ask("mcp_tools").text?.contains("tools__pr_create") == true)
+        #expect(try await ask("mcp_call", text: call).error?.contains("doesn't answer") == true)
+        endpoint.down.withLock { $0 = [] }
+        // Restarted, it has forgotten the session it gave.
+        endpoint.forgetting.withLock { $0 = 1 }
+        let answered = try await ask("mcp_call", text: call)
+        #expect(answered.error == nil && answered.text?.contains("made x") == true)
+    }
+
+    /// Check asks the entry's own server, with its token, and says how many
+    /// tools it has or why it can't be used; never the token.
+    @Test func testAnEntryIsChecked() async throws {
+        let url = "http://127.0.0.1:9000/mcp"
+        #expect(await check("tools").status == 404)
+        #expect(await entry("tools", #"{"url":"\#(url)","auth":{"header":"Authorization","prefix":"Bearer","token":"entries/tools"},"mcp":true}"#).status == 200)
+        #expect(await check("tools", bearer: server.agentToken(for: "S1")).status == 401, "an admin's alone")
+        #expect(await check("tools").body == #"{"answers":false,"problem":"No token is kept for it."}"#)
+        #expect(endpoint.heard.withLock { $0.isEmpty })
+        VisorServer.secrets.set("agent-proxy/entries/tools", "key-9")
+        #expect(await check("tools").body == #"{"answers":true,"tools":1}"#)
+        #expect(endpoint.heard.withLock { $0.last }?.headers["Authorization"] == "Bearer key-9")
+        #expect(await entry("tools", #"{"withheldTools":["pr_create"]}"#).status == 200)
+        #expect(await check("tools").body == #"{"answers":true,"tools":0}"#, "those kept back aren't counted")
+        endpoint.refusing.withLock { _ = $0.insert(url) }
+        #expect(await check("tools").body == #"{"answers":false,"problem":"It refused the token."}"#)
+        endpoint.refusing.withLock { $0 = [] }
+        endpoint.moved.withLock { _ = $0.insert(url) }
+        #expect(await check("tools").body.contains("sent this to another address (307)"))
+        endpoint.moved.withLock { $0 = [] }
+        endpoint.unreachable.withLock { _ = $0.insert(url) }
+        #expect(await check("tools").body == #"{"answers":false,"problem":"It doesn't answer. Is it running?"}"#)
     }
 
     /// A driven session in a container gets none of them, though its

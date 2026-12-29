@@ -9,13 +9,14 @@ import VisorProtocol
 extension VisorServer {
     /// The endpoints a session has: each unless it switched it off.
     func mcpEndpoints(for record: SessionRecord) -> [MCPEndpoint] {
-        settings.mcpEndpoints.filter { record.mcpSwitched[$0.name] ?? $0.onByDefault }
+        sessionEndpoints.filter { record.mcpSwitched[$0.name] ?? $0.onByDefault }
     }
 
     /// Each session's `mcp`: the endpoints there are, and whether it has each.
     func fillMCPSwitches() {
+        let endpoints = sessionEndpoints
         for record in sessions {
-            let switches = settings.mcpEndpoints.map { MCPSwitch(name: $0.name, on: record.mcpSwitched[$0.name] ?? $0.onByDefault) }
+            let switches = endpoints.map { MCPSwitch(name: $0.name, on: record.mcpSwitched[$0.name] ?? $0.onByDefault) }
             if record.info.mcp != switches { record.info.mcp = switches }
         }
     }
@@ -23,7 +24,7 @@ extension VisorServer {
     /// `mcp`: an endpoint switched on or off for a session.
     func performMCPSwitch(_ envelope: Envelope, from client: ClientConnection?) {
         guard let record = session(envelope.session), let name = envelope.id, let on = envelope.allow else { return }
-        guard let endpoint = settings.mcpEndpoints.first(where: { $0.name == name }) else {
+        guard let endpoint = sessionEndpoints.first(where: { $0.name == name }) else {
             client?.send(.error("This computer passes on no MCP server \(name)."))
             return
         }

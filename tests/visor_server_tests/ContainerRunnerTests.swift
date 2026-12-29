@@ -680,6 +680,41 @@ extension ServerTests {
         #expect(record.info.agentState == .running && starts(of: "acc1") == 2)
     }
 
+    /// An MCP server added while agents run: those that could have it are
+    /// counted, and the idle ones start again when it's asked, on their
+    /// conversation; one at work is left alone, and none is left counted that
+    /// has it. A server for the admin container alone counts none here.
+    @Test func theIdleAgentsWithoutAnAddedServerStartAgainWhenAsked() async throws {
+        server.password = "pw"
+        server.settings.agentProxy = AgentProxySettings(mcp: .init())
+        defer { server.settings.agentProxy = nil }
+        let (_, _, idle) = try await placed("mcp-idle")
+        let (_, _, working) = try await placed("mcp-working")
+        server.handle(.busy(true), from: working)
+        func ask(_ method: String, _ path: String, _ body: String = "") async -> JSONValue {
+            let request = HTTPRequest(method: method, path: "/api/agent-proxy/entries/" + path, headers: ["authorization": "Bearer pw"], body: body)
+            let answer = await withCheckedContinuation { done in server.route(request) { done.resume(returning: $0) } }
+            return parseJSON(answer.body) ?? .null
+        }
+        #expect(await ask("PUT", "theirs", #"{"url":"http://127.0.0.1:9001/mcp","mcp":true,"containers":["admin"]}"#)["without"]["idle"].int == 0)
+        let added = await ask("PUT", "tools", #"{"url":"http://127.0.0.1:9000/mcp","mcp":true}"#)
+        #expect(added["without"]["idle"].int == 1 && added["without"]["working"].int == 1, "\(added.encoded())")
+        #expect(starts(of: "mcp-idle") == 1, "nothing starts again unasked")
+        let conversation = idle.move?.resumeOnRunner
+        _ = await ask("POST", "tools/restart")
+        #expect(await eventually { self.starts(of: "mcp-idle") == 2 ? true : nil } == true)
+        #expect(idle.notice?.contains("it has the MCP server tools now") == true)
+        let again = try #require(container.all.last { $0.agent.session == "mcp-idle" })
+        #expect(again.agent.resumeSessionID == conversation)
+        _ = dial(again)
+        #expect(await eventually { idle.info.agentState == .running ? true : nil } == true)
+        let after = await ask("GET", "tools")
+        #expect(after["without"]["idle"].int == 0 && after["without"]["working"].int == 1, "\(after.encoded())")
+        #expect(starts(of: "mcp-working") == 1, "one at work isn't cut short")
+        // Another address needs no start: the proxy reads it at each call.
+        #expect(await ask("PUT", "tools", #"{"url":"http://127.0.0.1:9002/mcp"}"#)["without"]["idle"].int == 0)
+    }
+
     /// A working agent isn't cut short for another account: its session is
     /// told once, and it starts again when its turn ends, before what waits.
     @Test func aWorkingAgentStartsAgainOnAnotherAccountWhenItsTurnEnds() async throws {

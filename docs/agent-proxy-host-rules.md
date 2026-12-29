@@ -30,7 +30,8 @@ pass-through) and the GitHub interceptor's hard-wired hosts. Until it ships, ses
   - For GitHub, the GitHub App's installation token, as the gate mints it today (`"token": {"githubApp": true}`).
   - With no auth, the entry only lets the host through.
 - **`mcp`:** listed to agents as an MCP server, by the entry's `name`. Claude names its tools `mcp__<name>__<tool>`.
-- **`containers`:** which containers it applies to (the Sessions container, the admin container, or both). That's how
+- **`containers`:** where it applies: `sessions` (a new entry's, unless said) and `admin`, the containers, and, for an MCP
+  server, `mac`: the sessions on this computer itself (below, "Sessions on this computer"). That's how
   the admin container gets its own token for a host: a second entry, without Visor knowing what the host is.
 - **Built in:**
   - Visor's own MCP (send_message and the rest), listed to every agent, its auth the server's own;
@@ -100,10 +101,40 @@ printf '%s' "$KEY" | Visor agent-proxy secret-set entries/studio-mcp
 
 - **API:** `GET /api/agent-proxy/entries`, and `PUT` and `DELETE /api/agent-proxy/entries/<name>`. A `PUT` sets the
   fields given. Each token is said as set or not, never its value.
-- **Settings:** a Proxy & MCP Servers section with the list. Each entry shows its URL, header, whether its token is set,
-  MCP or not, and its containers. Set Token… takes the value once, into the keychain.
+- **Check:** `POST /api/agent-proxy/entries/<name>/check` asks an MCP entry's server for its tools now, with its token:
+  `{"answers": true, "tools": 12}`, or `{"answers": false, "problem": "It refused the token."}`.
+- **Restart:** a container's agent is told of its servers as it starts. Each MCP entry says how many running agents
+  started without it (`without: {idle, working}`), and `POST /api/agent-proxy/entries/<name>/restart` starts the idle
+  ones again; one at work is never cut short. Settings has the button.
+- **Settings:** a Proxy & MCP Servers section with the list, and a form that adds an MCP server: its name, address and
+  token, and a switch for each place it applies. The token is typed on this Mac and goes straight to its keychain, over
+  no API. `Authorization: Bearer <token>` unless another header is given under Advanced. Check says whether it answers.
 - **Command line:** `Visor agent-proxy entries|entry-set|entry-remove`, over the server's socket with the admin token from
   the keychain, and `secret-set` for tokens, from standard input. Nothing secret is printed.
+
+## Sessions on this computer (`mac`)
+
+An MCP entry with `mac` among its `containers` is among the tools of the sessions run on this computer itself, as
+`<name>__<tool>` of Visor's own server, on or off in each session as `mcpEndpoints` are. The server calls the
+pass-through for them (`http://127.0.0.1:7439/mcp/<name>`) with the sessions' token (`mcp/token`, made when the first such
+entry is set), so the entry's token, its withheld tools and its session header are the pass-through's here too. One of
+`mcpEndpoints` with the same name stands instead.
+
+## Which session is calling
+
+Every call from a container carries `CLIENT_ID: <session id>` (or the entry's `sessionHeader`), from the agent's own token:
+whatever the agent sends of that name is replaced. A native session's is the server's to fill.
+
+## A server that's off
+
+- A call is answered 502, with why (`http://127.0.0.1:8000/mcp doesn't answer: Connection refused`); the session works on.
+- An agent connected before keeps the server's tools, and they work again once it's back.
+- Codex (0.180) started while it's off tries again at each turn, and has the tools at the first turn after it's back.
+- Claude Code (2.1.356) started while it's off tries for some seconds, then not again: it needs Restart Agent (or `/mcp`).
+- For a session on this computer itself, Visor's server asks again within a minute, whenever the agent asks for its tools.
+
+An https server is reached over TLS checked against this computer's trust, by its name; one whose certificate isn't good is
+never sent the token.
 
 ## Open
 
