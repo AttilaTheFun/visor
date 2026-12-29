@@ -66,7 +66,7 @@ struct AgentProxySettingsSection: View {
         .task { await load() }
         Section {
             TextField("Name", text: $newName, prompt: Text("tools")).accessibilityIdentifier("entry-new-name")
-            TextField("Address", text: $newURL, prompt: Text("http://127.0.0.1:8000/mcp")).accessibilityIdentifier("entry-new-url")
+            TextField("Address", text: $newURL, prompt: Text(verbatim: "http://127.0.0.1:8000/mcp")).accessibilityIdentifier("entry-new-url")
             SecureField("Token", text: $newToken, prompt: Text("None")).accessibilityIdentifier("entry-new-token")
             AgentProxyEntryPlaces(places: $newPlaces, mcp: newMCP)
             DisclosureGroup("Advanced") {
