@@ -331,6 +331,11 @@ public final class VisorServer {
     /// agents start again once their turns end.
     var programLooks: [AgentKind: ProgramLook] = [:]
     var programMoves: Set<String> = []
+    /// The containers' restarts asked for once none of their sessions works
+    /// (VisorServer+IdleRestart), and how long one waits at most and how
+    /// often it looks.
+    var idleRestarts: [PlacedContainer: IdleRestart] = [:]
+    @ObservationIgnored var idleRestartTiming: (limit: TimeInterval, look: Duration) = (3600, .seconds(2))
     /// How long an agent may take to run on another version, and the turn
     /// that tries it.
     @ObservationIgnored var programTrial: (start: Duration, turn: Duration) = (.seconds(120), .seconds(240))

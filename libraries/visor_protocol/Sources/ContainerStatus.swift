@@ -65,6 +65,9 @@ public struct ContainerStatus: Equatable, Sendable {
     /// Antigravity there: whether it's installed, and how it stands. Nil from
     /// a server that doesn't say, or whose container is off.
     public var antigravity: ContainerAntigravity?
+    /// Its restart asked for once no session in it works, or why the last
+    /// one didn't come to it. Nil: none, or a server that knows of none.
+    public var idleRestart: ContainerIdleRestart?
 
     public init(state: ContainerState, enabled: Bool = false, canRun: Bool = false, cpus: Int? = nil, memoryGiB: Int? = nil,
                 idleMinutes: Int? = nil, image: String? = nil, since: Double? = nil, processes: Int = 0, relayPort: Int? = nil,

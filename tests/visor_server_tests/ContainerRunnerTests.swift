@@ -110,7 +110,14 @@ private final class FakeContainer: SessionsContainer {
     func status() async -> ContainerStatus { standing.withLock { $0 } }
     func start() async -> ContainerStatus { standing.withLock { $0 } }
     func stop() async -> ContainerStatus { standing.withLock { $0 } }
-    func restart() async -> ContainerStatus { standing.withLock { $0 } }
+    /// What a restart does, and how many were asked for.
+    let onRestart = Mutex<@Sendable () -> Void>({})
+    let restarts = Mutex(0)
+    func restart() async -> ContainerStatus {
+        restarts.withLock { $0 += 1 }
+        onRestart.withLock { $0 }()
+        return standing.withLock { $0 }
+    }
     var sharedFolders: [String] { shared }
     var shares: [SharedFolder] { pairs ?? shared.map { SharedFolder($0) } }
 
@@ -1390,6 +1397,162 @@ extension ServerTests {
         #expect(watching.info.queued.count == 1 && watching.info.queued.first?.contains("- gh run watch 123") == true
             && watching.info.queued.first?.contains("The container you run in restarted") == true, "\(watching.info.queued)")
         #expect(record.owedNudge == nil && watching.owedNudge == nil, "once")
+    }
+
+    /// `action` asked of the container over its route, as Settings does.
+    @discardableResult
+    private func ask(_ action: String) async -> ContainerStatus? {
+        let answer = await withCheckedContinuation { (done: CheckedContinuation<HTTPResponse, Never>) in
+            server.routeContainer(HTTPRequest(method: "POST", path: "/api/container/" + action, headers: [:], body: "", trusted: true),
+                                  parts: ["container", action]) { done.resume(returning: $0) }
+        }
+        return parseJSON(answer.body).flatMap(ContainerStatus.init(json:))
+    }
+
+    /// Restart when idle: a session at work goes on to its turn's end, one
+    /// that is idle starts no turn (the person's words, mail and a wake-up
+    /// alike), and what it's sent is said to wait. Then the container
+    /// restarts, once, and all of it goes to the next agents, in order.
+    @Test func aRestartWhenIdleWaitsForTheTurnsAndHandsOverWhatWaited() async throws {
+        server.idleRestartTiming.look = .milliseconds(20)
+        let (working, wrapper, record) = try await placed("works")
+        let (idle, idleWrapper, resting) = try await placed("idles")
+        wrapper.send(doing(busy: true))
+        idleWrapper.send(doing(busy: false))
+        #expect(await eventually { record.info.busy ? true : nil } == true)
+
+        let asked = try #require(await ask("restart-idle")?.idleRestart)
+        #expect(asked.phase == .waiting && asked.working == [.init(name: record.displayName, what: "at work")] && asked.until - asked.since == 3600)
+        server.deliver("from the person", to: resting)
+        let from = RelayEndpoint(server: "s2", serverName: "Studio", session: "other", sessionName: "Other")
+        _ = server.mail("by mail", from: from, to: resting, messageID: "m-1", here: false)
+        resting.wakeUps = [WakeUp(id: "w-1", text: "look again", due: Date(timeIntervalSinceNow: -1))]
+        server.wakeDueSessions()
+        #expect(resting.info.queued.count == 3 && !resting.info.busy && idleWrapper.sent.isEmpty, "\(resting.info.queued)")
+        #expect(resting.notice?.contains("The Sessions container restarts as soon as no session in it is working") == true, "\(resting.notice ?? "")")
+        #expect(server.idleRestartStatus(.sessions)?.held == 1)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(container.restarts.withLock { $0 } == 0, "not under a session at work")
+
+        // Its turn ends with something waiting for it: that waits too.
+        server.deliver("after the turn", to: record)
+        container.onRestart.withLock { [container] in
+            $0 = { container!.standing.withLock { $0.since = Date().timeIntervalSince1970 } }
+        }
+        wrapper.send(doing(busy: false))
+        #expect(await eventually { self.container.restarts.withLock { $0 } == 1 ? true : nil } == true)
+        // Back before the old agents are seen to end: nothing goes to those.
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(server.holdsTurns(.sessions) && wrapper.sent.isEmpty && idleWrapper.sent.isEmpty)
+        wrapper.finish()
+        idleWrapper.finish()
+        working.run.end(137)
+        idle.run.end(137)
+        #expect(await eventually { self.container.all.count == 4 ? true : nil } == true, "both start again")
+        let next = try #require(container.all.last { $0.agent.session == "idles" }), other = try #require(container.all.last { $0.agent.session == "works" })
+        let nextWrapper = dial(next), otherWrapper = dial(other)
+        #expect(await eventually { nextWrapper.sent.isEmpty || otherWrapper.sent.isEmpty ? nil : true } == true)
+        let words = try #require(nextWrapper.sent.first)
+        let order = ["from the person", "by mail", "look again"].compactMap { words.range(of: $0)?.lowerBound }
+        #expect(order.count == 3 && order == order.sorted(), "\(words)")
+        #expect(otherWrapper.sent == ["after the turn"], "nothing of a turn cut short: \(otherWrapper.sent)")
+        #expect(container.restarts.withLock { $0 } == 1)
+        nextWrapper.finish()
+        otherWrapper.finish()
+    }
+
+    /// What a session has in the background, and an answer it waits for,
+    /// count as work, and are said.
+    @Test func aRestartWhenIdleWaitsForWhatRunsInTheBackground() async throws {
+        server.backgroundHeardWithin = .milliseconds(300)
+        server.idleRestartTiming.look = .milliseconds(20)
+        let (_, wrapper, record) = try await placed("watches")
+        wrapper.send(doing(busy: false, shell: "gh run watch 123"))
+        #expect(await eventually { record.info.background.isEmpty ? nil : true } == true)
+        #expect(await ask("restart-idle")?.idleRestart?.working == [.init(name: record.displayName, what: "in the background: gh run watch 123")])
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(container.restarts.withLock { $0 } == 0)
+        wrapper.send(doing(busy: false))
+        #expect(await eventually { self.container.restarts.withLock { $0 } == 1 ? true : nil } == true)
+        wrapper.finish()
+    }
+
+    /// Not idle in time (it may wait for the answer of a session that's held): the
+    /// container isn't restarted, what waited goes over, and it says why. Not
+    /// tried again by itself.
+    @Test func aRestartWhenIdleGivesUpAndLetsWhatWaitedGo() async throws {
+        server.idleRestartTiming = (0.3, .milliseconds(20))
+        let (_, wrapper, record) = try await placed("long")
+        let (_, idleWrapper, resting) = try await placed("asked")
+        wrapper.send(doing(busy: true))
+        #expect(await eventually { record.info.busy ? true : nil } == true)
+        await ask("restart-idle")
+        server.deliver("first", to: resting)
+        server.deliver("second", to: resting)
+        #expect(resting.info.queued == ["first", "second"])
+        #expect(await eventually { idleWrapper.sent.isEmpty ? nil : true } == true)
+        #expect(idleWrapper.sent == ["first" + SessionRecord.joinedSeparator + "second"])
+        let ended = try #require(server.idleRestartStatus(.sessions))
+        #expect(ended.phase == .gaveUp && ended.why?.contains("\(record.displayName) (at work)") == true && ended.held == 0, "\(ended)")
+        #expect(container.restarts.withLock { $0 } == 0 && record.info.busy)
+        #expect(await ask("cancel-restart")?.idleRestart == nil, "its last word put away")
+        wrapper.finish()
+        idleWrapper.finish()
+    }
+
+    @Test func aRestartWhenIdleIsCalledOffOrMadeNow() async throws {
+        server.idleRestartTiming.look = .milliseconds(20)
+        let (_, wrapper, record) = try await placed("busy")
+        let (_, idleWrapper, resting) = try await placed("free")
+        wrapper.send(doing(busy: true))
+        #expect(await eventually { record.info.busy ? true : nil } == true)
+        await ask("restart-idle")
+        server.deliver("hello", to: resting)
+        #expect(await ask("cancel-restart")?.idleRestart == nil)
+        #expect(await eventually { idleWrapper.sent == ["hello"] ? true : nil } == true)
+        // Restart Now, while one waits: at once, and the hold is over.
+        await ask("restart-idle")
+        #expect(await ask("restart")?.idleRestart == nil)
+        #expect(container.restarts.withLock { $0 } == 1 && !server.holdsTurns(.sessions))
+        wrapper.finish()
+        idleWrapper.finish()
+    }
+
+    /// The image it was to start from couldn't be had: it runs on, and says so.
+    @Test func aRestartWhenIdleThatFailsLeavesItRunning() async throws {
+        server.idleRestartTiming.look = .milliseconds(20)
+        let (_, wrapper, _) = try await placed("stays")
+        wrapper.send(doing(busy: false))
+        await ask("restart-idle")
+        #expect(await eventually { self.server.idleRestartStatus(.sessions)?.phase == .gaveUp ? true : nil } == true)
+        #expect(server.idleRestartStatus(.sessions)?.why?.contains("runs on as it was") == true)
+        wrapper.finish()
+    }
+
+    /// Visor itself restarts while sessions are held: what waited is in the
+    /// store, and goes over once their agents are back, the hold forgotten.
+    @Test func whatWaitedForARestartOutlivesVisorsOwn() async throws {
+        let (_, wrapper, _) = try await placed("keeps")
+        let (_, idleWrapper, resting) = try await placed("held")
+        wrapper.send(doing(busy: true))
+        #expect(await eventually { self.server.session("keeps")?.info.busy == true ? true : nil } == true)
+        await ask("restart-idle")
+        server.deliver("from the person", to: resting)
+        let from = RelayEndpoint(server: "s2", serverName: "Studio", session: "other", sessionName: "Other")
+        _ = server.mail("by mail", from: from, to: resting, messageID: "m-1", here: false)
+        resting.wakeUps = [WakeUp(id: "w-1", text: "look again", due: Date(timeIntervalSinceNow: -1))]
+        server.wakeDueSessions()
+        server.saveArchiveNow()
+        wrapper.finish()
+        idleWrapper.finish()
+        listening.stop()
+        server.stop()
+
+        let again = VisorServer(port: UInt16(ServerTestCase.freePort()))
+        defer { again.stop() }
+        let back = try #require(again.session("held"))
+        #expect(!again.holdsTurns(.sessions) && back.info.queued.count == 3, "\(back.info.queued)")
+        #expect(back.queuedMail == ["m-1"])
     }
 
     /// As a wrapper tells of an agent that ends: what the system ended, its

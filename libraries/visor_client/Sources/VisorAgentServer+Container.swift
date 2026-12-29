@@ -29,6 +29,17 @@ extension VisorAgentServer {
         try Self.containerStatus(from: try await callText("POST", Self.containerPath(admin: admin) + "/restart", body: ""))
     }
 
+    /// Restarted once no session in it works, its sessions starting no new
+    /// turn until then: how it stands now (`idleRestart`).
+    public func restartContainerWhenIdle(admin: Bool = false) async throws -> ContainerStatus {
+        try Self.containerStatus(from: try await callText("POST", Self.containerPath(admin: admin) + "/restart-idle", body: ""))
+    }
+
+    /// That called off, or its last word (why it gave up) put away.
+    public func cancelContainerRestart(admin: Bool = false) async throws -> ContainerStatus {
+        try Self.containerStatus(from: try await callText("POST", Self.containerPath(admin: admin) + "/cancel-restart", body: ""))
+    }
+
     /// Antigravity in the Sessions container: `install`ed there by Google's
     /// installer, its program `uninstall`ed, or its sign-in and files there
     /// removed (`forget`): how the container stands after.
