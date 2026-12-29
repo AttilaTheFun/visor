@@ -96,12 +96,31 @@ extension ServerTests {
         let (record, rows) = try await longSession()
         // "Question 0" went once before; sent again, and written after the
         // first went.
-        record.unwritten = [(text: "Question 0", seen: 1, orphaned: nil)]
+        record.unwritten = [UnwrittenTurn(text: "Question 0", seen: 1)]
         record.letGoOfOldRows()
         #expect((record.unwritten.first?.seen) == 0)
         #expect(!(record.entries.contains { $0.id == rows[0].id }))
         _ = record.take(fileRow: TranscriptEntry(id: "again", role: .user, text: "Question 0"))
         #expect(record.unwritten.isEmpty, "the row written is the words sent")
+    }
+
+    /// The same, the thread read again (as when its agent starts) with
+    /// fewer of its rows: the words sent settle once they're written, and
+    /// not by a copy from before them.
+    @Test func testWordsSentStillSettleAfterTheThreadIsReadAgainShorter() async throws {
+        let (record, rows) = try await longSession()
+        _ = record.apply(.busy(true))
+        // Both said before: one long ago, one near the end.
+        record.appendUser("Question 0")
+        record.appendUser("Question 299")
+        #expect(record.unwritten.map(\.seen) == [1, 1])
+        record.apply(loaded: SessionIndexer.Loaded(rows: Array(rows.suffix(200)), more: true, follows: rows[399].id, prompts: [], abandoned: [],
+                                                   abandonedPrompts: 0, head: nil, leaf: nil, elsewhere: nil))
+        #expect(record.info.delivered == ["Question 0", "Question 299"], "neither written yet")
+        _ = record.take(fileRow: TranscriptEntry(id: "again-0", role: .user, text: "Question 0"))
+        #expect(record.info.delivered == ["Question 299"])
+        _ = record.take(fileRow: TranscriptEntry(id: "again-299", role: .user, text: "Question 299"))
+        #expect(record.info.delivered.isEmpty)
     }
 }
 }
