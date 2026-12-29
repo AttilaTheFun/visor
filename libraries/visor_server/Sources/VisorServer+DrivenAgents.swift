@@ -13,13 +13,13 @@ import VisorProtocol
 extension VisorServer {
     /// The driven session's agent restarted on its conversation
     /// (startNextDriven), the next one told what the restart ended: a turn cut
-    /// short, else what the agent had in the background.
+    /// short, what the agent had in the background, or both.
     @discardableResult
     func resumeDriven(_ record: SessionRecord, why: String) -> Bool {
         let cut = record.info.busy || (record.process as? HandingBackProcess)?.heardWorking == true
         let lost = record.agentBackground
         guard startNextDriven(record, why: why) else { return false }
-        guard let nudge = cut ? Self.restartNudge : lost.isEmpty ? nil
+        guard let nudge = cut ? Self.cutNudge(Self.restartNudge, losing: lost) : lost.isEmpty ? nil
             : Self.backgroundNudge(lost, when: "Your process was restarted from Visor") else { return true }
         if !lost.isEmpty { Self.log("\(record.info.title) (\(record.info.id)): the restart ended \(lost.count) in its background: it's told") }
         record.enqueue(nudge, images: [], first: true, origin: .system)

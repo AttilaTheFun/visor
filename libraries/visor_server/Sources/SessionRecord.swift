@@ -249,10 +249,10 @@ public final class SessionRecord {
     /// Its pending wake-ups (wake_me; VisorServer+WakeUps).
     var wakeUps: [WakeUp] = []
     /// What the session is owed when its agent starts again after a
-    /// restart: the turn it was cut off in, or the background it lost; nil
-    /// when neither.
+    /// restart: the turn it was cut off in, the background it lost, or both;
+    /// nil when neither.
     var owedNudge: String? {
-        if interrupted { return VisorServer.resumeNudge }
+        if interrupted { return VisorServer.cutNudge(VisorServer.resumeNudge, losing: lostBackground) }
         if !lostBackground.isEmpty { return VisorServer.backgroundNudge(lostBackground) }
         return nil
     }

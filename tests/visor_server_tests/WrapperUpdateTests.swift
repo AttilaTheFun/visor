@@ -337,13 +337,15 @@ extension ServerTests {
         #expect(record.info.queued.first?.contains("- Watching the build") == true)
     }
 
-    /// In the middle of a turn: told of that, once.
+    /// In the middle of a turn: told of that and of its background, at once.
     @Test func aRestartMidTurnIsToldOnce() async throws {
         let record = try running("cut", version: "0.20.0")
         server.handle(.background([build]), from: record)
         turnBegins(record)
         server.restartAgent(record)
-        #expect(record.info.queued == [VisorServer.restartNudge])
+        #expect(record.info.queued.count == 1)
+        #expect(record.info.queued.first?.hasPrefix(VisorServer.restartNudge) == true)
+        #expect(record.info.queued.first?.contains("- Watching the build") == true)
     }
 
     @Test func restartAgentRefusesUnderBackgroundWork() async throws {

@@ -180,7 +180,8 @@ extension ServerTests {
         #expect(nudge.contains("gh run watch 123") && nudge.contains("restarted"), "\(nudge)")
         #expect(nudge != VisorServer.resumeNudge)
         back.interrupted = true
-        #expect(back.owedNudge == VisorServer.resumeNudge, "a turn cut short is said first")
+        let both = try #require(back.owedNudge)
+        #expect(both.hasPrefix(VisorServer.resumeNudge) && both.contains("- gh run watch 123"), "a turn cut short first, then what it lost: \(both)")
         back.nudged()
         #expect(back.owedNudge == nil && back.lostBackground.isEmpty && !back.interrupted)
 
