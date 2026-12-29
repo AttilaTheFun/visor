@@ -21,6 +21,7 @@ swift_test(
     name = "visor_container_tests",
     copts = STRICT_SWIFT,
     srcs = [
+        "AgentPackageTests.swift",
         "AssetsTests.swift",
         "EngineTests.swift",
         "EngineTests+ClaudeInstructions.swift",
@@ -36,6 +37,7 @@ swift_test(
         "LoopbackPorts.swift",
         "PinsTests.swift",
         "ReadinessTests.swift",
+        "StandInRegistry.swift",
         "ToolsFolderTests.swift",
     ],
     module_name = "VisorContainerTests",
