@@ -93,13 +93,17 @@ extension SessionRecord {
     /// was sent, and has been idle since: it has them, whether or not its
     /// log was seen to write them, so they're let go of. Never a command
     /// (none is shown). `lost`: those that went down a connection as it
-    /// dropped, of which that can't be known. Which of them the log doesn't
-    /// have either, for the user to be told.
-    func letGoOfTaken(handedBefore then: ContinuousClock.Instant, lost: [String]) -> [String] {
-        var lost = lost, untold: [String] = []
+    /// dropped, as the agent was sent them, of which that can't be known.
+    /// `untold`: which of them the log doesn't have either, for the user to
+    /// be told. `stillLost`: those whose turn is listed still, to be settled
+    /// when it is let go of.
+    func letGoOfTaken(handedBefore then: ContinuousClock.Instant, lost sent: [String]) -> (untold: [String], stillLost: [String]) {
+        // Known by what was said: the agent's words may name pictures too.
+        var lost = sent.map { words in (words, said: handedTurns.last { $0.forAgent == words }?.text ?? words) }
+        var untold: [String] = []
         unwritten.removeAll { turn in
             guard turn.orphaned == nil, turn.handed <= then, !Self.isCommand(turn.text) else { return false }
-            guard let index = lost.firstIndex(of: turn.text) else { return true }
+            guard let index = lost.firstIndex(where: { $0.said == turn.text }) else { return true }
             lost.remove(at: index)
             // Its row comes after the last there was (or that one was let go of since: any left may be it).
             let since = entries.lastIndex { $0.id == turn.after }.map { entries[($0 + 1)...] } ?? entries[...]
@@ -107,7 +111,13 @@ extension SessionRecord {
             return true
         }
         noteDelivered()
-        return untold
+        var listed = unwritten.map(\.text), stillLost: [String] = []
+        for (words, said) in lost {
+            guard let index = listed.firstIndex(of: said) else { continue }
+            listed.remove(at: index)
+            stillLost.append(words)
+        }
+        return (untold, stillLost)
     }
 
     /// A turn handed over, kept a while in case the agent never begins it.

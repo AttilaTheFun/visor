@@ -114,7 +114,9 @@ import Testing
         #expect(process.lostSends() == nil, "the one held isn't begun")
         begin(3)
         #expect(process.lostSends() == ["lost"])
-        #expect(process.lostSends() == [], "said once")
+        #expect(process.lostSends() == ["lost"], "until it's settled")
+        process.keepLost([])
+        #expect(process.lostSends() == [])
         process.take(.with { $0.ended = "one" })
         #expect(process.lostSends() == nil, "it ended")
     }
@@ -130,12 +132,31 @@ import Testing
         process.detach(first)
         process.greeted(.init())
         let second = process.attach { sent.append($0) }
-        #expect(await events(of: process, after: [.with { $0.state = .init() }, .with { $0.ended = "one" }], count: 1) == ["failure The agent ended: one."])
+        #expect(await events(of: process, after: [.with { $0.state = .init() }, .with { $0.ended = "one" }], count: 2) == ["busy false", "failure The agent ended: one."])
         process.detach(second)
         process.greeted(.init())
         _ = process.attach { sent.append($0) }
         try process.send("to the next")
         #expect(sent.last?.send.text == "to the next")
+    }
+
+    /// Sent as the connection dropped, and its turn over by the next one:
+    /// the turn's end is said, once. Not while something is left to begin.
+    @Test func testATurnThatWentByWhileDisconnectedEnds() async throws {
+        let process = DrivenProcess()
+        var sent: [AgentProtocol_V1_DriverMessage] = []
+        var line = process.attach { sent.append($0) }
+        process.take(.with { $0.state = .init() })
+        try process.send("quick")
+        process.detach(line)
+        line = process.attach { sent.append($0) }
+        let row = AgentProtocol_V1_WrapperMessage.with { $0.entries = .with { $0.entries = [.with { $0.id = sent[0].send.id; $0.role = .user; $0.text = "quick" }] } }
+        #expect(await events(of: process, after: [row, .with { $0.state = .init() }, .with { $0.state = .init() }, .with { $0.notice = "end" }], count: 3).filter { $0.hasPrefix("busy") } == ["busy false"])
+
+        process.detach(line)
+        try process.send("held")
+        _ = process.attach { sent.append($0) }
+        #expect(await events(of: process, after: [.with { $0.state = .init() }, .with { $0.ended = "one" }], count: 1).allSatisfy { !$0.hasPrefix("busy") })
     }
 
     /// A command typed with a space before it is still one.

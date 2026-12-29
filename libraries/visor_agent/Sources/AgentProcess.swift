@@ -50,9 +50,12 @@ public protocol AgentProcess: AnyObject {
     /// comes before another agent is started on the same session.
     func end(within deadline: Duration) async
     /// Whether it is idle and has begun every message sent to it: nil while
-    /// it isn't, hasn't, or can't be told. Else the messages, said once,
-    /// that went down a connection as it dropped: begun or not, nobody knows.
+    /// it isn't, hasn't, or can't be told. Else the messages, as they were
+    /// sent, that went down a connection as it dropped (begun or not, nobody
+    /// knows), until `keepLost` leaves them out.
     func lostSends() -> [String]?
+    /// Which of `lostSends` are still to be settled: the rest are forgotten.
+    func keepLost(_ messages: [String])
     /// Sets a goal carried from another computer (a session moved here),
     /// paused, so nothing runs until the user carries on with it. Whether
     /// the agent keeps goals.
@@ -85,6 +88,8 @@ public extension AgentProcess {
     func startsTurn(_ text: String) -> Bool { true }
 
     func lostSends() -> [String]? { nil }
+
+    func keepLost(_ messages: [String]) {}
 
     func carryGoal(_ objective: String) -> Bool { false }
 

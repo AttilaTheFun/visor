@@ -60,6 +60,7 @@ private final class WrapperStream: AgentProcess {
 
     func send(_ text: String) throws { sent.append(text) }
     func lostSends() -> [String]? { lost }
+    func keepLost(_ messages: [String]) { if lost != nil { lost = messages } }
     func start() throws {}
     func interrupt() {}
     func stop() { stopped = true }

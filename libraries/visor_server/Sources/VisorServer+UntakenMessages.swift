@@ -35,14 +35,17 @@ extension VisorServer {
     /// it was sent, they're no longer on their way. One its agent may still
     /// begin is never let go of.
     func letGoOfTaken(_ record: SessionRecord) {
-        guard record.unwritten.contains(where: { $0.orphaned == nil && !SessionRecord.isCommand($0.text) }) else { return }
+        guard record.unwritten.contains(where: { $0.orphaned == nil && !SessionRecord.isCommand($0.text) }) else {
+            return record.process.keepLost([])
+        }
         let ended = ContinuousClock.now, turns = record.turnsEnded, grace = Self.untakenGrace * 3
         Task {
             try? await Task.sleep(for: grace)
             guard sessions.contains(where: { $0 === record }), !record.info.busy, record.turnsEnded == turns,
                   let lost = record.process.lostSends() else { return }
             let before = record.unwritten.count
-            let untold = record.letGoOfTaken(handedBefore: ended, lost: lost)
+            let (untold, stillLost) = record.letGoOfTaken(handedBefore: ended, lost: lost)
+            record.process.keepLost(stillLost)
             let gone = before - record.unwritten.count
             if gone > 0 { Self.log("session \(record.info.title): let go of \(gone) message(s) its agent has and its log wasn't seen to write") }
             guard let words = Self.untakenNotice(untold, inbox: record.mailbox.inbox, lost: true) else { return }
