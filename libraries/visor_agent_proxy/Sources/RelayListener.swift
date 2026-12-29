@@ -25,7 +25,7 @@ import Foundation
 
 /// The relay listener: containers' streams, each named by the relay.
 public final class RelayListener: Sendable {
-    private let listener: Int32
+    private let listener: ListeningSocket
     /// Each lease's relay token as the agent proxy holds it now.
     private let relayTokens: @Sendable (String) -> String?
     private let proxy: EgressProxy
@@ -101,8 +101,9 @@ public final class RelayListener: Sendable {
                  log: @escaping @Sendable (String) -> Void) {
         guard (1...65535).contains(port) else { return nil }
         agent_proxy_ignore_broken_pipes()
-        listener = agent_proxy_listen(UInt16(port), 0)
-        guard listener >= 0 else { return nil }
+        let descriptor = agent_proxy_listen(UInt16(port), 0)
+        guard descriptor >= 0 else { return nil }
+        listener = ListeningSocket(descriptor)
         self.relayTokens = relayTokens
         self.proxy = proxy
         self.dns = dns
@@ -117,30 +118,25 @@ public final class RelayListener: Sendable {
     }
 
     public func start() {
-        Thread.detachNewThread { [self] in
-            while true {
-                let stream = agent_proxy_accept(listener)
-                if stream < 0 { return }
-                guard caps.admit() else {
-                    if caps.unnamedFull {
-                        if caps.shouldLog("unnamed") { log("relay: \(caps.unnamed) streams still without their header: new ones closed") }
-                    } else if caps.shouldLog("all") {
-                        log("relay: \(caps.total) streams at once already: new ones closed")
-                    }
-                    close(stream)
-                    continue
+        listener.start { [self] stream in
+            guard caps.admit() else {
+                if caps.unnamedFull {
+                    if caps.shouldLog("unnamed") { log("relay: \(caps.unnamed) streams still without their header: new ones closed") }
+                } else if caps.shouldLog("all") {
+                    log("relay: \(caps.total) streams at once already: new ones closed")
                 }
-                Thread.detachNewThread { [self] in
-                    serve(stream)
-                    caps.release()
-                }
+                close(stream)
+                return
+            }
+            Thread.detachNewThread { [self] in
+                serve(stream)
+                caps.release()
             }
         }
     }
 
     public func stop() {
-        agent_proxy_shutdown(listener)
-        close(listener)
+        listener.stop()
     }
 
     /// Why `maxConnections`, `maxConnectionsPerLease` and `maxUnnamed` would

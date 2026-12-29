@@ -525,6 +525,16 @@ void agent_proxy_shutdown(int socket) {
     shutdown(socket, SHUT_RDWR);
 }
 
+void agent_proxy_stop_listening(int listener) {
+    // Wakes an accept on Linux; on macOS the listener's close, in dup2, does.
+    shutdown(listener, SHUT_RDWR);
+    int nothing = open("/dev/null", O_RDONLY | O_CLOEXEC);
+    if (nothing < 0) return;
+    while (dup2(nothing, listener) < 0 && errno == EINTR) {}
+    (void)fcntl(listener, F_SETFD, FD_CLOEXEC);
+    close(nothing);
+}
+
 void agent_proxy_shutdown_write(int socket) {
     shutdown(socket, SHUT_WR);
 }

@@ -72,7 +72,7 @@ public final class NativeMCPProxy: Sendable {
     }
 
     public let port: UInt16
-    private let listener: Int32
+    private let listener: ListeningSocket
     private let endpoints: @Sendable () -> [Endpoint]
     /// Whether a token is the sessions'.
     private let admits: @Sendable (String) -> Bool
@@ -141,7 +141,7 @@ public final class NativeMCPProxy: Sendable {
         let listener = agent_proxy_listen(port, 0)
         guard listener >= 0 else { return nil }
         self.port = port
-        self.listener = listener
+        self.listener = ListeningSocket(listener)
         self.endpoints = endpoints
         self.admits = admits
         self.secret = secret
@@ -158,21 +158,17 @@ public final class NativeMCPProxy: Sendable {
     }
 
     public func start() {
-        Thread.detachNewThread { [self] in
-            while true {
-                let client = agent_proxy_accept(listener)
-                if client < 0 { return }
-                guard opened() else {
-                    Self.reply(client, "503 Service Unavailable", "Too many calls at once.")
-                    close(client)
-                    continue
-                }
-                Thread.detachNewThread { [self] in
-                    agent_proxy_set_receive_timeout(client, 30)
-                    answer(client)
-                    close(client)
-                    closed()
-                }
+        listener.start { [self] client in
+            guard opened() else {
+                Self.reply(client, "503 Service Unavailable", "Too many calls at once.")
+                close(client)
+                return
+            }
+            Thread.detachNewThread { [self] in
+                agent_proxy_set_receive_timeout(client, 30)
+                answer(client)
+                close(client)
+                closed()
             }
         }
     }
@@ -191,8 +187,7 @@ public final class NativeMCPProxy: Sendable {
     }
 
     public func stop() {
-        agent_proxy_shutdown(listener)
-        close(listener)
+        listener.stop()
     }
 
     /// A request as it came: its line, its headers (as given), its body.

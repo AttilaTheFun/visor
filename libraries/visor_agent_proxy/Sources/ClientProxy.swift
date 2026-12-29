@@ -34,35 +34,29 @@ public final class ClientProxy: Sendable {
     }
 
     public let front: Front
-    private let listeners: [Int32]
+    private let listeners: [ListeningSocket]
 
     /// Listening at the front's port, IPv4 and IPv6 (either is enough).
     /// Nil when neither can be had.
     public init?(front: Front) {
         guard (1...65535).contains(front.port) else { return nil }
         agent_proxy_ignore_broken_pipes()
-        listeners = [agent_proxy_listen(UInt16(front.port), 1), agent_proxy_listen6(UInt16(front.port))].filter { $0 >= 0 }
+        listeners = [agent_proxy_listen(UInt16(front.port), 1), agent_proxy_listen6(UInt16(front.port))]
+            .filter { $0 >= 0 }.map(ListeningSocket.init)
         guard !listeners.isEmpty else { return nil }
         self.front = front
     }
 
     public func start() {
         for listener in listeners {
-            Thread.detachNewThread { [self] in
-                while true {
-                    let client = agent_proxy_accept(listener)
-                    if client < 0 { return }
-                    Thread.detachNewThread { [self] in carry(client) }
-                }
+            listener.start { [self] client in
+                Thread.detachNewThread { [self] in carry(client) }
             }
         }
     }
 
     public func stop() {
-        for listener in listeners {
-            agent_proxy_shutdown(listener)
-            close(listener)
-        }
+        for listener in listeners { listener.stop() }
     }
 
     /// One client's connection, to the server and back, until both ways

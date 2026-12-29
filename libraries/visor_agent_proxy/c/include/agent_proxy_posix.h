@@ -117,6 +117,11 @@ int agent_proxy_accept(int listener);
 /// Ends both directions of a socket, waking whoever is blocked on it.
 void agent_proxy_shutdown(int socket);
 
+/// Ends a listening socket another thread accepts on: its port is freed,
+/// that thread's agent_proxy_accept gives -1, and the descriptor's number
+/// stays taken (by /dev/null) until that thread closes it.
+void agent_proxy_stop_listening(int listener);
+
 /// Ends the sending direction of a socket alone: its peer reads the end,
 /// and can still answer.
 void agent_proxy_shutdown_write(int socket);
