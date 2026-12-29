@@ -32,6 +32,10 @@ struct FixtureContainer: View {
     nonisolated fileprivate static let gaveUp = ContainerIdleRestart(phase: .gaveUp, since: since, until: since + 3600, why: "after an hour, still not idle: "
         + "Release notes (at work). What was sent meanwhile has gone to its sessions.")
 
+    nonisolated fileprivate static let programs = JSONValue.object(["programs": .array([(AgentKind.claude, "2.1.0"), (.codex, "0.140.0")].map {
+        ContainerAgentProgram(agent: $0.0, programs: AgentPrograms(image: $0.1, fetched: [], chosen: nil), tested: $0.1).json
+    })])
+
     private let client = VisorAgentServer(record: AgentServerRecord(id: "fixture", name: "Snapshot Mac", address: "snapshot.local"))
 
     var body: some View {
@@ -41,6 +45,7 @@ struct FixtureContainer: View {
             .formStyle(.grouped)
             // The restart's row is the section's last.
             .defaultScrollAnchor(.bottom)
+            .preferredColorScheme(VisorFixture.appearance == "dark" ? .dark : .light)
     }
 
     /// `/api/container` as a server answers it.
@@ -50,7 +55,9 @@ struct FixtureContainer: View {
         init(_ restart: ContainerIdleRestart?) { self.restart = Mutex(restart) }
 
         func request(method: String, url: String, body: String, authorization: String) async throws -> String {
-            switch url.split(separator: "/").last {
+            let asked = url.split(separator: "/").last
+            if asked == "programs" { return FixtureContainer.programs.encoded() }
+            switch asked {
             case "restart-idle": restart.withLock { $0 = FixtureContainer.waiting }
             case "cancel-restart", "restart": restart.withLock { $0 = nil }
             default: break
