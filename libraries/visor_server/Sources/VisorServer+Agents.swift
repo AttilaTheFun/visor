@@ -178,15 +178,12 @@ extension VisorServer {
     /// conversation, in its folder there (resumeDriven).
     func restartAgent(_ record: SessionRecord) {
         Self.log("restarting the agent of \(record.info.title) (\(record.info.id))")
-        let working = record.info.busy
         if record.driven {
-            if resumeDriven(record, why: "restarting the agent of"), working {
-                record.enqueue(Self.restartNudge, images: [], first: true, origin: .system)
-                saveArchive()
-            }
+            resumeDriven(record, why: "restarting the agent of")
             broadcastSessions()
             return
         }
+        let working = record.info.busy
         setAgentState(record, .stopping)
         rebuild(record) { [weak self] in self?.launchAgent(record) }
         if working {
@@ -223,7 +220,7 @@ extension VisorServer {
             // Stopped with its container, or as its agents kept ending: told
             // what that cut off. After a person's Stop nothing is owed.
             let held = record.heldByContainer
-            if resumeDriven(record, why: "starting the agent of") { tellWhatItIsOwed(record, containerStopped: held) }
+            if startNextDriven(record, why: "starting the agent of") { tellWhatItIsOwed(record, containerStopped: held) }
             return
         }
         launchAgent(record)
@@ -542,6 +539,7 @@ extension VisorServer {
         // Nothing to say is nothing sent.
         broadcast(record.apply(event), session: record)
         if case .model(let model) = event, catalog(for: record).isChosen(record.info.model, running: model) == true { record.modelTaken() }
+        if case .background = event { moveWrapperOnceHeard(record) }
         tellTurn(record)
         noteSubagents(after: event, of: record)
         // Nil once the agent has gone.
@@ -607,7 +605,7 @@ extension VisorServer {
                 // What was said during the turn goes over in the order it
                 // was said, a message at a time (deliverQueued).
                 deliverQueued(record)
-            } else if wrapperMovesWaiting.contains(record.info.id) {
+            } else if wrapperMovesWaiting[record.info.id] != nil {
                 // Its turn over and nothing waiting: its agent moves onto
                 // the shipped agent-wrapper now (VisorServer+WrapperUpdate).
                 moveWrapperIfIdle(record)

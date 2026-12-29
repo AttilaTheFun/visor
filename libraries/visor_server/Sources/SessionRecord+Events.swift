@@ -60,6 +60,7 @@ extension SessionRecord {
                 noteModelTurn(began: value)
             }
             info.busy = value
+            if value { backgroundEndedAt = nil }
             if !value { turnsEnded += 1 }
             noteDelivered()
             // A wake-up that has come and gone with no next one set: the
@@ -109,6 +110,11 @@ extension SessionRecord {
         case .background(let items):
             backgroundKnown = true
             guard info.background != items else { return nil }
+            if !Self.backgroundProcesses(items).isEmpty {
+                backgroundEndedAt = nil
+            } else if !Self.backgroundProcesses(info.background).isEmpty {
+                backgroundEndedAt = .now
+            }
             info.background = items
             // The sessions list carries it; the caller broadcasts that.
             return nil

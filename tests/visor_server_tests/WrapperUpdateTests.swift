@@ -46,6 +46,7 @@ private final class WrapperStream: HandingBackProcess {
     var stateTold = true
     var idleSaidAt: ContinuousClock.Instant?
     var turnSaidAt: ContinuousClock.Instant?
+    var backgroundSaid: [StatusItem]?
     var sent: [String] = []
 
     init() { (events, _) = AsyncStream.makeStream() }
@@ -246,6 +247,112 @@ extension ServerTests {
         turnBegins(record)
         turnEnds(record)
         #expect(startCount("sent") == 2, "once that message's turn has ended")
+    }
+
+    private let build = StatusItem(id: "b1", kind: .shell, label: "Watching the build", running: true)
+
+    /// What an agent has in the background ends with it, and it would never
+    /// hear of it: the move waits, idle as the session looks.
+    @Test func aSessionWithBackgroundWorkWaitsForItsEnd() async throws {
+        server.backgroundHeardWithin = .milliseconds(600)
+        let record = try dialIn("background")
+        hello(record, version: "0.19.0")
+        server.handle(.background([build]), from: record)
+        await settle()
+        #expect(startCount("background") == 1, "not under its background work")
+        turnBegins(record)
+        turnEnds(record)
+        #expect(startCount("background") == 1, "nor at a turn's end")
+        server.handle(.background([]), from: record)
+        server.moveWrapperIfIdle(record)
+        #expect(startCount("background") == 1, "its agent has yet to hear that it ended")
+        await until { self.startCount("background") == 2 }
+        #expect(startCount("background") == 2, "once it has ended")
+        #expect(record.info.queued.isEmpty, "nothing was lost, so nothing is told")
+    }
+
+    /// Some agents always have something in the background: the move goes
+    /// ahead in the end, between turns, and the next agent is told.
+    @Test func aSessionAlwaysWithBackgroundWorkMovesInTheEndAndIsTold() async throws {
+        server.wrapperMoveWaitsForBackground = .milliseconds(700)
+        let record = try dialIn("always")
+        hello(record, version: "0.19.0")
+        server.handle(.background([build]), from: record)
+        turnBegins(record)
+        await settle()
+        #expect(startCount("always") == 1)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(startCount("always") == 1, "never mid-turn")
+        turnEnds(record)
+        #expect(startCount("always") == 2)
+        #expect(record.info.queued.first?.contains("- Watching the build") == true)
+    }
+
+    /// With no turn to end, it goes ahead by itself.
+    @Test func anIdleSessionWithBackgroundWorkMovesInTheEnd() async throws {
+        server.wrapperMoveWaitsForBackground = .milliseconds(700)
+        let record = try dialIn("idling")
+        hello(record, version: "0.19.0")
+        server.handle(.background([build]), from: record)
+        await settle()
+        #expect(startCount("idling") == 1)
+        await until { self.startCount("idling") == 2 }
+        #expect(startCount("idling") == 2)
+        #expect(record.info.queued.count == 1)
+    }
+
+    /// The turn that tells the agent of its background work's end is let
+    /// finish.
+    @Test func theTurnAfterItsBackgroundWorkIsLetFinish() async throws {
+        server.backgroundHeardWithin = .milliseconds(300)
+        let record = try dialIn("heard")
+        hello(record, version: "0.19.0")
+        server.handle(.background([build]), from: record)
+        server.handle(.background([]), from: record)
+        turnBegins(record)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(startCount("heard") == 1, "never mid-turn")
+        turnEnds(record)
+        #expect(startCount("heard") == 2)
+    }
+
+    /// The wrapper has said what runs in the background, and the session has
+    /// yet to be told.
+    @Test func backgroundWorkOnlyItsWrapperKnowsOfCounts() async throws {
+        let record = try dialIn("early")
+        try #require(record.process as? WrapperStream).backgroundSaid = [build]
+        hello(record, version: "0.19.0")
+        await settle()
+        #expect(startCount("early") == 1)
+    }
+
+    /// The person's Restart Agent ends it all the same: the next agent is told.
+    @Test func aRestartThatEndsBackgroundWorkIsTold() async throws {
+        let record = try running("told", version: "0.20.0")
+        server.handle(.background([build]), from: record)
+        server.restartAgent(record)
+        #expect(startCount("told") == 2)
+        #expect(record.info.queued.count == 1)
+        #expect(record.info.queued.first?.contains("Your process was restarted from Visor, so what you had running in the background") == true)
+        #expect(record.info.queued.first?.contains("- Watching the build") == true)
+    }
+
+    /// In the middle of a turn: told of that, once.
+    @Test func aRestartMidTurnIsToldOnce() async throws {
+        let record = try running("cut", version: "0.20.0")
+        server.handle(.background([build]), from: record)
+        turnBegins(record)
+        server.restartAgent(record)
+        #expect(record.info.queued == [VisorServer.restartNudge])
+    }
+
+    @Test func restartAgentRefusesUnderBackgroundWork() async throws {
+        let caller = try running("caller", version: "0.20.0")
+        let record = try running("asked", version: "0.19.0")
+        server.handle(.background([build]), from: record)
+        let reply = await ask("asked", from: caller)
+        #expect(reply.error?.contains("has work in the background, which would end with its agent (Watching the build)") == true)
+        #expect(startCount("asked") == 1)
     }
 
     /// A permission prompt waiting for the person: never dropped by a move.

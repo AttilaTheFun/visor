@@ -159,11 +159,28 @@ extension VisorServer {
 
     /// Whether its agent runs with nothing under way, asked or waited for.
     func restartCutsNothing(_ record: SessionRecord) -> Bool {
+        restartCutsNoTurn(record) && !hasBackground(record)
+    }
+
+    /// The same, but for what it has in the background.
+    func restartCutsNoTurn(_ record: SessionRecord) -> Bool {
         !record.info.busy && record.info.agentState == .running && !record.held && record.info.pendingApproval == nil
             // Its connection dropped in the middle of a turn: the session's
             // turn ended with it, its agent's perhaps not.
             && (record.process as? HandingBackProcess)?.heardWorking != true
-            && record.signIn == nil && !isHandingBack(record.info.id) && SessionRecord.backgroundProcesses(record.info.background).isEmpty
+            && record.signIn == nil && !isHandingBack(record.info.id)
+    }
+
+    /// Whether its agent has something running in the background, or has yet
+    /// to hear that the last of it ended.
+    func hasBackground(_ record: SessionRecord) -> Bool {
+        !record.agentBackground.isEmpty || hasYetToHear(record)
+    }
+
+    /// Whether the last of its background work ended only just now: its agent
+    /// hears of it by a turn that is about to begin.
+    func hasYetToHear(_ record: SessionRecord) -> Bool {
+        record.backgroundEndedAt.map { ContinuousClock.now - $0 < backgroundHeardWithin } ?? false
     }
 
     private func startOnContainerAccount(_ record: SessionRecord, in placed: PlacedContainer) {

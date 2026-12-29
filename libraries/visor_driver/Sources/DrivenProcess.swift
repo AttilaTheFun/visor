@@ -99,6 +99,8 @@ final class DrivenProcess: HandingBackProcess {
     private(set) var cutOffWhy: String?
     private(set) var backgroundAtItsEnd: [StatusItem]?
 
+    var backgroundSaid: [StatusItem]? { stateTold ? last.background.map(Self.backgroundItem) : nil }
+
     var heardOut: Bool { down == nil || ended }
 
     var heardWorking: Bool { cutOff || last.busy }
