@@ -71,12 +71,23 @@ extension VisorServer {
     }
 
     /// Waits, ten seconds at most, until the agents that went with
-    /// `placed`'s restart are seen to be gone: what waited is for the next
-    /// ones.
+    /// `placed`'s restart are seen to be gone, and their sessions on the way
+    /// to the next ones: what waited is for those.
     private func seeOldAgentsGone(from placed: PlacedContainer, before since: Double?) async {
         guard let since else { return }
         let until = ContinuousClock.now + .seconds(10)
-        while ContinuousClock.now < until, containerRunner.hasAgent(in: placed, startedBefore: since) { try? await Task.sleep(for: .milliseconds(20)) }
+        while ContinuousClock.now < until, containerRunner.hasAgent(in: placed, startedBefore: since) || hasEndedAgent(in: placed) {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    /// Whether a session of `placed` still counts as running on an agent that
+    /// has ended: its next one isn't asked for yet.
+    private func hasEndedAgent(in placed: PlacedContainer) -> Bool {
+        sessions.contains { record in
+            guard !record.info.archived, record.info.agentState == .running, container(of: record) == placed, let agent = record.move?.agent else { return false }
+            return !containerRunner.runs(agent)
+        }
     }
 
     /// The hold over, with why where it gave up: what waited goes over, each

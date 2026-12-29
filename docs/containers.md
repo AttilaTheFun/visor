@@ -431,6 +431,8 @@ none of its sessions works. Only a person's click starts it.
   or a wake-up's, and the session says why. `/login` and Stop work as ever.
 - **What counts as work:** a turn, a question waiting for its answer, a sign-in
   under way, and anything running in the background, which a restart would end.
+  When the last of that ends, its agent has ten seconds to begin the turn that
+  tells it so.
   The row names each session and what it does, with **Restart Now** (which
   interrupts them, as Restart does) and **Cancel**.
 - **After the restart** what waited goes to the sessions' next agents, each

@@ -175,6 +175,9 @@ package final class ContainerRunner: DrivenAgentDirectory {
         agents.values.contains { $0.container == container && !$0.released && $0.started.timeIntervalSince1970 < since }
     }
 
+    /// Whether `agent` was started in a container and isn't known to have ended.
+    func runs(_ agent: String) -> Bool { agents[Self.key(agent)] != nil }
+
     /// The agents running now (not let go), by session.
     var runningSessions: Set<String> {
         Set(agents.values.filter { !$0.released }.map(\.session))

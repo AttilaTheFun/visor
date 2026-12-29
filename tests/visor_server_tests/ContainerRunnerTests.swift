@@ -1464,6 +1464,7 @@ extension ServerTests {
     /// What a session has in the background, and an answer it waits for,
     /// count as work, and are said.
     @Test func aRestartWhenIdleWaitsForWhatRunsInTheBackground() async throws {
+        server.backgroundHeardWithin = .milliseconds(300)
         server.idleRestartTiming.look = .milliseconds(20)
         let (_, wrapper, record) = try await placed("watches")
         wrapper.send(doing(busy: false, shell: "gh run watch 123"))
