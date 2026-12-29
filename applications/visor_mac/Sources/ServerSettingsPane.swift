@@ -82,7 +82,12 @@ struct ServerSettingsPane: View {
             // An update waiting for sessions to finish their turns: said
             // first, with whom it waits for.
             if let wait = UpdateWait.shared.said {
-                Section("Update") { Text(wait).accessibilityIdentifier("update-wait") }
+                Section("Update") {
+                    Text(wait).accessibilityIdentifier("update-wait")
+                    Button("Don't Install Now") { UpdateWait.shared.callOff() }
+                        .help("Visor stays as it is. Install the update again from the app it came from when it suits.")
+                        .accessibilityIdentifier("update-call-off")
+                }
             }
             if navigation.pane == .general {
                 generalSection
