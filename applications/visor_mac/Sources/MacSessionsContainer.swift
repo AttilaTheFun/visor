@@ -100,6 +100,8 @@ final class MacSessionsContainer: SessionsContainer {
             openFiles: { HostOpenFiles.current },
             log: { ServerPlatform.current.log($0) })
         context.rosetta = { .current }
+        // The admin container keeps to its image's.
+        if !admin { context.agentPackages = { AgentPackageStore(root: $0, source: AgentPackageDownloads()) } }
         context.imageAccess = {
             let settings = kept.current
             return try ContainerImageKeys.access(admin ? Self.adminSettings(settings).image : settings.container?.image)
@@ -161,6 +163,7 @@ final class MacSessionsContainer: SessionsContainer {
         configuration.diskGiB = container.resolvedDiskGiB
         configuration.rosetta = container.rosetta
         configuration.bazelrc = container.bazelrc
+        for package in AgentPackage.allCases { configuration.agentPrograms[package] = container.agentPrograms[package.rawValue] }
         return configuration
     }
 

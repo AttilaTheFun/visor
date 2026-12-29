@@ -5,6 +5,12 @@ import Foundation
 public enum AgentPackageError: Error, Equatable, Sendable, LocalizedError, CustomStringConvertible {
     /// Not a version Visor can ask for.
     case notAVersion(String)
+    /// This container takes none, or was started before it could.
+    case notHere
+    /// Another is being fetched.
+    case another
+    /// The registry answered with this status, not with what was asked for.
+    case answered(Int)
     /// The registry's answer isn't one.
     case unreadable
     /// Signed with a key this Visor doesn't know, or not at all.
@@ -29,6 +35,9 @@ public enum AgentPackageError: Error, Equatable, Sendable, LocalizedError, Custo
     public var description: String {
         switch self {
         case let .notAVersion(version): "“\(version)” isn't a version Visor can fetch."
+        case .notHere: "This container can't take another version yet: restart it once in Settings."
+        case .another: "Another version is being installed: try again once it's done."
+        case let .answered(status): "The registry answered \(status)."
         case .unreadable: "The registry's answer can't be read."
         case .unknownKey: "The registry signed it with a key this Visor doesn't know. A newer Visor may."
         case .badSignature: "The registry's signature doesn't hold: nothing was installed."

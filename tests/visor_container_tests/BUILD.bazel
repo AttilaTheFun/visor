@@ -21,9 +21,11 @@ swift_test(
     name = "visor_container_tests",
     copts = STRICT_SWIFT,
     srcs = [
+        "AgentPackageDownloadsTests.swift",
         "AgentPackageTests.swift",
         "AssetsTests.swift",
         "EngineTests.swift",
+        "EngineTests+AgentPrograms.swift",
         "EngineTests+ClaudeInstructions.swift",
         "EngineTests+ClaudeMCP.swift",
         "EngineTests+ManagedClaude.swift",

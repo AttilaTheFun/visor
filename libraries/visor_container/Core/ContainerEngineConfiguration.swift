@@ -43,6 +43,8 @@ public struct ContainerEngineConfiguration: Equatable, Sendable {
     public var managedClaude: ContainerManagedClaude?
     /// This computer's own lines for Bazel in it (ContainerSettings.bazelrc).
     public var bazelrc: String?
+    /// The agents' programs a person chose a version of; none, the image's.
+    public var agentPrograms: [AgentPackage: AgentProgramChoice] = [:]
 
     public init(enabled: Bool, cpus: Int, memoryGiB: Int, idleMinutes: Int, image: ImageDigest?, relayPort: Int?, checkouts: String? = nil,
                 claudeMCP: ContainerClaudeMCP? = nil, claudeInstructions: ContainerClaudeInstructions? = nil) {

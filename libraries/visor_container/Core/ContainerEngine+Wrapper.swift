@@ -22,8 +22,9 @@
 //   wrapper for its harness) on the guest's own disk, not on Sessions'
 //   virtiofs share; HOME /root (the image says none, and the processes run
 //   as root);
-// - AGENT_WRAPPER_CLAUDE only for a stand-in: `claude` is the image's, on
-//   its PATH (/usr/local/bin/claude, npm's), which the exec keeps;
+// - AGENT_WRAPPER_CLAUDE and AGENT_WRAPPER_CODEX only for a stand-in, or a
+//   version a person chose (ContainerEngine+AgentPrograms, set by the exec):
+//   otherwise they're the image's, on its PATH, which the exec keeps;
 // - `--skip-permissions` unless the job says it asks (skipPermissions
 //   false), as Shireworks' container runner does: the container is the
 //   agent's sandbox (IS_SANDBOX=1 in the image).
@@ -36,7 +37,7 @@ extension ContainerEngine {
     /// `environment` never sets these.
     public static let wrapperContract: Set<String> = [
         "AGENT_ID", "AGENT_JOB", "AGENT_DISPATCHER_URL", "AGENT_DRIVER_URL", "AGENT_RUNNER", "AGENT_TOKEN", "AGENT_TOKEN_FD",
-        "AGENT_TOKEN_FILE", "AGENT_SESSIONS_DIR", "AGENT_SOURCES_DIR", "AGENT_WRAPPER_CLAUDE", "AGENT_MCP_SOCKET",
+        "AGENT_TOKEN_FILE", "AGENT_SESSIONS_DIR", "AGENT_SOURCES_DIR", "AGENT_WRAPPER_CLAUDE", "AGENT_WRAPPER_CODEX", "AGENT_MCP_SOCKET",
     ]
 
     /// `session`'s agent-wrapper started in the container (started first

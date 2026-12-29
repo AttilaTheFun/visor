@@ -37,6 +37,14 @@ public enum AgentPackage: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// What agent-wrapper is told the program's file in.
+    var wrapperVariable: String {
+        switch self {
+        case .claude: "AGENT_WRAPPER_CLAUDE"
+        case .codex: "AGENT_WRAPPER_CODEX"
+        }
+    }
+
     /// Where the registry tells of `name` at `version` (or a tag: `latest`).
     static func about(_ name: String, _ version: String, registry: URL) -> URL {
         URL(string: registry.absoluteString + "/" + name.replacingOccurrences(of: "/", with: "%2f") + "/" + version)!

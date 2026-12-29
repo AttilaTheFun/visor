@@ -1,6 +1,6 @@
 // The agents' programs Visor fetched for the containers, on the Visor volume:
-// `Containers/agents/<program>/<version>/`, each a whole package, shared with
-// a container read-only. A version is there once it has been fetched, checked
+// `Containers/<container>/agents/<program>/<version>/`, each a whole package,
+// shared with that container read-only. A version is there once it has been fetched, checked
 // against the registry's signature, unpacked, and has said its version;
 // until then it's in a folder no one is offered, which goes when it fails or
 // at the next start.
@@ -25,7 +25,7 @@ public actor AgentPackageStore {
     private let free: @Sendable (URL) -> Int64?
 
     public init(root: URL, source: any AgentPackageSource) {
-        self.init(root: root, source: source, registry: AgentPackage.registry, keys: AgentPackageRelease.npmKeys, free: Self.free)
+        self.init(root: root, source: source, registry: AgentPackage.registry, keys: AgentPackageRelease.npmKeys, free: { Self.free($0) })
     }
 
     /// With a registry, keys and free space of a test's own.
