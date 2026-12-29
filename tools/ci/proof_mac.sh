@@ -116,8 +116,9 @@ evidence() {
         echo "The busiest programs (CPU, running for, name):"
         ps -Aro pcpu,etime,comm 2> /dev/null | sed -n 2,8p | awk '{ n = split($0, p, "/"); print $1, $2, (n > 1 ? p[n] : $3) }'
         echo "The log since 5 s before it:"
-        within 30 log show --last "$(($1 + 5))" --info --style compact \
-            --predicate 'process == "screencapture" OR process == "replayd" OR (process == "WindowServer" AND messageType >= 16)' 2>&1 | tail -n 100
+        within 30 log show --last "$(($1 + 5))" --style compact --predicate 'eventType == logEvent
+            AND NOT (subsystem BEGINSWITH "com.apple.xpc") AND (process == "screencapture" OR process == "replayd"
+            OR (process == "WindowServer" AND messageType >= 16))' 2>&1 | tail -n 150
     } 2>&1 | sed "s#$HOME#~#g" | cut -c1-200 | sed 's/^/    | /' || true
 }
 # The app's window pictured in `file`, tried up to five times, two seconds
