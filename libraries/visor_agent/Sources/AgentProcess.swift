@@ -49,6 +49,10 @@ public protocol AgentProcess: AnyObject {
     /// behind runs on with nobody at the other end of its pipes), and what
     /// comes before another agent is started on the same session.
     func end(within deadline: Duration) async
+    /// Whether it is idle and has begun every message sent to it: nil while
+    /// it isn't, hasn't, or can't be told. Else the messages, said once,
+    /// that went down a connection as it dropped: begun or not, nobody knows.
+    func lostSends() -> [String]?
     /// Sets a goal carried from another computer (a session moved here),
     /// paused, so nothing runs until the user carries on with it. Whether
     /// the agent keeps goals.
@@ -79,6 +83,8 @@ public protocol AgentProcess: AnyObject {
 
 public extension AgentProcess {
     func startsTurn(_ text: String) -> Bool { true }
+
+    func lostSends() -> [String]? { nil }
 
     func carryGoal(_ objective: String) -> Bool { false }
 

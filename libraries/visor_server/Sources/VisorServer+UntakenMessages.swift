@@ -4,6 +4,9 @@
 // once (SessionRecord.agentWent), and once the log has had a few seconds to
 // catch up, the session names the ones never written, to be said again,
 // rather than show them under every later turn as on their way.
+//
+// And of words the agent did take, whose row in the log wasn't recognised
+// (letGoOfTaken): they'd be shown so for as long as the agent runs.
 
 import Foundation
 import VisorProtocol
@@ -27,12 +30,34 @@ extension VisorServer {
         }
     }
 
+    /// At a turn's end with words the log hasn't written: once the agent has
+    /// been idle for three graces on end, and says it has begun everything
+    /// it was sent, they're no longer on their way. One its agent may still
+    /// begin is never let go of.
+    func letGoOfTaken(_ record: SessionRecord) {
+        guard record.unwritten.contains(where: { $0.orphaned == nil && !SessionRecord.isCommand($0.text) }) else { return }
+        let ended = ContinuousClock.now, turns = record.turnsEnded, grace = Self.untakenGrace * 3
+        Task {
+            try? await Task.sleep(for: grace)
+            guard sessions.contains(where: { $0 === record }), !record.info.busy, record.turnsEnded == turns,
+                  let lost = record.process.lostSends() else { return }
+            let before = record.unwritten.count
+            let untold = record.letGoOfTaken(handedBefore: ended, lost: lost)
+            let gone = before - record.unwritten.count
+            if gone > 0 { Self.log("session \(record.info.title): let go of \(gone) message(s) its agent has and its log wasn't seen to write") }
+            guard let words = Self.untakenNotice(untold, inbox: record.mailbox.inbox, lost: true) else { return }
+            broadcast(record.apply(.notice(words)), session: record)
+        }
+    }
+
     /// What the session says of these turns its agent never took, if
     /// anything: the person's words are to be said again; another session's
     /// message is in the inbox still, for the agent to read again. Nothing
     /// of a command its log may never write (`/goal`), nor of what the
-    /// server itself said (a restart's nudge).
-    static func untakenNotice(_ turns: [String], inbox: [MailMessage]) -> String? {
+    /// server itself said (a restart's nudge). `lost`: whether it took them
+    /// isn't known, its connection having dropped as they were sent.
+    static func untakenNotice(_ turns: [String], inbox: [MailMessage], lost: Bool = false) -> String? {
+        let why = lost ? "The connection to the agent dropped, and it may not have" : "The agent ended before it took"
         var said: [String] = [], senders: [String] = []
         for turn in turns {
             // Several that waited go over as one turn.
@@ -49,11 +74,11 @@ extension VisorServer {
         var notices: [String] = []
         if !said.isEmpty {
             let quoted = said.map { "“" + ($0.count > 60 ? String($0.prefix(60)) + "…" : $0) + "”" }.joined(separator: ", ")
-            notices.append("The agent ended before it took \(quoted): say \(said.count == 1 ? "it" : "them") again.")
+            notices.append("\(why) \(quoted): say \(said.count == 1 ? "it" : "them") again\(lost ? " if it doesn't answer" : "").")
         }
         if !senders.isEmpty {
             let one = senders.count == 1
-            notices.append("The agent ended before it took \(one ? "a message" : "messages") from \(senders.map { "“\($0)”" }.joined(separator: ", ")): "
+            notices.append("\(why) \(one ? "a message" : "messages") from \(senders.map { "“\($0)”" }.joined(separator: ", ")): "
                 + "ask it to read \(one ? "it" : "them") again in its inbox.")
         }
         return notices.isEmpty ? nil : notices.joined(separator: " ")

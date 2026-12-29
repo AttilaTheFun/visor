@@ -100,7 +100,22 @@ final class DrivenProcess: HandingBackProcess {
     /// another wrapper had it and may have begun it: never put back by
     /// itself, since it could be done twice.
     private func settleEarlier(_ state: AgentProtocol_V1_EphemeralState) {
-        unbegun.removeAll { $0.connection != down?.id && !state.queued.contains($0.text) }
+        unbegun.removeAll {
+            guard $0.connection != down?.id, !state.queued.contains($0.text) else { return false }
+            lost.append($0.text)
+            return true
+        }
+    }
+
+    /// What `settleEarlier` found lost with its connection, until it's told.
+    private var lost: [String] = []
+
+    /// (A command may be taken with no row: it says nothing here.)
+    func lostSends() -> [String]? {
+        guard down != nil, stateTold, !ended, !last.busy, last.queued.isEmpty, held.isEmpty,
+              unbegun.allSatisfy({ SessionRecord.isCommand($0.text) }) else { return nil }
+        defer { lost = [] }
+        return lost.filter { !SessionRecord.isCommand($0) }
     }
 
     /// Said, but for a slash command: a harness may take one with no row.

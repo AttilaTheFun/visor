@@ -60,6 +60,7 @@ extension SessionRecord {
                 noteModelTurn(began: value)
             }
             info.busy = value
+            if !value { turnsEnded += 1 }
             noteDelivered()
             // A wake-up that has come and gone with no next one set: the
             // loop is over.

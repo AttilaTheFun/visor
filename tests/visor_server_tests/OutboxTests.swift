@@ -132,6 +132,39 @@ extension ServerTests {
         #expect(r.dropUntaken(after: .zero) == [])
     }
 
+    /// Words the agent has, their row in the log not recognised (the thread
+    /// read again under them, so their count is off): let go of, and only
+    /// those. What was handed over since, and a command, stay.
+    @Test func testWhatTheAgentHasIsLetGoOfThoughItsRowWasntRecognised() {
+        let r = record()
+        _ = r.take(fileRow: TranscriptEntry(id: "user-1", role: .user, text: "continue"))
+        _ = r.apply(.busy(true))
+        r.appendUser("continue")
+        r.unwritten[0].seen = 5
+        r.appendUser("/goal ship it")
+        _ = r.take(fileRow: TranscriptEntry(id: "user-2", role: .user, text: "continue"))
+        #expect(r.info.delivered == ["continue"], "still said to be on its way: the fault")
+        let ended = ContinuousClock.now
+        r.appendUser("and then")
+        #expect(r.letGoOfTaken(handedBefore: ended, lost: []) == [])
+        #expect(r.info.delivered == ["and then"])
+        #expect(r.unwritten.map(\.text) == ["/goal ship it", "and then"])
+    }
+
+    /// Words lost with a dropped connection, for all anyone knows: said,
+    /// unless the log has them after all, in a row after they were sent.
+    @Test func testWhatADroppedConnectionLostIsSaidUnlessTheLogHasIt() {
+        let r = record()
+        _ = r.take(fileRow: TranscriptEntry(id: "user-1", role: .user, text: "continue"))
+        _ = r.apply(.busy(true))
+        for text in ["continue", "ship it"] { r.appendUser(text) }
+        r.unwritten[1].seen = 5
+        _ = r.take(fileRow: TranscriptEntry(id: "user-2", role: .user, text: "ship it"))
+        #expect(r.unwritten.count == 2)
+        #expect(r.letGoOfTaken(handedBefore: .now, lost: ["continue", "ship it"]) == ["continue"])
+        #expect(r.unwritten.isEmpty)
+    }
+
     /// The server, told the agent went (its memory gone), names what it
     /// never took once the log has had its time, for the user to say again;
     /// a command its log may never write is let go of quietly.

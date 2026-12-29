@@ -29,7 +29,7 @@ extension SessionRecord {
     /// the log has them, and are no row until then.
     func appendUser(_ text: String, images: [String] = [], origin: TurnOrigin = .user) {
         error = nil
-        unwritten.append((text: text, seen: userRows(entries, saying: text), orphaned: nil))
+        unwritten.append(UnwrittenTurn(text: text, seen: userRows(entries, saying: text), after: entries.last?.id ?? ""))
         noteDelivered()
         // The session's summary is the latest thing said, already — but
         // never mail, which is no word to the person (latestPreview).
@@ -79,6 +79,35 @@ extension SessionRecord {
         let untaken = unwritten.filter { $0.orphaned.map { $0 <= before } ?? false }
         unwritten.removeAll { $0.orphaned.map { $0 <= before } ?? false }
         return untaken.map(\.text)
+    }
+
+    /// Words sent and not yet written are known by how many rows said them
+    /// when they went: rows held no longer don't count.
+    func noLongerCounts(_ rows: [TranscriptEntry]) {
+        for index in unwritten.indices {
+            unwritten[index].seen = max(0, unwritten[index].seen - userRows(rows, saying: unwritten[index].text))
+        }
+    }
+
+    /// The words handed over before `then` to an agent that has begun all it
+    /// was sent, and has been idle since: it has them, whether or not its
+    /// log was seen to write them, so they're let go of. Never a command
+    /// (none is shown). `lost`: those that went down a connection as it
+    /// dropped, of which that can't be known. Which of them the log doesn't
+    /// have either, for the user to be told.
+    func letGoOfTaken(handedBefore then: ContinuousClock.Instant, lost: [String]) -> [String] {
+        var lost = lost, untold: [String] = []
+        unwritten.removeAll { turn in
+            guard turn.orphaned == nil, turn.handed <= then, !Self.isCommand(turn.text) else { return false }
+            guard let index = lost.firstIndex(of: turn.text) else { return true }
+            lost.remove(at: index)
+            // Its row comes after the last there was (or that one was let go of since: any left may be it).
+            let since = entries.lastIndex { $0.id == turn.after }.map { entries[($0 + 1)...] } ?? entries[...]
+            if userRows(Array(since), saying: turn.text) == 0 { untold.append(turn.text) }
+            return true
+        }
+        noteDelivered()
+        return untold
     }
 
     /// A turn handed over, kept a while in case the agent never begins it.

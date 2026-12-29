@@ -81,6 +81,44 @@ import Testing
         #expect(said == ["rows user:begun", "never begun waiting,held", "failure The agent ended: the harness ended."])
     }
 
+    /// Whether it has begun all it was sent, asked while it's idle: not
+    /// while one waits, in the wrapper or for a connection, nor before the
+    /// wrapper has said what it does; and what a dropped line lost, once.
+    @Test func testItSaysWhetherItHasBegunAllItWasSent() throws {
+        let process = DrivenProcess()
+        var sent: [AgentProtocol_V1_DriverMessage] = []
+        func begin(_ index: Int) {
+            process.take(.with { $0.entries = .with { $0.entries = [.with { $0.id = sent[index].send.id; $0.role = .user; $0.text = "x" }] } })
+        }
+        #expect(process.lostSends() == nil, "nothing connected")
+        let first = process.attach { sent.append($0) }
+        #expect(process.lostSends() == nil, "it hasn't said what it does")
+        process.take(.with { $0.state = .init() })
+        #expect(process.lostSends() == [])
+        try process.send("one")
+        #expect(process.lostSends() == nil, "not begun")
+        begin(0)
+        process.take(.with { $0.state = .with { $0.busy = true } })
+        #expect(process.lostSends() == nil, "it works")
+        process.take(.with { $0.state = .init() })
+        #expect(process.lostSends() == [])
+        try process.send("/compact")
+        #expect(process.lostSends() == [], "a command may have no row")
+
+        try process.send("lost")
+        process.detach(first)
+        try process.send("held")
+        #expect(process.lostSends() == nil)
+        _ = process.attach { sent.append($0) }
+        process.take(.with { $0.state = .init() })
+        #expect(process.lostSends() == nil, "the one held isn't begun")
+        begin(3)
+        #expect(process.lostSends() == ["lost"])
+        #expect(process.lostSends() == [], "said once")
+        process.take(.with { $0.ended = "one" })
+        #expect(process.lostSends() == nil, "it ended")
+    }
+
     /// A runner's job queued again: another wrapper on the same process.
     /// What the one before had isn't put back at its end, and it is sent
     /// to as any agent that runs.
