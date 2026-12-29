@@ -84,10 +84,12 @@ let package = Package(
         // on one line, which held up all it said next (agent_protocol#52);
         // 0.22.0: a model the harness refuses, with why
         // (WrapperMessage.model_refused, agent_protocol#53); 0.23.0:
-        // Antigravity, through its own ACP agent (agent_protocol#54).
+        // Antigravity, through its own ACP agent (agent_protocol#54);
+        // 0.24.0: a Codex thread refused is asked for again, and an agent's
+        // end told before the wrapper exits (agent_protocol#55).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.23.0"
+            revision: "d54a4bf0ff899c44e757f421472c02789029f693"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
