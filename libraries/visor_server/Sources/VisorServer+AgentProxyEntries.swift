@@ -6,8 +6,8 @@
 //   PUT    /api/agent-proxy/entries/<name>  the fields given set (url, auth: an
 //                                           object or null, mcp, containers,
 //                                           headers, withheldTools,
-//                                           containerHost: a string or null); a
-//                                           new one made with its url; the
+//                                           containerHost: a string or null,
+//                                           readOnly, paths, query); a new one made with its url; the
 //                                           entry as it is now
 //   DELETE /api/agent-proxy/entries/<name>  taken out
 //   POST   /api/agent-proxy/entries/<name>/check
@@ -77,9 +77,10 @@ extension VisorServer {
     /// `url`, `auth` (an object, or null for none), `mcp`, `containers`.
     static func changedEntry(_ current: AgentProxySettings.Entry?, name: String, body: Data) -> Result<AgentProxySettings.Entry, EntryRefusal> {
         guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else {
-            return .failure(EntryRefusal(message: "Send a JSON object of the fields to set: url, auth, mcp, containers, headers, withheldTools, containerHost."))
+            return .failure(EntryRefusal(message: "Send a JSON object of the fields to set: url, auth, mcp, containers, headers, withheldTools, containerHost, readOnly, paths, query."))
         }
-        let known: Set<String> = ["name", "url", "auth", "mcp", "containers", "headers", "withheldTools", "containerHost", "tokenKept", "without"]
+        let known: Set<String> = ["name", "url", "auth", "mcp", "containers", "headers", "withheldTools", "containerHost", "readOnly", "paths", "query", "guestURL",
+                                  "tokenKept", "without"]
         if let unknown = object.keys.sorted().first(where: { !known.contains($0) }) {
             return .failure(EntryRefusal(message: "\(unknown) isn't an entry's field."))
         }
@@ -115,6 +116,18 @@ extension VisorServer {
             guard let mcp = value as? Bool else { return .failure(EntryRefusal(message: "mcp is true or false.")) }
             entry.mcp = mcp
         }
+        if let value = object["readOnly"] {
+            guard let readOnly = value as? Bool else { return .failure(EntryRefusal(message: "readOnly is true or false.")) }
+            entry.readOnly = readOnly
+        }
+        if let value = object["paths"] {
+            guard let paths = value as? [String] else { return .failure(EntryRefusal(message: "paths is a list of paths (/files).")) }
+            entry.paths = paths
+        }
+        if let value = object["query"] {
+            guard let query = value as? Bool else { return .failure(EntryRefusal(message: "query is true or false.")) }
+            entry.query = query
+        }
         if let value = object["containers"] {
             guard let containers = value as? [String] else { return .failure(EntryRefusal(message: "containers is a list: sessions, admin, mac.")) }
             entry.containers = containers
@@ -143,7 +156,10 @@ extension VisorServer {
     func entryJSON(_ entry: AgentProxySettings.Entry) -> [String: Any] {
         var object: [String: Any] = ["name": entry.name, "url": entry.url, "mcp": entry.mcp, "containers": entry.containers,
                                      "headers": entry.headers, "withheldTools": entry.withheldTools,
-                                     "containerHost": entry.containerHost.map { $0 as Any } ?? NSNull()]
+                                     "containerHost": entry.containerHost.map { $0 as Any } ?? NSNull(),
+                                     "readOnly": entry.readOnly, "paths": entry.paths, "query": entry.query]
+        // Where containers reach one that's on this computer itself.
+        if let here = entry.onThisComputer { object["guestURL"] = "http://\(entry.guestHost):\(here.port)" }
         if entry.mcp {
             let without = sessionsWithout(entry: entry.name)
             object["without"] = ["idle": without.idle.count, "working": without.working.count]

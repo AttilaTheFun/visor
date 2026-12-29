@@ -185,11 +185,12 @@ public final class RelayListener: Sendable {
         let absolute = request.method == "CONNECT" ? nil : EgressProxy.absolute(request.path)
         if request.method == "CONNECT", let openRouter, let destination = EgressProxy.destination(request.path), OpenRouterGateway.takes(destination) {
             open(openRouter, stream, request, to: destination, caller: caller)
-        } else if request.method == "CONNECT", let destination = EgressProxy.destination(request.path), DialIn.isOwn(destination.host) {
+        } else if request.method == "CONNECT", let destination = EgressProxy.destination(request.path), DialIn.isOwn(destination.host),
+                  !proxy.readsHere(destination, caller: caller) {
             dialIn(stream, request, to: destination, caller: caller)
         } else if request.method == "CONNECT", let destination = EgressProxy.destination(request.path) {
             proxy.tunnel(stream, request, to: destination, caller: caller)
-        } else if let destination = absolute?.destination, DialIn.isOwn(destination.host) {
+        } else if let destination = absolute?.destination, DialIn.isOwn(destination.host), !proxy.readsHere(destination, caller: caller) {
             // The agent proxy's own names are a dial-in's (by CONNECT): never looked up.
             log("relay: \(caller.session) \(request.method) \(destination.host):\(destination.port) refused: a dial-in is reached by CONNECT")
             record(caller, destination, .dialIn, .refused)
