@@ -25,6 +25,9 @@
 //   --withheld-tools=<a,b>            tools never listed or called
 //   --read-only                       GET and HEAD alone go to its host;
 //                                     --no-read-only: any request again
+//   --paths=</a,/b>                   the paths a read-only one may read
+//                                     under; --query: with a query too
+//                                     (--no-query)
 //
 // Nothing secret is printed: a token by its name, kept or not. The host
 // gives `call`: Visor.app's executable over the server's socket file with the
@@ -45,7 +48,7 @@ public enum EntryCommand {
                agent-proxy entry-set <name> [--url=URL] [--header=NAME --token=SECRET [--prefix=WORD] [--session-header=NAME]]
                    [--no-auth] [--mcp | --no-mcp] [--containers=sessions,admin,mac]
                    [--container-host=HOST:PORT | --no-container-host] [--withheld-tools=A,B]
-                   [--read-only | --no-read-only]
+                   [--read-only [--paths=/A,/B] [--query] | --no-read-only]
                agent-proxy entry-remove <name>
         """
 
@@ -116,7 +119,13 @@ public enum EntryCommand {
             case "--mcp": object["mcp"] = true; continue
             case "--no-mcp": object["mcp"] = false; continue
             case "--read-only": object["readOnly"] = true; continue
-            case "--no-read-only": object["readOnly"] = false; continue
+            case "--no-read-only":
+                object["readOnly"] = false
+                object["paths"] = [String]()
+                object["query"] = false
+                continue
+            case "--query": object["query"] = true; continue
+            case "--no-query": object["query"] = false; continue
             case "--no-container-host": object["containerHost"] = NSNull(); continue
             default: break
             }
@@ -137,6 +146,7 @@ public enum EntryCommand {
             case "--prefix": auth["prefix"] = value
             case "--session-header": auth["sessionHeader"] = value
             case "--containers": object["containers"] = value.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
+            case "--paths": object["paths"] = value.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
             case "--container-host": object["containerHost"] = value
             case "--withheld-tools": object["withheldTools"] = value.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
             default: return .failure(Refusal("\(option) isn't an option of entry-set"))
@@ -165,7 +175,9 @@ public enum EntryCommand {
         } else {
             parts.append("no auth")
         }
-        if entry["readOnly"] as? Bool == true { parts.append("reads alone") }
+        if entry["readOnly"] as? Bool == true { parts.append("reads alone" + (entry["query"] as? Bool == true ? ", with a query" : "")) }
+        if let paths = entry["paths"] as? [String], !paths.isEmpty { parts.append("under " + paths.joined(separator: ", ")) }
+        if let guest = entry["guestURL"] as? String { parts.append("on this computer itself, containers reach it at \(guest)") }
         if entry["mcp"] as? Bool == true { parts.append("MCP") }
         if let containers = entry["containers"] as? [String] { parts.append("for " + containers.joined(separator: ", ")) }
         if let host = entry["containerHost"] as? String { parts.append("guests reach its URLs at \(host)") }

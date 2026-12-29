@@ -150,7 +150,7 @@ import VisorServer
         let target = "127.0.0.1:\(server.port)"
         let (relay, port, entries) = try relay { host, entryPort, _ in
             host == "127.0.0.1" && entryPort == Int(server.port)
-                ? EntryHeaders(set: [("Authorization", "Bearer kept")], removed: ["authorization"], readOnly: true) : nil
+                ? EntryHeaders(set: [("Authorization", "Bearer kept")], removed: ["authorization"], reads: EntryReads()) : nil
         }
         defer { relay.stop(); entries.stop() }
         let read = "GET /ac/1 HTTP/1.1\r\nHost: x\r\nX-HTTP-Method-Override: PUT\r\nUpgrade: websocket\r\nContent-Length: 2\r\n\r\n{}"
@@ -174,6 +174,117 @@ import VisorServer
         close(connection)
         #expect(answer.hasPrefix("HTTP/1.1 405"), "\(answer)")
         #expect(server.requests.withLock { $0.count } == sent)
+    }
+
+    private static func plain(_ port: Int, _ request: String) -> String {
+        let connection = agent_proxy_connect_tcp("127.0.0.1", UInt16(port))
+        guard connection >= 0 else { return "" }
+        defer { close(connection) }
+        let bytes = ProxyProtocolHeader.relayed(lease: "visor-sessions", relayToken: relayToken).encoded() + Array(request.utf8)
+        _ = bytes.withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
+        return readAll(connection)
+    }
+
+    /// A read-only entry on this computer itself: its container reads its
+    /// paths by the entry's name, and a write, another path, a query, another
+    /// port and this computer by its address are each refused, reaching nothing.
+    @Test func aReadOnlyEntryOpensOnePortOfThisComputerAndNothingElse() throws {
+        let server = try #require(FakeEndpoint()), other = try #require(FakeEndpoint())
+        defer { server.stop(); other.stop() }
+        let entry = AgentProxySettings.Entry(name: "cache", url: "http://127.0.0.1:\(server.port)",
+                                             auth: .init(header: "Authorization", token: "entries/cache", prefix: "Bearer"),
+                                             containers: ["sessions"], readOnly: true, paths: ["/ac", "/cas"])
+        #expect(entry.problem == nil, "\(entry.problem ?? "")")
+        let secrets = MemorySecrets()
+        secrets.set("agent-proxy/entries/cache", "kept")
+        let reader = EntriesReader(file: URL(fileURLWithPath: "/nowhere/settings.json"), initial: [entry], secrets: secrets, log: { _ in })
+        let gone = Mutex(false)
+        // The policy as it is: nothing of this computer's.
+        let policy = EgressPolicy()
+        let entries = EntryTunnel(lookup: { host, port, caller in gone.withLock { $0 } ? nil : reader.headers(host: host, port: port, caller: caller) },
+                                  listed: { reader.lists(host: $0, port: $1, caller: $2) }, dial: { policy.connect($0, listed: true) }, log: { _ in })
+        defer { entries.stop() }
+        let proxy = EgressProxy(policy: policy, entries: entries, log: { _ in })
+        let found = (0..<20).lazy.compactMap { _ -> (RelayListener, Int)? in
+            let port = Int.random(in: 20000...45000)
+            return RelayListener(port: port, relayTokens: { _ in Self.relayToken }, proxy: proxy, log: { _ in }).map { ($0, port) }
+        }.first
+        let (relay, port) = try #require(found)
+        relay.start()
+        defer { relay.stop() }
+        func heard() -> Int { server.requests.withLock { $0.count } + other.requests.withLock { $0.count } }
+        let host = "cache.agent.internal:\(server.port)"
+        func ask(_ method: String, _ path: String) -> String { "\(method) \(path) HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}" }
+
+        for path in ["/ac/1", "/cas/ab%20c", "/ac"] {
+            let before = heard()
+            let answer = Self.tunnel(port, to: host, ask("GET", path))
+            #expect(answer.answer.hasPrefix("HTTP/1.1 200"), "\(path): \(answer)")
+            #expect(heard() == before + 1)
+        }
+        let first = try #require(server.requests.withLock { $0.first }).lowercased()
+        #expect(first.contains("authorization: bearer kept") && first.contains("host: 127.0.0.1:\(server.port)"), "\(first)")
+        #expect(Self.plain(port, ask("GET", "http://\(host)/ac/2")).hasPrefix("HTTP/1.1 200"), "as plain HTTP too")
+
+        let before = heard()
+        for method in ["PUT", "POST", "DELETE"] {
+            #expect(Self.tunnel(port, to: host, ask(method, "/ac/1")).answer.hasPrefix("HTTP/1.1 405"), "\(method)")
+            #expect(Self.plain(port, ask(method, "http://\(host)/ac/1")).hasPrefix("HTTP/1.1 405"), "\(method), plain")
+        }
+        for path in ["/", "/files/x", "/account", "/ac/../files/x", "/ac/%2e%2e/files/x", "/ac%2f..%2ffiles", "/ac//x", "/ac/%252e%252e/x", "/ac/1?x=1"] {
+            #expect(Self.tunnel(port, to: host, ask("GET", path)).answer.hasPrefix("HTTP/1.1 403"), "\(path)")
+            #expect(Self.plain(port, ask("GET", "http://\(host)\(path)")).hasPrefix("HTTP/1.1 403"), "\(path), plain")
+        }
+        for target in ["cache.agent.internal:\(other.port)", "127.0.0.1:\(server.port)", "127.0.0.1:\(other.port)", "localhost:\(server.port)",
+                       "other.agent.internal:\(server.port)"] {
+            #expect(Self.tunnel(port, to: target, ask("GET", "/ac/1")).connect.hasPrefix("HTTP/1.1 403"), "\(target)")
+            #expect(Self.plain(port, ask("GET", "http://\(target)/ac/1")).hasPrefix("HTTP/1.1 403"), "\(target), plain")
+        }
+        #expect(heard() == before, "nothing reached either server")
+
+        // Another container's, and the entry gone.
+        #expect(reader.headers(host: "cache.agent.internal", port: Int(server.port), caller: .init(lease: "visor-admin")) == nil)
+        gone.withLock { $0 = true }
+        #expect(Self.tunnel(port, to: host, ask("GET", "/ac/1")).connect.hasPrefix("HTTP/1.1 403"))
+        #expect(heard() == before)
+    }
+
+    /// A connection opened for a read-only entry carries nothing once the
+    /// entry has gone, or is no longer one: not even with no token on it.
+    @Test func aReadOnlyEntrysConnectionIsNeverAnythingElses() throws {
+        for after in [nil, EntryHeaders(set: [], removed: [])] {
+            let server = try #require(FakeEndpoint())
+            defer { server.stop() }
+            let asked = Mutex(0)
+            let here = EgressProxy.Destination(host: "127.0.0.1", port: UInt16(server.port))
+            let (relay, port, entries) = try relay { _, _, _ in
+                // The relay's look and the tunnel's (two); the request's is after the change.
+                let count = asked.withLock { count in
+                    count += 1
+                    return count
+                }
+                return count <= 3 ? EntryHeaders(set: [], removed: [], reads: EntryReads(), here: here) : after
+            }
+            defer { relay.stop(); entries.stop() }
+            let read = "GET /ac/1 HTTP/1.1\r\nHost: x\r\nContent-Length: 2\r\n\r\n{}"
+            // Closed by the proxy, though its client would have kept it.
+            let answer = Self.tunnel(port, to: "cache.agent.internal:80", read)
+            #expect(answer.connect.hasPrefix("HTTP/1.1 200"), "\(answer)")
+            #expect(answer.answer.hasPrefix("HTTP/1.1 403") && answer.answer.contains("connect again"), "\(answer)")
+            #expect(server.requests.withLock { $0.count } == 0)
+        }
+    }
+
+    @Test func aReadIsJudgedAsTheServerCouldReadIt() {
+        let reads = EntryReads(paths: ["/ac", "/files/open"])
+        for path in ["/ac", "/ac/", "/ac/1", "/ac/a/b", "/%61c/1", "/files/open/x"] { #expect(reads.refusal("GET", path) == nil, "\(path)") }
+        for path in ["", "ac", "/account", "/AC/1", "/files", "/files/opened", "/ac/.", "/ac/..;x/files", "/ac/..%5cfiles", "/ac\\..", "/ac/%00",
+                     "/ac/%zz", "/ac/x#y", "/ac/1?", "/ac/%2561"] {
+            #expect(reads.refusal("GET", path)?.status == 403, "\(path)")
+        }
+        #expect(EntryReads(paths: ["/ac"], query: true).refusal("HEAD", "/ac/1?a=/../b") == nil)
+        #expect(EntryReads().refusal("GET", "/anything") == nil && EntryReads().refusal("GET", "/a/../b") != nil)
+        #expect(EntryReads().refusal("get", "/x")?.status == 405)
     }
 
     @Test func plainHTTPToAnHTTPSEntrysHostNeverCarriesItsHeader() throws {
@@ -263,8 +374,8 @@ import VisorServer
             #"{"name":"open","url":"http://mac.example:7482","readOnly":true}"#,
         ])
         defer { try? FileManager.default.removeItem(at: folder) }
-        #expect(reader.headers(host: "mac.example", port: 7490, caller: .init(lease: "visor-sessions"))?.readOnly == true)
-        #expect(reader.headers(host: "mac.example", port: 7481, caller: .init(lease: "visor-sessions"))?.readOnly == false)
+        #expect(reader.headers(host: "mac.example", port: 7490, caller: .init(lease: "visor-sessions"))?.reads == EntryReads())
+        #expect(reader.headers(host: "mac.example", port: 7481, caller: .init(lease: "visor-sessions"))?.reads == nil)
         #expect(!reader.lists(host: "mac.example", port: 7482, caller: .init(lease: "visor-sessions")), "with no token nobody could hold it to reads: not let through")
     }
 

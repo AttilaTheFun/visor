@@ -34,6 +34,13 @@ pass-through) and the GitHub interceptor's hard-wired hosts. Until it ships, ses
   itself, and sends nothing of it on: a cache agents may read and others fill, say. It takes headers that name another
   method, or ask for another protocol, off a read. The entry needs a token (without one, its connections are tunnels
   whose requests aren't read) and can't be an MCP server's. What a token may read is still the server's to say.
+  - **`paths`:** what may be read, by whole segments: `/files` is `/files` and all under it, never `/filesystem`. None:
+    the url's own path. A path is judged decoded, and one that could be read two ways (`..`, a double slash, an escaped
+    slash, an escape in an escape) is refused, never tidied up. **`query`:** whether a request may have one; off unless set.
+  - **On this computer itself:** no request reaches this computer's own addresses, but for a read-only entry whose url
+    is `http://127.0.0.1:<port>` (or `localhost`, `[::1]`), with its paths given: that port alone, for its containers
+    alone. In a container, 127.0.0.1 is the container, so its agents use `http://<name>.agent.internal:<port>` (the
+    API's `guestURL`). A redirect isn't followed by the relay: where it leads is another request, judged as any is.
 - **`containers`:** where it applies: `sessions` (a new entry's, unless said) and `admin`, the containers, and, for an MCP
   server, `mac`: the sessions on this computer itself (below, "Sessions on this computer"). That's how
   the admin container gets its own token for a host: a second entry, without Visor knowing what the host is.

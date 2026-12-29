@@ -55,6 +55,10 @@ struct AgentProxyEntryRow: View {
                     .disabled(busy).accessibilityIdentifier("entry-save-\(entry.name)")
                 }
             }
+            if let opens = entry.opens {
+                Text(opens).font(.caption).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .accessibilityIdentifier("entry-opens-\(entry.name)")
+            }
             if let header = entry.header, entry.token != nil {
                 Text(entry.tokenKept ? "Its token is in this Mac's keychain, sent as \(header)." : "No token is kept for it: its requests are refused.")
                     .font(.caption).foregroundColor(entry.tokenKept ? .secondary : .red)

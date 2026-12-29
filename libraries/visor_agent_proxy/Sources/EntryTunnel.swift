@@ -13,6 +13,7 @@
 // TLS of its own, checked against the system's trust. Without the authority
 // (the keychain locked) such a connection is closed, never a plain tunnel.
 
+import CAgentProxyPOSIX
 import Foundation
 import NIOCore
 import NIOHTTP1
@@ -26,37 +27,32 @@ public struct EntryHeaders: Equatable, Sendable {
     public var removed: Set<String>
     /// Whether the entry's url is https: its requests go on inside TLS alone.
     public var tls: Bool
-    /// Whether reads alone go on: another request is refused, nothing of it sent.
-    public var readOnly: Bool
+    /// What a read-only entry's requests may be; nil: any request goes on.
+    public var reads: EntryReads?
+    /// Where on this computer itself its requests go, a read-only entry's
+    /// alone: the one address the person gave; nil: where they ask, which is
+    /// never this computer.
+    public var here: EgressProxy.Destination?
 
-    public init(set: [(name: String, value: String)], removed: Set<String>, tls: Bool = false, readOnly: Bool = false) {
-        self.readOnly = readOnly
+    public init(set: [(name: String, value: String)], removed: Set<String>, tls: Bool = false, reads: EntryReads? = nil,
+                here: EgressProxy.Destination? = nil) {
+        self.reads = reads
+        self.here = reads == nil ? nil : here
         self.set = set
         self.removed = removed
         self.tls = tls
     }
 
     public static func == (one: EntryHeaders, other: EntryHeaders) -> Bool {
-        one.removed == other.removed && one.tls == other.tls && one.readOnly == other.readOnly
+        one.removed == other.removed && one.tls == other.tls && one.reads == other.reads && one.here == other.here
             && one.set.map { "\($0.name)=\($0.value)" } == other.set.map { "\($0.name)=\($0.value)" }
     }
 
     /// The header that marks a container's MCP entry as Visor's own (ContainerClaudeMCP): always taken off.
     public static let mark = "x-visor-entry"
 
-    /// What could make a read into something else at the server, taken off
-    /// a read-only entry's: another method named in a header, and a change
-    /// to another protocol.
-    static let notReads: Set<String> = ["x-http-method-override", "x-http-method", "x-method-override", "upgrade", "http2-settings"]
-
     /// The names taken off a request.
-    var dropped: Set<String> { removed.union([Self.mark]).union(readOnly ? Self.notReads : []) }
-
-    /// Whether a request of `method` goes on.
-    func takes(_ method: String) -> Bool { !readOnly || method == "GET" || method == "HEAD" }
-
-    /// What a request that doesn't is answered (405).
-    static func refusal(_ host: String) -> String { "\(host) takes reads alone here (GET and HEAD): nothing was sent to it." }
+    var dropped: Set<String> { removed.union([Self.mark]).union(reads == nil ? [] : EntryReads.notReads) }
 
     /// `given` as it goes on: the removed names (and the mark) taken off, the set ones put on.
     public func applied(to given: HTTPHeaders) -> HTTPHeaders {
@@ -117,6 +113,13 @@ public final class EntryTunnel: Sendable {
         lookup(destination.host.lowercased(), Int(destination.port), caller) != nil
     }
 
+    /// A connection for `destination`'s requests: to the address on this
+    /// computer its entry was given, or by the egress policy.
+    func connect(_ destination: EgressProxy.Destination, _ entry: EntryHeaders?) -> Int32 {
+        guard let here = entry?.here else { return dial(destination) }
+        return agent_proxy_connect_tcp(here.host, here.port)
+    }
+
     /// Whether `destination` is let through for `caller` by an entry (one
     /// with no auth among them): reached as an `egressAllow` one is.
     public func lists(_ destination: EgressProxy.Destination, caller: EgressProxy.Caller) -> Bool {
@@ -154,7 +157,7 @@ public final class EntryTunnel: Sendable {
                         let operations = channel.pipeline.syncOperations
                         if let opened { try operations.addHandler(NIOSSLServerHandler(context: opened.server)) }
                         try operations.configureHTTPServerPipeline(withErrorHandling: true)
-                        try operations.addHandler(RequestHandler(tunnel: tunnel, destination: destination, caller: caller,
+                        try operations.addHandler(RequestHandler(tunnel: tunnel, destination: destination, caller: caller, entry: entry,
                                                                  upstreamTLS: opened?.upstream))
                     }
                 }
@@ -195,13 +198,19 @@ public final class EntryTunnel: Sendable {
         let caller: EgressProxy.Caller
         /// The host's own TLS, for an https entry's; nil: plain HTTP.
         let upstreamTLS: NIOSSLContext?
+        /// The entry as the connection was opened for it.
+        let entry: EntryHeaders
         private var phase = Phase.idle
         private var waiting: [HTTPServerRequestPart] = []
         private var upstream: Channel?
         /// A request refused here (a read-only entry's): the rest of it is dropped.
         private var refusing = false
+        /// The connection closes after the answer: its client asked for that, or its entry has changed.
+        private var closing = false
 
-        init(tunnel: EntryTunnel, destination: EgressProxy.Destination, caller: EgressProxy.Caller, upstreamTLS: NIOSSLContext? = nil) {
+        init(tunnel: EntryTunnel, destination: EgressProxy.Destination, caller: EgressProxy.Caller, entry: EntryHeaders,
+             upstreamTLS: NIOSSLContext? = nil) {
+            self.entry = entry
             self.tunnel = tunnel
             self.destination = destination
             self.caller = caller
@@ -216,16 +225,18 @@ public final class EntryTunnel: Sendable {
                 // The entry as it is now; taken away meanwhile (or no longer of this connection's kind), the request goes on as it came.
                 let headers = tunnel.lookup(destination.host.lowercased(), Int(destination.port), caller)
                     .flatMap { $0.tls == (upstreamTLS != nil) ? $0 : nil }
-                if let headers, !headers.takes(given.method.rawValue) {
-                    tunnel.log("\(caller.session) \(given.method.rawValue) \(destination.host):\(destination.port) refused: its entry is read-only")
-                    refuse(context)
-                    return
-                }
                 head.headers = headers?.applied(to: given.headers) ?? given.headers
                 // To the entry's own host alone: its target origin-form, its Host the entry's (never one
                 // the guest names, which could steer the credential to another site on the same address).
                 head.uri = Self.originForm(given.uri)
-                head.headers.replaceOrAdd(name: "host", value: hostHeader(destination))
+                head.headers.replaceOrAdd(name: "host", value: hostHeader(entry.here ?? destination))
+                // A read-only entry's connection is never anything else's: its entry gone or no longer the same place, no request goes on.
+                if entry.reads != nil, headers?.reads == nil || headers?.here != entry.here {
+                    return refuse(context, given, 403, "Its entry has changed: connect again.", close: true)
+                }
+                if let refusal = headers?.reads?.refusal(given.method.rawValue, head.uri) {
+                    return refuse(context, given, refusal.status, refusal.why)
+                }
                 tunnel.log("\(caller.session) \(given.method.rawValue) \(destination.host):\(destination.port)\(Self.template(head.uri)) "
                     + (headers == nil ? "forwarded (its entry gone)" : "forwarded with its entry's headers"))
                 // One already on its way to being sent: this after it, in order.
@@ -244,6 +255,7 @@ public final class EntryTunnel: Sendable {
             case .end:
                 if refusing {
                     refusing = false
+                    if closing { context.close(promise: nil) }
                     return
                 }
                 switch phase {
@@ -265,12 +277,17 @@ public final class EntryTunnel: Sendable {
         }
 
         /// The request answered here, in its turn (the pipeline hands one on once the one before has its answer).
-        private func refuse(_ context: ChannelHandlerContext) {
+        private func refuse(_ context: ChannelHandlerContext, _ given: HTTPRequestHead, _ status: Int, _ why: String,
+                            close: Bool = false) {
             refusing = true
-            let body = ByteBuffer(string: EntryHeaders.refusal(destination.host) + "\n")
-            let headers = HTTPHeaders([("content-type", "text/plain"), ("content-length", String(body.readableBytes)), ("allow", "GET, HEAD")])
-            context.write(wrapOutboundOut(.head(HTTPResponseHead(version: .http1_1, status: .methodNotAllowed, headers: headers))), promise: nil)
-            context.write(wrapOutboundOut(.body(.byteBuffer(body))), promise: nil)
+            closing = close || !given.isKeepAlive
+            tunnel.log("\(caller.session) \(given.method.rawValue) \(destination.host):\(destination.port) refused (\(status)): \(why)")
+            let body = ByteBuffer(string: why + "\n")
+            var headers = HTTPHeaders([("content-type", "text/plain"), ("content-length", String(body.readableBytes))])
+            if closing { headers.add(name: "connection", value: "close") }
+            if status == 405 { headers.add(name: "allow", value: "GET, HEAD") }
+            context.write(wrapOutboundOut(.head(HTTPResponseHead(version: .http1_1, status: .init(statusCode: status), headers: headers))), promise: nil)
+            if given.method != .HEAD { context.write(wrapOutboundOut(.body(.byteBuffer(body))), promise: nil) }
             context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
         }
 
@@ -321,9 +338,9 @@ public final class EntryTunnel: Sendable {
             let handler = NIOLoopBound(self, eventLoop: context.eventLoop)
             let eventLoop = context.eventLoop
             let promise = eventLoop.makePromise(of: Channel.self)
-            let dial = tunnel.dial, destination = destination, upstreamTLS = upstreamTLS
+            let tunnel = tunnel, entry = entry, destination = destination, upstreamTLS = upstreamTLS
             DispatchQueue.global().async {
-                let socket = dial(destination)
+                let socket = tunnel.connect(destination, entry)
                 guard socket >= 0 else {
                     promise.fail(EntryTunnelError.unreachable(errno == EACCES ? "refused: this computer's own" : "can't be reached"))
                     return
@@ -353,7 +370,8 @@ public final class EntryTunnel: Sendable {
         func responded() { phase = .idle }
 
         func hostHeader(_ destination: EgressProxy.Destination) -> String {
-            destination.port == (upstreamTLS != nil ? 443 : 80) ? destination.host : "\(destination.host):\(destination.port)"
+            let host = destination.host.contains(":") && !destination.host.hasPrefix("[") ? "[\(destination.host)]" : destination.host
+            return destination.port == (upstreamTLS != nil ? 443 : 80) ? host : "\(host):\(destination.port)"
         }
 
         /// A request target as origin-form (`/path?query`): an absolute-form

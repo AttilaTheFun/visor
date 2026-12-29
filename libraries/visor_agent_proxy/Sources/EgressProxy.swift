@@ -82,6 +82,12 @@ public final class EgressProxy: Sendable {
         self.log = log
     }
 
+    /// Whether `destination`, one of agent-proxy's own names, is a read-only
+    /// entry's on this computer itself, for `caller`.
+    func readsHere(_ destination: Destination, caller: Caller) -> Bool {
+        entries?.lookup(destination.host.lowercased(), Int(destination.port), caller)?.here != nil
+    }
+
     /// `destination`, as it went for `caller`, in the egress log.
     func record(_ caller: Caller, _ destination: Destination, _ outcome: EgressLog.Outcome) {
         let route: EgressLog.Route = GitHubHosts.contains(destination.host) ? .github
@@ -159,15 +165,17 @@ public final class EgressProxy: Sendable {
         }
         // An entry's http host: its headers on this request, reached as listed. (An https entry's never go on in the clear.)
         let entry = entries?.lookup(destination.host.lowercased(), Int(destination.port), caller).flatMap { $0.tls ? nil : $0 }
-        if let entry, !entry.takes(request.method) {
-            log("\(caller.session) \(request.method) \(destination.host):\(destination.port) refused: its entry is read-only")
+        // An entry's: `//host/…` would read as another authority, so one slash alone.
+        let target = entry == nil ? path : "/" + path.drop(while: { $0 == "/" })
+        if let refusal = entry?.reads?.refusal(request.method, target) {
+            log("\(caller.session) \(request.method) \(destination.host):\(destination.port) refused (\(refusal.status)): \(refusal.why)")
             record(caller, destination, .refused)
-            HTTPRequest.reply(client, "405 Method Not Allowed", EntryHeaders.refusal(destination.host))
+            HTTPRequest.reply(client, refusal.status == 405 ? "405 Method Not Allowed" : "403 Forbidden", refusal.why)
             close(client)
             return
         }
         let listed = entry != nil || entries?.lists(destination, caller: caller) == true
-        let server = listed ? entries?.dial(destination) ?? -1 : connect(destination)
+        let server = listed ? entries?.connect(destination, entry) ?? -1 : connect(destination)
         guard server >= 0 else {
             let refused = errno == EACCES
             log("\(caller.session) \(request.method) \(destination.host):\(destination.port) \(refused ? "refused: not the internet's" : Self.unreachable())")
@@ -182,14 +190,14 @@ public final class EgressProxy: Sendable {
         var dropped: Set<String> = ["proxy-authorization", "proxy-connection", "connection", "keep-alive"]
         // An entry's: its headers on, and its own Host (never the guest's, which could steer the credential elsewhere).
         if let entry { dropped.formUnion(entry.dropped.union(["host"])) }
-        // An entry's: `//host/…` would read as another authority, so one slash alone.
-        let target = entry == nil ? path : "/" + path.drop(while: { $0 == "/" })
         var head = "\(request.method) \(target) HTTP/1.1\r\n"
         for header in request.headers where !dropped.contains(header.name.lowercased()) {
             head += "\(header.name): \(header.value)\r\n"
         }
         if let entry {
-            head += "Host: \(destination.port == 80 ? destination.host : "\(destination.host):\(destination.port)")\r\n"
+            let host = entry.here ?? destination
+            let name = host.host.contains(":") ? "[\(host.host)]" : host.host
+            head += "Host: \(host.port == 80 ? name : "\(name):\(host.port)")\r\n"
             for header in entry.set { head += "\(header.name): \(header.value)\r\n" }
         }
         head += "Connection: close\r\n\r\n"
