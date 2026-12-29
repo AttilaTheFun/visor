@@ -178,6 +178,32 @@ import Testing
         #expect(!process.heardWorking, "idle as it dropped")
     }
 
+    /// A wrapper says of an agent that ended at work that its turn is over,
+    /// and then that it ended: cut off all the same, and why.
+    @Test func testAnAgentThatEndsAtWorkWasCutOff() {
+        func ended(_ states: [Bool], notice: String? = nil) -> DrivenProcess {
+            let process = DrivenProcess()
+            _ = process.attach { _ in }
+            for busy in states {
+                if !busy, let notice { process.take(.with { $0.notice = notice }) }
+                process.take(.with { $0.state = .with { $0.busy = busy; $0.background = [.with { $0.id = "s"; $0.type = "local_bash"; $0.description_p = "make" }] } })
+            }
+            #expect(!process.heardOut)
+            process.take(.with { $0.ended = "status 137" })
+            #expect(process.heardOut && process.backgroundAtItsEnd?.map(\.label) == ["make"])
+            return process
+        }
+        let cut = ended([true, false])
+        #expect(cut.heardWorking && !cut.finishedATurn && cut.cutOffWhy == "status 137.")
+        let forMemory = ended([true, false], notice: "The system ended claude.")
+        #expect(forMemory.heardWorking && forMemory.cutOffWhy == "The system ended claude.")
+        // Its turn was over already: the wrapper says idle again as it ends.
+        let idle = ended([true, false, false])
+        #expect(!idle.heardWorking && idle.finishedATurn && idle.cutOffWhy == nil)
+        let later = ended([true, false, true, false])
+        #expect(later.heardWorking && later.finishedATurn, "its second turn")
+    }
+
     /// A command typed with a space before it is still one.
     @Test func testACommandAfterASpaceIsNeverSaidAsNeverBegun() async throws {
         let process = DrivenProcess()

@@ -5,6 +5,7 @@
 // it ran. VisorDriver's DrivenProcess; moveBack asks it (VisorServer+HandBack).
 
 import VisorAgent
+import VisorProtocol
 
 @MainActor
 package protocol HandingBackProcess: AgentProcess {
@@ -41,6 +42,17 @@ package protocol HandingBackProcess: AgentProcess {
     /// its connection or its agent may have ended since: the session then no
     /// longer counts as working, but its turn never finished.
     var heardWorking: Bool { get }
+    /// Why its agent ended in the middle of a turn, as its wrapper said; nil
+    /// when it said nothing of it.
+    var cutOffWhy: String? { get }
+    /// What its agent had in the background as its wrapper said it ended;
+    /// nil when it said nothing of that.
+    var backgroundAtItsEnd: [StatusItem]? { get }
+    /// Whether nothing more is to come of its agent: its wrapper said it
+    /// ended, or isn't connected.
+    var heardOut: Bool { get }
+    /// Whether its agent has come to the end of a turn since it started.
+    var finishedATurn: Bool { get }
     /// What was sent and is held for the wrapper's next connection, oldest
     /// first, taken back: no wrapper ever had it, so another agent can.
     func takeBackHeld() -> [String]
@@ -56,6 +68,14 @@ extension HandingBackProcess {
     package var turnSaidAt: ContinuousClock.Instant? { nil }
     /// Never, for a process that doesn't say.
     package var heardWorking: Bool { false }
+    /// Never said, for a process that doesn't say.
+    package var cutOffWhy: String? { nil }
+    /// Never said, for a process that doesn't say.
+    package var backgroundAtItsEnd: [StatusItem]? { nil }
+    /// Always, for a process that doesn't say.
+    package var heardOut: Bool { true }
+    /// Not known to have, for a process that doesn't say.
+    package var finishedATurn: Bool { false }
     /// Nothing, for a process that doesn't say.
     package func takeBackHeld() -> [String] { [] }
 }

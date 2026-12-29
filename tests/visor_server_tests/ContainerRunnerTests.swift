@@ -1391,6 +1391,84 @@ extension ServerTests {
         #expect(record.owedNudge == nil && watching.owedNudge == nil, "once")
     }
 
+    /// As a wrapper tells of an agent that ends: what the system ended, its
+    /// turn over, and that it ended.
+    private func end(_ started: FakeContainer.Started, _ wrapper: Wrapper, notice: String? = nil) {
+        if let notice { wrapper.send(.with { $0.notice = notice }) }
+        wrapper.send(doing(busy: false))
+        wrapper.send(.with { $0.ended = "the harness ended with status 137" })
+        wrapper.finish()
+        started.run.end(137)
+    }
+
+    /// Its agent ended at work, by itself: the next is told so and why,
+    /// ahead of what waits, and one that had finished is told nothing.
+    @Test func anAgentThatEndsAtWorkIsToldWhy() async throws {
+        let (working, wrapper, record) = try await placed("ended")
+        let (idle, idleWrapper, resting) = try await placed("ended-idle")
+        wrapper.send(doing(busy: true))
+        idleWrapper.send(doing(busy: true))
+        idleWrapper.send(doing(busy: false))
+        #expect(await eventually { record.info.busy && !resting.info.busy ? true : nil } == true)
+        record.enqueue("waiting", images: [], first: false, origin: .user)
+        end(working, wrapper, notice: "The system ended claude, which was using 24.0 GB.")
+        end(idle, idleWrapper)
+        #expect(await eventually { self.container.all.count == 4 ? true : nil } == true, "both start again")
+        #expect(record.info.queued == [VisorServer.endedNudge("The system ended claude, which was using 24.0 GB."), "waiting"], "\(record.info.queued)")
+        #expect(resting.info.queued.isEmpty, "\(resting.info.queued)")
+    }
+
+    /// One that ends at work again and again isn't sent back to it for ever.
+    @Test func theThirdAgentInARowToEndAtWorkIsNotSentBack() async throws {
+        let (first, firstWrapper, record) = try await placed("again")
+        // Each runs longer than a quick end.
+        server.containerRunner.now = { Date().addingTimeInterval(1000) }
+        var started = first, wrapper = firstWrapper
+        for time in 1...3 {
+            // What it's told, begun as a wrapper says so: with its row.
+            if time > 1 {
+                let told = try #require(await eventually { wrapper.down.compactMap { if case .send(let sent) = $0.message { sent } else { nil } }.first })
+                #expect(told.text == VisorServer.endedNudge("the harness ended with status 137."))
+                wrapper.send(.with { $0.entries.entries = [.with { $0.id = told.id; $0.role = .user; $0.text = told.text }] })
+            }
+            wrapper.send(doing(busy: true))
+            #expect(await eventually { (record.process as? HandingBackProcess)?.heardWorking == true && record.info.queued.isEmpty ? true : nil } == true)
+            end(started, wrapper)
+            started = try #require(await eventually { self.container.all.count == time + 1 ? self.container.all[time] : nil })
+            if time < 3 {
+                #expect(record.info.queued.first == VisorServer.endedNudge("the harness ended with status 137."), "\(time): \(record.info.queued)")
+            } else {
+                #expect(record.info.queued.isEmpty, "\(record.info.queued)")
+                #expect(record.notice?.contains("ended 3 times in a row in the middle of its work") == true, "\(record.notice ?? "")")
+            }
+            wrapper = dial(started)
+            #expect(await eventually { record.info.agentState == .running ? true : nil } == true)
+        }
+    }
+
+    /// Stopped with its container and started by the person's Start Agent:
+    /// told the same as when the container's start does it, once.
+    @Test func oneStartedByHandAfterItsContainerStoppedIsToldToo() async throws {
+        let (started, wrapper, record) = try await placed("by-hand")
+        wrapper.send(doing(busy: true))
+        #expect(await eventually { record.info.busy ? true : nil } == true)
+        container.standing.withLock { $0 = ContainerStatus(state: .stopped, enabled: true, canRun: true, since: 2, held: "it was stopped by hand") }
+        wrapper.finish()
+        started.run.end(137)
+        #expect(await eventually { record.info.agentState == .stopped ? true : nil } == true)
+        container.standing.withLock { $0 = ContainerStatus(state: .running, enabled: true, canRun: true, since: 3) }
+        server.startAgent(record)
+        #expect(record.info.queued == [VisorServer.containerNudge], "\(record.info.queued)")
+        #expect(await eventually { self.container.all.count == 2 ? true : nil } == true)
+        #expect(record.owedNudge == nil && record.info.queued.count == 1, "once")
+
+        // After a person's Stop nothing is owed.
+        server.stopAgent(record)
+        record.info.queued = []
+        server.startAgent(record)
+        #expect(record.info.queued.isEmpty, "\(record.info.queued)")
+    }
+
     /// Stopped with its container, then the server quit (a move to another
     /// Mac): its next start carries it on, as one whose agent was running.
     @Test func aSessionStoppedWithItsContainerIsCarriedOnAtTheServersNextStart() async throws {

@@ -238,6 +238,10 @@ public final class SessionRecord {
     /// sessions, and at the server's next start. Kept; cleared when its agent
     /// starts again, or is stopped.
     var heldByContainer = false
+    /// Why its last agent ended at work, by itself (AgentEnd), and how many
+    /// in a row have, none finishing a turn. Of this launch alone.
+    var cutOffWhy: String?
+    var cutOffs = 0
     /// Its pending wake-ups (wake_me; VisorServer+WakeUps).
     var wakeUps: [WakeUp] = []
     /// What the session is owed when its agent starts again after a
