@@ -1319,6 +1319,60 @@ extension ServerTests {
         #expect(container.all.count == before + 1)
     }
 
+    /// A wrapper's word on what its agent is doing.
+    private func doing(busy: Bool, shell: String? = nil) -> AgentProtocol_V1_WrapperMessage {
+        .with { $0.state = .with { state in
+            state.busy = busy
+            if let shell { state.background = [.with { $0.id = "s1"; $0.type = "local_bash"; $0.description_p = shell }] }
+        } }
+    }
+
+    /// The container restarted under a session at work: its next agent is
+    /// told its turn was cut short, ahead of what waits, and one that was
+    /// idle is told nothing.
+    @Test func aTurnItsContainersRestartCutShortIsPickedUp() async throws {
+        let (working, wrapper, record) = try await placed("cut")
+        let (idle, idleWrapper, resting) = try await placed("rests")
+        wrapper.send(doing(busy: true))
+        idleWrapper.send(doing(busy: false))
+        #expect(await eventually { record.info.busy ? true : nil } == true)
+        record.enqueue("waiting", images: [], first: false, origin: .user)
+        container.standing.withLock { $0.since = Date().timeIntervalSince1970 + 60 }
+        wrapper.finish()
+        // Its connection's end is seen first: what waited is handed over, to nobody.
+        #expect(await eventually { record.info.queued.isEmpty ? true : nil } == true)
+        idleWrapper.finish()
+        working.run.end(137)
+        idle.run.end(137)
+        #expect(await eventually { self.container.all.count == 4 ? true : nil } == true, "both start again")
+        #expect(record.info.queued == [VisorServer.containerNudge, "waiting"], "\(record.info.queued)")
+        #expect(resting.info.queued.isEmpty, "\(resting.info.queued)")
+    }
+
+    /// Stopped by hand and started later, the same: the turn, or else what
+    /// ran in the background, is told once, when the container is back.
+    @Test func whatAStoppedContainerCutOffIsToldWhenItStartsAgain() async throws {
+        let (turn, turnWrapper, record) = try await placed("cut-held")
+        let (shell, shellWrapper, watching) = try await placed("watching")
+        turnWrapper.send(doing(busy: true))
+        shellWrapper.send(doing(busy: false, shell: "gh run watch 123"))
+        #expect(await eventually { record.info.busy && !watching.info.background.isEmpty ? true : nil } == true)
+        container.standing.withLock { $0 = ContainerStatus(state: .stopped, enabled: true, canRun: true, since: 2, held: "it was stopped by hand") }
+        turnWrapper.finish()
+        shellWrapper.finish()
+        turn.run.end(137)
+        shell.run.end(137)
+        #expect(await eventually { record.info.agentState == .stopped && watching.info.agentState == .stopped ? true : nil } == true)
+        #expect(record.info.queued.isEmpty && watching.info.queued.isEmpty, "not while it's stopped")
+        container.standing.withLock { $0 = ContainerStatus(state: .running, enabled: true, canRun: true, since: 3) }
+        await startContainer()
+        #expect(await eventually { self.container.all.count == 4 ? true : nil } == true)
+        #expect(record.info.queued == [VisorServer.containerNudge], "\(record.info.queued)")
+        #expect(watching.info.queued.count == 1 && watching.info.queued.first?.contains("- gh run watch 123") == true
+            && watching.info.queued.first?.contains("The container you run in restarted") == true, "\(watching.info.queued)")
+        #expect(record.owedNudge == nil && watching.owedNudge == nil, "once")
+    }
+
     /// Stopped with its container, then the server quit (a move to another
     /// Mac): its next start carries it on, as one whose agent was running.
     @Test func aSessionStoppedWithItsContainerIsCarriedOnAtTheServersNextStart() async throws {

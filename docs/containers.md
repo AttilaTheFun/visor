@@ -984,7 +984,10 @@ intake's containment and caps).
   restarted under it (a crash, `/restart` for an image's update) or its
   wrapper ended. Three quick ends in a row (within a minute of starting)
   stop it instead, and so does a container held stopped or unable to take
-  it, each saying why; Start Agent tries again. An agent that couldn't be
+  it, each saying why; Start Agent tries again. After the container's own
+  restart, or its stop and start, the next agent is told of a turn that was
+  cut short, or of what it had running in the background, and gets what was
+  sent meanwhile. An agent that couldn't be
   started is tried again after 5, 30 and 120 seconds before its session
   stops, unless it was refused. An agent let go that hasn't
   ended within 10 seconds (30 after a hand-back) is sent TERM, then KILL.

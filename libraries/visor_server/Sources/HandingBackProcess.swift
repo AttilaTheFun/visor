@@ -37,6 +37,13 @@ package protocol HandingBackProcess: AgentProcess {
     /// has. An idle report after a message went over, with no turn said
     /// since, may be one the wrapper made before it had the message.
     var turnSaidAt: ContinuousClock.Instant? { get }
+    /// Whether its wrapper was last heard in the middle of a turn, though
+    /// its connection or its agent may have ended since: the session then no
+    /// longer counts as working, but its turn never finished.
+    var heardWorking: Bool { get }
+    /// What was sent and is held for the wrapper's next connection, oldest
+    /// first, taken back: no wrapper ever had it, so another agent can.
+    func takeBackHeld() -> [String]
 }
 
 extension HandingBackProcess {
@@ -47,4 +54,8 @@ extension HandingBackProcess {
     package var idleSaidAt: ContinuousClock.Instant? { nil }
     /// Never said, for a process that doesn't say.
     package var turnSaidAt: ContinuousClock.Instant? { nil }
+    /// Never, for a process that doesn't say.
+    package var heardWorking: Bool { false }
+    /// Nothing, for a process that doesn't say.
+    package func takeBackHeld() -> [String] { [] }
 }

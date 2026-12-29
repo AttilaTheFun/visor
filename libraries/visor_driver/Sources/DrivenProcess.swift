@@ -87,6 +87,19 @@ final class DrivenProcess: HandingBackProcess {
     /// Whether something was sent since a turn was last said to begin or
     /// end: the session counts itself working from the moment it sends.
     private var turnOwed = false
+    /// Whether its connection or its agent ended in the middle of a turn,
+    /// and nothing was heard since.
+    private var cutOff = false
+
+    var heardWorking: Bool { cutOff || last.busy }
+
+    func takeBackHeld() -> [String] {
+        let waiting = unbegun.filter { $0.connection == nil }
+        unbegun.removeAll { $0.connection == nil }
+        held.removeAll { message in waiting.contains { $0.id == message.send.id } }
+        return waiting.map(\.text)
+    }
+
     /// Whether the wrapper has said its agent ended.
     private var ended = false
 
@@ -226,6 +239,7 @@ final class DrivenProcess: HandingBackProcess {
         for prompt in asking.keys.sorted() { continuation.yield(.withdrawn(prompt)) }
         asking = [:]
         if last.busy {
+            cutOff = true
             continuation.yield(.busy(false))
             turnOwed = false
         }
@@ -288,6 +302,7 @@ final class DrivenProcess: HandingBackProcess {
             // host path says it, Claude's "Please run /login" among them.
             continuation.yield(.failure(words))
         case .state(let state):
+            cutOff = false
             let first = !stateTold
             if first { settleEarlier(state) }
             if state.busy != last.busy { turnOwed = false }
@@ -303,6 +318,7 @@ final class DrivenProcess: HandingBackProcess {
             if down != nil { if state.busy { turnSaidAt = .now } else { idleSaidAt = .now } }
         case .ended(let why):
             abandonSides("The agent ended before it answered.")
+            if last.busy { cutOff = true }
             tell(.init())
             ended = true
             neverBegun(unbegun.map(\.text))

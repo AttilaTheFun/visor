@@ -569,7 +569,10 @@ extension VisorServer {
             record.refreshResume()
             // A turn the agent began itself is owed as one sent is.
             if busy { record.interrupted = true }
-            if !busy { record.interrupted = false; saveArchive() }
+            // Stopped with its container, its connection's end may be heard
+            // only now: what it is owed stands.
+            if !busy, !record.heldByContainer { record.interrupted = false }
+            if !busy { saveArchive() }
             if !busy { letGoOfTaken(record) }
             // What the agent wrote to other sessions this turn, sent.
             if !busy { sendMarkedMessages(of: record) }

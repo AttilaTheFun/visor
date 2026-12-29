@@ -387,6 +387,11 @@ extension VisorServer {
         guard let placed = containerRunner.ended(agent) else { return }
         Self.log("container: \(agent) of \(placed.session) ended with \(status)\(placed.released ? " (let go)" : "")")
         guard !placed.released, let record = session(placed.session), wantsContainerAgent(record, agent) else { return }
+        // What went with it. Asked of its process: the session's own turn
+        // ends with the connection, and counts as begun by a message held
+        // for the next one.
+        let cut = (record.process as? HandingBackProcess)?.heardWorking == true
+        let background = SessionRecord.backgroundProcesses(record.info.background)
         let lasted = containerRunner.now().timeIntervalSince(placed.started)
         let where_ = placed.container
         let state = await engine(for: where_)?.status()
@@ -396,12 +401,12 @@ extension VisorServer {
         if let held = state.held {
             containerRunner.quickEnds[id] = nil
             return holdInContainer(record, "Its agent in \(where_.named) ended, as \(held). It carries on when \(where_.named) starts again; "
-                + "Start Agent carries it on there now; Move Back brings it to this computer.", byContainer: true)
+                + "Start Agent carries it on there now; Move Back brings it to this computer.", byContainer: true, owing: (cut, background))
         }
         guard state.takesSessions else {
             containerRunner.quickEnds[id] = nil
             return holdInContainer(record, "Its agent in \(where_.named) ended, and the container can't take it now. "
-                + Self.containerRefusal(state, where_), byContainer: true)
+                + Self.containerRefusal(state, where_), byContainer: true, owing: (cut, background))
         }
         // The container started again after it did: a restart (an image's
         // update, a crash), not an agent that didn't get going.
@@ -416,7 +421,30 @@ extension VisorServer {
         }
         let why = restartedUnder ? "carrying on, as \(where_.named) restarted under it, the agent of"
                                  : "carrying on, as its agent there ended (\(status)), the agent in \(where_.named) of"
-        resumeInContainer(record, why: why, after: quick ? .seconds(count) : .zero)
+        guard resumeInContainer(record, why: why, after: quick ? .seconds(count) : .zero), restartedUnder else { return }
+        record.interrupted = cut
+        record.lostBackground = background
+        nudgeAfterContainer(record)
+    }
+
+    /// What `record` is owed after its container stopped under it (a turn
+    /// cut short, background work lost) put first in its queue.
+    private func nudgeAfterContainer(_ record: SessionRecord) {
+        let nudge = record.interrupted ? Self.containerNudge
+            : record.lostBackground.isEmpty ? nil : Self.backgroundNudge(record.lostBackground, when: "The container you run in")
+        guard let nudge else { return }
+        record.nudged()
+        record.enqueue(nudge, images: [], first: true, origin: .system)
+        saveArchive()
+        broadcastSessions()
+    }
+
+    /// What was sent to `record` since its agent's connection ended, put
+    /// back in its queue: it would go with the process that holds it.
+    private func takeBackHeld(_ record: SessionRecord) {
+        guard let held = (record.process as? HandingBackProcess)?.takeBackHeld(), !held.isEmpty else { return }
+        let count = record.putBack(held)
+        Self.log("\(record.info.title) (\(record.info.id)): \(count) message(s) no agent had yet wait for the next")
     }
 
     /// Whether `record`'s agent `agent` is still the one it should have
@@ -434,6 +462,7 @@ extension VisorServer {
     @discardableResult
     func resumeInContainer(_ record: SessionRecord, why: String, after pause: Duration = .zero) -> Bool {
         guard var move = record.move, let placed = container(of: record) else { return false }
+        takeBackHeld(record)
         // The agent before is told to stop, and ended there if it doesn't.
         if !move.agent.isEmpty {
             record.process.stop()
@@ -472,12 +501,17 @@ extension VisorServer {
     /// A container session stopped, its agent's end said in a notice: it
     /// waits for Start Agent (or Move Back), or, `byContainer` (the
     /// container stopped, or couldn't take it), for the container to take
-    /// sessions again (resumeHeldContainerSessions).
-    private func holdInContainer(_ record: SessionRecord, _ words: String, byContainer: Bool = false) {
+    /// sessions again (resumeHeldContainerSessions), and is then told of
+    /// what its agent's end cut off (`owing`).
+    private func holdInContainer(_ record: SessionRecord, _ words: String, byContainer: Bool = false,
+                                 owing: (turn: Bool, background: [String]) = (false, [])) {
         Self.log("\(record.info.title) (\(record.info.id)): \(words)")
         record.heldByContainer = byContainer
         broadcast(record.apply(.notice(Self.dated(words))), session: record)
         endTurn(record, as: .stopped)
+        takeBackHeld(record)
+        record.interrupted = owing.turn
+        record.lostBackground = owing.background
         saveArchiveNow()
         broadcastSessions()
     }
@@ -502,11 +536,17 @@ extension VisorServer {
                 containerRunner.waiting.insert(id)
                 continue
             }
-            if let nudge = record.owedNudge {
+            let held = record.heldByContainer, owed = (record.interrupted, record.lostBackground)
+            if !held, let nudge = record.owedNudge {
                 record.nudged()
                 record.enqueue(nudge, images: [], first: true, origin: .system)
             }
             resumeInContainer(record, why: "carrying on, after the server's start, the agent in \(placed.named) of")
+            // After it: ending the turn before clears what's owed.
+            if held {
+                (record.interrupted, record.lostBackground) = owed
+                nudgeAfterContainer(record)
+            }
         }
     }
 
