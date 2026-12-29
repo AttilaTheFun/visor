@@ -150,10 +150,15 @@ extension VisorServer {
         kind == .codex ? "\(placed.Named) has a new Codex sign-in" : "\(placed.Named) is signed in to another Claude account"
     }
 
-    /// Whether a restart now would cut nothing short.
+    /// Whether a restart now would cut nothing short, and none was made just now.
     private func canStartAgain(_ record: SessionRecord) -> Bool {
         if let last = record.accountMoved, Date().timeIntervalSince(last) < Self.accountMoveInterval { return false }
-        return !record.info.busy && record.info.agentState == .running && !record.held && record.info.pendingApproval == nil
+        return restartCutsNothing(record)
+    }
+
+    /// Whether its agent runs with nothing under way, asked or waited for.
+    func restartCutsNothing(_ record: SessionRecord) -> Bool {
+        !record.info.busy && record.info.agentState == .running && !record.held && record.info.pendingApproval == nil
             && record.signIn == nil && !isHandingBack(record.info.id) && SessionRecord.backgroundProcesses(record.info.background).isEmpty
     }
 

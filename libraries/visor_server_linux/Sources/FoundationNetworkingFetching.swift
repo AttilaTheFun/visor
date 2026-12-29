@@ -12,7 +12,7 @@ public struct FoundationNetworkingFetching: HTTPFetching {
         outgoing.httpMethod = request.method
         for (name, value) in request.headers { outgoing.setValue(value, forHTTPHeaderField: name) }
         if !request.body.isEmpty { outgoing.httpBody = request.body }
-        let (data, response) = try await URLSession.shared.data(for: outgoing)
+        let (data, response) = request.followsRedirects ? try await URLSession.shared.data(for: outgoing) : try await FirstAnswer.to(outgoing)
         let http = response as? HTTPURLResponse
         var headers: [String: String] = [:]
         for (name, value) in http?.allHeaderFields ?? [:] {

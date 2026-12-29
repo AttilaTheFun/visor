@@ -18,6 +18,7 @@
 //   github-app/installation    attached instead (the installation optional)
 //   mcp/token                  the sessions' token (X-Visor-Proxy)
 //   mcp/<upstream>/<header>    an upstream's secret header
+//   entries/<name>             an entry's token (AgentProxySettings+Entries)
 //   admin/nimbus/authorization the admin container's Nimbus key (its value the
 //                              key alone; on a Mac, the data-protection keychain alone)
 //
@@ -40,7 +41,8 @@ public enum AgentProxyCommand {
                agent-proxy secret-remove <name>
 
           <name>   github-token, github-app/key, github-app/id,
-                   github-app/installation, mcp/token, mcp/<upstream>/<header>, or admin/nimbus/authorization
+                   github-app/installation, mcp/token, mcp/<upstream>/<header>, entries/<name>,
+                   or admin/nimbus/authorization
         """
 
     /// The most a secret may be.
@@ -79,7 +81,7 @@ public enum AgentProxyCommand {
         let retired = arguments[0] == "secret-remove" && AgentProxySettings.isRetiredClaudeName(given)
         guard let name = retired ? given : AgentProxySettings.importableName(arguments[1]) else {
             throw Failure(message: "\(arguments[1]) isn't one of agent-proxy's secrets: github-token, github-app/key, "
-                          + "github-app/id, github-app/installation, mcp/token, mcp/<upstream>/<header>, or admin/nimbus/authorization", status: 2)
+                          + "github-app/id, github-app/installation, mcp/token, mcp/<upstream>/<header>, entries/<name>, or admin/nimbus/authorization", status: 2)
         }
         let key = AgentProxySettings.secretKey(name)
         if arguments[0] == "secret-remove" {

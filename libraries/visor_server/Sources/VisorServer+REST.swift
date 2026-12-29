@@ -104,6 +104,11 @@ extension VisorServer {
         if parts.first == "container", authorized(request) {
             return routeContainer(request, parts: parts, respond: respond)
         }
+        // Whether an MCP entry's server answers (VisorServer+EntryCheck).
+        if request.method == "POST", parts.count == 4, parts[0] == "agent-proxy", parts[1] == "entries", parts[3] == "check", authorized(request) {
+            Task { respond(await restCheckEntry(parts[2])) }
+            return
+        }
         // Sessions backed up to a folder here, and restored from one.
         if parts.first == "backups", authorized(request) {
             return routeBackups(request, parts: parts, respond: respond)
@@ -230,6 +235,7 @@ extension VisorServer {
         case ("PUT", 1, "mcp"): restSetMCP(call)
         case (_, 1, "settings"): restSettings(call)
         case (_, 2...3, "agent-proxy") where parts[1] == "entries": restAgentProxyEntries(call)
+        case ("POST", 4, "agent-proxy") where parts[1] == "entries" && parts[3] == "restart": restRestartForEntry(call)
         case ("GET", 1, "session-table"): restSessionTable(call)
         case ("POST", 1, "quit"): restQuit(call)
         case ("POST", 1, "sessions"): restStartSession(call)
