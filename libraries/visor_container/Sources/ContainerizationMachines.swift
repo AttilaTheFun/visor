@@ -25,7 +25,8 @@ public struct ContainerizationMachines: ContainerBackend {
 
     public func boot(_ spec: ContainerBootSpec) async throws -> any ContainerMachine {
         let vmm = VZVirtualMachineManager(kernel: Kernel(path: spec.kernel, platform: .linuxArm),
-                                          initialFilesystem: .block(format: "ext4", source: spec.initfs.path, destination: "/", options: ["ro"]))
+                                          initialFilesystem: .block(format: "ext4", source: spec.initfs.path, destination: "/", options: ["ro"]),
+                                          rosetta: spec.rosetta)
         var config = LinuxContainer.Configuration()
         if let image = try await images.imageConfig(spec.image, store: spec.store) {
             config.process = LinuxProcessConfiguration(from: image)

@@ -43,6 +43,8 @@ public struct ContainerBootSpec: Equatable, Sendable {
     public var store: URL
     public var cpus: Int
     public var memoryBytes: UInt64
+    /// Rosetta shared in, and Linux told to run programs made for Intel with it.
+    public var rosetta = false
     public var shares: [Share]
     public var sockets: [Socket]
     /// The main process: relay-client, running a process that waits.

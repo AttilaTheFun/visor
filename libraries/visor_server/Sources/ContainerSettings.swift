@@ -24,6 +24,9 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// a person changes it; the default never moves with a release, or
     /// every disk kept would go with it.
     public var diskGiB: Int?
+    /// Whether programs made for Intel run in it, under Apple's Rosetta: each
+    /// container's own, off unless a person turns it on.
+    public var rosetta = false
     /// Minutes with no session in it before it's stopped (its memory given
     /// back: what the guest frees isn't, while it runs).
     public var idleMinutes = ContainerSettings.defaultIdleMinutes
@@ -175,7 +178,7 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// the registry's name, so another image's registry is never sent it.
     public static func imageKeyName(registry: String) -> String { "container-image-key/" + registry }
 
-    enum CodingKeys: String, CodingKey { case enabled, cpus, memoryGiB, diskGiB, idleMinutes, imageDigest, image, checkouts, gitEmail, bazelrc }
+    enum CodingKeys: String, CodingKey { case enabled, cpus, memoryGiB, diskGiB, rosetta, idleMinutes, imageDigest, image, checkouts, gitEmail, bazelrc }
 
     // Field by field: one missing, or not what it should be, reads as its
     // default (an image digest that isn't one is dropped: the release's
@@ -186,6 +189,7 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         cpus = ((try? c.decodeIfPresent(Int.self, forKey: .cpus)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
         memoryGiB = ((try? c.decodeIfPresent(Int.self, forKey: .memoryGiB)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
         diskGiB = ((try? c.decodeIfPresent(Int.self, forKey: .diskGiB)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
+        rosetta = ((try? c.decodeIfPresent(Bool.self, forKey: .rosetta)) ?? nil) ?? false
         idleMinutes = ((try? c.decodeIfPresent(Int.self, forKey: .idleMinutes)) ?? nil).flatMap { $0 > 0 ? $0 : nil } ?? Self.defaultIdleMinutes
         let digest = ((try? c.decodeIfPresent(String.self, forKey: .imageDigest)) ?? nil)?.trimmingCharacters(in: .whitespaces)
         imageDigest = digest.flatMap { Self.isImageDigest($0) ? $0 : nil }

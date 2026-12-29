@@ -130,11 +130,11 @@ A person's own image, with what their work needs (compilers, an SDK) already in 
 that person's settings alone: nothing in Visor's source, notes or defaults names one. Such an image may need of Visor's
 VM, beside the image:
 - **Rosetta** for Linux (VZ's Rosetta share), mounted and registered with binfmt_misc, for programs made for Intel (the
-  Android build tools, say): a setting of its own, off by default.
+  Android build tools, say): a setting of its own, off by default (docs/containers.md, "Programs made for Intel").
 - **Nested virtualization** (M3 or later, macOS 15+) and a kernel with KVM, for an emulator or VM inside it.
 - **binder,** and cgroup v1's memcg and cpuset, for Android in a container.
 
-These are three per-image switches in Settings (off by default), and a kernel pin, by URL and
+The last two are per-image switches in Settings (off by default), and a kernel pin, by URL and
 sha256, set beside the image as an advanced setting. Memory: such a container wants 32 GB or more. Disk: about 200 GB
 per image version on the Visor volume (layers, the unpacked template, each container's writes), twice that during an
 upgrade. So its Visor volume should be 600 GB to 1 TB, and it's fixed once made.
