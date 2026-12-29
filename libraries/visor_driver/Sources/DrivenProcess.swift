@@ -93,6 +93,13 @@ final class DrivenProcess: HandingBackProcess {
 
     var heardWorking: Bool { cutOff || last.busy }
 
+    func takeBackHeld() -> [String] {
+        let waiting = unbegun.filter { $0.connection == nil }
+        unbegun.removeAll { $0.connection == nil }
+        held.removeAll { message in waiting.contains { $0.id == message.send.id } }
+        return waiting.map(\.text)
+    }
+
     /// Whether the wrapper has said its agent ended.
     private var ended = false
 

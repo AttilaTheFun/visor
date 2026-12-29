@@ -337,6 +337,23 @@ extension ServerTests {
         #expect(await until { self.starts(working) == 2 })
     }
 
+    /// Its next agent has the version in use already.
+    @Test func oneWhoseAgentEndsAtWorkIsNotStartedAgainTwice() async throws {
+        let working = try await running("working")
+        try await install("2.1.400")
+        server.handle(.busy(true), from: working)
+        #expect(await ask("POST", "/claude/restart").status == 200)
+        #expect(await restarted())
+        #expect(server.programMoves == [working.info.id])
+
+        await server.containerAgentEnded(try #require(working.move?.agent), status: 1)
+        #expect(await until { working.info.agentState == .running && working.move?.agentBinary?.version == "2.1.400" })
+        #expect(starts(working) == 2)
+        server.moveMarkedOntoProgram()
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(starts(working) == 2 && server.programMoves.isEmpty)
+    }
+
     @Test(arguments: [ProgramAnswers.nothing, .noEnd, .fails]) fileprivate func oneThatDoesNoWholeTurnRestartsNoOne(answers: ProgramAnswers) async throws {
         let idle = try await running("idle")
         try await install("2.1.400")
