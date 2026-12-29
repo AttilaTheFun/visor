@@ -70,19 +70,23 @@ libcxx=""
 [ "${#sdk_folders[@]}" -eq 0 ] \
     || libcxx="$(find "${sdk_folders[@]}" -path "*${SDK}*" -path "*musl*/aarch64/usr/lib/libc++.a" 2> /dev/null | sed -n 1p || true)"
 [ -n "$libcxx" ] || { echo "$me: no libc++.a for aarch64 in the static SDK (looked in: ${sdk_folders[*]:-no SDK folder under ${sdk_homes[*]}})" >&2; exit 1; }
+# Its headers named too: clang takes those beside itself first (Ubuntu's
+# libc++-dev puts some there), which don't know musl.
+headers="$(dirname "$(dirname "$libcxx")")/include/c++/v1"
+[ -f "$headers/locale" ] || { echo "$me: no C++ headers in the static SDK at $headers" >&2; exit 1; }
 shim="$scratch-libstdcxx"
 mkdir -p "$shim"
 ln -sf "$libcxx" "$shim/libstdc++.a"
 swift build -c release --swift-sdk aarch64-swift-linux-musl \
-    -Xcxx -stdlib=libc++ -Xlinker -L"$shim" \
+    -Xcxx -stdlib=libc++ -Xcxx -nostdinc++ -Xcxx -isystem -Xcxx "$headers" -Xlinker -L"$shim" \
     -Xswiftc -use-ld=lld -Xlinker -lc++abi -Xlinker -lunwind \
     --scratch-path "$scratch" --product visor-server
 swift build -c release --swift-sdk aarch64-swift-linux-musl \
-    -Xcxx -stdlib=libc++ -Xlinker -L"$shim" \
+    -Xcxx -stdlib=libc++ -Xcxx -nostdinc++ -Xcxx -isystem -Xcxx "$headers" -Xlinker -L"$shim" \
     -Xswiftc -use-ld=lld -Xlinker -lc++abi -Xlinker -lunwind \
     --scratch-path "$scratch" --product agent-wrapper
 bin="$(swift build -c release --swift-sdk aarch64-swift-linux-musl \
-    -Xcxx -stdlib=libc++ -Xlinker -L"$shim" \
+    -Xcxx -stdlib=libc++ -Xcxx -nostdinc++ -Xcxx -isystem -Xcxx "$headers" -Xlinker -L"$shim" \
     --scratch-path "$scratch" --show-bin-path)"
 
 readelf="$(command -v readelf || command -v llvm-readelf)" || { echo "$me: no readelf or llvm-readelf" >&2; exit 1; }
