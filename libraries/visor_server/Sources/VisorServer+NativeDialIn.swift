@@ -262,11 +262,20 @@ extension VisorServer {
         nativeWrappers.quickEnds[id] = count
         if count >= NativeWrappers.quickEndsAllowed {
             nativeWrappers.quickEnds[id] = nil
-            holdNative(record, "Its agent under agent-wrapper ended \(count) times as it started (the last with \(status)); its log is "
+            holdNative(record, "Its agent under agent-wrapper ended \(count) times as it started "
+                + "(\(Self.lastEnd(of: record, status: status))); its log is "
                 + "wrappers/\(agent).log in Visor's data folder. Start Agent tries again.")
             return
         }
         resumeNative(record, why: "carrying on, as its wrapper ended (\(status)), the agent of", after: quick ? .seconds(count) : .zero)
+    }
+
+    /// How an agent's last quick end is told: with what its wrapper said of it, if it did.
+    static func lastEnd(of record: SessionRecord, status: Int32) -> String {
+        let said = "The agent ended: "
+        guard let words = record.error, words.hasPrefix(said) else { return "the last with \(status)" }
+        let why = words.dropFirst(said.count)
+        return "the last: " + (why.hasSuffix(".") ? why.dropLast() : why)
     }
 
     /// Whether `agent` is still the one `record` should have running.

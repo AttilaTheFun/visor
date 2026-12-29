@@ -21,6 +21,9 @@ public enum AgentEvent: Sendable {
     /// The tool with this id finished.
     case toolFinished(id: String)
     case busy(Bool)
+    /// The agent ended with these messages, as they were sent to it, never
+    /// begun (oldest first): the next agent's to have.
+    case neverBegun([String])
     /// A failure to show under the transcript.
     case failure(String)
     /// The tokens the last request carried, and the model's window: how

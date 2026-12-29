@@ -155,6 +155,9 @@ extension SessionRecord {
             // to another model must not make that model stick.
             info.reportedModel = model
             return nil
+        case .neverBegun:
+            // The server puts them back (VisorServer.handle).
+            return nil
         case .modelRefused(let model, let reason):
             // An earlier choice's, when another was made since.
             guard model == info.model else { return nil }

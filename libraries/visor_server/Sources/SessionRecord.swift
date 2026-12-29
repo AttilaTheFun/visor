@@ -346,6 +346,9 @@ public final class SessionRecord {
     /// it was sent, so the same words sent again are told apart, and
     /// when the agent they were handed to went, if it has (`agentWent`).
     var unwritten: [(text: String, seen: Int, orphaned: ContinuousClock.Instant?)] = []
+    /// The last turns handed over, as the agent got them (`forAgent`) and as
+    /// they were said: what it never began is put back so (`putBack`).
+    var handedTurns: [(forAgent: String, text: String, images: [String], origin: TurnOrigin)] = []
 
     /// The on-disk copy of this session.
     var stored: StoredSession {

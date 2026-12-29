@@ -17,6 +17,25 @@ extension ServerTests {
         return SessionRecord(info: info, process: IdleProcess(agent: .claude, cwd: "/tmp", skipPermissions: true, resume: nil))
     }
 
+    /// What an agent ended without beginning waits again as it was said,
+    /// with its files and where it came from, ahead of what came after;
+    /// it isn't told as lost.
+    @Test func whatWasNeverBegunIsPutBackInFront() {
+        let r = record()
+        for (forAgent, text, images, origin) in [("Look\n\nAttached image:\n- /in/a.png", "Look", ["/files/a.png"], TurnOrigin.user),
+                                                 ("a wake-up", "a wake-up", [], .system)] {
+            r.appendUser(text, images: images, origin: origin)
+            r.noteHanded(forAgent, text: text, images: images, origin: origin)
+        }
+        r.enqueue("said since")
+        #expect(r.putBack(["Look\n\nAttached image:\n- /in/a.png", "a wake-up", "never sent"]) == 2)
+        #expect(r.info.queued == ["Look", "a wake-up", "said since"])
+        #expect(r.queuedImages == [["/files/a.png"], [], []])
+        #expect(r.queuedOrigins == [.user, .system, .user])
+        #expect(r.unwritten.isEmpty)
+        #expect(r.putBack(["a wake-up"]) == 0, "once")
+    }
+
     @Test func testQueuedMessagesKeepTheirFiles() {
         let r = record()
         r.enqueue("Look at this", images: ["/files/a.png"])

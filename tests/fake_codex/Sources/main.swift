@@ -18,6 +18,9 @@
 //   under way until it is interrupted: `turn/interrupt` ends it,
 //   `turn/completed` with status "interrupted".
 //
+// - `refusals`, optional: how many times `thread/resume` is refused first,
+//   as a thread another process still writes; below 0, always, as one gone.
+//
 // `turn/start` is answered at once with its turn (`turn-<n>`);
 // `thread/compact/start` with `{}`, then `thread/compacted`; anything else
 // with `{}`.
@@ -33,6 +36,7 @@ struct FakeCodex {
     let log: FileHandle
     var thread: String
     var started = 0
+    var refused = 0
     var hanging: String?
 
     init(recording path: String, log logPath: String) throws {
@@ -100,6 +104,11 @@ struct FakeCodex {
         switch method {
         case "initialize":
             answer(id, ["userAgent": "fake-codex/0.169.0", "platformFamily": "unix", "platformOs": "linux"])
+        case "thread/resume" where refused < recording["refusals"] as? Int ?? 0:
+            refused += 1
+            say(["id": id, "error": ["code": -32603, "message": "thread \(params["threadId"] as? String ?? "") already has an active writer"]])
+        case "thread/resume" where recording["refusals"] as? Int ?? 0 < 0:
+            say(["id": id, "error": ["code": -32603, "message": "no rollout found"]])
         case "thread/start", "thread/resume":
             if method == "thread/resume", let resumed = params["threadId"] as? String { thread = resumed }
             var result = recording["thread"] as? [String: Any] ?? [:]

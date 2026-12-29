@@ -70,7 +70,43 @@ final class DrivenProcess: HandingBackProcess {
     // MARK: - The session's side
 
     func send(_ text: String) throws {
-        deliver(.with { $0.send = .with { $0.id = UUID().uuidString.lowercased(); $0.text = text } })
+        // To an agent that has ended already: nobody's to begin.
+        guard !ended else { return neverBegun([text]) }
+        let id = UUID().uuidString.lowercased()
+        unbegun.append((id, text, down?.id))
+        deliver(.with { $0.send = .with { $0.id = id; $0.text = text } })
+    }
+
+    /// What was sent and the wrapper hasn't begun, oldest first, each with
+    /// the connection it went down (nil while held for one). The wrapper
+    /// begins one, whatever its harness, with a row of the message's own
+    /// id, before the harness has it; one sent during a turn waits in the
+    /// wrapper for the turn's end.
+    private var unbegun: [(id: String, text: String, connection: UUID?)] = []
+    /// Whether the wrapper has said its agent ended.
+    private var ended = false
+
+    /// A wrapper said hello: its agent runs, whatever became of one before
+    /// it (a runner's job queued again has the same process).
+    func greeted(_ hello: AgentProtocol_V1_WrapperHello) {
+        wrapperProtocol = hello.protocol
+        harness = hello.spec.harness
+        ended = false
+    }
+
+    /// The connected wrapper's first state, after all its rows: what went
+    /// down an earlier connection and has no row waits in the wrapper only
+    /// if the state says so. Otherwise it was lost with that connection, or
+    /// another wrapper had it and may have begun it: never put back by
+    /// itself, since it could be done twice.
+    private func settleEarlier(_ state: AgentProtocol_V1_EphemeralState) {
+        unbegun.removeAll { $0.connection != down?.id && !state.queued.contains($0.text) }
+    }
+
+    /// Said, but for a slash command: a harness may take one with no row.
+    private func neverBegun(_ texts: [String]) {
+        let messages = texts.filter { !SessionRecord.isCommand($0) }
+        if !messages.isEmpty { continuation.yield(.neverBegun(messages)) }
     }
 
     /// Nothing to start: the wrapper runs the agent, wherever it is.
@@ -151,6 +187,7 @@ final class DrivenProcess: HandingBackProcess {
         stateTold = false
         idleSaidAt = nil
         turnSaidAt = nil
+        for index in unbegun.indices where unbegun[index].connection == nil { unbegun[index].connection = id }
         let waiting = held
         held = []
         for message in waiting { send(message) }
@@ -197,6 +234,10 @@ final class DrivenProcess: HandingBackProcess {
     func take(_ message: AgentProtocol_V1_WrapperMessage) {
         switch message.message {
         case .entries(let rows):
+            if !unbegun.isEmpty {
+                let begun = Set(rows.entries.map(\.id))
+                unbegun.removeAll { begun.contains($0.id) }
+            }
             for row in rows.entries where row.hasToolUse && !row.toolUse.id.isEmpty {
                 let input = (try? JSONSerialization.jsonObject(with: Data(row.toolUse.inputJson.utf8))) as? [String: Any]
                 inputs[row.toolUse.id] = (row.toolUse.name, input ?? [:])
@@ -224,12 +265,16 @@ final class DrivenProcess: HandingBackProcess {
             // host path says it, Claude's "Please run /login" among them.
             continuation.yield(.failure(words))
         case .state(let state):
+            if !stateTold { settleEarlier(state) }
             tell(state)
             stateTold = down != nil
             if down != nil { if state.busy { turnSaidAt = .now } else { idleSaidAt = .now } }
         case .ended(let why):
             abandonSides("The agent ended before it answered.")
             tell(.init())
+            ended = true
+            neverBegun(unbegun.map(\.text))
+            unbegun = []
             // Handed back, its end is the move back's, which says so.
             if !handingBack { continuation.yield(.failure("The agent ended: \(why).")) }
         case .approval(let request):

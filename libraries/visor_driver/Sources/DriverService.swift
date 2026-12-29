@@ -116,8 +116,7 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
             // Restarted while this was asked: the next agent's session now.
             guard server.carriesDriven(hello.agent.uuid, agent: agent) else { return nil }
             let process = (server.session(hello.agent.uuid)?.process as? DrivenProcess) ?? DrivenProcess()
-            process.wrapperProtocol = hello.protocol
-            process.harness = hello.spec.harness
+            process.greeted(hello)
             let record = server.takeDriven(Self.info(hello), process: process)
             record.runsInContainer = inContainer
             let connection = process.attach { sending.yield($0) }
