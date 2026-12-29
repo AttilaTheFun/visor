@@ -53,5 +53,8 @@ extension EndToEndTests {
         let went = await eventually(30) { turnsSaying("sent while refused") > 0 && client.turns[session]?.last == "idle" ? true : nil }
         #expect(went == true, "it goes over with the next start\n\(said)\nfake-codex:\n\(codexSaid())")
         #expect(turnsSaying("sent while refused") == 1, "once")
+        let shown = record.entries.filter { $0.role == .user && $0.text == "sent while refused" }
+        #expect(shown.count == 1, "one row in the chat: \(record.entries.map(\.text))")
+        #expect(record.info.queued.isEmpty && record.info.delivered.isEmpty && record.unwritten.isEmpty, "and nowhere else")
     }
 }

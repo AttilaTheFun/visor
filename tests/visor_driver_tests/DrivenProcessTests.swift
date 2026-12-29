@@ -59,6 +59,55 @@ import Testing
         #expect(await events(of: process, after: [], count: 1) == ["never begun late"])
     }
 
+    /// A message begun whose row was lost with the line: the next
+    /// connection's rows come before the end, so it was begun. One the
+    /// wrapper says still waits is said as never begun; one it knows
+    /// nothing of, or another wrapper had, never is: it may have been done.
+    @Test func testAfterADropOnlyWhatStillWaitsIsSaidAsNeverBegun() async throws {
+        let process = DrivenProcess()
+        var sent: [AgentProtocol_V1_DriverMessage] = []
+        let first = process.attach { sent.append($0) }
+        for text in ["begun", "waiting", "lost"] { try process.send(text) }
+        process.detach(first)
+        try process.send("held")
+        _ = process.attach { sent.append($0) }
+        #expect(sent.map(\.send.text) == ["begun", "waiting", "lost", "held"], "nothing goes down twice")
+        let begun = try #require(sent.first?.send.id)
+        let said = await events(of: process, after: [
+            .with { $0.entries = .with { $0.entries = [.with { $0.id = begun; $0.role = .user; $0.text = "begun" }] } },
+            .with { $0.state = .with { $0.queued = ["waiting"] } },
+            .with { $0.ended = "the harness ended" },
+        ], count: 3)
+        #expect(said == ["rows user:begun", "never begun waiting,held", "failure The agent ended: the harness ended."])
+    }
+
+    /// A runner's job queued again: another wrapper on the same process.
+    /// What the one before had isn't put back at its end, and it is sent
+    /// to as any agent that runs.
+    @Test func testAnotherWrapperOnTheProcessStartsAfresh() async throws {
+        let process = DrivenProcess()
+        var sent: [AgentProtocol_V1_DriverMessage] = []
+        let first = process.attach { sent.append($0) }
+        try process.send("perhaps begun")
+        process.detach(first)
+        process.greeted(.init())
+        let second = process.attach { sent.append($0) }
+        #expect(await events(of: process, after: [.with { $0.state = .init() }, .with { $0.ended = "one" }], count: 1) == ["failure The agent ended: one."])
+        process.detach(second)
+        process.greeted(.init())
+        _ = process.attach { sent.append($0) }
+        try process.send("to the next")
+        #expect(sent.last?.send.text == "to the next")
+    }
+
+    /// A command typed with a space before it is still one.
+    @Test func testACommandAfterASpaceIsNeverSaidAsNeverBegun() async throws {
+        let process = DrivenProcess()
+        _ = process.attach { _ in }
+        try process.send(" /compact")
+        #expect(await events(of: process, after: [.with { $0.ended = "one" }], count: 1) == ["failure The agent ended: one."])
+    }
+
     @Test func testWhatTheWrapperSaysComesUpAsAHarnesssEvents() async {
         let process = DrivenProcess()
         var working = AgentProtocol_V1_EphemeralState()

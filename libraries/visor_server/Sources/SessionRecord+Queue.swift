@@ -186,7 +186,7 @@ extension SessionRecord {
 
     /// Whether these words are a slash command (`/compact`, `/goal clear`):
     /// handed over on their own, never joined to words around them.
-    static func isCommand(_ text: String) -> Bool {
+    package static func isCommand(_ text: String) -> Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/")
     }
 
