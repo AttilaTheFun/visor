@@ -137,6 +137,9 @@ extension SessionRecord {
         let before = entries.map(\.id)
         if !loaded.rows.isEmpty {
             firstFollows = loaded.follows
+            // Fewer rows may be held now than when words were sent.
+            let held = Set(loaded.rows.map(\.id))
+            if entries.contains(where: { held.contains($0.id) }) { noLongerCounts(entries.filter { !held.contains($0.id) }) }
             entries = loaded.rows
             settle(in: entries)
         }

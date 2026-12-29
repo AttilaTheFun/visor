@@ -53,10 +53,14 @@ private final class WrapperStream: AgentProcess {
     var resumeCommand: String? { nil }
     var sent: [String] = []
     var stopped = false
+    /// What `lostSends` answers.
+    var lost: [String]?
 
     init() { (events, says) = AsyncStream.makeStream() }
 
     func send(_ text: String) throws { sent.append(text) }
+    func lostSends() -> [String]? { lost }
+    func keepLost(_ messages: [String]) { if lost != nil { lost = messages } }
     func start() throws {}
     func interrupt() {}
     func stop() { stopped = true }
@@ -251,6 +255,44 @@ extension ServerTests {
         #expect(record.info.delivered.contains("what is the status?"))
         #expect(!record.info.delivered.contains { $0.contains("The handoff is complete") }, "\(record.info.delivered)")
         #expect(!record.unwritten.contains { $0.text.contains("The handoff is complete") })
+    }
+
+    /// A message the log wasn't seen to write is let go of once the agent
+    /// has been idle a while on end and has begun all it was sent; never
+    /// one it hasn't, nor before; and one lost with its connection is said.
+    @Test func whatAnIdleAgentHasIsNoLongerOnItsWay() async throws {
+        let grace = VisorServer.untakenGrace
+        VisorServer.untakenGrace = .milliseconds(40)
+        defer { VisorServer.untakenGrace = grace }
+        _ = native("s-idle", conversation: "c-idle")
+        let (record, stream) = dial("s-idle")
+        func turn(_ text: String) { server.deliver(text, to: record); server.handle(.busy(true), from: record); server.handle(.busy(false), from: record) }
+
+        // Idle, but it hasn't begun it (or can't say): kept, and shown in its next turn.
+        turn("one")
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(record.unwritten.map(\.text) == ["one"])
+        server.handle(.busy(true), from: record)
+        #expect(record.info.delivered == ["one"])
+
+        // It has it now, but works again before the time is up: kept until it's idle for as long.
+        stream.lost = []
+        server.handle(.busy(false), from: record)
+        server.handle(.busy(true), from: record)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(record.unwritten.map(\.text) == ["one"], "its idleness was broken")
+        server.handle(.busy(false), from: record)
+        #expect(await eventually { record.unwritten.isEmpty })
+        #expect(record.notice == nil, "it has it: nothing to say")
+        server.handle(.busy(true), from: record)
+        #expect(record.info.delivered.isEmpty)
+        server.handle(.busy(false), from: record)
+
+        stream.lost = ["two"]
+        turn("two")
+        #expect(await eventually { record.notice != nil })
+        #expect(record.notice == "The connection to the agent dropped, and it may not have “two”: say it again if it doesn't answer.")
+        #expect(record.unwritten.isEmpty)
     }
 
     /// Mail that waited during a restart and was then read with read_inbox:

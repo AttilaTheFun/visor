@@ -49,11 +49,7 @@ extension SessionRecord {
         for row in dropped {
             if let stamped = rowSeq.removeValue(forKey: row.id) { letGoThrough = max(letGoThrough, stamped) }
         }
-        // Words sent and not yet written are known by how many rows said
-        // them when they went: those let go of no longer count.
-        for index in unwritten.indices {
-            unwritten[index].seen = max(0, unwritten[index].seen - userRows(dropped, saying: unwritten[index].text))
-        }
+        noLongerCounts(dropped)
         firstFollows = entries[gone - 1].id
         moreBefore = true
         lettingGo = true
