@@ -29,6 +29,15 @@ extension AgentProxySettings {
         public var containerHost: String?
         /// Listed to the agents as an MCP server.
         public var mcp: Bool
+        /// Reads alone (GET and HEAD) go to its host: any other request is
+        /// refused by the relay, and nothing of it sent on (a cache whose
+        /// writers are elsewhere, say).
+        public var readOnly: Bool
+        /// The paths a read-only entry's requests may be under, by whole
+        /// segments ("/ac" is /ac and /ac/…, never /account); none: its url's.
+        public var paths: [String]
+        /// Whether a read-only entry's requests may carry a query.
+        public var query: Bool
         /// Where it applies: the containers `sessions` and `admin`, and,
         /// for an MCP entry, `mac`, the sessions run on this computer itself.
         public var containers: [String]
@@ -65,8 +74,12 @@ extension AgentProxySettings {
         public static let allPlaces = allContainers + [thisComputer]
 
         public init(name: String, url: String, auth: Auth? = nil, headers: [String: String] = [:], mcp: Bool = false,
-                    containers: [String] = Entry.allContainers, withheldTools: [String] = [], containerHost: String? = nil) {
+                    containers: [String] = Entry.allContainers, withheldTools: [String] = [], containerHost: String? = nil,
+                    readOnly: Bool = false, paths: [String] = [], query: Bool = false) {
             self.name = name
+            self.readOnly = readOnly
+            self.paths = paths
+            self.query = query
             self.url = url
             self.auth = auth
             self.headers = headers
@@ -86,6 +99,9 @@ extension AgentProxySettings {
             containerHost = try c.decodeIfPresent(String.self, forKey: .containerHost)
             mcp = try c.decodeIfPresent(Bool.self, forKey: .mcp) ?? false
             containers = try c.decodeIfPresent([String].self, forKey: .containers) ?? Self.allContainers
+            readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
+            paths = try c.decodeIfPresent([String].self, forKey: .paths) ?? []
+            query = try c.decodeIfPresent(Bool.self, forKey: .query) ?? false
         }
 
         /// Where its requests go: its URL's host (lower-cased) and port (its
@@ -95,6 +111,31 @@ extension AgentProxySettings {
                   let host = parts.host?.lowercased(), !host.isEmpty else { return nil }
             let tls = scheme == "https"
             return (host, parts.port ?? (tls ? 443 : 80), tls)
+        }
+
+        /// The address on this computer itself a read-only entry was given
+        /// (`http://127.0.0.1:<port>`, `localhost` or `[::1]`): one the
+        /// containers reach, at that port alone, by `guestHost`. Nil for any
+        /// other entry, whose requests never go to this computer's own.
+        public var onThisComputer: (host: String, port: Int)? {
+            guard readOnly, let destination, !destination.tls else { return nil }
+            switch destination.host {
+            case "127.0.0.1", "localhost": return ("127.0.0.1", destination.port)
+            case "[::1]", "::1": return ("::1", destination.port)
+            default: return nil
+            }
+        }
+
+        /// The name containers reach `onThisComputer` by, at the same port
+        /// (their own 127.0.0.1 is the container).
+        public var guestHost: String { "\(name).agent.internal" }
+
+        /// The paths a read-only entry's requests may be under: every one
+        /// when its url says none either.
+        public var readablePaths: [String] {
+            if !paths.isEmpty { return paths }
+            let path = URLComponents(string: url)?.path ?? ""
+            return path.isEmpty || path == "/" ? [] : [path]
         }
 
         /// Whether it's for the container of relay lease `lease`.
@@ -141,6 +182,19 @@ extension AgentProxySettings {
                 }
                 if let session = auth.sessionHeader, !Self.isHeaderName(session) || Self.reservedHeaders.contains(session.lowercased()) {
                     return "\(name)'s session header \(session) isn't a header's name."
+                }
+            }
+            if readOnly, mcp { return "\(name): an MCP server's calls are all POST, so its entry can't be read-only." }
+            // Without auth its host's connections are tunnels, whose requests nobody reads.
+            if readOnly, auth == nil { return "\(name): a read-only entry has a token (its header and token's name): without one its requests aren't looked at." }
+            if !readOnly, !paths.isEmpty || query { return "\(name): paths and query are a read-only entry's." }
+            if let wrong = readablePaths.first(where: { !Self.isPlainPath($0) }) {
+                return "\(name)'s path \(wrong) isn't a plain one: /name, or /name/name, of letters, digits, - . _ and ~."
+            }
+            if onThisComputer != nil {
+                if readablePaths.isEmpty { return "\(name) is on this computer itself: say which paths agents may read there (/files, say)." }
+                if ["mcp", "openrouter"].contains(name) || name.contains("_") || name.hasSuffix("-") {
+                    return "\(name) can't be reached by containers as \(guestHost): give it another name, of letters, digits and -."
                 }
             }
             if let containerHost, containerHost.isEmpty || containerHost.contains(where: { $0.isWhitespace || $0.isNewline || $0 == "/" })
@@ -201,6 +255,17 @@ extension AgentProxySettings {
             return lower.hasPrefix("0x") ? lower.dropFirst(2).allSatisfy(\.isHexDigit) : lower.allSatisfy { $0.isASCII && $0.isNumber }
         }
 
+        /// Whether `path` is one a read-only entry may have: read one way
+        /// alone, by any server.
+        static func isPlainPath(_ path: String) -> Bool {
+            let segments = path.split(separator: "/", omittingEmptySubsequences: false)
+            guard segments.count >= 2, segments[0].isEmpty else { return false }
+            return segments.dropFirst().allSatisfy { segment in
+                !segment.isEmpty && segment != "." && segment != ".."
+                    && segment.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-._~".contains($0)) }
+            }
+        }
+
         /// Header names an entry never sets: the request's own framing and
         /// host, which the relay keeps (Host would go twice on the plain path).
         static let reservedHeaders: Set<String> = ["host", "content-length", "transfer-encoding"]
@@ -219,6 +284,8 @@ extension AgentProxySettings {
         guard !servesMCP(host: host, port: port) else { return [] }
         return entries.filter { entry in
             guard !entry.mcp, entry.auth != nil, let destination = entry.destination else { return false }
+            // One on this computer itself is reached by its containers' name alone.
+            if let here = entry.onThisComputer { return host == entry.guestHost && port == here.port && entry.applies(toLease: lease) }
             return destination.host == host && destination.port == port && entry.applies(toLease: lease)
         }
     }
@@ -229,7 +296,7 @@ extension AgentProxySettings {
     public func lists(host: String, port: Int, lease: String? = nil) -> Bool {
         let host = host.lowercased()
         return !servesMCP(host: host, port: port) && entries.contains { entry in
-            guard !entry.mcp, let destination = entry.destination, destination.host == host, destination.port == port else { return false }
+            guard !entry.mcp, entry.onThisComputer == nil, let destination = entry.destination, destination.host == host, destination.port == port else { return false }
             return lease.map { entry.applies(toLease: $0) } ?? true
         }
     }
@@ -240,6 +307,9 @@ extension AgentProxySettings {
     /// take one another entry has. Nil when it can.
     public func clash(_ entry: Entry) -> String? {
         guard let mine = entry.destination else { return nil }
+        if entry.onThisComputer != nil, dialIns.contains(where: { $0.name == entry.name && $0.port == mine.port }) {
+            return "\(entry.guestHost):\(mine.port) is a dial-in's already: give the entry another name."
+        }
         for other in entries where other.name != entry.name && other.mcp != entry.mcp {
             guard let theirs = other.destination, theirs.host == mine.host, theirs.port == mine.port else { continue }
             let mcp = entry.mcp ? entry.name : other.name

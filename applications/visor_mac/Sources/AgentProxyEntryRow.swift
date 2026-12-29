@@ -22,7 +22,7 @@ struct AgentProxyEntryRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(entry.name).font(.headline)
-                Text(entry.mcp ? "MCP server" : "Address with a token").font(.caption).foregroundColor(.secondary)
+                Text(entry.mcp ? "MCP server" : entry.readOnly ? "Address with a token, reads only" : "Address with a token").font(.caption).foregroundColor(.secondary)
                 Spacer()
                 if entry.mcp {
                     Button("Check") { askCheck() }.disabled(busy).accessibilityIdentifier("entry-check-\(entry.name)")
@@ -54,6 +54,10 @@ struct AgentProxyEntryRow: View {
                     }
                     .disabled(busy).accessibilityIdentifier("entry-save-\(entry.name)")
                 }
+            }
+            if let opens = entry.opens {
+                Text(opens).font(.caption).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .accessibilityIdentifier("entry-opens-\(entry.name)")
             }
             if let header = entry.header, entry.token != nil {
                 Text(entry.tokenKept ? "Its token is in this Mac's keychain, sent as \(header)." : "No token is kept for it: its requests are refused.")
