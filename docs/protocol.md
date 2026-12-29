@@ -452,7 +452,7 @@ in its store.
 
 | type | fields | meaning |
 |---|---|---|
-| `welcome` | `host`, `sessions`, `catalogs` | Login accepted. `catalogs`: each provider's models (`id`, `title`, `subtitle`, `efforts`, `defaultEffort`) and default — Claude's aliases, Codex's from `~/.codex/models_cache.json` + `config.toml` — and its `account`, once a session of it has said (below). |
+| `welcome` | `host`, `sessions`, `catalogs` | Login accepted. `catalogs`: each provider's models (`id`, `title`, `subtitle`, `efforts`, `defaultEffort`, `resolved`: the full name an alias stands for) and default — Claude's aliases, Codex's from `~/.codex/models_cache.json` + `config.toml` — and its `account`, once a session of it has said (below). |
 | `account` | `agent`, `account` | An agent's account changed: its plan, or how near its limits it is. Replaces the `account` of that agent's catalog. |
 | `error` | `message` | Rejected (before or after login). |
 | `pong` | | The answer to `ping`, to that client only. |

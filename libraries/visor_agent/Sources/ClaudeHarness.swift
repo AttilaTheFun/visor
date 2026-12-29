@@ -184,7 +184,8 @@ public final class ClaudeHarness: AgentHarness {
             let tagline = parts.filter { !$0.isEmpty && $0 != title }
             let efforts = entry["supportedEffortLevels"] as? [String] ?? []
             let subtitle = (tagline + notes).joined(separator: " · ")
-            models.append(AgentModel(id: value, title: title, subtitle: subtitle.isEmpty ? nil : subtitle, efforts: efforts))
+            models.append(AgentModel(id: value, title: title, subtitle: subtitle.isEmpty ? nil : subtitle, efforts: efforts,
+                                     resolved: target == value ? nil : target))
             if let target, resolved[target] == nil { resolved[target] = value }
         }
         let defaultModel = defaultResolved.flatMap { resolved[$0] }
