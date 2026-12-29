@@ -174,6 +174,21 @@ if ! xcrun simctl launch "$udid" com.apple.springboard > /dev/null; then
     for pid in $(sed -n 's/.* SpringBoard\[\([0-9]*\):.*/\1/p' "$words" | sort -un); do
         grep -F "SpringBoard[$pid:" "$words" | tail -n 8 | cut -c 1-300
     done
+    # What ended it, in the same file: its crash report (written some seconds after), and whether Linux ended programs
+    # for lack of memory (juicebox runs in a container, whose files are under /Volumes/SystemRoot). Anyone can
+    # download the file, so the report's values that identify the machine or its boot are left out.
+    nameless() {
+        sed -E 's/"(crashReporterKey|bootSessionUUID|sleepWakeUUID|deviceIdentifierForVendor|incident|incident_id|userID)"( *: *)("[^"]*"|[0-9]+)/"\1"\2"left out"/g' "$1"
+    }
+    report=""
+    for _ in $(seq 10); do
+        report="$(find ~/Library/Logs/DiagnosticReports -name 'SpringBoard*.ips' -mmin -10 2> /dev/null | tail -n 1 || true)"
+        [ -z "$report" ] || break
+        sleep 1
+    done
+    { echo "== memory"; grep oom_kill /Volumes/SystemRoot/proc/vmstat; grep -E 'MemTotal|MemAvailable' /Volumes/SystemRoot/proc/meminfo
+      echo "== crash report: ${report:-none}"; [ -z "$report" ] || nameless "$report"; } 2> /dev/null >> "$words" || true
+    echo "Its crash report: ${report:-none}; $(grep -E 'oom_kill|MemAvailable' "$words" | tr -s ' \n' ' ' || true)"
     xcrun simctl launch "$udid" com.apple.springboard > /dev/null
 fi
 echo "The home screen answered after $(($(date +%s) - asked)) s"
