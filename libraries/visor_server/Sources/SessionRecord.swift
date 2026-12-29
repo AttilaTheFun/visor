@@ -168,6 +168,10 @@ public final class SessionRecord {
     /// so the list is known from the start; not for an agent a launch
     /// picked up past what its host still kept of what it said.
     var backgroundKnown = true
+    /// When the last of what its agent waited on in the background ended;
+    /// nil once a turn has begun since. Its agent hears of it by a turn that
+    /// begins a moment later.
+    var backgroundEndedAt: ContinuousClock.Instant?
     /// When the agent's subagents were last read: at most every two
     /// seconds while they work.
     var subagentsRead: ContinuousClock.Instant?
@@ -245,10 +249,10 @@ public final class SessionRecord {
     /// Its pending wake-ups (wake_me; VisorServer+WakeUps).
     var wakeUps: [WakeUp] = []
     /// What the session is owed when its agent starts again after a
-    /// restart: the turn it was cut off in, or the background it lost; nil
-    /// when neither.
+    /// restart: the turn it was cut off in, the background it lost, or both;
+    /// nil when neither.
     var owedNudge: String? {
-        if interrupted { return VisorServer.resumeNudge }
+        if interrupted { return VisorServer.cutNudge(VisorServer.resumeNudge, losing: lostBackground) }
         if !lostBackground.isEmpty { return VisorServer.backgroundNudge(lostBackground) }
         return nil
     }
@@ -486,11 +490,18 @@ public final class SessionRecord {
         backgroundEnded()
     }
 
+    /// What its agent runs in the background now and waits on, by label.
+    var agentBackground: [String] {
+        let said = (process as? HandingBackProcess)?.backgroundSaid ?? []
+        return Self.backgroundProcesses(said.isEmpty ? info.background : said)
+    }
+
     /// The agent's process went, and what ran in its background with it:
     /// the next starts with nothing there.
     func backgroundEnded() {
         info.background = []
         backgroundKnown = true
+        backgroundEndedAt = nil
     }
 
     /// Hands each of the agent's events to `handle`, in order, from now

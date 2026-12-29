@@ -7,10 +7,13 @@
 // on the same conversation, in the same folder.
 //
 // - At once if it is idle (not working, running, nothing queued for it,
-//   nothing handed to its agent since its wrapper last said it is idle),
+//   nothing in its background, which would end with its agent, nothing
+//   handed to its agent since its wrapper last said it is idle),
 //   once its wrapper has said what it is doing (its first state follows
-//   its hello); otherwise as soon as its turn has ended with nothing
-//   queued. Never mid-turn, and never under a message just handed over.
+//   its hello); otherwise as soon as its turn, or its background, has
+//   ended with nothing queued. Never mid-turn, and never under a message
+//   just handed over. Its background is waited for three hours at most:
+//   then the move ends it, and the next agent is told what it lost.
 // - A stopped session stays stopped (it starts on the shipped wrapper); an
 //   archived one is left alone.
 // - Once per session for each shipped version: a wrapper that still says an
@@ -50,10 +53,21 @@ extension VisorServer {
         let id = record.info.id
         Task { [weak self] in
             guard let self, let shipped = await self.nativeWrappers.shippedVersion(), let record = self.session(id),
-                  self.wantsWrapperMove(record, shipped: shipped), !self.wrapperMovesWaiting.contains(id) else { return }
-            self.wrapperMovesWaiting.insert(id)
+                  self.wantsWrapperMove(record, shipped: shipped), self.wrapperMovesWaiting[id] == nil else { return }
+            self.wrapperMovesWaiting[id] = .now
             let until = ContinuousClock.now + Self.wrapperStateWait
             while !Self.stateTold(record), ContinuousClock.now < until { try? await Task.sleep(for: .milliseconds(100)) }
+            self.moveWrapperIfIdle(record)
+            // Held by its background alone, it goes ahead then.
+            self.lookAtWrapperMove(record, after: self.wrapperMoveWaitsForBackground)
+        }
+    }
+
+    private func lookAtWrapperMove(_ record: SessionRecord, after pause: Duration) {
+        guard wrapperMovesWaiting[record.info.id] != nil else { return }
+        Task { [weak self, weak record] in
+            try? await Task.sleep(for: pause)
+            guard let self, let record else { return }
             self.moveWrapperIfIdle(record)
         }
     }
@@ -62,13 +76,20 @@ extension VisorServer {
     /// said it is idle): moved now if nothing else waits for it.
     func moveWrapperIfIdle(_ record: SessionRecord) {
         let id = record.info.id
-        guard wrapperMovesWaiting.contains(id), let shipped = nativeWrappers.knownShippedVersion else { return }
+        guard let since = wrapperMovesWaiting[id], let shipped = nativeWrappers.knownShippedVersion else { return }
         guard wantsWrapperMove(record, shipped: shipped) else {
-            wrapperMovesWaiting.remove(id)
+            wrapperMovesWaiting[id] = nil
             return
         }
-        guard idleForWrapperMove(record) else { return }
+        let waits = ContinuousClock.now - since < wrapperMoveWaitsForBackground
+        guard idleForWrapperMove(record), waits ? !hasBackground(record) : !hasYetToHear(record) else { return }
         moveWrapper(record, to: shipped, by: nil)
+    }
+
+    /// What a session waiting to move had in the background has ended: looked
+    /// at again once its agent has had the time to hear of it.
+    func moveWrapperOnceHeard(_ record: SessionRecord) {
+        if record.backgroundEndedAt != nil { lookAtWrapperMove(record, after: backgroundHeardWithin) }
     }
 
     /// Whether `record`'s agent should move onto `shipped` by itself: a
@@ -83,8 +104,7 @@ extension VisorServer {
     /// having said it isn't working, its agent running, nothing queued or
     /// held for it, nothing asked of the person.
     private func idleForWrapperMove(_ record: SessionRecord) -> Bool {
-        !record.info.busy && record.info.agentState == .running && record.info.queued.isEmpty && !record.held
-            && record.info.pendingApproval == nil && nativeWrappers.runs(session: record.info.id) && Self.stateTold(record)
+        restartCutsNoTurn(record) && record.info.queued.isEmpty && nativeWrappers.runs(session: record.info.id) && Self.stateTold(record)
             && !Self.justSent(record)
     }
 
@@ -111,7 +131,7 @@ extension VisorServer {
     /// session did).
     private func moveWrapper(_ record: SessionRecord, to shipped: String, by caller: SessionRecord?) {
         let id = record.info.id
-        wrapperMovesWaiting.remove(id)
+        wrapperMovesWaiting[id] = nil
         wrapperMoves[id] = (shipped, Date())
         let was = record.info.wrapperVersion.map { "was \($0)" } ?? "was one that didn't say its version"
         let words = if let caller {
@@ -191,7 +211,7 @@ extension VisorServer {
     private func restart(_ record: SessionRecord, for reason: RestartReason, shipped: String?, by caller: SessionRecord) {
         if reason.binary == nil, let wrapper = reason.wrapper { return moveWrapper(record, to: wrapper, by: caller) }
         let id = record.info.id
-        wrapperMovesWaiting.remove(id)
+        wrapperMovesWaiting[id] = nil
         wrapperMoves[id] = (reason.wrapper ?? shipped ?? "", Date())
         let onto = reason.described(record.info.agent, was: record.info.wrapperVersion)
         Self.log("\(record.info.title) (\(id)): its agent restarts onto \(onto), as session \(caller.info.id) asked (restart_agent)")
@@ -252,6 +272,11 @@ extension VisorServer {
         }
         guard !record.info.busy else { return .refused("\(name) is working: try again once its turn has ended.") }
         guard !Self.justSent(record) else { return .refused("\(name): it was just sent a message: try again when its turn ends.") }
+        guard !hasBackground(record) else {
+            let runs = record.agentBackground
+            let what = runs.isEmpty ? "something that has only just ended" : runs.prefix(3).joined(separator: ", ") + (runs.count > 3 ? " and \(runs.count - 3) more" : "")
+            return .refused("\(name) has work in the background, which would end with its agent (\(what)): try again once it's done.")
+        }
         guard record.info.queued.isEmpty, !record.held else {
             return .refused("\(name) has messages waiting for its agent: try again once they've gone over.")
         }
