@@ -65,25 +65,18 @@ private func boundPort(_ socket: Int32) -> UInt16? {
 /// handled on a thread of its own by `handle`.
 final class LoopbackServer: Sendable {
     let port: UInt16
-    private let listener: Int32
+    private let listener: ListeningSocket
 
     init?(port wanted: UInt16 = 0, _ handle: @escaping @Sendable (Int32) -> Void) {
-        guard let (socket, port) = loopbackListener(port: wanted) else { return nil }
+        guard let (socket, port) = loopbackListener(port: wanted), let listener = ListeningSocket(socket) else { return nil }
         self.port = port
-        listener = socket
-        Thread.detachNewThread { [listener] in
-            while true {
-                let connection = agent_proxy_accept(listener)
-                if connection < 0 { return }
-                Thread.detachNewThread { handle(connection) }
-            }
+        self.listener = listener
+        listener.start { connection in
+            Thread.detachNewThread { handle(connection) }
         }
     }
 
-    func stop() {
-        agent_proxy_shutdown(listener)
-        close(listener)
-    }
+    func stop() { listener.stop() }
 }
 
 /// Answers each connection with "PONG" once it has read something.
