@@ -11,6 +11,23 @@ import VisorAgent
 import VisorProtocol
 
 extension VisorServer {
+    /// The driven session's agent restarted on its conversation
+    /// (startNextDriven), the next one told what the restart ended: a turn cut
+    /// short, else what the agent had in the background.
+    @discardableResult
+    func resumeDriven(_ record: SessionRecord, why: String) -> Bool {
+        let cut = record.info.busy || (record.process as? HandingBackProcess)?.heardWorking == true
+        let lost = record.agentBackground
+        guard startNextDriven(record, why: why) else { return false }
+        guard let nudge = cut ? Self.restartNudge : lost.isEmpty ? nil
+            : Self.backgroundNudge(lost, when: "Your process was restarted from Visor") else { return true }
+        if !lost.isEmpty { Self.log("\(record.info.title) (\(record.info.id)): the restart ended \(lost.count) in its background: it's told") }
+        record.enqueue(nudge, images: [], first: true, origin: .system)
+        saveArchive()
+        broadcastSessions()
+        return true
+    }
+
     /// A resume job queued for the driven session's next agent: a new
     /// agent id (its runner's earlier agent may still be on its way out),
     /// the conversation its last agent had, in the folder it worked in on
@@ -18,8 +35,7 @@ extension VisorServer {
     /// Starting, then running when its wrapper dials in (takeDriven).
     /// False, with a notice saying why, when no job can be queued; the
     /// session stays driven either way.
-    @discardableResult
-    func resumeDriven(_ record: SessionRecord, why: String) -> Bool {
+    func startNextDriven(_ record: SessionRecord, why: String) -> Bool {
         guard record.driven else { return false }
         // In the Sessions container: Visor starts its next agent itself.
         if isInContainer(record) { return resumeInContainer(record, why: why) }

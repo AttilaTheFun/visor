@@ -271,7 +271,15 @@ public final class VisorServer {
     var wrapperMoves: [String: (version: String, at: Date)] = [:]
     /// Sessions whose agents move onto the shipped agent-wrapper once their
     /// turn has ended and nothing waits for them.
-    var wrapperMovesWaiting: Set<String> = []
+    /// By session id, since when.
+    var wrapperMovesWaiting: [String: ContinuousClock.Instant] = [:]
+    /// How long such a move waits for what an agent has in the background:
+    /// some always have something there. Then it goes ahead between turns, and
+    /// the next agent is told what that ended.
+    var wrapperMoveWaitsForBackground: Duration = .seconds(3 * 3600)
+    /// How long an agent whose background work has just ended has to begin
+    /// the turn that tells it so before it counts as idle.
+    var backgroundHeardWithin: Duration = .seconds(10)
     /// Driven sessions moving back whose runners' agents were asked to
     /// return their conversations, by session id (VisorServer+HandBack).
     var handingBack: [String: PendingHandBack] = [:]

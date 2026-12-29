@@ -45,6 +45,9 @@ package protocol HandingBackProcess: AgentProcess {
     /// Why its agent ended in the middle of a turn, as its wrapper said; nil
     /// when it said nothing of it.
     var cutOffWhy: String? { get }
+    /// What its connected wrapper last said its agent has in the background;
+    /// nil until it has said. The session hears of it a moment later.
+    var backgroundSaid: [StatusItem]? { get }
     /// What its agent had in the background as its wrapper said it ended;
     /// nil when it said nothing of that.
     var backgroundAtItsEnd: [StatusItem]? { get }
@@ -72,6 +75,8 @@ extension HandingBackProcess {
     package var cutOffWhy: String? { nil }
     /// Never said, for a process that doesn't say.
     package var backgroundAtItsEnd: [StatusItem]? { nil }
+    /// Never said, for a process that doesn't say.
+    package var backgroundSaid: [StatusItem]? { nil }
     /// Always, for a process that doesn't say.
     package var heardOut: Bool { true }
     /// Not known to have, for a process that doesn't say.

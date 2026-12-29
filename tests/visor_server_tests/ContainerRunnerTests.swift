@@ -1519,6 +1519,20 @@ extension ServerTests {
         #expect(next.agent.agent != started.agent.agent)
     }
 
+    /// Restart Agent ends what its agent had in the background, idle as the
+    /// session is: the next one is told first of all.
+    @Test func aRestartThatEndsBackgroundWorkIsToldInTheContainer() async throws {
+        let (_, wrapper, record) = try await placed("ends-background")
+        server.handle(.background([StatusItem(id: "b1", kind: .shell, label: "Watching the build", running: true)]), from: record)
+        #expect(!server.restartCutsNothing(record))
+        server.restartAgent(record)
+        wrapper.finish()
+        let next = try #require(await eventually { self.container.all.count == 2 ? self.container.all[1] : nil })
+        let again = dial(next)
+        #expect(await eventually { again.sent.contains { $0.contains("- Watching the build") } ? true : nil } == true)
+        again.finish()
+    }
+
     /// A Codex session's agent restarted, and restarted again before that
     /// one has ended: the next starts only once it has, since a thread has
     /// one writer at a time (Codex refuses a second, and the session then
