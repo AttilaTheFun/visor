@@ -92,6 +92,7 @@ struct ContainerSettingsSection: View {
             }
             claudeRow
             if !admin { ContainerCodexSignInRow(status: status) }
+            if !admin { ContainerProgramsRow(status: status, client: client) }
             if !admin { OpenRouterKeyRow() }
             if !admin { AntigravityRow(status: status, act: { action in act { try await client.antigravity(action) } }, busy: busy) }
             Text(imageLine)

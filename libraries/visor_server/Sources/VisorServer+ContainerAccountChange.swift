@@ -92,6 +92,7 @@ extension VisorServer {
                     self?.moveAgentsOntoContainerAccount(in: placed)
                     self?.deliverHeldForSignIn(in: placed)
                 }
+                self?.moveMarkedOntoProgram()
                 try? await Task.sleep(for: Self.accountLookEvery)
             }
         }
