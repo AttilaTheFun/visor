@@ -164,13 +164,14 @@ public final class EgressProxy: Sendable {
             return
         }
         // An entry's http host: its headers on this request, reached as listed. (An https entry's never go on in the clear.)
-        let entry = entries?.lookup(destination.host.lowercased(), Int(destination.port), caller).flatMap { $0.tls ? nil : $0 }
+        let found = entries?.lookup(destination.host.lowercased(), Int(destination.port), caller)
+        let entry = found.flatMap { $0.tls ? nil : $0 }
         // An entry's: `//host/…` would read as another authority, so one slash alone.
         let target = entry == nil ? path : "/" + path.drop(while: { $0 == "/" })
-        if let refusal = entry?.reads?.refusal(request.method, target) {
+        if let refusal = Self.refusal(request, target, found) {
             log("\(caller.session) \(request.method) \(destination.host):\(destination.port) refused (\(refusal.status)): \(refusal.why)")
             record(caller, destination, .refused)
-            HTTPRequest.reply(client, refusal.status == 405 ? "405 Method Not Allowed" : "403 Forbidden", refusal.why)
+            HTTPRequest.reply(client, "\(refusal.status) \(Self.reasons[refusal.status] ?? "Refused")", refusal.why)
             close(client)
             return
         }
@@ -191,7 +192,7 @@ public final class EgressProxy: Sendable {
         // An entry's: its headers on, and its own Host (never the guest's, which could steer the credential elsewhere).
         if let entry { dropped.formUnion(entry.dropped.union(["host"])) }
         var head = "\(request.method) \(target) HTTP/1.1\r\n"
-        for header in request.headers where !dropped.contains(header.name.lowercased()) {
+        for header in request.headers where !dropped.contains(header.name.lowercased()) && entry?.takes(header.name) != false {
             head += "\(header.name): \(header.value)\r\n"
         }
         if let entry {
@@ -204,7 +205,9 @@ public final class EgressProxy: Sendable {
         // Not half-closed after: a server may take that as the client gone
         // and close without answering (CDNs do). The request is whole by its
         // length, and `Connection: close` ends the answer.
-        HTTPRequest.send(server, Data(head.utf8) + request.body)
+        // What came behind the body isn't this request's (a chunked one's length isn't known: as it came, never an entry's).
+        let chunked = request.header("Transfer-Encoding") != nil
+        HTTPRequest.send(server, Data(head.utf8) + (chunked ? request.body : request.body.prefix(request.contentLength)))
         // The rest of the body, as it comes, never held whole.
         if request.unreadBody > 0, !HTTPRequest.copy(request.unreadBody, from: client, to: server) {
             close(server)
@@ -215,6 +218,19 @@ public final class EgressProxy: Sendable {
         close(server)
         close(client)
     }
+
+    /// Why a request in the clear to an entry's host isn't sent on, and its
+    /// status; nil when it is, or no entry is for it.
+    private static func refusal(_ request: HTTPRequest, _ target: String, _ entry: EntryHeaders?) -> (status: Int, why: String)? {
+        guard let entry else { return nil }
+        // An https entry's: nothing of it said here, and a read-only one's host isn't let through for anything else either.
+        guard !entry.tls else { return entry.reads == nil ? nil : (403, "Only https goes there: nothing was sent.") }
+        guard request.hasPlainHeaders else { return (400, "A header there isn't one name and one line: nothing was sent.") }
+        if let reads = entry.reads { return reads.refusal(request.method, target, request.headers) }
+        return request.header("Transfer-Encoding") == nil ? nil : (411, "A body goes there with its Content-Length: nothing was sent.")
+    }
+
+    private static let reasons = [400: "Bad Request", 403: "Forbidden", 405: "Method Not Allowed", 411: "Length Required"]
 
     /// What the log says of a destination that couldn't be reached, read
     /// right after the connection failed (on its thread): where it was a

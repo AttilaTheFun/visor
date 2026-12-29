@@ -52,12 +52,14 @@ public struct EntryHeaders: Equatable, Sendable {
     public static let mark = "x-visor-entry"
 
     /// The names taken off a request.
-    var dropped: Set<String> { removed.union([Self.mark]).union(reads == nil ? [] : EntryReads.notReads) }
+    var dropped: Set<String> { removed.union([Self.mark]) }
+
+    /// Whether a guest's header goes on: a read-only entry's are the few a read needs.
+    func takes(_ name: String) -> Bool { !dropped.contains(name.lowercased()) && (reads == nil || EntryReads.kept.contains(name.lowercased())) }
 
     /// `given` as it goes on: the removed names (and the mark) taken off, the set ones put on.
     public func applied(to given: HTTPHeaders) -> HTTPHeaders {
-        var headers = given
-        for name in dropped { headers.remove(name: name) }
+        var headers = HTTPHeaders(given.filter { takes($0.name) })
         for header in set { headers.add(name: header.name, value: header.value) }
         return headers
     }
@@ -234,9 +236,11 @@ public final class EntryTunnel: Sendable {
                 if entry.reads != nil, headers?.reads == nil || headers?.here != entry.here {
                     return refuse(context, given, 403, "Its entry has changed: connect again.", close: true)
                 }
-                if let refusal = headers?.reads?.refusal(given.method.rawValue, head.uri) {
+                if let refusal = headers?.reads?.refusal(given.method.rawValue, head.uri, given.headers.map { ($0.name, $0.value) }) {
                     return refuse(context, given, refusal.status, refusal.why)
                 }
+                // (Its own word on the connection isn't sent on: it could name the entry's header, to be taken off.)
+                if headers?.reads != nil, !given.isKeepAlive { head.headers.replaceOrAdd(name: "connection", value: "close") }
                 tunnel.log("\(caller.session) \(given.method.rawValue) \(destination.host):\(destination.port)\(Self.template(head.uri)) "
                     + (headers == nil ? "forwarded (its entry gone)" : "forwarded with its entry's headers"))
                 // One already on its way to being sent: this after it, in order.

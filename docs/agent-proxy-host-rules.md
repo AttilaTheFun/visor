@@ -31,12 +31,14 @@ pass-through) and the GitHub interceptor's hard-wired hosts. Until it ships, ses
   - With no auth, the entry only lets the host through.
 - **`mcp`:** listed to agents as an MCP server, by the entry's `name`. Claude names its tools `mcp__<name>__<tool>`.
 - **`readOnly`:** only reads (`GET` and `HEAD`) go to its host; off unless set. The relay answers any other request 405
-  itself, and sends nothing of it on: a cache agents may read and others fill, say. It takes headers that name another
-  method, or ask for another protocol, off a read. The entry needs a token (without one, its connections are tunnels
-  whose requests aren't read) and can't be an MCP server's. What a token may read is still the server's to say.
+  itself, and sends nothing of it on: a cache agents may read and others fill, say. A read has
+  no body: one that says it has is refused (400), and nothing that came behind it is sent. Of a guest's headers only the
+  few a read needs go on (`Accept`, `Accept-Encoding`, `Range`, the `If-` ones, `User-Agent`). The entry needs a token
+  (without one, its connections are tunnels whose requests aren't read), its requests are refused while none is kept,
+  an https one's in the clear always, and it can't be an MCP server's. What a token may read is still the server's to say.
   - **`paths`:** what may be read, by whole segments: `/files` is `/files` and all under it, never `/filesystem`. None:
     the url's own path. A path is judged decoded, and one that could be read two ways (`..`, a double slash, an escaped
-    slash, an escape in an escape) is refused, never tidied up. **`query`:** whether a request may have one; off unless set.
+    slash, an escape in an escape) or isn't ASCII is refused, never tidied up. **`query`:** whether a request may have one; off unless set.
   - **On this computer itself:** no request reaches this computer's own addresses, but for a read-only entry whose url
     is `http://127.0.0.1:<port>` (or `localhost`, `[::1]`), with its paths given: that port alone, for its containers
     alone. In a container, 127.0.0.1 is the container, so its agents use `http://<name>.agent.internal:<port>` (the

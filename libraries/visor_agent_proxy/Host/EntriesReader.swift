@@ -67,13 +67,19 @@ public final class EntriesReader: Sendable {
         var removed = Set(entry.headers.keys.map { $0.lowercased() })
         removed.insert(auth.header.lowercased())
         if let session = auth.sessionHeader { removed.insert(session.lowercased()) }
+        var closed: String?
         if let value = token(auth.token), !value.isEmpty {
             set.append((auth.header, auth.value(value)))
-        } else if missing.withLock({ $0.insert(auth.token).inserted }) {
-            log("entry \(entry.name): no token kept as \(auth.token) (agent-proxy secret-set \(auth.token)): its requests go on without it")
+        } else {
+            // A read-only one is its token's to limit: without it, nothing goes there.
+            if entry.readOnly { closed = "The entry \(entry.name) has no token kept: nothing was sent." }
+            if missing.withLock({ $0.insert(auth.token).inserted }) {
+                log("entry \(entry.name): no token kept as \(auth.token) (agent-proxy secret-set \(auth.token)): its requests "
+                    + (entry.readOnly ? "are refused" : "go on without it"))
+            }
         }
         return EntryHeaders(set: set, removed: removed, tls: destination.tls,
-                            reads: entry.readOnly ? EntryReads(paths: entry.readablePaths, query: entry.query) : nil,
+                            reads: entry.readOnly ? EntryReads(paths: entry.readablePaths, query: entry.query, closed: closed) : nil,
                             here: entry.onThisComputer.map { EgressProxy.Destination(host: $0.host, port: UInt16(clamping: $0.port)) })
     }
 
