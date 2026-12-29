@@ -459,15 +459,23 @@ public final class VisorServer {
     /// waited on one (a CI watch, a timer) would wait on for good.
     /// `what` happened: the server or its container restarted, or it ended itself.
     static func backgroundNudge(_ labels: [String], when what: String = "The Visor server restarted, and your agent with it") -> String {
+        "[Visor] \(what), so what you had running in the background stopped and will not report its end:\n" + lost(labels)
+    }
+
+    private static func lost(_ labels: [String]) -> String {
         let named = labels.prefix(10).map { "- \($0)" }.joined(separator: "\n")
         let more = labels.count > 10 ? "\n- and \(labels.count - 10) more" : ""
         return """
-            [Visor] \(what), so what you had running in the background \
-            stopped and will not report its end:
             \(named)\(more)
             Check where each one had got to, start again what still needs to run, and carry on with what you were \
             waiting on it for.
             """
+    }
+
+    /// `nudge`, of a turn cut short, with what the agent had running in the
+    /// background besides (`labels`, if any): its next one hears of both.
+    static func cutNudge(_ nudge: String, losing labels: [String]) -> String {
+        labels.isEmpty ? nudge : nudge + "\n\nWhat you had running in the background stopped too, and will not report its end:\n" + lost(labels)
     }
 
     /// What a session in a container is told when that restarted under it.

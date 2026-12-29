@@ -1132,7 +1132,7 @@ restart Claude do the same. Stop Agent lets its job go (`stopDriven`), so
 its runner ends it. None of them starts an agent here.
 A restart Visor makes by itself waits while the agent has something in
 the background, which would end with it. Any other tells the next agent
-what it ended: its turn, or what ran in the background.
+what it ended: its turn, what ran in the background, or both.
 
 **Moving a session.** "Migrate…" in a session's menu lists the other
 computers connected now; the user picks one, and nothing else. The client

@@ -1374,14 +1374,14 @@ extension ServerTests {
         #expect(resting.info.queued.isEmpty, "\(resting.info.queued)")
     }
 
-    /// Stopped by hand and started later, the same: the turn, or else what
-    /// ran in the background, is told once, when the container is back.
+    /// Stopped by hand and started later, the same: the turn, and what
+    /// ran in the background, are told once, when the container is back.
     @Test func whatAStoppedContainerCutOffIsToldWhenItStartsAgain() async throws {
         let (turn, turnWrapper, record) = try await placed("cut-held")
         let (shell, shellWrapper, watching) = try await placed("watching")
-        turnWrapper.send(doing(busy: true))
+        turnWrapper.send(doing(busy: true, shell: "make release"))
         shellWrapper.send(doing(busy: false, shell: "gh run watch 123"))
-        #expect(await eventually { record.info.busy && !watching.info.background.isEmpty ? true : nil } == true)
+        #expect(await eventually { record.info.busy && !record.info.background.isEmpty && !watching.info.background.isEmpty ? true : nil } == true)
         container.standing.withLock { $0 = ContainerStatus(state: .stopped, enabled: true, canRun: true, since: 2, held: "it was stopped by hand") }
         turnWrapper.finish()
         shellWrapper.finish()
@@ -1392,7 +1392,8 @@ extension ServerTests {
         container.standing.withLock { $0 = ContainerStatus(state: .running, enabled: true, canRun: true, since: 3) }
         await startContainer()
         #expect(await eventually { self.container.all.count == 4 ? true : nil } == true)
-        #expect(record.info.queued == [VisorServer.containerNudge], "\(record.info.queued)")
+        #expect(record.info.queued.count == 1 && record.info.queued.first?.hasPrefix(VisorServer.containerNudge) == true
+            && record.info.queued.first?.contains("- make release") == true, "\(record.info.queued)")
         #expect(watching.info.queued.count == 1 && watching.info.queued.first?.contains("- gh run watch 123") == true
             && watching.info.queued.first?.contains("The container you run in restarted") == true, "\(watching.info.queued)")
         #expect(record.owedNudge == nil && watching.owedNudge == nil, "once")
