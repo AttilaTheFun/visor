@@ -303,6 +303,7 @@ extension VisorServer {
             // GitHub App's bot, where agent-proxy has one.
             environment: Self.containerAgentEnvironment(record.info.agent, sessions: sessions, git: git, by: route)
                 .merging(placed == .admin ? Self.adminGitEnvironment : [:]) { _, admin in admin })
+        request.memoryLimit = sessionMemoryBytes(in: placed)
         // Codex's MCP from agent-proxy's pass-through (Nimbus's), which it
         // can't read from Claude's `.claude.json`: each server by its URL
         // there, its token the agent's own for the pass-through, in its

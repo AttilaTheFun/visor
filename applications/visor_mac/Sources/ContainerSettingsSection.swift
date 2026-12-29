@@ -77,6 +77,7 @@ struct ContainerSettingsSection: View {
                     .font(.caption).foregroundColor(.secondary)
             }
             resourcesRows
+            if let limits { ContainerSessionMemoryRow(gib: admin ? settings.adminContainerSessionMemoryGiB : settings.containerSessionMemoryGiB, limits: limits, admin: admin, send: send) }
             ContainerRosettaRow(isOn: admin ? settings.adminContainerRosetta : settings.containerRosetta, running: status?.rosetta, admin: admin, send: send)
             if admin { AdminCommitEmailRow(email: settings.adminContainerGitEmail) { send(.adminContainer(gitEmail: $0)) } }
             if admin { AdminGitHubTokenRow() }

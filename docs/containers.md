@@ -288,6 +288,7 @@ none is the defaults, off:
 | `memoryGiB` | Half of what's free when it starts, at least 4, at most 24 | At least 4, at most all of this Mac's less 4 GiB. The default's cap of 24 leaves this Mac's own apps room; a setting may go past it. The Mini (32 GB) runs agents and Visor alone, with no Nimbus VMs (Logan, 26 Nov 2026), so 24 GiB of its 32 is fine there. Memory the guest frees isn't given back while it runs: the idle stop gives it back. |
 | `diskGiB` | 64 | The disk its root filesystem is on, 64 to 2048: what agents install in it, and builds' output. **Another size starts it on a new, empty disk** at its next start, so nothing but a person's change of it does; Sessions, the sign-ins and the checkouts are on shared folders and stay. It takes this Mac's space only as it fills. |
 | `rosetta` | `false` | Whether programs made for Intel run in it ("Programs made for Intel", below). `adminContainer` has its own. |
+| `sessionMemoryGiB` | 24 | The most memory each session in it may use, 1 to 1024, or 0 for no limit ("Sessions beside each other", below). `adminContainer` has its own. |
 | `idleMinutes` | 30 | Minutes with no session in it before it's stopped: 1 to 1440. |
 | `imageDigest` | none | An agent image digest in place of the release's, of Visor's own repository. |
 | `image` | none | Another image, by `address` (`registry.example/team/image@sha256:…`), with its registry's `user` and `authority` where it isn't a public one. Before `imageDigest`. |
@@ -361,11 +362,33 @@ form for it.
   `/etc/ssl/certs/ca-certificates.crt`, and the agents to be used on its PATH.
   Visor's own programs are shared in, not in the image.
 
+### Sessions beside each other
+
+Every session's agent has a control group of its own in the container
+(`/sys/fs/cgroup/session-<session id>`), made by agent-wrapper before the
+agent starts (`AGENT_OWN_GROUP`), so one session's build doesn't take the
+others' place:
+
+- **CPUs** are shared evenly between the sessions that want them. A session
+  alone has them all.
+- **Memory** has a limit for each session, `sessionMemoryGiB`: what its agent
+  and everything it runs use together, daemons too, and its files in memory
+  (`/dev/shm`, 1 GB for the whole container). Over it, the build or tool that
+  uses the most is ended, never first the agent, and the chat says which
+  process, how much it had and the limit. In the agent's shell it is
+  "Killed", exit status 137: run the build with fewer jobs.
+- A change applies at once to the sessions that run.
+- It is against accidents, not a wall: the sessions of a container run as
+  the same user.
+- Where groups can't be made, sessions run without them, the agent's log
+  says so, and the wrapper looks after the limit itself, by the agent's
+  process tree.
+
 ### Changing them
 
 `PUT /api/settings` (an admin's, docs/protocol.md) changes them without
 editing the file or restarting Visor: `containerEnabled`,
-`containerCPUs`, `containerMemoryGiB`, `containerDiskGiB` and `containerIdleMinutes`
+`containerCPUs`, `containerMemoryGiB`, `containerDiskGiB`, `containerSessionMemoryGiB` and `containerIdleMinutes`
 (the admin container's with `admin` before: `adminContainerDiskGiB`), each
 kept in the settings file at once. A number is checked against this
 Mac's (`activeProcessorCount` and `physicalMemory`, as the engine reads

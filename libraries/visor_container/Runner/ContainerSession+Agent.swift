@@ -16,5 +16,7 @@ extension ContainerSession {
                   skipPermissions: agent.skipPermissions, token: agent.token, runner: runner,
                   environment: agent.environment)
         mcpServers = agent.mcpServers
+        group = agent.session
+        memoryLimit = agent.memoryLimit
     }
 }
