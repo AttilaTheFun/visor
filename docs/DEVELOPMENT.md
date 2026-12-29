@@ -839,8 +839,13 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   `visor-relaunch.log` in Visor's logs (AppLifecycle), not to
   `Visor-server.log`: look there for how an update or a restart ended.
   The wait before one (VisorUpdates: up to half an hour, for the turns a
-  relaunch would cut) is in `Visor-server.log`: "update <version>: waits
-  for …" as it begins, "installs …" as it ends (UpdateWaitLog).
+  relaunch would cut and the background work it would end) is in
+  `Visor-server.log`: "update <version>: waits for …" as it begins,
+  "installs …" as it ends, "called off …" after Don't Install Now, in
+  Settings or the menu (UpdateWaitLog).
+  A called-off build that is offered again by itself is declined
+  (CalledOffUpdate), and then comes only by a person's Install; a newer
+  one is offered as ever.
   From 0.71.1 (historical): an update that 0.71.1's server agent
   installed is watched by that agent's own watch (ServerAgentWatch, its
   script 0.71.1's), which asks only 7433. On a Mac with no password yet the
@@ -1809,6 +1814,9 @@ found) leaves its screens to launches of their own, and fails the test.
 - The Mac (`tools/ci/proof_mac.sh`, in juicebox, scroll bars always shown):
   Visor.app, signed ad hoc as its build left it, opened on each of the
   fixture's screens in the light look and pictured cropped to its window.
+  Two of them (`container-waiting`, `container-gave-up`) are Settings'
+  container section alone, over a stand-in for the server's answers
+  (`FixtureContainer`): its buttons can be clicked there, and no container runs.
   Not through the driver yet: Isomer's Mac launcher takes no launch
   arguments (the caret held lit, visor#244) and its screen is the
   runner's 1024 by 768 unless the script makes it 1920 by 1080. So the

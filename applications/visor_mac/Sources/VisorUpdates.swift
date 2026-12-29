@@ -1,8 +1,8 @@
 // Visor.app's updates from Shireworks (Shireworks Kit's ShireworksUpdates,
 // docs/updates/Updates.md there): it installs them itself. Shireworks quitting it would end every
 // session's agent with it, so it answers each offer "install myself"; once
-// the verified build is ready, it waits until no session is mid-turn, then
-// installs it through the server's own relaunch (`/api/restart {path}`,
+// the verified build is ready, it waits until no session is mid-turn or has work
+// in the background that would end (half an hour at most), then installs it through the server's own relaunch (`/api/restart {path}`,
 // over its socket file: LocalServer), which keeps the agents running under
 // their hosts and puts the old build back if the new one doesn't stay up:
 // the server is the app's own process, and the app relaunches into the
@@ -20,7 +20,6 @@
 
 import Foundation
 import Security
-import Observation
 import ShireworksKit
 import VisorServer
 import VisorUpdateInstall
@@ -45,10 +44,31 @@ enum VisorUpdates {
         // A copy staged for an install before is done with: the install
         // relaunched into it, or failed.
         try? FileManager.default.removeItem(at: staging)
-        AppUpdates.register(autoUpdate: { _ in .installMyself })
+        AppUpdates.register(autoUpdate: { offer in answer(offer) })
         AppUpdates.register(install: { offer in await install(offer) })
         ShireworksKit.start()
         Task { await reportRollback() }
+    }
+
+    /// The update last called off, until it's offered again (CalledOffUpdate).
+    private static let calledOffKey = "visor.updateCalledOff"
+
+    /// To an offer: install it myself; but one the person called off stays
+    /// off when it comes back by itself. Declined, it's offered no more
+    /// but by a person's Install.
+    private static func answer(_ offer: UpdateOffer) -> UpdateDecision {
+        let defaults = UserDefaults.standard
+        guard let kept = defaults.data(forKey: calledOffKey) else { return .installMyself }
+        defaults.removeObject(forKey: calledOffKey)
+        guard let calledOff = try? JSONDecoder().decode(CalledOffUpdate.self, from: kept), calledOff.isRepeated(by: said(offer)) else { return .installMyself }
+        ServerPlatform.current.log("update \(offer.version) offered again by itself after it was called off: declined")
+        return .decline(reason: calledOffNote)
+    }
+
+    private static let calledOffNote = "Called off in Visor while it waited for sessions to finish. Install it again when it suits."
+
+    private static func said(_ offer: UpdateOffer) -> CalledOffUpdate {
+        CalledOffUpdate(version: offer.version, build: offer.build, offeredAt: offer.offeredAt)
     }
 
     /// The last rollback the server said, reported to Shireworks: kept, so
@@ -104,22 +124,30 @@ enum VisorUpdates {
         }
         // Only for the sessions whose turn a relaunch would cut (in a
         // container, or on the old host path): a native agent under
-        // agent-wrapper goes on, and redials. At most `quietCeiling`, then
-        // it goes ahead. The wait is said in the menu bar and Settings and, as
-        // it begins and as it ends, in the server's log.
+        // agent-wrapper goes on, and redials. So does what it runs in the
+        // background, which a container's ends with it. At most
+        // `quietCeiling`, then it goes ahead, unless the person calls it off.
+        // The wait is said in the menu bar and Settings and, as it begins and
+        // as it ends, in the server's log.
         let since = Date(), until = since.addingTimeInterval(quietCeiling)
         var log = UpdateWaitLog(version: offer.version, since: since, until: until)
-        while true {
-            let waiting = await LocalServer.shared.turnsAtRisk()
-            if waiting.isEmpty || Date() >= until {
-                ServerPlatform.current.log(log.ended(at: Date(), stillWorking: waiting.count))
+        while !UpdateWait.shared.calledOff {
+            let (turns, background) = await LocalServer.shared.workAtRisk()
+            if UpdateWait.shared.calledOff { break }
+            if turns.isEmpty && background.isEmpty || Date() >= until {
+                ServerPlatform.current.log(log.ended(at: Date(), stillWorking: turns.count, background: background.count))
                 break
             }
-            if let line = log.waiting(for: waiting.count) { ServerPlatform.current.log(line) }
-            UpdateWait.shared.waiting(version: offer.version, since: since, until: until, for: waiting)
-            try? await Task.sleep(for: quietCheck)
+            if let line = log.waiting(for: turns.count, background: background.count) { ServerPlatform.current.log(line) }
+            let waiting = UpdateWaiting(version: offer.version, until: until, turns: turns, background: background)
+            await UpdateWait.shared.wait(waiting, for: quietCheck)
         }
-        UpdateWait.shared.done()
+        guard UpdateWait.shared.done() else {
+            ServerPlatform.current.log(log.calledOff(at: Date()))
+            UserDefaults.standard.set(try? JSONEncoder().encode(said(offer)), forKey: calledOffKey)
+            await AppUpdates.installFailed(calledOffNote)
+            return
+        }
         // Just before it's installed: copied out of the group's container
         // and checked, or refused, this build staying.
         let checked = HandedOverBuild(run: HandedOverBuild.processes)
@@ -139,41 +167,5 @@ enum VisorUpdates {
         if let problem = await UpdateRelaunch.run(attempt: { await LocalServer.shared.install(path) }) {
             await AppUpdates.installFailed(problem)
         }
-    }
-}
-
-/// An update waiting for sessions to finish their turns, as the menu bar and
-/// Settings say it: which version, since and until when, and for which
-/// sessions. Nil while nothing waits.
-@MainActor
-@Observable
-final class UpdateWait {
-    static let shared = UpdateWait()
-
-    struct Waiting: Equatable {
-        var version: String
-        var since: Date
-        var until: Date
-        var sessions: [String]
-    }
-
-    private(set) var current: Waiting?
-
-    func waiting(version: String, since: Date, until: Date, for sessions: [String]) {
-        current = Waiting(version: version, since: since, until: until, sessions: sessions)
-    }
-
-    func done() { current = nil }
-
-    /// "Update 0.80.1 waits for 3 sessions to finish their turns (Manager,
-    /// …), installing by 21:40 at the latest."
-    var said: String? {
-        guard let current else { return nil }
-        let count = current.sessions.count
-        let names = current.sessions.prefix(3).joined(separator: ", ") + (count > 3 ? ", …" : "")
-        let format = DateFormatter()
-        format.timeStyle = .short
-        return "Update \(current.version) waits for \(count == 1 ? "1 session" : "\(count) sessions") to finish \(count == 1 ? "its turn" : "their turns") "
-            + "(\(names)), installing by \(format.string(from: current.until)) at the latest."
     }
 }
