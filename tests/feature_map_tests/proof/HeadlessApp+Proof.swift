@@ -45,8 +45,9 @@ extension HeadlessApp {
     /// How long Visor must have been in front before an iPhone's picture is
     /// kept, in seconds: two in a row can match inside the opening
     /// animation, the screen's corners still turning, where the simulator is
-    /// slow.
-    static let openingSeconds: Double = 2
+    /// slow. Over 18 openings on a CI Mac, two still changed after 2 seconds
+    /// (at 2.1 and 2.3), and all were still by 4.8.
+    static let openingSeconds: Double = 5
 
     /// How long the simulator is given to put the app in front, in seconds.
     static let frontSeconds: Double = 120
