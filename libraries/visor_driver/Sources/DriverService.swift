@@ -112,7 +112,9 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
         // container's), or on a native runner: which MCP servers its
         // session gets.
         let inContainer = await agents.runsInContainer(agent)
-        let (process, connection) = await MainActor.run { () -> (DrivenProcess, UUID) in
+        let taken = await MainActor.run { () -> (DrivenProcess, UUID)? in
+            // Restarted while this was asked: the next agent's session now.
+            guard server.carriesDriven(hello.agent.uuid, agent: agent) else { return nil }
             let process = (server.session(hello.agent.uuid)?.process as? DrivenProcess) ?? DrivenProcess()
             process.wrapperProtocol = hello.protocol
             process.harness = hello.spec.harness
@@ -122,6 +124,10 @@ struct DriverService: AgentProtocol_V1_AgentDriver.ServiceProtocol {
             // Its harness's session, which its next agent resumes.
             server.drivenAgentStarted(hello.agent.uuid, agent: agent, conversation: hello.sessionID)
             return (process, connection)
+        }
+        guard let (process, connection) = taken else {
+            VisorServer.log("driver: \(agent) dialled in for \(hello.agent.uuid), which another agent carries on now: refused")
+            throw RPCError(code: .failedPrecondition, message: "This agent no longer carries its session on.")
         }
         // The agent's MCP server ("visor", through its wrapper), as its
         // session's: this connection's, as the wrapper's relay is. In a

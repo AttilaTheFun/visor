@@ -30,6 +30,12 @@ private final class Hosting: AgentHosting {
 
     func wrapperEnded(_ pid: Int32) -> Int32? { ended.withLock { $0.contains(pid) } ? 1 : nil }
 
+    /// The wrapper started last, ended.
+    func endLast() {
+        let pid = Self.first + Int32(starts.withLock { $0.count })
+        ended.withLock { _ = $0.insert(pid) }
+    }
+
     /// The agents started, by id, in order.
     var agents: [String] { starts.withLock { $0.compactMap { $0.environment["AGENT_ID"]?.components(separatedBy: "@").first } } }
 }
@@ -140,6 +146,24 @@ extension ServerTests {
             #expect(stream.sent.first?.hasPrefix(VisorServer.restartNudge) == true, "the nudge first")
             #expect(record.info.queued.isEmpty)
         }
+    }
+
+    /// A Codex session's next agent starts only once the one before has
+    /// ended: its thread takes one writer at a time.
+    @Test func aCodexRestartWaitsForTheAgentBeforeToEnd() async throws {
+        server.nativeWrappers.releaseGrace = .seconds(30)
+        let stream = WrapperStream()
+        let record = server.takeDriven(SessionInfo(id: "s-codex", agent: .codex, cwd: root.path, title: "Codex", created: 0), process: stream)
+        record.move = AgentJobMove(session: "s-codex", title: "Codex", resume: "t-1", cwd: root.path, runsOn: NativeWrappers.runsOn)
+        server.startAgent(record)
+        #expect(hosting.agents.count == 1)
+        dial("s-codex")
+        server.restartAgent(record)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(hosting.agents.count == 1 && record.info.agentState == .starting, "not beside the one before")
+        hosting.endLast()
+        #expect(await eventually { hosting.agents.count == 2 })
+        #expect(hosting.agents.last == record.move?.agent)
     }
 
     /// The agent before gets nothing once it's told to stop, though it may
