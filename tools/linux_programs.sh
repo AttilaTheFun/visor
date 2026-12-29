@@ -85,6 +85,7 @@ bin="$(swift build -c release --swift-sdk aarch64-swift-linux-musl \
     -Xcxx -stdlib=libc++ -Xlinker -L"$shim" \
     --scratch-path "$scratch" --show-bin-path)"
 
+readelf="$(command -v readelf || command -v llvm-readelf)" || { echo "$me: no readelf or llvm-readelf" >&2; exit 1; }
 mkdir -p "$OUT"
 rm -f "$OUT/visor-server" "$OUT/visor-agent-host" "$OUT/relay-client" "$OUT/agent-wrapper"
 for program in visor-server agent-wrapper; do
@@ -93,6 +94,11 @@ for program in visor-server agent-wrapper; do
     chmod 755 "$OUT/$program"
     # Static.
     ! ldd "$OUT/$program" > /dev/null 2>&1 || { echo "$me: $OUT/$program is linked dynamically" >&2; exit 1; }
+    # No part of it both writable and executable, as GNU ld makes of Swift's
+    # metadata beside the code; lld keeps them apart.
+    segments="$("$readelf" -lW "$OUT/$program")" && grep -q "^ *LOAD " <<< "$segments" \
+        || { echo "$me: $readelf read no segments of $OUT/$program" >&2; exit 1; }
+    ! grep -E "^ *(LOAD|GNU_STACK) .* RWE " <<< "$segments" >&2 || { echo "$me: $OUT/$program has memory both writable and executable" >&2; exit 1; }
 done
 ln -s visor-server "$OUT/visor-agent-host"
 ln -s visor-server "$OUT/relay-client"
