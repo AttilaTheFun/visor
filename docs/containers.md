@@ -288,11 +288,13 @@ none is the defaults, off:
 | `memoryGiB` | Half of what's free when it starts, at least 4, at most 24 | At least 4, at most all of this Mac's less 4 GiB. The default's cap of 24 leaves this Mac's own apps room; a setting may go past it. The Mini (32 GB) runs agents and Visor alone, with no Nimbus VMs (Logan, 26 Nov 2026), so 24 GiB of its 32 is fine there. Memory the guest frees isn't given back while it runs: the idle stop gives it back. |
 | `diskGiB` | 64 | The disk its root filesystem is on, 64 to 2048: what agents install in it, and builds' output. **Another size starts it on a new, empty disk** at its next start, so nothing but a person's change of it does; Sessions, the sign-ins and the checkouts are on shared folders and stay. It takes this Mac's space only as it fills. |
 | `rosetta` | `false` | Whether programs made for Intel run in it ("Programs made for Intel", below). `adminContainer` has its own. |
+| `sessionMemoryGiB` | 24 | The most memory each session in it may use, 1 to 1024, or 0 for no limit ("Sessions beside each other", below). `adminContainer` has its own. |
 | `idleMinutes` | 30 | Minutes with no session in it before it's stopped: 1 to 1440. |
 | `imageDigest` | none | An agent image digest in place of the release's, of Visor's own repository. |
 | `image` | none | Another image, by `address` (`registry.example/team/image@sha256:…`), with its registry's `user` and `authority` where it isn't a public one. Before `imageDigest`. |
 | `checkouts` | the Sources volume | A folder of this Mac's (an absolute path) shared read-write at the same path, for the checkouts; none set, the Sources volume, when it's mounted. |
 | `bazelrc` | none | Lines for Bazel in the container, as a bazelrc has them (a remote cache, say). In the file alone; read at the container's next start. No `import` in them: when its file isn't there, Bazel skips every line after it without a word (the certificates' lines come before these, and stay). Every agent in it can read them: never a secret. `adminContainer` has its own. |
+| `agentPrograms` | none | The version of Claude Code (`claude`) or Codex (`codex`) a person chose, the one before it, and whether they went back to it on purpose ("Updating Claude Code and Codex", below). Settings' buttons write it. |
 
 A value in the file that isn't one (a tag for `imageDigest`, a CPU count
 of 0) reads as its default. One out of range that is a number is taken
@@ -360,11 +362,35 @@ form for it.
   `/etc/ssl/certs/ca-certificates.crt`, and the agents to be used on its PATH.
   Visor's own programs are shared in, not in the image.
 
+### Sessions beside each other
+
+Every session's agent has a control group of its own in the container
+(`/sys/fs/cgroup/session-<session id>`), made by agent-wrapper before the
+agent starts (`AGENT_OWN_GROUP`), so one session's build doesn't take the
+others' place:
+
+- **CPUs** are shared evenly between the sessions that want them. A session
+  alone has them all.
+- **Memory** has a limit for each session, `sessionMemoryGiB`: what its agent
+  and everything it runs use together, daemons too, and its files in memory
+  (`/dev/shm`, 1 GB for the whole container). Over it, the build or tool that
+  uses the most is ended, never first the agent, and the chat says which
+  process, how much it had and the limit. In the agent's shell it is
+  "Killed", exit status 137: run the build with fewer jobs.
+- A change applies at once to the sessions that run.
+- A limit that isn't below the container's own memory has no effect, and
+  Settings says so: the default, 24 GiB, in a container of 24 or less.
+- It is against accidents, not a wall: the sessions of a container run as
+  the same user.
+- Where groups can't be made, sessions run without them, the agent's log
+  says so, and the wrapper looks after the limit itself, by the agent's
+  process tree.
+
 ### Changing them
 
 `PUT /api/settings` (an admin's, docs/protocol.md) changes them without
 editing the file or restarting Visor: `containerEnabled`,
-`containerCPUs`, `containerMemoryGiB`, `containerDiskGiB` and `containerIdleMinutes`
+`containerCPUs`, `containerMemoryGiB`, `containerDiskGiB`, `containerSessionMemoryGiB` and `containerIdleMinutes`
 (the admin container's with `admin` before: `adminContainerDiskGiB`), each
 kept in the settings file at once. A number is checked against this
 Mac's (`activeProcessorCount` and `physicalMemory`, as the engine reads
@@ -1143,6 +1169,54 @@ comes to the server.
   Signed in" or "Not signed in", and why the last refresh failed when it
   did. A refused refresh token there means `/login` again; anything else is
   tried again in 10 minutes. Each failure is logged once.
+
+### Updating Claude Code and Codex
+
+The image has a version of each. A newer one can be installed in the Sessions
+container without a new image, in Settings › Sessions Container. The admin
+container keeps to its image's.
+
+- **Only by a click.** Nothing is installed by itself, and no agent can do it:
+  Visor has no tool for it, and the server refuses an agent's token
+  (`POST /api/container/programs/<claude|codex>/install`). The newest version's
+  number is looked up only while Settings is open, at most once an hour. The
+  row says which version this Visor was tested with, and when the newest is
+  newer than that, before the click.
+- **What's checked.** Visor downloads one package at that exact version from
+  npm's registry, itself: npm doesn't run, nor any script of the package's. The
+  registry's signature over the package's name, version and SHA-512 must hold
+  against npm's public key, which is built into Visor, and the file must be the
+  one signed. A package with a link, or a path out of its folder, is refused.
+  Then the program is run once in the container, `--version` alone, with no
+  sign-in or secrets handed to it, an empty home folder and a minute at most.
+  Only once it has said the right version can it be used. Whatever goes wrong
+  before that changes nothing, and the row says why.
+- **What this doesn't prove:** that the maker's own npm account wasn't taken
+  over. The signature shows that npm published exactly this file. Building an
+  image with npm has the same limit today. And the first run, `--version`, is
+  as the container's root, as its agents are: no sign-in is handed to it, but
+  it could read one there.
+- **Where it is.** `Containers/sessions/agents/<claude|codex>/<version>` on the
+  Visor volume, shared read-only at `/opt/visor/agents`. A container started by
+  an older Visor has no such folder until it's restarted. What's left of a
+  broken-off download goes at the container's next start. The chosen version is
+  first on the PATH of what's started in the container from then on; a login
+  shell that sets a PATH of its own may find the image's. Sign-ins and settings
+  stay where they are.
+- **Which agents run it.** Those started from then on. One that runs keeps its
+  version until it starts again. **Restart Idle Agents** first tries the version
+  in a session of its own, a whole turn (a message sent, an answer read, the
+  turn's end seen), which uses a little of the account's limits. If that fails,
+  no agent is restarted and the session stays to be looked at. Otherwise the idle
+  agents start again one at a time, on the same conversation, each once the one
+  before runs, and the rest are left alone if one doesn't come back. An agent at
+  work, waiting for an answer, or with something in the background isn't
+  touched: it moves when its turn ends.
+- **The way back.** Change Version has the version before and the image's. Both
+  are on this computer already, so it works offline. After a new image Visor uses
+  whichever is newer, unless a person went back on purpose. Visor keeps the
+  chosen version, the one before it and any an agent runs, and removes the
+  others it downloaded.
 
 ### Antigravity
 

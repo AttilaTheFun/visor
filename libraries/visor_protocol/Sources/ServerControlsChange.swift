@@ -31,6 +31,9 @@ public struct ServerControlsChange: Equatable, Sendable {
     /// Whether programs made for Intel run in it (ContainerSettings.rosetta):
     /// at its next start.
     public var containerRosetta: Bool?
+    /// The most memory each session in it may use, in GiB, 0 for no limit
+    /// (ContainerSettings.sessionMemoryGiB): taken at once.
+    public var containerSessionMemoryGiB: Amount?
     /// The containers' image (ContainerSettings.image), at their next
     /// start, on a new, empty disk; one with no address for the release's.
     public var containerImage: ContainerImageSetting?
@@ -43,6 +46,7 @@ public struct ServerControlsChange: Equatable, Sendable {
     public var adminContainerMemoryGiB: Amount?
     public var adminContainerDiskGiB: Amount?
     public var adminContainerRosetta: Bool?
+    public var adminContainerSessionMemoryGiB: Amount?
     public var adminContainerIdleMinutes: Amount?
     /// The email its agents commit with; empty for the default.
     public var adminContainerGitEmail: String?
@@ -88,6 +92,13 @@ public struct ServerControlsChange: Equatable, Sendable {
     public static func rosetta(_ on: Bool, admin: Bool) -> ServerControlsChange {
         var change = ServerControlsChange()
         if admin { change.adminContainerRosetta = on } else { change.containerRosetta = on }
+        return change
+    }
+
+    /// A change of a container's sessions' memory alone.
+    public static func sessionMemory(_ gib: Amount, admin: Bool) -> ServerControlsChange {
+        var change = ServerControlsChange()
+        if admin { change.adminContainerSessionMemoryGiB = gib } else { change.containerSessionMemoryGiB = gib }
         return change
     }
 

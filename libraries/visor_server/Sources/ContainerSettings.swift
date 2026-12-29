@@ -27,6 +27,10 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// Whether programs made for Intel run in it, under Apple's Rosetta: each
     /// container's own, off unless a person turns it on.
     public var rosetta = false
+    /// The most memory each session in it may use, in GiB, with everything
+    /// its agent runs and its files in /dev/shm; nil for the default, 0 for
+    /// no limit.
+    public var sessionMemoryGiB: Int?
     /// Minutes with no session in it before it's stopped (its memory given
     /// back: what the guest frees isn't, while it runs).
     public var idleMinutes = ContainerSettings.defaultIdleMinutes
@@ -57,6 +61,9 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// read before a repository's own; nil: none. Every agent in it reads
     /// them: never a secret.
     public var bazelrc: String?
+    /// The agents' programs a person chose a version of, by the program's
+    /// name (`claude`, `codex`); none: the image's.
+    public var agentPrograms: [String: AgentProgramChoice] = [:]
 
     public init() {}
 
@@ -71,6 +78,10 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// space only as it's filled.
     public static let defaultDiskGiB = 64
     public static let diskGiBRange = 64...2048
+    /// A session's memory: the default, and what a setting may be, 0 (no
+    /// limit) aside. One larger than the container's own never bites.
+    public static let defaultSessionMemoryGiB = 24
+    public static let sessionMemoryGiBRange = 1...1024
     /// The idle minutes' default, and what a setting may be: a minute to a
     /// day.
     public static let defaultIdleMinutes = 30
@@ -114,6 +125,17 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// The disk it starts with: the setting, within what one may be, or the default.
     public var resolvedDiskGiB: Int {
         diskGiB.map { min(max($0, Self.diskGiBRange.lowerBound), Self.diskGiBRange.upperBound) } ?? Self.defaultDiskGiB
+    }
+
+    /// Why `sessionMemoryGiB` can't be set; nil when it can.
+    public static func refusal(sessionMemoryGiB: Int, named: String = "The Sessions container") -> String? {
+        guard sessionMemoryGiB != 0, !sessionMemoryGiBRange.contains(sessionMemoryGiB) else { return nil }
+        return "\(named)'s memory for each session is \(sessionMemoryGiBRange.lowerBound) to \(sessionMemoryGiBRange.upperBound) GiB, or 0 for no limit."
+    }
+
+    /// The most memory each session in it may use, in bytes; 0 for no limit.
+    public var sessionMemoryBytes: UInt64 {
+        UInt64(min(max(sessionMemoryGiB ?? Self.defaultSessionMemoryGiB, 0), Self.sessionMemoryGiBRange.upperBound)) << 30
     }
 
     /// Why `idleMinutes` can't be set; nil when it can.
@@ -178,7 +200,9 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// the registry's name, so another image's registry is never sent it.
     public static func imageKeyName(registry: String) -> String { "container-image-key/" + registry }
 
-    enum CodingKeys: String, CodingKey { case enabled, cpus, memoryGiB, diskGiB, rosetta, idleMinutes, imageDigest, image, checkouts, gitEmail, bazelrc }
+    enum CodingKeys: String, CodingKey {
+        case enabled, cpus, memoryGiB, diskGiB, rosetta, sessionMemoryGiB, idleMinutes, imageDigest, image, checkouts, gitEmail, bazelrc, agentPrograms
+    }
 
     // Field by field: one missing, or not what it should be, reads as its
     // default (an image digest that isn't one is dropped: the release's
@@ -190,6 +214,7 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         memoryGiB = ((try? c.decodeIfPresent(Int.self, forKey: .memoryGiB)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
         diskGiB = ((try? c.decodeIfPresent(Int.self, forKey: .diskGiB)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
         rosetta = ((try? c.decodeIfPresent(Bool.self, forKey: .rosetta)) ?? nil) ?? false
+        sessionMemoryGiB = ((try? c.decodeIfPresent(Int.self, forKey: .sessionMemoryGiB)) ?? nil).flatMap { Self.refusal(sessionMemoryGiB: $0) == nil ? $0 : nil }
         idleMinutes = ((try? c.decodeIfPresent(Int.self, forKey: .idleMinutes)) ?? nil).flatMap { $0 > 0 ? $0 : nil } ?? Self.defaultIdleMinutes
         let digest = ((try? c.decodeIfPresent(String.self, forKey: .imageDigest)) ?? nil)?.trimmingCharacters(in: .whitespaces)
         imageDigest = digest.flatMap { Self.isImageDigest($0) ? $0 : nil }
@@ -201,5 +226,6 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         gitEmail = email.flatMap { Self.refusal(gitEmail: $0) == nil ? $0 : nil }
         let lines = ((try? c.decodeIfPresent(String.self, forKey: .bazelrc)) ?? nil)?.trimmingCharacters(in: .whitespacesAndNewlines)
         bazelrc = lines.flatMap { $0.isEmpty ? nil : $0 }
+        agentPrograms = ((try? c.decodeIfPresent([String: AgentProgramChoice].self, forKey: .agentPrograms)) ?? nil) ?? [:]
     }
 }

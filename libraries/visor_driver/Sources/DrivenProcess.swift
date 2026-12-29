@@ -87,6 +87,12 @@ final class DrivenProcess: HandingBackProcess {
     /// Whether something was sent since a turn was last said to begin or
     /// end: the session counts itself working from the moment it sends.
     private var turnOwed = false
+    /// Whether its connection or its agent ended in the middle of a turn,
+    /// and nothing was heard since.
+    private var cutOff = false
+
+    var heardWorking: Bool { cutOff || last.busy }
+
     /// Whether the wrapper has said its agent ended.
     private var ended = false
 
@@ -96,7 +102,14 @@ final class DrivenProcess: HandingBackProcess {
         wrapperProtocol = hello.protocol
         harness = hello.spec.harness
         ended = false
+        if let bytes = memoryLimitWaiting {
+            memoryLimitWaiting = nil
+            setMemoryLimit(bytes)
+        }
     }
+
+    /// A limit set before any wrapper had said what it takes.
+    private var memoryLimitWaiting: UInt64?
 
     /// The connected wrapper's first state, after all its rows: what went
     /// down an earlier connection and has no row waits in the wrapper only
@@ -171,6 +184,8 @@ final class DrivenProcess: HandingBackProcess {
     }
 
     func setMemoryLimit(_ bytes: UInt64) {
+        // Its wrapper hasn't dialled in yet: what it takes isn't known.
+        guard wrapperProtocol > 0 else { return memoryLimitWaiting = bytes }
         guard wrapperProtocol >= 5 else { return }
         deliver(.with { $0.memoryLimit = bytes })
     }
@@ -226,6 +241,7 @@ final class DrivenProcess: HandingBackProcess {
         for prompt in asking.keys.sorted() { continuation.yield(.withdrawn(prompt)) }
         asking = [:]
         if last.busy {
+            cutOff = true
             continuation.yield(.busy(false))
             turnOwed = false
         }
@@ -288,6 +304,7 @@ final class DrivenProcess: HandingBackProcess {
             // host path says it, Claude's "Please run /login" among them.
             continuation.yield(.failure(words))
         case .state(let state):
+            cutOff = false
             let first = !stateTold
             if first { settleEarlier(state) }
             if state.busy != last.busy { turnOwed = false }
@@ -303,6 +320,7 @@ final class DrivenProcess: HandingBackProcess {
             if down != nil { if state.busy { turnSaidAt = .now } else { idleSaidAt = .now } }
         case .ended(let why):
             abandonSides("The agent ended before it answered.")
+            if last.busy { cutOff = true }
             tell(.init())
             ended = true
             neverBegun(unbegun.map(\.text))

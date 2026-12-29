@@ -26,6 +26,8 @@ Checked in every file git tracks (third_party/ aside):
 - every app's Info.plist on the version line: its CFBundleShortVersionString
   is MODULE.bazel's version (CI stamps each build's own, never committed).
 - every shell script that starts with #! executable in git (100755).
+- the versions of Claude Code and Codex Settings says Visor was tested with
+  (VisorServer.testedPrograms) those of its image's Dockerfile.
 With --commits, the pull request's commits carry no attribution lines.
 
 Exits 1 when anything breaks a rule, saying what. Standard library only.
@@ -158,6 +160,17 @@ def check_swift(name, text):
                     f"no conditional compilation or platform check in {library.rstrip('/')}: a {platform} member")
 
 
+def check_tested_programs():
+    """The versions Settings says Visor was tested with are its image's."""
+    image = (ROOT / "tools/containers/visor-agent/Dockerfile").read_text()
+    name = "libraries/visor_server/Sources/VisorServer+ContainerPrograms.swift"
+    said = dict(re.findall(r'\(\.(claude|codex), "([^"]+)"\)', (ROOT / name).read_text()))
+    for program, argument in (("claude", "CLAUDE_CODE_VERSION"), ("codex", "CODEX_VERSION")):
+        has = set(re.findall(rf"^ARG {argument}=(\S+)$", image, re.MULTILINE))
+        if has != {said.get(program)}:
+            problem(name, f"tested with {program} {said.get(program)}, but the image's Dockerfile has {', '.join(sorted(has)) or 'none'}")
+
+
 def check_version_line(names):
     module = (ROOT / "MODULE.bazel").read_text()
     found = re.search(r'^module\(\s*name\s*=\s*"visor",\s*version\s*=\s*"([^"]+)"', module, re.M)
@@ -194,6 +207,7 @@ def main():
     names = tracked()
     check_version_line(names)
     check_script_modes()
+    check_tested_programs()
     for name in names:
         path = ROOT / name
         if not path.is_file():

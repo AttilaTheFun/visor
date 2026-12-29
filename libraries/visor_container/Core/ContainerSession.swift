@@ -42,6 +42,13 @@ public struct ContainerSession: Equatable, Sendable {
     /// The job's further MCP servers (AGENT_JOB's `mcpServers`, from
     /// agent_protocol 0.18.0), each its entry by name.
     public var mcpServers: [String: [String: String]] = [:]
+    /// The session whose control group its processes are in, by its id, the
+    /// same for each of its agents (AGENT_OWN_GROUP, from agent_protocol
+    /// 0.26.0): its share of the CPUs is its own. Nil: none.
+    public var group: String?
+    /// The most memory it may use with all it runs, in bytes (AGENT_JOB's
+    /// `memoryLimit`); 0 for no limit.
+    public var memoryLimit: UInt64 = 0
     /// The agent's token (Job.token, a JWT): its bearer to the driver and
     /// dispatcher, on the wrapper's standard input alone (AGENT_TOKEN_FD=0;
     /// never in an environment, AGENT_JOB or argv).
@@ -98,6 +105,7 @@ public struct ContainerSession: Equatable, Sendable {
         if !sources.isEmpty {
             object["sources"] = sources.map { ["repository": $0.repository, "ref": $0.ref, "name": $0.name] }
         }
+        if memoryLimit > 0 { object["memoryLimit"] = NSNumber(value: memoryLimit) }
         if !mcpServers.isEmpty { object["mcpServers"] = mcpServers }
         let data = (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)

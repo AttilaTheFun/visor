@@ -393,27 +393,27 @@ extension ServerTests {
     /// `id` moved into the container, and its agent's wrapper dialled in
     /// with the token it was started with: what it was started with, its
     /// wrapper, and its record.
-    private func placed(_ id: String, skip: Bool = false) async throws -> (FakeContainer.Started, Wrapper, SessionRecord) {
+    private func placed(_ id: String, skip: Bool = false, protocol version: Int32 = 2) async throws -> (FakeContainer.Started, Wrapper, SessionRecord) {
         let (record, _) = try hostSession(id, skip: skip)
         let result = await server.moveToContainer(id)
         if let refused = refusal(result) { Issue.record("refused: \(refused)") }
         let started = try #require(container.all.last { $0.agent.session == id })
-        let wrapper = dial(started)
+        let wrapper = dial(started, protocol: version)
         #expect(await eventually { record.info.agentState == .running ? true : nil } == true, "running once its wrapper is in")
         return (started, wrapper, record)
     }
 
     /// The wrapper of `started` dialled in, saying it carries on `session`.
-    private func dial(_ started: FakeContainer.Started, session: String? = nil) -> Wrapper {
+    private func dial(_ started: FakeContainer.Started, session: String? = nil, protocol version: Int32 = 2) -> Wrapper {
         let wrapper = Wrapper()
         wrapper.connect(port: port, token: started.agent.token)
-        wrapper.send(hello(started.agent.agent, folder: started.agent.workingDirectory, session: session ?? inContainer))
+        wrapper.send(hello(started.agent.agent, folder: started.agent.workingDirectory, session: session ?? inContainer, protocol: version))
         return wrapper
     }
 
-    private func hello(_ agent: String, folder: String, session: String) -> AgentProtocol_V1_WrapperMessage {
+    private func hello(_ agent: String, folder: String, session: String, protocol version: Int32 = 2) -> AgentProtocol_V1_WrapperMessage {
         .with { $0.hello = .with {
-            $0.protocol = 2
+            $0.protocol = version
             $0.agent = .with { $0.uuid = agent; $0.dispatcherURL = "http://127.0.0.1:7434" }
             $0.spec = .with { $0.harness = "claude"; $0.title = "Placed"; $0.workingDirectory = folder }
             $0.sessionID = session
@@ -506,6 +506,24 @@ extension ServerTests {
         #expect(server.subagentTranscript(of: record, agent: "c1").map(\.text).contains("There are 3 files."))
         // Not this computer's files: nothing of the container's is looked for here.
         #expect(server.localConversation(of: record) == nil)
+    }
+
+    /// Each session's memory: in its agent's job as it starts, and a change
+    /// told at once to the sessions of that container that run.
+    @Test func aSessionIsHeldToItsContainersMemory() async throws {
+        let (started, wrapper, _) = try await placed("held", protocol: 5)
+        #expect(started.agent.memoryLimit == 24 << 30, "the default")
+        #expect(started.agent.session == "held")
+        func told() -> [UInt64] {
+            wrapper.down.compactMap { if case .memoryLimit(let bytes)? = $0.message { bytes } else { nil } }
+        }
+        #expect(server.apply(.sessionMemory(.to(8), admin: true)) == nil)
+        #expect(server.apply(ServerControlsChange(containerIdleMinutes: .to(45))) == nil)
+        #expect(server.apply(.sessionMemory(.to(12), admin: false)) == nil)
+        #expect(await eventually { told().isEmpty ? nil : told() } == [12 << 30], "its own container's alone, and only what changed")
+        #expect(server.apply(.sessionMemory(.to(0), admin: false)) == nil)
+        #expect(await eventually { told().count > 1 ? told() : nil } == [12 << 30, 0], "no limit is told too")
+        wrapper.finish()
     }
 
     /// Check 6: the move, its agent started in the container with its own
