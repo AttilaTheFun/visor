@@ -186,7 +186,7 @@ extension AgentProxySettings {
             }
             if readOnly, mcp { return "\(name): an MCP server's calls are all POST, so its entry can't be read-only." }
             // Without auth its host's connections are tunnels, whose requests nobody reads.
-            if readOnly, auth == nil { return "\(name): a read-only entry has a token (its header and token's name): without one its requests aren't looked at." }
+            if readOnly, auth == nil { return "\(name): a read-only entry needs a token. Without one Visor can't see its requests, to hold them to reading." }
             if !readOnly, !paths.isEmpty || query { return "\(name): paths and query are a read-only entry's." }
             if let wrong = readablePaths.first(where: { !Self.isPlainPath($0) }) {
                 return "\(name)'s path \(wrong) isn't a plain one: /name, or /name/name, of letters, digits, - . _ and ~."

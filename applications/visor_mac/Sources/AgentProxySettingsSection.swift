@@ -69,7 +69,7 @@ struct AgentProxySettingsSection: View {
         Section {
             TextField("Name", text: $newName, prompt: Text("tools")).accessibilityIdentifier("entry-new-name")
             TextField("Address", text: $newURL, prompt: Text(verbatim: "http://127.0.0.1:8000/mcp")).accessibilityIdentifier("entry-new-url")
-            SecureField("Token", text: $newToken, prompt: Text("None")).accessibilityIdentifier("entry-new-token")
+            SecureField("Token", text: $newToken, prompt: Text(newReadOnly && !newMCP ? "Needed" : "None")).accessibilityIdentifier("entry-new-token")
             AgentProxyEntryPlaces(places: $newPlaces, mcp: newMCP)
             DisclosureGroup("Advanced") {
                 TextField("Header the token is sent in", text: $newHeader)

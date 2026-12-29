@@ -20,6 +20,7 @@ struct ContainerProgramsRow: View {
     var body: some View {
         VStack(alignment: .leading) {
             ForEach(programs) { program in
+                if program.id != programs.first?.id { Divider() }
                 row(program)
             }
             if let problem { Text(problem).font(.caption).foregroundColor(.red).textSelection(.enabled) }
