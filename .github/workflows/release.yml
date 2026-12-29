@@ -156,15 +156,17 @@ jobs:
           sampler=$!
           trap 'kill $sampler 2> /dev/null || true' EXIT
           juicebox-ci up
-          failed=0
+          failed=()
           { juicebox-ci run --timeout 2400 -- tools/ci/build_mac_tests.sh .ci/mac-tests.tar.gz &&
-            juicebox-ci run --timeout 1500 -- tools/ci/mac_tests_run.sh .ci/mac-tests.tar.gz --logs .ci/test-logs; } || failed=1
+            juicebox-ci run --timeout 1500 -- tools/ci/mac_tests_run.sh .ci/mac-tests.tar.gz --logs .ci/test-logs; } || failed+=("The Mac's tests")
           juicebox-ci run --timeout 2400 -- env VISOR_CI_PACKAGE=.ci/proof-apps tools/ci/container_build.sh --config=drive \
-            --macos_cpus=arm64 --ios_multi_cpus=sim_arm64 //applications/visor_ios //applications/visor_mac || failed=1
-          juicebox-ci run --timeout 1500 -- tools/ci/proof_mac.sh .ci/proof-apps .ci/parts/part-mac || failed=1
-          juicebox-ci run --timeout 1500 -- tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios portrait || failed=1
-          juicebox-ci run --timeout 1500 -- tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios-landscape landscape || failed=1
-          exit $failed
+            --macos_cpus=arm64 --ios_multi_cpus=sim_arm64 //applications/visor_ios //applications/visor_mac || failed+=("The iPhone's and the Mac's apps")
+          juicebox-ci run --timeout 1500 -- tools/ci/proof_mac.sh .ci/proof-apps .ci/parts/part-mac || failed+=("The Mac's pictures")
+          juicebox-ci run --timeout 1500 -- tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios portrait || failed+=("The iPhone's pictures, upright")
+          juicebox-ci run --timeout 1500 -- tools/ci/proof_ios.sh .ci/proof-apps .ci/parts/part-ios-landscape landscape || failed+=("The iPhone's pictures, on its side")
+          # What failed, named last: each one's own words are further up.
+          for one in ${failed[@]+"${failed[@]}"}; do echo "::error::$one: failed"; done
+          [ ${#failed[@]} -eq 0 ]
       - name: What a command that stood still waited on (juicebox)
         if: failure()
         run: |
