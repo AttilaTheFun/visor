@@ -76,6 +76,9 @@ extension ContainerEngine {
         public var checkTimeout: Duration
         /// The pause between the egress check's tries.
         public var checkRetryPause: Duration
+        /// How long after a start its devices are looked at: once the
+        /// sessions that start with it have.
+        public var devicesPause: Duration = .seconds(120)
 
         public init(name: String = ContainerEngine.name, host: ContainerHost, locate: @escaping @Sendable () throws -> ContainerLayout, linuxPrograms: URL?, version: String,
                     sessions: String = VolumeRole.sessions.mountPoint, sessionsOnHost: String? = nil, relaySocket: URL, relayToken: @escaping @Sendable () -> String?,

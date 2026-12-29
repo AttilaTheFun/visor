@@ -44,6 +44,8 @@ actor FakeMachine: ContainerMachine {
     private(set) var stopped = false
     /// What each program says when asked its version; any other can't be run.
     private var says = ["claude": "2.1.356 (Claude Code)", "codex": "codex-cli 0.180.0"]
+    /// What the look at its devices lists; nil: it can't be run.
+    private var devices: String?
     private(set) var drops = 0
     private var dropFails = false
     private var dropHangs = false
@@ -60,6 +62,8 @@ actor FakeMachine: ContainerMachine {
 
     func setCheckStatus(_ status: Int32) { checkStatus = status }
 
+    func setDevices(_ listing: String?) { devices = listing }
+
     func setSays(_ program: String, _ words: String?) { says[program] = words }
 
     func exec(_ process: ContainerProcessSpec) async throws -> any ContainerMachineProcess {
@@ -73,6 +77,10 @@ actor FakeMachine: ContainerMachine {
         // agent-proxy's authorities made the system's trust: done at once.
         if process.arguments.first == "/bin/sh", process.arguments.last?.contains("update-ca-certificates") == true {
             return FakeProcess(ended: 0)
+        }
+        if process.id.hasPrefix("devices-") {
+            if let devices { try Self.append(devices, to: process.log) }
+            return FakeProcess(ended: devices == nil ? 127 : 0)
         }
         if process.arguments.prefix(2) == ["/opt/visor/bin/visor-agent-host", "bazel-setup"] { return FakeProcess(ended: 0) }
         if let ask = process.arguments.firstIndex(of: "sh"), process.arguments.dropFirst(2).first?.contains("--version") == true {

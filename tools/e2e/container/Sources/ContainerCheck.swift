@@ -31,7 +31,8 @@
 //    container, and moved back with its conversation handed back.
 // 7. Stopped, and everything made deleted.
 //
-// With `--admin`, the admin container's isolation instead (AdminCheck); with
+// With `--devices <folder>`, the devices it gets alone
+// (DeviceCheck); with `--admin`, the admin container's isolation (AdminCheck); with
 // `--github <owner/repository> --owner-token-stdin`, GitHub as the owner from
 // the admin guest and never from a Sessions guest (GitHubCheck).
 //
@@ -169,6 +170,8 @@ struct ContainerCheck {
         let uname = await exec(engine, "uname", ["uname", "-a"])
         checks.record("uname: \(uname.output)", uname.status == 0 && uname.output.hasPrefix("Linux"))
 
+        await Self.deviceChecks(engine, &checks)
+
         // Sessions, both ways, at the same path.
         let folder = scratch.sessions.path
         let fromHost = "from the host \(scratch.id)", fromGuest = "from the guest \(scratch.id)"
@@ -301,6 +304,11 @@ struct ContainerCheck {
     /// A process run in the guest: its status and what it wrote.
     func exec(_ engine: ContainerEngine, _ id: String, _ arguments: [String],
               environment: [String: String] = [:]) async -> (status: Int32, output: String) {
+        await Self.exec(engine, id, arguments, environment: environment)
+    }
+
+    static func exec(_ engine: ContainerEngine, _ id: String, _ arguments: [String],
+                     environment: [String: String] = [:]) async -> (status: Int32, output: String) {
         do {
             let execution = try await engine.exec(ContainerExec(id: id, arguments: arguments, environment: environment))
             let status = await execution.wait()
