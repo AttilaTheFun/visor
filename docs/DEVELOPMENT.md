@@ -621,9 +621,12 @@ every 6 h) starts `claude -p` with stream-json, sends the SDK's
 resolvedModel, description, supportedEffortLevels; the "default" entry
 names the account's default) and ends the process — no turn, no session
 file. That list is the Claude catalog (ids like `opus[1m]` go to
-`--model`); the hardcoded list is the fallback. `AgentCatalog.model(
-matching:)` also matches without the `[1m]` mark, so a reported
-`claude-opus-5-5` or an older session's `fable` finds its row.
+`--model`); the hardcoded list is the fallback. An alias keeps the
+`resolvedModel` it stands for (`AgentModel.resolved`), and
+`AgentCatalog.model(matching:)` finds a reported `claude-opus-5-6` by it,
+else by the longest id it holds, never another version's
+(`claude-opus-5`); it also matches without the `[1m]` mark, so an older
+session's `fable` finds its row.
 
 **Codex's models.** `CodexHarness.refreshModels` (same schedule) runs
 `codex app-server`, `initialize`, `model/list`, and ends it: the visible
