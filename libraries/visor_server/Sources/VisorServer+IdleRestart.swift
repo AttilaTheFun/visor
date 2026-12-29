@@ -18,16 +18,6 @@
 import Foundation
 import VisorProtocol
 
-/// One asked for: in the server while it waits and restarts, and, once it
-/// gave up, for its status to say why.
-struct IdleRestart {
-    var phase = ContainerIdleRestart.Phase.waiting
-    let since: Date
-    let until: Date
-    var why: String?
-    var watch: Task<Void, Never>?
-}
-
 extension VisorServer {
     /// Whether `placed`'s sessions are held from starting a turn.
     func holdsTurns(_ placed: PlacedContainer) -> Bool {
@@ -142,7 +132,7 @@ extension VisorServer {
         sessions.compactMap { record in
             guard !record.info.archived, record.info.agentState == .running, container(of: record) == placed,
                   !restartCutsNothing(record) || Self.justSent(record) else { return nil }
-            let background = SessionRecord.backgroundProcesses(record.info.background)
+            let background = record.agentBackground
             let what = record.info.pendingApproval != nil ? "waiting for your answer"
                 : record.info.busy ? "at work"
                 : !background.isEmpty ? "in the background: " + background.prefix(2).joined(separator: ", ")
