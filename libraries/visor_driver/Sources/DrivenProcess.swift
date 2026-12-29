@@ -70,7 +70,23 @@ final class DrivenProcess: HandingBackProcess {
     // MARK: - The session's side
 
     func send(_ text: String) throws {
-        deliver(.with { $0.send = .with { $0.id = UUID().uuidString.lowercased(); $0.text = text } })
+        // To an agent that has ended already: nobody's to begin.
+        guard !ended else { return neverBegun([text]) }
+        let id = UUID().uuidString.lowercased()
+        unbegun.append((id, text))
+        deliver(.with { $0.send = .with { $0.id = id; $0.text = text } })
+    }
+
+    /// What was sent and the wrapper hasn't begun, oldest first: it begins
+    /// one with a row of the message's own id.
+    private var unbegun: [(id: String, text: String)] = []
+    /// Whether the wrapper has said its agent ended.
+    private var ended = false
+
+    /// Said, but for a slash command: a harness may take one with no row.
+    private func neverBegun(_ texts: [String]) {
+        let messages = texts.filter { !$0.hasPrefix("/") }
+        if !messages.isEmpty { continuation.yield(.neverBegun(messages)) }
     }
 
     /// Nothing to start: the wrapper runs the agent, wherever it is.
@@ -197,6 +213,10 @@ final class DrivenProcess: HandingBackProcess {
     func take(_ message: AgentProtocol_V1_WrapperMessage) {
         switch message.message {
         case .entries(let rows):
+            if !unbegun.isEmpty {
+                let begun = Set(rows.entries.map(\.id))
+                unbegun.removeAll { begun.contains($0.id) }
+            }
             for row in rows.entries where row.hasToolUse && !row.toolUse.id.isEmpty {
                 let input = (try? JSONSerialization.jsonObject(with: Data(row.toolUse.inputJson.utf8))) as? [String: Any]
                 inputs[row.toolUse.id] = (row.toolUse.name, input ?? [:])
@@ -230,6 +250,9 @@ final class DrivenProcess: HandingBackProcess {
         case .ended(let why):
             abandonSides("The agent ended before it answered.")
             tell(.init())
+            ended = true
+            neverBegun(unbegun.map(\.text))
+            unbegun = []
             // Handed back, its end is the move back's, which says so.
             if !handingBack { continuation.yield(.failure("The agent ended: \(why).")) }
         case .approval(let request):

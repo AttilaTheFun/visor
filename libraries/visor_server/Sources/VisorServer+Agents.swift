@@ -461,6 +461,7 @@ extension VisorServer {
         // On its way until the agent says its turn has begun.
         if turn { record.sending = true }
         record.handedOver = .now
+        record.noteHanded(forAgent, text: text, images: images, origin: origin)
         do {
             try record.process.send(forAgent)
             // The spawn happened inside `send`, so the pid is knowable
@@ -553,6 +554,11 @@ extension VisorServer {
             broadcastSessions()
         case .failure(let words):
             holdSignedOut(record, saying: words)
+        case .neverBegun(let messages):
+            let count = record.putBack(messages)
+            Self.log("\(record.info.title) (\(record.info.id)): its agent ended before it began \(count) message(s): they wait for the next")
+            saveArchive()
+            broadcastSessions()
         case .commands(let list):
             keepCommands(list, for: record.info.agent)
         case .busy(let busy):

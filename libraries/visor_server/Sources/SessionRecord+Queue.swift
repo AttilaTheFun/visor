@@ -81,6 +81,27 @@ extension SessionRecord {
         return untaken.map(\.text)
     }
 
+    /// A turn handed over, kept a while in case the agent never begins it.
+    func noteHanded(_ forAgent: String, text: String, images: [String], origin: TurnOrigin) {
+        handedTurns.append((forAgent, text, images, origin))
+        if handedTurns.count > 20 { handedTurns.removeFirst() }
+    }
+
+    /// The turns its agent ended without beginning, in front of what waits
+    /// again, for the next one. How many.
+    func putBack(_ neverBegun: [String]) -> Int {
+        var count = 0
+        for forAgent in neverBegun.reversed() {
+            guard let index = handedTurns.lastIndex(where: { $0.forAgent == forAgent }) else { continue }
+            let turn = handedTurns.remove(at: index)
+            if let sent = unwritten.lastIndex(where: { $0.text == turn.text }) { unwritten.remove(at: sent) }
+            enqueue(turn.text, images: turn.images, first: true, origin: turn.origin)
+            count += 1
+        }
+        noteDelivered()
+        return count
+    }
+
     /// Holds a message, its files and where it came from, until the turn
     /// ends: behind what waits already, or (`first`) ahead of it.
     func enqueue(_ text: String, images: [String] = [], first: Bool = false, origin: TurnOrigin = .user) {

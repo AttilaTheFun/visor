@@ -409,7 +409,7 @@ extension VisorServer {
         containerRunner.quickEnds[id] = count
         if count >= ContainerRunner.quickEndsAllowed {
             containerRunner.quickEnds[id] = nil
-            return holdInContainer(record, "Its agent in \(where_.named) ended \(count) times as it started (the last with \(status)); "
+            return holdInContainer(record, "Its agent in \(where_.named) ended \(count) times as it started (\(Self.lastEnd(of: record, status: status))); "
                 + "its log is Containers/\(where_.folder)/logs/\(agent).log on the Visor volume. Start Agent tries again; Move Back brings it to this computer.")
         }
         let why = restartedUnder ? "carrying on, as \(where_.named) restarted under it, the agent of"

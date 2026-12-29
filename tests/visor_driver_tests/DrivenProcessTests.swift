@@ -33,11 +33,30 @@ import Testing
         case .model(let model): "model \(model)"
         case .failure(let text): "failure \(text)"
         case .turnBegan: "began"
+        case .neverBegun(let texts): "never begun " + texts.joined(separator: ",")
         case .delta: "words"
         case .context(let used, let limit): "context \(used) of \(limit.map(String.init) ?? "-")"
         case .compacted(let before): "compacted from \(before)"
         default: "other"
         }
+    }
+
+    /// What the agent ended without beginning is said, for the next one: not
+    /// what it began (a row of the message's id), nor a command.
+    @Test func testWhatItNeverBeganIsSaidAtItsEnd() async throws {
+        let process = DrivenProcess()
+        var sent: [AgentProtocol_V1_DriverMessage] = []
+        _ = process.attach { sent.append($0) }
+        for text in ["first", "second", "/goal clear", "third"] { try process.send(text) }
+        let first = try #require(sent.first?.send.id)
+        let said = await events(of: process, after: [
+            .with { $0.entries = .with { $0.entries = [.with { $0.id = first; $0.role = .user; $0.text = "first" }] } },
+            .with { $0.ended = "the harness ended" },
+        ], count: 3)
+        #expect(said == ["rows user:first", "never begun second,third", "failure The agent ended: the harness ended."])
+        // Sent to it still, after its end.
+        try process.send("late")
+        #expect(await events(of: process, after: [], count: 1) == ["never begun late"])
     }
 
     @Test func testWhatTheWrapperSaysComesUpAsAHarnesssEvents() async {
