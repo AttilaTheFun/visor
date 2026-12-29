@@ -320,7 +320,7 @@ extension GitHubInterceptor {
                 .channelInitializer { channel in
                     channel.eventLoop.makeCompletedFuture {
                         let operations = channel.pipeline.syncOperations
-                        try operations.addHandler(try NIOSSLClientHandler(context: tls, serverHostname: host))
+                        try operations.addHandler(try ServerNameCheck.handler(context: tls, host: host))
                         try operations.addHTTPClientHandlers()
                         try operations.addHandler(UpstreamHandler(client: client, request: handler))
                     }

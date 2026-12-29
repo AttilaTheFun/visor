@@ -17,6 +17,8 @@ Checked in every file git tracks (third_party/ aside):
 - no Combine;
 - no Foundation networking or UserDefaults in visor_client or visor_ui,
   which build on Isomer as they do on Apple's platforms;
+- agent-proxy's TLS to a server opened in one place (ServerNameCheck), which
+  checks that the certificate is for the server's name;
 - no conditional compilation or platform check in the server library
   (libraries/visor_server) or the libraries below it (libraries/visor_agent,
   libraries/visor_system): what differs is their ServerPlatform's or
@@ -145,6 +147,9 @@ def check_swift(name, text):
         for found in NETWORKING.finditer(body):
             problem(f"{name}:{line_of(body, found.start())}",
                     f"no {found.group(1)} in visor_client or visor_ui: the host is reached through visor_services")
+    if name.startswith("libraries/visor_agent_proxy/") and not name.endswith("/ServerNameCheck.swift"):
+        for found in re.finditer(r"\b(NIOSSLClientHandler\s*\(|_makeSSLClientHandler\b)", body):
+            problem(f"{name}:{line_of(body, found.start())}", "agent-proxy opens TLS through ServerNameCheck.handler alone")
     for library, platform in PLATFORM_FREE.items():
         if not name.startswith(library):
             continue

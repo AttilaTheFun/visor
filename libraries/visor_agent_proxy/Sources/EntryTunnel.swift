@@ -295,7 +295,7 @@ public final class EntryTunnel: Sendable {
                             let operations = channel.pipeline.syncOperations
                             // An https entry's host: its own TLS, checked as the system checks it, by its name.
                             if let upstreamTLS {
-                                try operations.addHandler(try NIOSSLClientHandler(context: upstreamTLS, serverHostname: destination.host))
+                                try operations.addHandler(try ServerNameCheck.handler(context: upstreamTLS, host: destination.host))
                             }
                             try operations.addHTTPClientHandlers()
                             try operations.addHandler(UpstreamHandler(client: client, request: handler))
