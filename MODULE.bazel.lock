@@ -729,7 +729,7 @@
     "//tools/shared_sign_in:extension.bzl%shared_sign_in": {
       "general": {
         "bzlTransitiveDigest": "aitzCIiMBEZj+mGDwULk91fqo3ADCL5Ko1OihUibW+o=",
-        "usagesDigest": "/I6GOGCVRo02SicXphNySz5WiVpXJHB5fcVtZ/hHfa8=",
+        "usagesDigest": "t+vaXAzKQRHslYWn9LfJoXhaGYGICLYCJQTVbB83eOQ=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_shared_sign_in": {
@@ -742,7 +742,7 @@
     "//tools/signing:extension.bzl%signing": {
       "general": {
         "bzlTransitiveDigest": "dSr3GkO2vhyxmc87InZ9I0svVrbdp7988KIWluLAdAk=",
-        "usagesDigest": "8knI8wnKO5gLMOyXHqnBy4LKEvzlkRvNRT7uDrr2omM=",
+        "usagesDigest": "wVp6++FGUAfGCV43oTmoHhKi9Zk8haom8YcyUiMlkyQ=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_signing": {
@@ -755,7 +755,7 @@
     "//tools/team_id:extension.bzl%team_id": {
       "general": {
         "bzlTransitiveDigest": "8gO49ZyRE2NqYoHs0v+qdskHp0qnYcjjhVhJM2iPeOo=",
-        "usagesDigest": "K3MGMhQjD3hi1Ny25jdP3g6vGGKSBigVu5CbIV9iPFQ=",
+        "usagesDigest": "JG7cofKL/GC9LBpzLNHZIEJtdRLcgQupAllU715YR/Y=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_team_id": {
@@ -1148,13 +1148,13 @@
     "@@rules_swift_package_manager+//:extensions.bzl%swift_deps": {
       "general": {
         "bzlTransitiveDigest": "huPflLSRYPVgR28MX4fGHlmRjBA+4D7SYjdX1fFSzrk=",
-        "usagesDigest": "x+T9LWWkbx/bwvzGSIYX4b+Ns1hHN+rtufAIDPCgHs8=",
+        "usagesDigest": "9LW3nB9H/fXR8i3BSlPqeRvr92t8kSpZPiKj2NISxtc=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,isomer_swift_package_patches isomer++isomer_swift_package_patches+isomer_swift_package_patches",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_swift_package_manager+,cgrindel_bazel_starlib cgrindel_bazel_starlib+",
-          "FILE:@@//third_party/swift_packages/Package.resolved d51d7a45e75af8798fade30910f3e4ec3907fc6f9113699c9624919b8f46d07b"
+          "FILE:@@//third_party/swift_packages/Package.resolved 7e5b57d7e452159b99c61eea85697af936e40d032ba0d7bc0a6d60be009060b0"
         ],
         "generatedRepoSpecs": {
           "swift_package": {
@@ -1314,9 +1314,9 @@
             "repoRuleId": "@@rules_swift_package_manager+//swiftpkg/internal:swift_package.bzl%swift_package",
             "attributes": {
               "bazel_package_name": "swiftpkg_agent_protocol",
-              "commit": "d54a4bf0ff899c44e757f421472c02789029f693",
+              "commit": "ffe7c2beca6e3e37a4750246eee6301070108ed9",
               "remote": "https://github.com/AttilaTheFun/agent_protocol.git",
-              "version": "0.24.0",
+              "version": "0.23.0",
               "env": {},
               "env_inherit": [],
               "cached_json_directory": "",
