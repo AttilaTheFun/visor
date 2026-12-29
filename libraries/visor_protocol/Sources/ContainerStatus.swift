@@ -17,6 +17,9 @@ public struct ContainerStatus: Equatable, Sendable {
     public var memoryGiB: Int?
     /// Its disk's size. Nil from a server that doesn't say.
     public var diskGiB: Int?
+    /// Whether programs made for Intel run in the one that runs (Rosetta);
+    /// nil while none does, and from a server that doesn't say.
+    public var rosetta: Bool?
     /// Minutes with nothing in it before it's stopped.
     public var idleMinutes: Int?
     /// The agent image's digest (`sha256:…`): the running container's, else

@@ -75,7 +75,7 @@ public actor ContainerEngine {
     var driverLink: UnixBridge?
     var layout: ContainerLayout?
     /// What the running container was started with.
-    var booted: (cpus: Int, memoryGiB: Int, diskGiB: Int, image: ImageDigest)?
+    var booted: (cpus: Int, memoryGiB: Int, diskGiB: Int, rosetta: Bool, image: ImageDigest)?
     /// Each boot's number: what a late word from an earlier one is told apart by.
     var generation = 0
     var starting: Task<Void, any Error>?
@@ -110,6 +110,7 @@ public actor ContainerEngine {
                                idleMinutes: configuration.idleMinutes, image: (booted?.image ?? configuration.image)?.value,
                                since: since.timeIntervalSince1970, processes: executions.count, relayPort: configuration.relayPort,
                                egress: egress, errors: errors, held: machine == nil && starting == nil ? held : nil)
+        status.rosetta = booted?.rosetta
         status.diskGiB = booted?.diskGiB ?? configuration.diskGiB
         return status
     }

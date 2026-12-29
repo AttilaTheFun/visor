@@ -28,6 +28,9 @@ public struct ServerControlsChange: Equatable, Sendable {
     /// Its disk's size in GiB (ContainerSettings.diskGiB): at its next start,
     /// on a new, empty disk.
     public var containerDiskGiB: Amount?
+    /// Whether programs made for Intel run in it (ContainerSettings.rosetta):
+    /// at its next start.
+    public var containerRosetta: Bool?
     /// The containers' image (ContainerSettings.image), at their next
     /// start, on a new, empty disk; one with no address for the release's.
     public var containerImage: ContainerImageSetting?
@@ -39,6 +42,7 @@ public struct ServerControlsChange: Equatable, Sendable {
     public var adminContainerCPUs: Amount?
     public var adminContainerMemoryGiB: Amount?
     public var adminContainerDiskGiB: Amount?
+    public var adminContainerRosetta: Bool?
     public var adminContainerIdleMinutes: Amount?
     /// The email its agents commit with; empty for the default.
     public var adminContainerGitEmail: String?
@@ -77,6 +81,13 @@ public struct ServerControlsChange: Equatable, Sendable {
     public static func disk(_ size: Amount, admin: Bool) -> ServerControlsChange {
         var change = ServerControlsChange()
         if admin { change.adminContainerDiskGiB = size } else { change.containerDiskGiB = size }
+        return change
+    }
+
+    /// A change of a container's Rosetta alone.
+    public static func rosetta(_ on: Bool, admin: Bool) -> ServerControlsChange {
+        var change = ServerControlsChange()
+        if admin { change.adminContainerRosetta = on } else { change.containerRosetta = on }
         return change
     }
 
