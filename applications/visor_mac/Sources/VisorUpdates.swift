@@ -44,10 +44,31 @@ enum VisorUpdates {
         // A copy staged for an install before is done with: the install
         // relaunched into it, or failed.
         try? FileManager.default.removeItem(at: staging)
-        AppUpdates.register(autoUpdate: { _ in .installMyself })
+        AppUpdates.register(autoUpdate: { offer in answer(offer) })
         AppUpdates.register(install: { offer in await install(offer) })
         ShireworksKit.start()
         Task { await reportRollback() }
+    }
+
+    /// The update last called off, until it's offered again (CalledOffUpdate).
+    private static let calledOffKey = "visor.updateCalledOff"
+
+    /// To an offer: install it myself; but one the person called off stays
+    /// off when it comes back by itself. Declined, it's offered no more
+    /// but by a person's Install.
+    private static func answer(_ offer: UpdateOffer) -> UpdateDecision {
+        let defaults = UserDefaults.standard
+        guard let kept = defaults.data(forKey: calledOffKey) else { return .installMyself }
+        defaults.removeObject(forKey: calledOffKey)
+        guard let calledOff = try? JSONDecoder().decode(CalledOffUpdate.self, from: kept), calledOff.isRepeated(by: said(offer)) else { return .installMyself }
+        ServerPlatform.current.log("update \(offer.version) offered again by itself after it was called off: declined")
+        return .decline(reason: calledOffNote)
+    }
+
+    private static let calledOffNote = "Called off in Visor while it waited for sessions to finish. Install it again when it suits."
+
+    private static func said(_ offer: UpdateOffer) -> CalledOffUpdate {
+        CalledOffUpdate(version: offer.version, build: offer.build, offeredAt: offer.offeredAt)
     }
 
     /// The last rollback the server said, reported to Shireworks: kept, so
@@ -123,7 +144,8 @@ enum VisorUpdates {
         }
         guard UpdateWait.shared.done() else {
             ServerPlatform.current.log(log.calledOff(at: Date()))
-            await AppUpdates.installFailed("Called off in Visor while it waited for sessions to finish. Install it again when it suits.")
+            UserDefaults.standard.set(try? JSONEncoder().encode(said(offer)), forKey: calledOffKey)
+            await AppUpdates.installFailed(calledOffNote)
             return
         }
         // Just before it's installed: copied out of the group's container

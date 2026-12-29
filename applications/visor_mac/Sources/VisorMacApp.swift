@@ -104,6 +104,7 @@ struct VisorMacApp: App {
                              notifications: NativeVisorNotificationService(), ssh: NativeVisorSSHService(), network: NativeVisorNetworkService(),
                              dictation: WhisperDictationService(microphone: NativeVisorMicrophone(), cleanup: NativeVisorTextCleanup()), deviceName: Host.current().localizedName ?? "",
                              appVersion: Self.bundleVersion, platformName: "macOS")
+        if let service = FixtureContainer.service { VisorHost.http = service }
         if !VisorFixture.active {
             // (The push token is asked for once launched: AppDelegate.)
             VisorHost.notifications?.requestPermission()
@@ -129,7 +130,9 @@ struct VisorMacApp: App {
             Image(systemName: MacVoiceShortcut.shared.phase == .idle ? (local.serving ? "eye" : "eye.slash") : "waveform")
         }
         Window("Visor", id: Self.mainWindow) {
-            VisorRootView()
+            Group {
+                if FixtureContainer.shown { FixtureContainer() } else { VisorRootView() }
+            }
                 .environment(store)
                 // As narrow as the content goes (320, the narrowest an iPad
                 // app gets in Stage Manager: Logan, 27 Nov 2026) with the
