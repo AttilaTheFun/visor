@@ -90,6 +90,16 @@ final class DrivenProcess: HandingBackProcess {
     /// Whether its connection or its agent ended in the middle of a turn,
     /// and nothing was heard since.
     private var cutOff = false
+    /// Whether the message before said its turn was over. A wrapper says so
+    /// of an agent that ended too, just before it says that it ended.
+    private var turnJustOver = false
+    private(set) var finishedATurn = false
+    /// What its wrapper last said it or the system ended for memory, and when.
+    private var endedForMemory: (words: String, at: ContinuousClock.Instant)?
+    private(set) var cutOffWhy: String?
+    private(set) var backgroundAtItsEnd: [StatusItem]?
+
+    var heardOut: Bool { down == nil || ended }
 
     var heardWorking: Bool { cutOff || last.busy }
 
@@ -278,6 +288,11 @@ final class DrivenProcess: HandingBackProcess {
 
     /// One thing the wrapper said.
     func take(_ message: AgentProtocol_V1_WrapperMessage) {
+        let justOver = turnJustOver
+        turnJustOver = false
+        if justOver {
+            if case .ended = message.message { cutOff = true } else { finishedATurn = true }
+        }
         switch message.message {
         case .entries(let rows):
             if !unbegun.isEmpty {
@@ -302,6 +317,7 @@ final class DrivenProcess: HandingBackProcess {
         case .notice(let words):
             // What its memory guard stopped (agent_protocol 0.14.0), as the
             // host's agent host says it.
+            endedForMemory = (words, .now)
             continuation.yield(.notice(words))
         case .modelRefused(let refused):
             // A model change its harness didn't take (agent_protocol 0.22.0).
@@ -312,6 +328,7 @@ final class DrivenProcess: HandingBackProcess {
             continuation.yield(.failure(words))
         case .state(let state):
             cutOff = false
+            turnJustOver = last.busy && !state.busy
             let first = !stateTold
             if first { settleEarlier(state) }
             if state.busy != last.busy { turnOwed = false }
@@ -328,6 +345,12 @@ final class DrivenProcess: HandingBackProcess {
         case .ended(let why):
             abandonSides("The agent ended before it answered.")
             if last.busy { cutOff = true }
+            if cutOff {
+                // Of a build ended earlier in the turn the agent has heard itself.
+                let forMemory = endedForMemory.flatMap { ContinuousClock.now - $0.at < .seconds(5) ? $0.words : nil }
+                cutOffWhy = forMemory ?? why + "."
+            }
+            backgroundAtItsEnd = last.background.map(Self.backgroundItem)
             tell(.init())
             ended = true
             neverBegun(unbegun.map(\.text))

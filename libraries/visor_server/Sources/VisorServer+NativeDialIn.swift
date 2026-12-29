@@ -240,6 +240,7 @@ extension VisorServer {
         Task { [weak self] in
             while !Task.isCancelled {
                 if let status = ServerPlatform.current.agentHosts?.wrapperEnded(pid) {
+                    if let self, let placed = self.nativeWrappers.agents[NativeWrappers.key(agent)], let record = self.session(placed.session) { await self.hearOut(record) }
                     guard !Task.isCancelled else { return }
                     self?.nativeWrapperEnded(agent, status: status)
                     return
@@ -256,7 +257,7 @@ extension VisorServer {
         guard let placed = nativeWrappers.ended(agent) else { return }
         Self.log("native: \(agent) of \(placed.session) ended with \(status)\(placed.released ? " (let go)" : "")")
         guard !placed.released, let record = session(placed.session), wantsNative(record, agent) else { return }
-        let id = record.info.id
+        let id = record.info.id, end = AgentEnd(of: record)
         let quick = nativeWrappers.now().timeIntervalSince(placed.started) < NativeWrappers.quickEnd
         let count = quick ? (nativeWrappers.quickEnds[id] ?? 0) + 1 : 0
         nativeWrappers.quickEnds[id] = count
@@ -265,9 +266,12 @@ extension VisorServer {
             holdNative(record, "Its agent under agent-wrapper ended \(count) times as it started "
                 + "(\(Self.lastEnd(of: record, status: status))); its log is "
                 + "wrappers/\(agent).log in Visor's data folder. Start Agent tries again.")
+            owe(end, to: record)
             return
         }
-        resumeNative(record, why: "carrying on, as its wrapper ended (\(status)), the agent of", after: quick ? .seconds(count) : .zero)
+        guard resumeNative(record, why: "carrying on, as its wrapper ended (\(status)), the agent of", after: quick ? .seconds(count) : .zero) else { return }
+        owe(end, to: record)
+        tellWhatItIsOwed(record)
     }
 
     /// How an agent's last quick end is told: with what its wrapper said of it, if it did.
