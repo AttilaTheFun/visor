@@ -424,6 +424,29 @@ import VisorProtocol
         _ = await engine.stop()
     }
 
+    /// Settings' image: pulled from its own registry with that one's key,
+    /// booted by its address; the init filesystem's registry isn't told it.
+    @Test func anImageOfAnotherRegistryIsPulledWithItsKey() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let next = ImageDigest("sha256:" + String(repeating: "cd", count: 32))!
+        let reference = next.reference(in: "registry.example:5000/team/image")
+        await rig.assets.setDigests(reference, [next.value])
+        rig.change {
+            $0.image = next
+            $0.imageRepository = "registry.example:5000/team/image"
+        }
+        var context = rig.engine().context
+        context.imageAccess = { ImageAccess(user: "reader", key: "a-key", authority: nil) }
+        let engine = ContainerEngine(context: context)
+        let status = await engine.start()
+        #expect(status.state == .running && status.image == next.value, "\(status.errors)")
+        #expect(await rig.machines.last?.spec.image == reference)
+        #expect(await rig.assets.accesses == [reference: "reader a-key"])
+        _ = await engine.stop()
+        #expect(!"\(ImageAccess(user: "reader", key: "a-key", authority: nil))".contains("a-key"))
+    }
+
     @Test func itsMainProcessEndingStopsIt() async throws {
         let rig = try await rig()
         defer { rig.remove() }

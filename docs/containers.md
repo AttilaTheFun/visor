@@ -210,7 +210,8 @@ container stopped; the volume, with Visor's data on it, is never erased):
 - **The agent image** is `ghcr.io/attilathefun/visor-agent`, by digest:
   - the release's, in `Visor.app/Contents/Resources/container.json`;
   - or Settings' (`container.imageDigest` in the server's settings: a digest
-    only, `sha256:…`, never a tag).
+    only, `sha256:…`, never a tag), or **any registry's image** (Settings ›
+    Sessions Container › Another image, below).
   - It has Claude Code, Codex and OpenRouter's Ori (`ori`), each on its
     PATH. Ori is its own release's program, pinned by SHA-256, its license
     and notice in `/usr/share/doc/ori`; its usage reports and updates are
@@ -287,7 +288,8 @@ none is the defaults, off:
 | `memoryGiB` | Half of what's free when it starts, at least 4, at most 24 | At least 4, at most all of this Mac's less 4 GiB. The default's cap of 24 leaves this Mac's own apps room; a setting may go past it. The Mini (32 GB) runs agents and Visor alone, with no Nimbus VMs (Logan, 26 Nov 2026), so 24 GiB of its 32 is fine there. Memory the guest frees isn't given back while it runs: the idle stop gives it back. |
 | `diskGiB` | 64 | The disk its root filesystem is on, 64 to 2048: what agents install in it, and builds' output. **Another size starts it on a new, empty disk** at its next start, so nothing but a person's change of it does; Sessions, the sign-ins and the checkouts are on shared folders and stay. It takes this Mac's space only as it fills. |
 | `idleMinutes` | 30 | Minutes with no session in it before it's stopped: 1 to 1440. |
-| `imageDigest` | none | An agent image digest in place of the release's. |
+| `imageDigest` | none | An agent image digest in place of the release's, of Visor's own repository. |
+| `image` | none | Another image, by `address` (`registry.example/team/image@sha256:…`), with its registry's `user` and `authority` where it isn't a public one. Before `imageDigest`. |
 | `checkouts` | the Sources volume | A folder of this Mac's (an absolute path) shared read-write at the same path, for the checkouts; none set, the Sources volume, when it's mounted. |
 | `bazelrc` | none | Lines for Bazel in the container, as a bazelrc has them (a remote cache, say). In the file alone; read at the container's next start. No `import` in them: when its file isn't there, Bazel skips every line after it without a word (the certificates' lines come before these, and stay). Every agent in it can read them: never a secret. `adminContainer` has its own. |
 
@@ -295,6 +297,31 @@ A value in the file that isn't one (a tag for `imageDigest`, a CPU count
 of 0) reads as its default. One out of range that is a number is taken
 within this Mac's when the container starts (a `cpus` of 64 on a Mac of
 10 cores starts it with 10).
+
+### Another image
+
+`image` names an image of any registry, for both containers (the admin
+container's own `image` or `imageDigest` goes first). `PUT /api/settings`
+takes it as `containerImage` (`null` for the release's), and Settings has a
+form for it.
+
+- **By digest, with its registry:** a tag can move, so it's refused, and so is
+  an address with no registry. Always over https.
+- **The registry's key** is typed in Settings on the Mac itself, straight into
+  the server's keychain service (`container-image-key/<registry>`), over no
+  API: `containerImage` never has it, and no agent sees it. It's kept by the
+  registry's name, so another address is never sent it.
+- **`authority`** is one certificate (PEM), then the only one trusted for that
+  registry: for one with a certificate of its own. None is those this Mac
+  trusts.
+- **Pulled by the Mac**, never in a container, linux/arm64 alone, and checked
+  against the digest as any image is.
+- **Taken at the next start, on a new, empty disk**, as a release's new image
+  is. Settings asks first.
+- **What it must have:** Linux for arm64, a shell and coreutils, `git`,
+  `update-ca-certificates` or a bundle at
+  `/etc/ssl/certs/ca-certificates.crt`, and the agents to be used on its PATH.
+  Visor's own programs are shared in, not in the image.
 
 ### Changing them
 

@@ -48,6 +48,9 @@ extension ContainerEngine {
         /// guest trusts (ContainerEngine+Trust). None: nothing trusted.
         public var authorities: @Sendable () -> [URL]
         public var assets: any ContainerAssetBackend
+        /// How the registry of Settings' image is reached (its key, read
+        /// when it's pulled); nil for a public one.
+        public var imageAccess: @Sendable () throws -> ImageAccess? = { nil }
         /// The kernel and init filesystem pinned (the build's; a test's own).
         public var pins: ContainerPins
         public var backend: any ContainerBackend

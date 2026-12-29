@@ -13,6 +13,12 @@ public enum ContainerAssetsError: Error, Equatable, Sendable, LocalizedError, Cu
     case digestMismatch(what: String, expected: String, found: [String])
     /// No image digest: no container.json in the app and none in Settings.
     case noImagePinned
+    /// The registry didn't take the user name and key (or their lack).
+    case registryRefused(registry: String, hadKey: Bool)
+    /// The keychain didn't tell of the registry's key.
+    case registryKeyUnreadable(registry: String)
+    /// The certificate authority given isn't a certificate.
+    case badAuthority
     /// Visor's Linux programs folder has an entry the link rule refuses.
     case toolRefused(name: String, reason: String)
     /// Visor's Linux programs folder lacks one the container needs.
@@ -32,6 +38,13 @@ public enum ContainerAssetsError: Error, Equatable, Sendable, LocalizedError, Cu
             "\(what) isn't the image pinned: \(expected) is not among \(found.joined(separator: ", "))."
         case .noImagePinned:
             "No agent image is pinned: this Visor has no container.json, and Settings names no image digest."
+        case let .registryRefused(registry, hadKey):
+            hadKey ? "\(registry) refused the image's user name and key. Check them in Settings."
+                : "\(registry) wants a user name and key for the image. Add them in Settings."
+        case let .registryKeyUnreadable(registry):
+            "The keychain couldn't be read for \(registry)'s key. Start the container again once this Mac is unlocked."
+        case .badAuthority:
+            "The image's certificate authority isn't a certificate that can be read. Paste it again in Settings."
         case let .toolRefused(name, reason):
             "Visor's Linux program \(name) is refused: \(reason)."
         case let .toolMissing(name):

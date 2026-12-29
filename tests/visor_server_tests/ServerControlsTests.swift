@@ -95,6 +95,36 @@ extension ServerTests {
         #expect(rest("PUT", "/api/settings", body: "not json").status == 400)
     }
 
+    /// The containers' image: taken only by digest and with its registry,
+    /// told back without a key anywhere, and `null` back to the release's.
+    @Test func theContainersImageIsSetByItsAddress() throws {
+        let address = "registry.example:5000/team/image@sha256:" + String(repeating: "ab", count: 32)
+        let authority = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"
+        let image = ContainerImageSetting(address: " \(address)\n", user: "reader", authority: authority + "\n")
+        let set = try #require(controls(rest("PUT", "/api/settings", body: ServerControlsChange.image(image).json.encoded())))
+        #expect(set.settings.containerImage == ContainerImageSetting(address: address, user: "reader", authority: authority))
+        #expect(ServerSettings.kept(at: VisorServer.settingsURL).container?.image == set.settings.containerImage)
+        for (bad, why) in [("team/image@sha256:" + String(repeating: "ab", count: 32), "registry"), ("registry.example/image:latest", "digest"),
+                           ("https://" + address, "https"), (address.uppercased(), "digest"), ("registry.example/image:1" + address.suffix(72), "no tag")] {
+            let refused = rest("PUT", "/api/settings", body: ServerControlsChange.image(ContainerImageSetting(address: bad)).json.encoded())
+            #expect(refused.status == 400 && refused.body.contains(why), "\(bad): \(refused.body)")
+        }
+        let key = authority.replacingOccurrences(of: "CERTIFICATE", with: "PRIVATE KEY")
+        #expect(rest("PUT", "/api/settings", body: ServerControlsChange.image(ContainerImageSetting(address: address, authority: key)).json.encoded()).status == 400)
+        #expect(rest("PUT", "/api/settings", body: #"{"containerImage":7}"#).status == 400)
+        #expect(server.settings.container?.image?.address == address, "left as it was")
+        // The admin container's where it names none.
+        var admin = ContainerSettings()
+        admin.fallBack(toImageOf: server.settings.container)
+        #expect(admin.image?.address == address)
+        admin = ContainerSettings()
+        admin.imageDigest = "sha256:" + String(repeating: "cd", count: 32)
+        admin.fallBack(toImageOf: server.settings.container)
+        #expect(admin.image == nil)
+        let back = try #require(controls(rest("PUT", "/api/settings", body: #"{"containerImage":null}"#)))
+        #expect(back.settings.containerImage.address.isEmpty && server.settings.container?.image == nil)
+    }
+
     @Test func theSessionTableIsTheMenus() {
         let table = parseJSON(rest("GET", "/api/session-table").body)?["text"].string ?? ""
         #expect(table.hasPrefix("| Computer | Project |"))

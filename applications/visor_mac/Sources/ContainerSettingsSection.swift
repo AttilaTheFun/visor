@@ -64,7 +64,7 @@ struct ContainerSettingsSection: View {
 
     var body: some View {
         Section {
-            let readiness = readiness ?? Self.look(override: settings.containerImageDigest, diskGiB: diskGiB).readiness
+            let readiness = readiness ?? Self.look(settings, diskGiB: diskGiB).readiness
             Toggle(admin ? "Run approved sessions in an admin container" : "Run sessions in a container",
                    isOn: Binding(get: { readiness.isEnabled(setting: enabled) },
                                  set: { send(admin ? .adminContainer(enabled: $0) : ServerControlsChange(containerEnabled: $0)) }))
@@ -95,12 +95,13 @@ struct ContainerSettingsSection: View {
             Text(imageLine)
                 .font(.caption).foregroundColor(.secondary)
                 .textSelection(.enabled)
+            if !admin { ContainerImageRow(image: settings.containerImage, send: send) }
             statusRow
         } header: {
             Text(admin ? "Admin Container" : "Sessions Container")
         }
-        .task(id: "\(settings.containerImageDigest) \(diskGiB ?? 0)") {
-            let look = Self.look(override: settings.containerImageDigest, diskGiB: diskGiB)
+        .task(id: "\(settings.containerImage.address) \(settings.containerImageDigest) \(diskGiB ?? 0)") {
+            let look = Self.look(settings, diskGiB: diskGiB)
             readiness = look.readiness
             image = look.image
         }
@@ -298,16 +299,18 @@ struct ContainerSettingsSection: View {
     }
 
     private var imageLine: String {
+        if !settings.containerImage.address.isEmpty { return "Image \(settings.containerImage.address), from Settings." }
         guard let image else { return "No agent image pinned: this build has no container.json, and the settings name no image digest." }
         let from = settings.containerImageDigest.isEmpty ? "this release's" : "the settings' (containerImageDigest)"
         return "Image \(image.reference()), \(from)."
     }
 
     /// This Mac's readiness, and the image it would run.
-    static func look(override: String, diskGiB: Int?) -> (readiness: ContainerReadiness, image: ImageDigest?) {
+    static func look(_ settings: ServerControls.Settings, diskGiB: Int?) -> (readiness: ContainerReadiness, image: ImageDigest?) {
         let volumes = DiskVolumes.locate(dataDirectory: MacPlaces.folders.data)
-        let image = ContainerAssets.image(manifest: ContainerManifest.inResources(Bundle.main.resourceURL),
-                                          override: override.isEmpty ? nil : override)
+        let override = settings.containerImageDigest
+        let image = ContainerImageAddress(settings.containerImage.address).flatMap { ImageDigest($0.digest) }
+            ?? ContainerAssets.image(manifest: ContainerManifest.inResources(Bundle.main.resourceURL), override: override.isEmpty ? nil : override)
         let assets = (try? ContainerLayout.locate(volumes)).map {
             ContainerAssets(layout: $0, image: image, diskGiB: diskGiB ?? ContainerSettings.defaultDiskGiB, backend: ContainerizationBackend()).status()
         }

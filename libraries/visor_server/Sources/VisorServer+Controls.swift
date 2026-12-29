@@ -66,6 +66,7 @@ extension VisorServer {
         controls.settings.adminContainerEnabled = admin.enabled
         controls.settings.adminContainerCPUs = admin.cpus
         controls.settings.adminContainerMemoryGiB = admin.memoryGiB
+        controls.settings.containerImage = settings.container?.image ?? ContainerImageSetting()
         controls.settings.containerDiskGiB = settings.container?.diskGiB
         controls.settings.adminContainerDiskGiB = admin.diskGiB
         controls.settings.adminContainerIdleMinutes = admin.idleMinutes
@@ -103,10 +104,14 @@ extension VisorServer {
         if let tlsIdentityPath = change.tlsIdentityPath { next.tlsIdentityPath = tlsIdentityPath }
         if let clientsKeepMessages = change.clientsKeepMessages { next.clientsKeepMessages = clientsKeepMessages }
         if change.containerEnabled != nil || change.containerCPUs != nil || change.containerMemoryGiB != nil
-            || change.containerDiskGiB != nil || change.containerIdleMinutes != nil {
+            || change.containerDiskGiB != nil || change.containerIdleMinutes != nil || change.containerImage != nil {
             var container = next.container ?? ContainerSettings()
             if let containerEnabled = change.containerEnabled { container.enabled = containerEnabled }
             if let problem = applyContainerResources(change, to: &container) { return problem }
+            if let image = change.containerImage?.trimmed {
+                if let problem = image.refusal { return problem }
+                container.image = image.address.isEmpty ? nil : image
+            }
             next.container = container
         }
         if change.adminContainerEnabled != nil || change.adminContainerCPUs != nil || change.adminContainerMemoryGiB != nil

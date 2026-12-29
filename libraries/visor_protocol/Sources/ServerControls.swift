@@ -26,6 +26,9 @@ public struct ServerControls: Equatable, Sendable {
         /// Its image digest in place of the release's (`sha256:…`); empty
         /// for the release's. Set in the server's settings file.
         public var containerImageDigest: String
+        /// The containers' image in place of the release's, with its
+        /// registry's user name and authority (never its key).
+        public var containerImage = ContainerImageSetting()
         /// Its CPUs and memory cap in GiB as set; nil for the defaults
         /// (`containerLimits` says what they are). Taken at its next start.
         public var containerCPUs: Int?

@@ -71,7 +71,7 @@ final class MacSessionsContainer: SessionsContainer {
         let driverSocket = admin ? group?.adminDriverSocket : group?.driverSocket
         let relayName = admin ? VisorPlaces.adminRelaySocketName : VisorPlaces.relaySocketName
         let driverName = admin ? VisorPlaces.adminDriverSocketName : VisorPlaces.driverSocketName
-        engine = ContainerEngine(context: ContainerEngine.Context(
+        var context = ContainerEngine.Context(
             name: name,
             host: .current,
             locate: { try ContainerLayout.locate(DiskVolumes.locate(dataDirectory: status), container: folder) },
@@ -98,7 +98,12 @@ final class MacSessionsContainer: SessionsContainer {
             },
             placedSessions: placed,
             openFiles: { HostOpenFiles.current },
-            log: { ServerPlatform.current.log($0) }))
+            log: { ServerPlatform.current.log($0) })
+        context.imageAccess = {
+            let settings = kept.current
+            return try ContainerImageKeys.access(admin ? Self.adminSettings(settings).image : settings.container?.image)
+        }
+        engine = ContainerEngine(context: context)
     }
 
     /// The settings as the engine takes them, for this Mac: the checkouts'
@@ -113,6 +118,7 @@ final class MacSessionsContainer: SessionsContainer {
         let container = admin ? Self.adminSettings(settings) : settings.container ?? ContainerSettings()
         let claudeFolder = VisorServer.containerClaudeFolder(sessions: sessions.host)
         let info = ProcessInfo.processInfo
+        let address = container.image.flatMap { ContainerImageAddress($0.address) }
         if admin {
             // Its Admin volume alone (`sessions`): no checkouts' folder, no
             // Sources; its Claude steered by Visor alone, its MCP servers
@@ -122,7 +128,7 @@ final class MacSessionsContainer: SessionsContainer {
                 cpus: container.resolvedCPUs(cores: info.activeProcessorCount),
                 memoryGiB: container.resolvedMemoryGiB(availableBytes: HostMemory.availableBytes, physicalBytes: HostMemory.physicalBytes),
                 idleMinutes: container.idleMinutes,
-                image: ContainerAssets.image(manifest: manifest, override: container.imageDigest),
+                image: address.flatMap { ImageDigest($0.digest) } ?? ContainerAssets.image(manifest: manifest, override: container.imageDigest),
                 relayPort: settings.agentProxy?.relayPort,
                 checkouts: nil,
                 claudeMCP: ContainerClaudeMCP(folder: claudeFolder, servers: VisorServer.containerMCPServers(settings.agentProxy),
@@ -131,6 +137,7 @@ final class MacSessionsContainer: SessionsContainer {
                                                                  userFolder: claudeFolder)
             configuration.bazelrc = container.bazelrc
             configuration.diskGiB = container.resolvedDiskGiB
+            if let address { configuration.imageRepository = address.repository }
             return configuration
         }
         let checkouts = container.checkouts.map { SharedFolder($0) } ?? sources
@@ -139,24 +146,25 @@ final class MacSessionsContainer: SessionsContainer {
             cpus: container.resolvedCPUs(cores: info.activeProcessorCount),
             memoryGiB: container.resolvedMemoryGiB(availableBytes: HostMemory.availableBytes, physicalBytes: HostMemory.physicalBytes),
             idleMinutes: container.idleMinutes,
-            image: ContainerAssets.image(manifest: manifest, override: container.imageDigest),
+            image: address.flatMap { ImageDigest($0.digest) } ?? ContainerAssets.image(manifest: manifest, override: container.imageDigest),
             relayPort: settings.agentProxy?.relayPort,
             checkouts: checkouts?.guest,
             claudeMCP: ContainerClaudeMCP(folder: claudeFolder, servers: VisorServer.containerMCPServers(settings.agentProxy),
                                           entries: VisorServer.containerMCPEntries(settings.agentProxy, lease: AgentProxySettings.sessionsLease)),
             claudeInstructions: ContainerClaudeInstructions(folder: claudeFolder, checkouts: checkouts?.guest, sessions: sessions.guest))
         configuration.checkoutsOnHost = checkouts?.host
+        if let address { configuration.imageRepository = address.repository }
         configuration.diskGiB = container.resolvedDiskGiB
         configuration.bazelrc = container.bazelrc
         return configuration
     }
 
-    /// The admin container's settings: its own, its image digest the
+    /// The admin container's settings: its own, its image the
     /// Sessions container's where it names none (never a checkouts'
     /// folder: it shares only the Admin volume).
     static func adminSettings(_ settings: ServerSettings) -> ContainerSettings {
         var admin = settings.adminContainer ?? ContainerSettings()
-        admin.imageDigest = admin.imageDigest ?? settings.container?.imageDigest
+        admin.fallBack(toImageOf: settings.container)
         admin.checkouts = nil
         return admin
     }

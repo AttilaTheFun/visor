@@ -23,6 +23,7 @@ extension ServerControlsChange {
         if let adminContainerMemoryGiB { o["adminContainerMemoryGiB"] = adminContainerMemoryGiB.json }
         if let adminContainerIdleMinutes { o["adminContainerIdleMinutes"] = adminContainerIdleMinutes.json }
         if let adminContainerGitEmail { o["adminContainerGitEmail"] = .string(adminContainerGitEmail) }
+        if let containerImage { o["containerImage"] = containerImage.address.isEmpty ? .null : containerImage.json }
         return .object(o)
     }
 
@@ -42,6 +43,8 @@ extension ServerControlsChange {
         adminContainerDiskGiB = Amount(json: json, key: "adminContainerDiskGiB")
         adminContainerIdleMinutes = Amount(json: json, key: "adminContainerIdleMinutes")
         adminContainerGitEmail = json["adminContainerGitEmail"].string
+        // What isn't one is kept as words that aren't an address, for the server to refuse.
+        containerImage = json.object?["containerImage"].map { ContainerImageSetting(json: $0) ?? ContainerImageSetting(address: $0.encoded()) }
     }
 }
 

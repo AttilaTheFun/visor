@@ -15,6 +15,8 @@ public struct ContainerEngineConfiguration: Equatable, Sendable {
     public var idleMinutes: Int
     /// The agent image: the release's or Settings'; nil when neither pins one.
     public var image: ImageDigest?
+    /// The repository it's pulled from: Visor's, or Settings'.
+    public var imageRepository = ContainerPins.imageRepository
     /// agent-proxy's relay listener on loopback: the container's way out.
     public var relayPort: Int?
     /// The checkouts' folder as the guest sees it (and agents are told it);

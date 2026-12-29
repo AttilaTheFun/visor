@@ -48,7 +48,8 @@ extension ContainerEngine {
         let layout = try context.locate()
         self.layout = layout
         guard let image = configuration.image else { throw ContainerAssetsError.noImagePinned }
-        let assets = try await ContainerAssets(layout: layout, image: image, diskGiB: configuration.diskGiB, pins: context.pins, backend: context.assets, log: context.log).prepare()
+        let assets = try await ContainerAssets(layout: layout, image: image, repository: configuration.imageRepository,
+                                               diskGiB: configuration.diskGiB, pins: context.pins, access: context.imageAccess, backend: context.assets, log: context.log).prepare()
 
         // The relay-client link check, before the boot: a relay-client that
         // doesn't resolve inside the mount would leave it with no way out.
@@ -83,14 +84,14 @@ extension ContainerEngine {
             throw error
         }
         let spec = ContainerBootSpec(
-            name: context.name, kernel: assets.kernel, initfs: assets.initfs, rootfs: rootfs, image: image.reference(), store: layout.store,
+            name: context.name, kernel: assets.kernel, initfs: assets.initfs, rootfs: rootfs, image: image.reference(in: configuration.imageRepository), store: layout.store,
             cpus: configuration.cpus, memoryBytes: UInt64(configuration.memoryGiB) << 30,
             shares: shares(tools, configuration) + managed + (trusted ? [ContainerBootSpec.Share(source: layout.trust.path, destination: Self.trustInGuest,
                                                                                        readOnly: true)] : []),
             sockets: [ContainerBootSpec.Socket(host: context.relaySocket.path, guest: HostRelay.guestPath),
                       ContainerBootSpec.Socket(host: context.driverSocket.path, guest: Self.driverInGuest)],
             arguments: Self.mainArguments, mainLog: layout.log(process: "relay-client"), bootLog: layout.bootLog)
-        context.log("container: booting \(image.reference()) (\(configuration.cpus) CPUs, \(configuration.memoryGiB) GiB, no network), "
+        context.log("container: booting \(image.reference(in: configuration.imageRepository)) (\(configuration.cpus) CPUs, \(configuration.memoryGiB) GiB, no network), "
                     + "relayed to agent-proxy on port \(port), Visor's driver at \(Self.driverURL) in it")
         let machine: any ContainerMachine
         do {

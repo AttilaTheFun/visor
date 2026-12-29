@@ -1,0 +1,99 @@
+// The containers' image, in Settings: the release's, or another by its
+// address, with its registry's user name, key and authority where it isn't a
+// public one.
+
+import SwiftUI
+import VisorProtocol
+
+@MainActor
+struct ContainerImageRow: View {
+    var image: ContainerImageSetting
+    var send: (ServerControlsChange) -> Void
+    @State private var typed = ContainerImageSetting()
+    @State private var key = ""
+    @State private var keyKept: Bool?
+    @State private var problem: String?
+    @State private var asking = false
+    @State private var open = false
+
+    var body: some View {
+        DisclosureGroup("Another image", isExpanded: $open) {
+            TextField("Address", text: $typed.address, prompt: Text(verbatim: "registry.example/team/image@sha256:…"))
+                .accessibilityIdentifier("container-image-address")
+            TextField("User name", text: $typed.user, prompt: Text("None, for a public image"))
+                .accessibilityIdentifier("container-image-user")
+            SecureField("Key", text: $key, prompt: Text(keyPrompt))
+                .accessibilityIdentifier("container-image-key")
+            TextField("Certificate authority", text: $typed.authority, prompt: Text("The ones this Mac trusts, or a certificate (PEM)"), axis: .vertical)
+                .lineLimit(1...4)
+                .accessibilityIdentifier("container-image-authority")
+            Text("Both containers start from it, in place of the release's image. It must be Linux for arm64, with a shell, git, and the agents you use. "
+                 + "The key is kept in this Mac's keychain and goes only to the image's registry: no agent sees it.")
+                .font(.caption).foregroundColor(.secondary)
+            if let problem { Text(problem).font(.caption).foregroundColor(.red) }
+            HStack {
+                Button("Use This Image") { use() }
+                    .disabled(typed.trimmed.address.isEmpty || (typed.trimmed == image && key.isEmpty))
+                    .accessibilityIdentifier("container-image-use")
+                if !image.address.isEmpty {
+                    Button("Use the Release's Image") {
+                        typed = ContainerImageSetting()
+                        key = ""
+                        problem = nil
+                        asking = true
+                    }
+                    .accessibilityIdentifier("container-image-release")
+                }
+            }
+        }
+        .task(id: image) {
+            typed = image
+            open = open || !image.address.isEmpty
+            look()
+        }
+        .onChange(of: typed.address) { look() }
+        .confirmationDialog(typed.address.isEmpty ? "Start on the release's image?" : "Start on this image?", isPresented: $asking) {
+            Button("Use an Empty Disk", role: .destructive) { save() }
+            Button("Cancel", role: .cancel) { typed = image }
+        } message: {
+            Text("At its next start each container gets a new, empty disk from it: what agents installed there, and builds' output, are gone. "
+                 + "Sessions, sign-ins and checkouts are on this Mac's volumes, and stay.")
+        }
+    }
+
+    private var keyPrompt: String {
+        guard ContainerImageAddress(typed.trimmed.address) != nil else { return "None, for a public image" }
+        return switch keyKept {
+        case true?: "Kept in the keychain"
+        case false?: "None, for a public image"
+        case nil: "Couldn't check the keychain"
+        }
+    }
+
+    private func look() {
+        keyKept = ContainerImageAddress(typed.trimmed.address).flatMap { ContainerImageKeys.isKept($0.registry) }
+    }
+
+    private func use() {
+        let new = typed.trimmed
+        problem = new.refusal
+        guard problem == nil else { return }
+        if new.user.isEmpty, !key.isEmpty { problem = "Give the user name the registry takes the key with."; return }
+        // The same image: only how it's reached is new, so its disk stays.
+        if new.address == image.address { save() } else { asking = true }
+    }
+
+    private func save() {
+        let new = typed.trimmed
+        let before = ContainerImageAddress(image.address)?.registry, after = ContainerImageAddress(new.address)?.registry
+        if !key.isEmpty, let after {
+            problem = ContainerImageKeys.keep(key, for: after)
+            guard problem == nil else { return }
+        }
+        // A key nothing uses any more isn't kept.
+        if let before, before != after || new.user.isEmpty { ContainerImageKeys.forget(before) }
+        key = ""
+        send(.image(new))
+        look()
+    }
+}
