@@ -17,6 +17,8 @@ public enum ContainerAssetsError: Error, Equatable, Sendable, LocalizedError, Cu
     case registryRefused(registry: String, hadKey: Bool)
     /// The registry wasn't reached, or not as the one it should be (why).
     case registryNotReached(registry: String, ownAuthority: Bool, why: String)
+    /// The registry has a key, and Visor was started with a proxy to reach it through.
+    case registryKeyThroughProxy(registry: String)
     /// The keychain didn't tell of the registry's key.
     case registryKeyUnreadable(registry: String)
     /// The certificate authority given isn't a certificate.
@@ -46,6 +48,9 @@ public enum ContainerAssetsError: Error, Equatable, Sendable, LocalizedError, Cu
         case let .registryNotReached(registry, ownAuthority, why):
             "\(registry) can't be reached, or its certificate isn't from "
                 + (ownAuthority ? "the certificate authority given in Settings" : "an authority this Mac trusts") + " (\(why))."
+        case let .registryKeyThroughProxy(registry):
+            "\(registry) has a key, which Visor sends to the registry itself, never through a proxy: Visor was started with HTTPS_PROXY set. "
+                + "Start Visor without it, or with the registry in NO_PROXY."
         case let .registryKeyUnreadable(registry):
             "The keychain couldn't be read for \(registry)'s key. Start the container again once this Mac is unlocked."
         case .badAuthority:

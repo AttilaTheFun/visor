@@ -6,6 +6,7 @@
 
 import Containerization
 import ContainerizationArchive
+import ContainerizationExtras
 import ContainerizationError
 import ContainerizationOCI
 import Foundation
@@ -62,6 +63,12 @@ public actor ContainerizationBackend: ContainerAssetBackend {
             tls.trustRoots = .certificates(certificates)
         }
         let hasKey = !access.key.isEmpty
+        // A key goes straight to its registry: the Mac's own TLS checks that
+        // the certificate is for the registry's name.
+        if hasKey, let domain = try Reference.parse(reference).resolvedDomain, let host = URL(string: "https://\(domain)")?.host,
+           ProxyUtils.proxyFromEnvironment(scheme: "https", host: host) != nil {
+            throw ContainerAssetsError.registryKeyThroughProxy(registry: domain)
+        }
         let client = try RegistryClient(reference: reference, auth: hasKey ? BasicAuthentication(username: access.user, password: access.key) : nil,
                                         tlsConfiguration: tls)
         let parsed = try Reference.parse(reference)

@@ -310,7 +310,9 @@ form for it.
 - **The registry's key** is typed in Settings on the Mac itself, straight into
   the server's keychain service (`container-image-key/<registry>`), over no
   API: `containerImage` never has it, and no agent sees it. It's kept by the
-  registry's name, so another address is never sent it.
+  registry's name, so another address is never sent it. It goes straight to the
+  registry, never through a proxy: with `HTTPS_PROXY` set for Visor, and the
+  registry not in `NO_PROXY`, an image with a key is refused.
 - **`authority`** is one certificate (PEM), then the only one trusted for that
   registry: for one with a certificate of its own. None is those this Mac
   trusts. Whoever holds that authority can also receive the registry's key,
