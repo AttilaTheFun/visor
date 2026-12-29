@@ -5,7 +5,8 @@ import Foundation
 /// after its delay, its `stream_event`s only when partial messages were
 /// asked for. A control request is answered at once between turns (an
 /// interrupt has no turn to end: a turn is said whole); a `set_model` is
-/// taken as Claude Code takes it, each init after it saying that model
+/// taken as Claude Code takes it, each init after it saying that model,
+/// and each message the recorded one wrote
 /// (as `--model` does from the start), and `--permission-mode`'s mode
 /// its permissionMode. Ends at the end of stdin, as
 /// `claude -p` does.
@@ -67,6 +68,7 @@ struct Replay {
     /// the opening's (`turn` false) ends none.
     private func say(_ lines: [Recording.Line], prompt: String, model: String?, turn: Bool = true) throws(Conversation.Problem) {
         let last = turn ? lines.lastIndex(where: { $0.file == nil && $0.out["type"] as? String == "assistant" }) : nil
+        var recorded: String?
         for (index, line) in lines.enumerated() where options.partialMessages || !line.partial {
             if line.delay * pace > 0 { Thread.sleep(forTimeInterval: line.delay * pace) }
             if let file = line.file {
@@ -75,9 +77,16 @@ struct Replay {
             }
             guard var out = filled(line.out, prompt: prompt) as? [String: Any] else { continue }
             if out["type"] as? String == "system", out["subtype"] as? String == "init" {
+                recorded = out["model"] as? String
                 if let model { out["model"] = model }
                 // Claude Code says the mode it started in: the one asked for.
                 if let mode = options.permissionMode { out["permissionMode"] = mode }
+            }
+            // (A message another model wrote, as after a fallback, stays its own. A message's name has no "[1m]".)
+            if let model, let recorded, var message = out["message"] as? [String: Any], let wrote = message["model"] as? String,
+               recorded == wrote || recorded.hasPrefix(wrote + "[") {
+                message["model"] = model.split(separator: "[").first.map(String.init) ?? model
+                out["message"] = message
             }
             try conversation.addSaid(out, endsTurn: index == last)
             write(out)

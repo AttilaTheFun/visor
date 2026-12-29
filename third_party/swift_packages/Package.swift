@@ -86,10 +86,15 @@ let package = Package(
         // (WrapperMessage.model_refused, agent_protocol#53); 0.23.0:
         // Antigravity, through its own ACP agent (agent_protocol#54);
         // 0.24.0: a Codex thread refused is asked for again, and an agent's
-        // end told before the wrapper exits (agent_protocol#55).
+        // end told before the wrapper exits (agent_protocol#55); 0.25.0:
+        // Codex uses the session's own MCP servers without asking where
+        // it acts on its own, and Claude's model is the one that wrote its
+        // last message (agent_protocol#57, #58); 0.26.0: an agent in a
+        // memory and CPU group of its own (`AGENT_OWN_GROUP`,
+        // agent_protocol#59).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.24.0"
+            exact: "0.26.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),

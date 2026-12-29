@@ -81,5 +81,57 @@ extension ServerTests {
         #expect(seen == steps.map(\.1))
         #expect(record.info.turn == nil, "idle is none in the list")
     }
+
+    /// A message sent to an idle agent as its connection drops, and lost
+    /// with it: the session doesn't go on working for ever, and says once,
+    /// when the agent has been idle a while, that it may not have it; what
+    /// waited behind it goes over. And so while an older one is still listed.
+    @Test func aMessageLostWithTheConnectionIsSaidOnce() async throws {
+        let grace = VisorServer.untakenGrace
+        VisorServer.untakenGrace = .milliseconds(100)
+        defer { VisorServer.untakenGrace = grace }
+        let process = DrivenProcess()
+        let record = server.takeDriven(SessionInfo(id: "driven-lost", agent: .claude, cwd: "/tmp", title: "Lost", created: 0), process: process)
+        var sent: [AgentProtocol_V1_DriverMessage] = []
+        func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
+        func settled(_ done: () -> Bool) async {
+            for _ in 0..<300 where !done() { await pause(10) }
+        }
+        func begin(_ message: AgentProtocol_V1_DriverMessage) {
+            process.take(.with { $0.entries = .with { $0.entries = [.with { $0.id = message.send.id; $0.role = .user; $0.text = "as its log has it" }] } })
+            process.take(.with { $0.state = .with { $0.busy = true } })
+            process.take(.with { $0.state = .init() })
+        }
+        let first = process.attach { sent.append($0) }
+        process.take(.with { $0.state = .init() })
+        server.deliver("old", to: record)
+        begin(try #require(sent.last))
+        await settled { !record.info.busy }
+        #expect(record.unwritten.map(\.text) == ["old"])
+
+        // The wait for "old" runs; "x" goes down the line as it drops.
+        await pause(50)
+        server.deliver("x", to: record)
+        #expect(record.info.busy)
+        server.deliver("behind", to: record)
+        #expect(record.info.queued == ["behind"])
+        process.detach(first)
+        _ = process.attach { sent.append($0) }
+        process.take(.with { $0.state = .init() })
+        await settled { sent.last?.send.text == "behind" }
+        #expect(sent.map(\.send.text) == ["old", "x", "behind"], "what waited goes over")
+        #expect(record.unwritten.contains { $0.text == "x" })
+        begin(try #require(sent.last))
+        await settled { record.unwritten.isEmpty }
+        #expect(record.unwritten.isEmpty && !record.info.busy, "\(record.unwritten.map(\.text))")
+        #expect(record.notice == "The connection to the agent dropped, and it may not have “x”: say it again if it doesn't answer.")
+
+        // Said once.
+        record.notice = nil
+        server.deliver("next", to: record)
+        begin(try #require(sent.last))
+        await settled { record.unwritten.isEmpty }
+        #expect(record.unwritten.isEmpty && record.notice == nil, "\(record.notice ?? "")")
+    }
 }
 }

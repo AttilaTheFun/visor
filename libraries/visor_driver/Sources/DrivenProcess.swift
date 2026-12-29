@@ -74,6 +74,7 @@ final class DrivenProcess: HandingBackProcess {
         guard !ended else { return neverBegun([text]) }
         let id = UUID().uuidString.lowercased()
         unbegun.append((id, text, down?.id))
+        turnOwed = true
         deliver(.with { $0.send = .with { $0.id = id; $0.text = text } })
     }
 
@@ -83,6 +84,9 @@ final class DrivenProcess: HandingBackProcess {
     /// id, before the harness has it; one sent during a turn waits in the
     /// wrapper for the turn's end.
     private var unbegun: [(id: String, text: String, connection: UUID?)] = []
+    /// Whether something was sent since a turn was last said to begin or
+    /// end: the session counts itself working from the moment it sends.
+    private var turnOwed = false
     /// Whether the wrapper has said its agent ended.
     private var ended = false
 
@@ -107,8 +111,24 @@ final class DrivenProcess: HandingBackProcess {
     /// another wrapper had it and may have begun it: never put back by
     /// itself, since it could be done twice.
     private func settleEarlier(_ state: AgentProtocol_V1_EphemeralState) {
-        unbegun.removeAll { $0.connection != down?.id && !state.queued.contains($0.text) }
+        unbegun.removeAll {
+            guard $0.connection != down?.id, !state.queued.contains($0.text) else { return false }
+            lost.append($0.text)
+            return true
+        }
     }
+
+    /// What `settleEarlier` found lost with its connection, until it's settled.
+    private var lost: [String] = []
+
+    /// (A command may be taken with no row: it says nothing here.)
+    func lostSends() -> [String]? {
+        guard down != nil, stateTold, !ended, !last.busy, last.queued.isEmpty, held.isEmpty,
+              unbegun.allSatisfy({ SessionRecord.isCommand($0.text) }) else { return nil }
+        return lost.filter { !SessionRecord.isCommand($0) }
+    }
+
+    func keepLost(_ messages: [String]) { lost = messages }
 
     /// Said, but for a slash command: a harness may take one with no row.
     private func neverBegun(_ texts: [String]) {
@@ -214,7 +234,10 @@ final class DrivenProcess: HandingBackProcess {
         turnSaidAt = nil
         for prompt in asking.keys.sorted() { continuation.yield(.withdrawn(prompt)) }
         asking = [:]
-        if last.busy { continuation.yield(.busy(false)) }
+        if last.busy {
+            continuation.yield(.busy(false))
+            turnOwed = false
+        }
         // Its turn ended with it (the session's turn cleared): what the
         // next connection says it is doing is told whole, its tools, its
         // thinking and its words, not only what changed since. What it
@@ -274,8 +297,17 @@ final class DrivenProcess: HandingBackProcess {
             // host path says it, Claude's "Please run /login" among them.
             continuation.yield(.failure(words))
         case .state(let state):
-            if !stateTold { settleEarlier(state) }
+            let first = !stateTold
+            if first { settleEarlier(state) }
+            if state.busy != last.busy { turnOwed = false }
             tell(state)
+            // Sent as the connection dropped, and nothing left to begin: it
+            // was lost, or its turn came and went meanwhile. No turn's end
+            // will follow, so this is it, or the session works for ever.
+            if first, turnOwed, !state.busy, state.queued.isEmpty, unbegun.isEmpty {
+                continuation.yield(.busy(false))
+                turnOwed = false
+            }
             stateTold = down != nil
             if down != nil { if state.busy { turnSaidAt = .now } else { idleSaidAt = .now } }
         case .ended(let why):

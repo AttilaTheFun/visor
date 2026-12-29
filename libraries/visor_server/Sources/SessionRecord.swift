@@ -342,10 +342,9 @@ public final class SessionRecord {
 
     /// Words sent to an agent that writes its own log, which the log has
     /// not written yet: kept here, not as rows — the transcript is the log.
-    /// Each with how many of the log's user rows had the same words when
-    /// it was sent, so the same words sent again are told apart, and
-    /// when the agent they were handed to went, if it has (`agentWent`).
-    var unwritten: [(text: String, seen: Int, orphaned: ContinuousClock.Instant?)] = []
+    var unwritten: [UnwrittenTurn] = []
+    /// How many turns have ended, for `letGoOfTaken` to know its idleness was unbroken.
+    var turnsEnded = 0
     /// The last turns handed over, as the agent got them (`forAgent`) and as
     /// they were said: what it never began is put back so (`putBack`).
     var handedTurns: [(forAgent: String, text: String, images: [String], origin: TurnOrigin)] = []

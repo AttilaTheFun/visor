@@ -570,6 +570,7 @@ extension VisorServer {
             // A turn the agent began itself is owed as one sent is.
             if busy { record.interrupted = true }
             if !busy { record.interrupted = false; saveArchive() }
+            if !busy { letGoOfTaken(record) }
             // What the agent wrote to other sessions this turn, sent.
             if !busy { sendMarkedMessages(of: record) }
             broadcastSessions()
