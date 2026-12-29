@@ -30,6 +30,10 @@ pass-through) and the GitHub interceptor's hard-wired hosts. Until it ships, ses
   - For GitHub, the GitHub App's installation token, as the gate mints it today (`"token": {"githubApp": true}`).
   - With no auth, the entry only lets the host through.
 - **`mcp`:** listed to agents as an MCP server, by the entry's `name`. Claude names its tools `mcp__<name>__<tool>`.
+- **`readOnly`:** only reads (`GET` and `HEAD`) go to its host; off unless set. The relay answers any other request 405
+  itself, and sends nothing of it on: a cache agents may read and others fill, say. It takes headers that name another
+  method, or ask for another protocol, off a read. The entry needs a token (without one, its connections are tunnels
+  whose requests aren't read) and can't be an MCP server's. What a token may read is still the server's to say.
 - **`containers`:** where it applies: `sessions` (a new entry's, unless said) and `admin`, the containers, and, for an MCP
   server, `mac`: the sessions on this computer itself (below, "Sessions on this computer"). That's how
   the admin container gets its own token for a host: a second entry, without Visor knowing what the host is.

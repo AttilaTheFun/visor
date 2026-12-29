@@ -29,6 +29,10 @@ extension AgentProxySettings {
         public var containerHost: String?
         /// Listed to the agents as an MCP server.
         public var mcp: Bool
+        /// Reads alone (GET and HEAD) go to its host: any other request is
+        /// refused by the relay, and nothing of it sent on (a cache whose
+        /// writers are elsewhere, say).
+        public var readOnly: Bool
         /// Where it applies: the containers `sessions` and `admin`, and,
         /// for an MCP entry, `mac`, the sessions run on this computer itself.
         public var containers: [String]
@@ -65,8 +69,10 @@ extension AgentProxySettings {
         public static let allPlaces = allContainers + [thisComputer]
 
         public init(name: String, url: String, auth: Auth? = nil, headers: [String: String] = [:], mcp: Bool = false,
-                    containers: [String] = Entry.allContainers, withheldTools: [String] = [], containerHost: String? = nil) {
+                    containers: [String] = Entry.allContainers, withheldTools: [String] = [], containerHost: String? = nil,
+                    readOnly: Bool = false) {
             self.name = name
+            self.readOnly = readOnly
             self.url = url
             self.auth = auth
             self.headers = headers
@@ -86,6 +92,7 @@ extension AgentProxySettings {
             containerHost = try c.decodeIfPresent(String.self, forKey: .containerHost)
             mcp = try c.decodeIfPresent(Bool.self, forKey: .mcp) ?? false
             containers = try c.decodeIfPresent([String].self, forKey: .containers) ?? Self.allContainers
+            readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
         }
 
         /// Where its requests go: its URL's host (lower-cased) and port (its
@@ -143,6 +150,9 @@ extension AgentProxySettings {
                     return "\(name)'s session header \(session) isn't a header's name."
                 }
             }
+            if readOnly, mcp { return "\(name): an MCP server's calls are all POST, so its entry can't be read-only." }
+            // Without auth its host's connections are tunnels, whose requests nobody reads.
+            if readOnly, auth == nil { return "\(name): a read-only entry has a token (its header and token's name): without one its requests aren't looked at." }
             if let containerHost, containerHost.isEmpty || containerHost.contains(where: { $0.isWhitespace || $0.isNewline || $0 == "/" })
                 || containerHost.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) {
                 return "\(name)'s containerHost is a host and port (nimbus.agent.internal:7480), not \(containerHost)."

@@ -26,25 +26,42 @@ public struct EntryHeaders: Equatable, Sendable {
     public var removed: Set<String>
     /// Whether the entry's url is https: its requests go on inside TLS alone.
     public var tls: Bool
+    /// Whether reads alone go on: another request is refused, nothing of it sent.
+    public var readOnly: Bool
 
-    public init(set: [(name: String, value: String)], removed: Set<String>, tls: Bool = false) {
+    public init(set: [(name: String, value: String)], removed: Set<String>, tls: Bool = false, readOnly: Bool = false) {
+        self.readOnly = readOnly
         self.set = set
         self.removed = removed
         self.tls = tls
     }
 
     public static func == (one: EntryHeaders, other: EntryHeaders) -> Bool {
-        one.removed == other.removed && one.tls == other.tls
+        one.removed == other.removed && one.tls == other.tls && one.readOnly == other.readOnly
             && one.set.map { "\($0.name)=\($0.value)" } == other.set.map { "\($0.name)=\($0.value)" }
     }
 
     /// The header that marks a container's MCP entry as Visor's own (ContainerClaudeMCP): always taken off.
     public static let mark = "x-visor-entry"
 
+    /// What could make a read into something else at the server, taken off
+    /// a read-only entry's: another method named in a header, and a change
+    /// to another protocol.
+    static let notReads: Set<String> = ["x-http-method-override", "x-http-method", "x-method-override", "upgrade", "http2-settings"]
+
+    /// The names taken off a request.
+    var dropped: Set<String> { removed.union([Self.mark]).union(readOnly ? Self.notReads : []) }
+
+    /// Whether a request of `method` goes on.
+    func takes(_ method: String) -> Bool { !readOnly || method == "GET" || method == "HEAD" }
+
+    /// What a request that doesn't is answered (405).
+    static func refusal(_ host: String) -> String { "\(host) takes reads alone here (GET and HEAD): nothing was sent to it." }
+
     /// `given` as it goes on: the removed names (and the mark) taken off, the set ones put on.
     public func applied(to given: HTTPHeaders) -> HTTPHeaders {
         var headers = given
-        for name in removed.union([Self.mark]) { headers.remove(name: name) }
+        for name in dropped { headers.remove(name: name) }
         for header in set { headers.add(name: header.name, value: header.value) }
         return headers
     }
@@ -181,6 +198,8 @@ public final class EntryTunnel: Sendable {
         private var phase = Phase.idle
         private var waiting: [HTTPServerRequestPart] = []
         private var upstream: Channel?
+        /// A request refused here (a read-only entry's): the rest of it is dropped.
+        private var refusing = false
 
         init(tunnel: EntryTunnel, destination: EgressProxy.Destination, caller: EgressProxy.Caller, upstreamTLS: NIOSSLContext? = nil) {
             self.tunnel = tunnel
@@ -197,6 +216,11 @@ public final class EntryTunnel: Sendable {
                 // The entry as it is now; taken away meanwhile (or no longer of this connection's kind), the request goes on as it came.
                 let headers = tunnel.lookup(destination.host.lowercased(), Int(destination.port), caller)
                     .flatMap { $0.tls == (upstreamTLS != nil) ? $0 : nil }
+                if let headers, !headers.takes(given.method.rawValue) {
+                    tunnel.log("\(caller.session) \(given.method.rawValue) \(destination.host):\(destination.port) refused: its entry is read-only")
+                    refuse(context)
+                    return
+                }
                 head.headers = headers?.applied(to: given.headers) ?? given.headers
                 // To the entry's own host alone: its target origin-form, its Host the entry's (never one
                 // the guest names, which could steer the credential to another site on the same address).
@@ -211,12 +235,17 @@ public final class EntryTunnel: Sendable {
                 }
                 send(context, head)
             case .body(let buffer):
+                if refusing { return }
                 switch phase {
                 case .connecting: waiting.append(part)
                 // Answered before its body ended (idle again): the rest still goes on, never dropped.
                 case .forwarding, .idle: upstream?.writeAndFlush(HTTPClientRequestPart.body(.byteBuffer(buffer)), promise: nil)
                 }
             case .end:
+                if refusing {
+                    refusing = false
+                    return
+                }
                 switch phase {
                 case .connecting: waiting.append(part)
                 case .forwarding, .idle: upstream?.writeAndFlush(HTTPClientRequestPart.end(nil), promise: nil)
@@ -233,6 +262,16 @@ public final class EntryTunnel: Sendable {
         func errorCaught(context: ChannelHandlerContext, error: Error) {
             upstream?.close(promise: nil)
             context.close(promise: nil)
+        }
+
+        /// The request answered here, in its turn (the pipeline hands one on once the one before has its answer).
+        private func refuse(_ context: ChannelHandlerContext) {
+            refusing = true
+            let body = ByteBuffer(string: EntryHeaders.refusal(destination.host) + "\n")
+            let headers = HTTPHeaders([("content-type", "text/plain"), ("content-length", String(body.readableBytes)), ("allow", "GET, HEAD")])
+            context.write(wrapOutboundOut(.head(HTTPResponseHead(version: .http1_1, status: .methodNotAllowed, headers: headers))), promise: nil)
+            context.write(wrapOutboundOut(.body(.byteBuffer(body))), promise: nil)
+            context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
         }
 
         /// `head` sent once the host's connection is made, then what came meanwhile.

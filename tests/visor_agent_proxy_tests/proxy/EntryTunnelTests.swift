@@ -141,6 +141,41 @@ import VisorServer
         #expect(heard.contains("host: 127.0.0.1:\(server.port)") && !heard.contains("attacker.example"), "the entry's own Host: \(heard)")
     }
 
+    /// A read-only entry's host: a write refused by CONNECT and as plain HTTP,
+    /// nothing of it sent; the same connection's read goes on, with nothing
+    /// in its headers that would make it a write.
+    @Test func aReadOnlyEntrysHostIsSentReadsAlone() throws {
+        let server = try #require(FakeEndpoint())
+        defer { server.stop() }
+        let target = "127.0.0.1:\(server.port)"
+        let (relay, port, entries) = try relay { host, entryPort, _ in
+            host == "127.0.0.1" && entryPort == Int(server.port)
+                ? EntryHeaders(set: [("Authorization", "Bearer kept")], removed: ["authorization"], readOnly: true) : nil
+        }
+        defer { relay.stop(); entries.stop() }
+        let read = "GET /ac/1 HTTP/1.1\r\nHost: x\r\nX-HTTP-Method-Override: PUT\r\nUpgrade: websocket\r\nContent-Length: 2\r\n\r\n{}"
+        for method in ["PUT", "POST", "DELETE", "PATCH", "OPTIONS", "PROPFIND"] {
+            let sent = server.requests.withLock { $0.count }
+            let answer = Self.tunnel(port, to: target, "\(method) /ac/1 HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nwrite" + read)
+            #expect(answer.answer.hasPrefix("HTTP/1.1 405"), "\(method): \(answer.answer)")
+            #expect(answer.answer.contains("HTTP/1.1 200"), "the read after it: \(answer.answer)")
+            let heard = server.requests.withLock { $0.dropFirst(sent).map { $0.lowercased() } }
+            #expect(heard.count == 1 && heard.first?.hasPrefix("get /ac/1") == true, "\(method): \(heard)")
+            #expect(heard.first?.contains("bearer kept") == true && heard.first?.contains("override") == false && heard.first?.contains("upgrade") == false, "\(heard)")
+            #expect(!heard.joined().contains("write"))
+        }
+        let sent = server.requests.withLock { $0.count }
+        let connection = agent_proxy_connect_tcp("127.0.0.1", UInt16(port))
+        #expect(connection >= 0)
+        let plain = "PUT http://\(target)/ac/1 HTTP/1.1\r\nHost: \(target)\r\nContent-Length: 5\r\n\r\nwrite"
+        let bytes = ProxyProtocolHeader.relayed(lease: "visor-sessions", relayToken: Self.relayToken).encoded() + Array(plain.utf8)
+        _ = bytes.withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
+        let answer = Self.readAll(connection)
+        close(connection)
+        #expect(answer.hasPrefix("HTTP/1.1 405"), "\(answer)")
+        #expect(server.requests.withLock { $0.count } == sent)
+    }
+
     @Test func plainHTTPToAnHTTPSEntrysHostNeverCarriesItsHeader() throws {
         let server = try #require(FakeEndpoint())
         defer { server.stop() }
@@ -219,6 +254,18 @@ import VisorServer
         #expect(admin.set.map { "\($0.name)=\($0.value)" } == ["Authorization=Bearer admin-key"], "the admin container's own alone")
         #expect(reader.headers(host: "mac.example", port: 7482, caller: .init(lease: "visor-sessions")) == nil,
                 "an MCP entry's host isn't the relay's: the pass-through alone serves it")
+    }
+
+    @Test func anEntrySaysItsReadOnlyAndNoOtherIs() throws {
+        let (reader, folder) = try reader([
+            #"{"name":"cache","url":"http://mac.example:7490","auth":{"header":"Authorization","token":"entries/rest","prefix":"Bearer"},"readOnly":true}"#,
+            #"{"name":"rest","url":"http://mac.example:7481","auth":{"header":"API_KEY","token":"entries/rest"}}"#,
+            #"{"name":"open","url":"http://mac.example:7482","readOnly":true}"#,
+        ])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(reader.headers(host: "mac.example", port: 7490, caller: .init(lease: "visor-sessions"))?.readOnly == true)
+        #expect(reader.headers(host: "mac.example", port: 7481, caller: .init(lease: "visor-sessions"))?.readOnly == false)
+        #expect(!reader.lists(host: "mac.example", port: 7482, caller: .init(lease: "visor-sessions")), "with no token nobody could hold it to reads: not let through")
     }
 
     @Test func thePassThroughsEntriesAreTheCallersContainers() throws {

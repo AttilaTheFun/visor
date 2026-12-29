@@ -13,6 +13,8 @@ public struct AgentProxyEntryInfo: Equatable, Sendable, Identifiable {
     public var tokenKept: Bool
     public var mcp: Bool
     public var containers: [String]
+    /// Reads alone (GET and HEAD) go to its host.
+    public var readOnly = false
     /// The sessions whose running agents started before it was there and so
     /// don't have it: the idle ones, and those at work.
     public var idleWithout = 0
@@ -40,6 +42,7 @@ public struct AgentProxyEntryInfo: Equatable, Sendable, Identifiable {
         self.init(name: name, url: url, header: auth["header"].string, token: auth["token"].string, prefix: auth["prefix"].string,
                   sessionHeader: auth["sessionHeader"].string, tokenKept: json["tokenKept"].bool ?? false, mcp: json["mcp"].bool ?? false,
                   containers: (json["containers"].array ?? []).compactMap(\.string))
+        readOnly = json["readOnly"].bool ?? false
         idleWithout = json["without"]["idle"].int ?? 0
         workingWithout = json["without"]["working"].int ?? 0
     }

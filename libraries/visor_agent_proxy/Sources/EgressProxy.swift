@@ -159,6 +159,13 @@ public final class EgressProxy: Sendable {
         }
         // An entry's http host: its headers on this request, reached as listed. (An https entry's never go on in the clear.)
         let entry = entries?.lookup(destination.host.lowercased(), Int(destination.port), caller).flatMap { $0.tls ? nil : $0 }
+        if let entry, !entry.takes(request.method) {
+            log("\(caller.session) \(request.method) \(destination.host):\(destination.port) refused: its entry is read-only")
+            record(caller, destination, .refused)
+            HTTPRequest.reply(client, "405 Method Not Allowed", EntryHeaders.refusal(destination.host))
+            close(client)
+            return
+        }
         let listed = entry != nil || entries?.lists(destination, caller: caller) == true
         let server = listed ? entries?.dial(destination) ?? -1 : connect(destination)
         guard server >= 0 else {
@@ -174,7 +181,7 @@ public final class EgressProxy: Sendable {
         record(caller, destination, .forwarded)
         var dropped: Set<String> = ["proxy-authorization", "proxy-connection", "connection", "keep-alive"]
         // An entry's: its headers on, and its own Host (never the guest's, which could steer the credential elsewhere).
-        if let entry { dropped.formUnion(entry.removed.union([EntryHeaders.mark, "host"])) }
+        if let entry { dropped.formUnion(entry.dropped.union(["host"])) }
         // An entry's: `//host/…` would read as another authority, so one slash alone.
         let target = entry == nil ? path : "/" + path.drop(while: { $0 == "/" })
         var head = "\(request.method) \(target) HTTP/1.1\r\n"

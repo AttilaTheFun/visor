@@ -23,6 +23,8 @@
 //                                     URLs (X-Forwarded-Host on container
 //                                     agents' MCP calls); --no-container-host
 //   --withheld-tools=<a,b>            tools never listed or called
+//   --read-only                       GET and HEAD alone go to its host;
+//                                     --no-read-only: any request again
 //
 // Nothing secret is printed: a token by its name, kept or not. The host
 // gives `call`: Visor.app's executable over the server's socket file with the
@@ -43,6 +45,7 @@ public enum EntryCommand {
                agent-proxy entry-set <name> [--url=URL] [--header=NAME --token=SECRET [--prefix=WORD] [--session-header=NAME]]
                    [--no-auth] [--mcp | --no-mcp] [--containers=sessions,admin,mac]
                    [--container-host=HOST:PORT | --no-container-host] [--withheld-tools=A,B]
+                   [--read-only | --no-read-only]
                agent-proxy entry-remove <name>
         """
 
@@ -112,6 +115,8 @@ public enum EntryCommand {
             case "--no-auth": noAuth = true; continue
             case "--mcp": object["mcp"] = true; continue
             case "--no-mcp": object["mcp"] = false; continue
+            case "--read-only": object["readOnly"] = true; continue
+            case "--no-read-only": object["readOnly"] = false; continue
             case "--no-container-host": object["containerHost"] = NSNull(); continue
             default: break
             }
@@ -160,6 +165,7 @@ public enum EntryCommand {
         } else {
             parts.append("no auth")
         }
+        if entry["readOnly"] as? Bool == true { parts.append("reads alone") }
         if entry["mcp"] as? Bool == true { parts.append("MCP") }
         if let containers = entry["containers"] as? [String] { parts.append("for " + containers.joined(separator: ", ")) }
         if let host = entry["containerHost"] as? String { parts.append("guests reach its URLs at \(host)") }

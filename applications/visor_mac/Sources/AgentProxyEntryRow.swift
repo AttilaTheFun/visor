@@ -22,7 +22,7 @@ struct AgentProxyEntryRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(entry.name).font(.headline)
-                Text(entry.mcp ? "MCP server" : "Address with a token").font(.caption).foregroundColor(.secondary)
+                Text(entry.mcp ? "MCP server" : entry.readOnly ? "Address with a token, reads only" : "Address with a token").font(.caption).foregroundColor(.secondary)
                 Spacer()
                 if entry.mcp {
                     Button("Check") { askCheck() }.disabled(busy).accessibilityIdentifier("entry-check-\(entry.name)")

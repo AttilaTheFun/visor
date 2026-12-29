@@ -72,7 +72,7 @@ public final class EntriesReader: Sendable {
         } else if missing.withLock({ $0.insert(auth.token).inserted }) {
             log("entry \(entry.name): no token kept as \(auth.token) (agent-proxy secret-set \(auth.token)): its requests go on without it")
         }
-        return EntryHeaders(set: set, removed: removed, tls: destination.tls)
+        return EntryHeaders(set: set, removed: removed, tls: destination.tls, readOnly: entry.readOnly)
     }
 
     /// Whether an entry the relay serves (not an MCP one), with auth or

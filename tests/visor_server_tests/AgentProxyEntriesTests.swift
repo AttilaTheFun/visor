@@ -137,6 +137,14 @@ extension ServerTests {
                      #"{"headers":{"X":"a\r\nB: c"}}"#, #"{"withheldTools":"x"}"#, #"{"port":1}"#, #"{"containers":["elsewhere"]}"#, "nope"] {
             #expect(await call("PUT", "/api/agent-proxy/entries/studio", body: body).status == 400, "\(body)")
         }
+        // Reads alone: with a token, and never an MCP server's.
+        let token = #""auth":{"header":"Authorization","token":"entries/cache","prefix":"Bearer"}"#
+        let cache = await call("PUT", "/api/agent-proxy/entries/cache", body: #"{"url":"http://mac-d.example:7490",\#(token),"readOnly":true}"#)
+        #expect(cache.status == 200 && object(cache)["readOnly"] as? Bool == true && kept.last?.readOnly == true, "\(cache.body)")
+        for body in [#"{"auth":null}"#, #"{"mcp":true}"#, #"{"readOnly":"yes"}"#] {
+            #expect(await call("PUT", "/api/agent-proxy/entries/cache", body: body).status == 400, "\(body)")
+        }
+        #expect(await call("DELETE", "/api/agent-proxy/entries/cache").status == 200)
         // An MCP entry's host:port is its alone: no entry without auth (or with it) beside it, nor the other way.
         #expect(await call("PUT", "/api/agent-proxy/entries/tools", body: #"{"url":"http://mac-c.example:7481/mcp","mcp":true}"#).status == 200)
         let beside = await call("PUT", "/api/agent-proxy/entries/grants", body: #"{"url":"http://mac-c.example:7481/files"}"#)
@@ -163,6 +171,8 @@ extension ServerTests {
         #expect(try EntryCommand.parse(["entry-set", "studio", "--container-host=studio.agent.internal:7480", "--withheld-tools=a,b"]).get().body
                 == #"{"containerHost":"studio.agent.internal:7480","withheldTools":["a","b"]}"#)
         #expect(try EntryCommand.parse(["entry-set", "studio", "--no-container-host"]).get().body == #"{"containerHost":null}"#)
+        #expect(try EntryCommand.parse(["entry-set", "cache", "--read-only"]).get().body == #"{"readOnly":true}"#)
+        #expect(try EntryCommand.parse(["entry-set", "cache", "--no-read-only"]).get().body == #"{"readOnly":false}"#)
         for wrong in [["entry-set"], ["entry-set", "studio", "--header=K"], ["entry-set", "studio", "--no-auth", "--token=t"],
                       ["entry-set", "studio", "--port=1"], ["entries", "x"], ["entry-set", "Studio", "--url=http://x"]] {
             if case .success = EntryCommand.parse(wrong) { Issue.record("\(wrong) was taken") }
