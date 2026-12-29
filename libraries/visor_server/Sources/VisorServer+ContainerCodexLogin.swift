@@ -61,7 +61,20 @@ extension VisorServer {
             self.at = at
         }
 
-        var signedIn: Bool { outcome == "fresh" || outcome == "refreshed" }
+        /// Nil when it couldn't be told: a refresh that failed for another
+        /// reason than the sign-in (no network, say) leaves it as it was.
+        var signedIn: Bool? {
+            switch outcome {
+            case "fresh", "refreshed": true
+            case "failed": refused ? false : nil
+            default: false
+            }
+        }
+
+        /// Whether the refresh failed because the sign-in is no good any more.
+        private var refused: Bool {
+            ["refresh_token_reused", "refresh_token_expired", "refresh_token_invalidated", "invalid_grant", "token_expired"].contains(error ?? "")
+        }
 
         /// What Settings says of a failed refresh: nil when it didn't fail.
         var problem: String? {
@@ -69,13 +82,8 @@ extension VisorServer {
             var said = "Codex's sign-in couldn't be refreshed"
             if let status { said += " (HTTP \(status)" + (error.map { ", \($0)" } ?? "") + ")" }
             if let message { said += ": " + message }
-            switch error {
-            case "refresh_token_reused", "refresh_token_expired", "refresh_token_invalidated", "invalid_grant":
-                said += ". Send /login in a Codex session in the Sessions container to sign in again."
-            default:
-                said += ". Visor tries again in a few minutes."
-            }
-            return said
+            return said + (refused ? ". Send /login in a Codex session in the Sessions container to sign in again."
+                : ". Visor tries again in a few minutes.")
         }
     }
 

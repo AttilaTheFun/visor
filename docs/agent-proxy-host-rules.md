@@ -133,7 +133,8 @@ whatever the agent sends of that name is replaced. A native session's is the ser
 - Claude Code (2.1.356) started while it's off tries for some seconds, then not again: it needs Restart Agent (or `/mcp`).
 - For a session on this computer itself, Visor's server asks again within a minute, whenever the agent asks for its tools.
 
-An https server is reached over TLS checked against this computer's trust, by its name; one whose certificate isn't good is
+An https server is reached over TLS checked against this computer's trust, by its name (or, given by its IP address, by
+a certificate for that address); one whose certificate isn't good is
 never sent the token.
 
 ## Open
