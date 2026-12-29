@@ -843,6 +843,9 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   `Visor-server.log`: "update <version>: waits for …" as it begins,
   "installs …" as it ends, "called off …" after Don't Install Now, in
   Settings or the menu (UpdateWaitLog).
+  A called-off build that is offered again by itself is declined
+  (CalledOffUpdate), and then comes only by a person's Install; a newer
+  one is offered as ever.
   From 0.71.1 (historical): an update that 0.71.1's server agent
   installed is watched by that agent's own watch (ServerAgentWatch, its
   script 0.71.1's), which asks only 7433. On a Mac with no password yet the
