@@ -59,6 +59,8 @@ public actor ContainerEngine {
     /// What the main process runs under relay-client: a process that waits,
     /// so everything else is exec'd.
     public static let waits = ["/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 86400 & wait $!; done"]
+    /// How a refused restart's error begins.
+    static let notRestarted = "not restarted, and still running as it was: "
     /// The room asked for a second disk to be worked on, and for an image
     /// to be fetched and unpacked.
     static let workingRoomGiB = 10, imageRoomGiB = 20
@@ -149,9 +151,11 @@ public actor ContainerEngine {
             do {
                 try await prepareNextStart()
             } catch {
-                note("not restarted, and still running as it was: \(Self.describe(error))")
+                note(Self.notRestarted + Self.describe(error))
                 return status()
             }
+            // What stopped an earlier try doesn't any more.
+            errors.removeAll { $0.hasPrefix(Self.notRestarted) }
         }
         held = nil
         await stop(reason: "restarted")

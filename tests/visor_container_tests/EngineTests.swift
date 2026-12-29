@@ -537,7 +537,8 @@ import VisorProtocol
         #expect(status.errors.last?.contains("30 GiB free on the Visor volume, and 29.0 GiB is") == true, "\(status.errors)")
         #expect(await !rig.assets.pulls.contains(other.reference()))
         free.withLock { $0 = 30 << 30 }
-        #expect(await engine.restart().image == other.value)
+        let restarted = await engine.restart()
+        #expect(restarted.image == other.value && restarted.errors.isEmpty, "an earlier refusal isn't shown once it's done")
         free.withLock { $0 = 0 }
         rig.change {
             $0.image = AssetsTests.image

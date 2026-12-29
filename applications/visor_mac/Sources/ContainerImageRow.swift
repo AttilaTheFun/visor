@@ -33,6 +33,7 @@ struct ContainerImageRow: View {
                 .font(.caption).foregroundColor(.secondary)
             if let problem { Text(problem).font(.caption).foregroundColor(.red) }
             HStack {
+                Spacer()
                 Button("Use This Image") { use() }
                     .disabled(typed.trimmed.address.isEmpty || (typed.trimmed == image && key.isEmpty))
                     .accessibilityIdentifier("container-image-use")

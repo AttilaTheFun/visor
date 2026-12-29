@@ -15,6 +15,8 @@ public enum ContainerAssetsError: Error, Equatable, Sendable, LocalizedError, Cu
     case noImagePinned
     /// The registry didn't take the user name and key (or their lack).
     case registryRefused(registry: String, hadKey: Bool)
+    /// The registry wasn't reached, or not as the one it should be (why).
+    case registryNotReached(registry: String, ownAuthority: Bool, why: String)
     /// The keychain didn't tell of the registry's key.
     case registryKeyUnreadable(registry: String)
     /// The certificate authority given isn't a certificate.
@@ -41,6 +43,9 @@ public enum ContainerAssetsError: Error, Equatable, Sendable, LocalizedError, Cu
         case let .registryRefused(registry, hadKey):
             hadKey ? "\(registry) refused the image's user name and key. Check them in Settings."
                 : "\(registry) wants a user name and key for the image. Add them in Settings."
+        case let .registryNotReached(registry, ownAuthority, why):
+            "\(registry) can't be reached, or its certificate isn't from "
+                + (ownAuthority ? "the certificate authority given in Settings" : "an authority this Mac trusts") + " (\(why))."
         case let .registryKeyUnreadable(registry):
             "The keychain couldn't be read for \(registry)'s key. Start the container again once this Mac is unlocked."
         case .badAuthority:

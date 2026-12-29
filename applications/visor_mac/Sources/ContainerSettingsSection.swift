@@ -61,6 +61,7 @@ struct ContainerSettingsSection: View {
     /// The disk size picked, until the person says yes to an empty disk.
     @State private var newDisk: Int?
     @State private var askingDisk = false
+    @State private var keptDisks: [KeptDisk] = []
 
     var body: some View {
         Section {
@@ -96,7 +97,9 @@ struct ContainerSettingsSection: View {
                 .font(.caption).foregroundColor(.secondary)
                 .textSelection(.enabled)
             if !admin { ContainerImageRow(image: settings.containerImage, send: send) }
-            KeptDisksRow(admin: admin, running: status?.image)
+            ForEach(keptDisks) { disk in
+                KeptDiskRow(disk: disk, admin: admin) { keptDisks = KeptDiskRow.disks(admin: admin) }
+            }
             statusRow
         } header: {
             Text(admin ? "Admin Container" : "Sessions Container")
@@ -261,6 +264,7 @@ struct ContainerSettingsSection: View {
     }
 
     private func refresh() async {
+        keptDisks = KeptDiskRow.disks(admin: admin)
         do {
             status = try await client.containerStatus(admin: admin)
             problem = nil

@@ -6,6 +6,7 @@
 
 import Containerization
 import ContainerizationArchive
+import ContainerizationError
 import ContainerizationOCI
 import Foundation
 import NIOSSL
@@ -68,7 +69,13 @@ public actor ContainerizationBackend: ContainerAssetBackend {
         let store = try stores(folder)
         let session = try await store.content.newIngestSession()
         do {
-            let root = try await client.resolve(name: parsed.path, tag: digest)
+            let root: Descriptor
+            do {
+                root = try await client.resolve(name: parsed.path, tag: digest)
+            } catch where !(error is RegistryClient.Error || error is ContainerizationError || error is CancellationError) {
+                // The connection's own words are a number, or a class's name.
+                throw ContainerAssetsError.registryNotReached(registry: parsed.domain ?? reference, ownAuthority: access.authority != nil, why: "\(error)")
+            }
             let index = try await ImageStore.ImportOperation(name: parsed.path, contentStore: store.content, client: client, ingestDir: session.ingestDir)
                 .import(root: root, matcher: { $0.os == Self.platform.os && $0.architecture == Self.platform.architecture })
             try await store.content.completeIngestSession(session.id)
