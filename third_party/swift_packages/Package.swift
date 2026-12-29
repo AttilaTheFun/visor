@@ -89,7 +89,7 @@ let package = Package(
         // end told before the wrapper exits (agent_protocol#55).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            revision: "d54a4bf0ff899c44e757f421472c02789029f693"
+            exact: "0.24.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
