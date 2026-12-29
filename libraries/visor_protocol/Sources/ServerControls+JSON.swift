@@ -95,6 +95,7 @@ extension ServerControls {
         if let lastError { o["lastError"] = .string(lastError) }
         if let updateNotice { o["updateNotice"] = .string(updateNotice) }
         if !turnsAtRisk.isEmpty { o["turnsAtRisk"] = .array(turnsAtRisk.map { .string($0) }) }
+        if !backgroundAtRisk.isEmpty { o["backgroundAtRisk"] = .array(backgroundAtRisk.map { .string($0) }) }
         if passwordUnreadable { o["passwordUnreadable"] = .bool(true) }
         if let reachableAddress { o["reachableAddress"] = .string(reachableAddress) }
         if let codes { o["codes"] = codes.json }
@@ -115,6 +116,7 @@ extension ServerControls {
         lastError = json["lastError"].string
         updateNotice = json["updateNotice"].string
         turnsAtRisk = (json["turnsAtRisk"].array ?? []).compactMap(\.string)
+        backgroundAtRisk = (json["backgroundAtRisk"].array ?? []).compactMap(\.string)
         passwordUnreadable = json["passwordUnreadable"].bool ?? false
         reachableAddress = json["reachableAddress"].string
         codes = ConnectionCodes(json: json["codes"])

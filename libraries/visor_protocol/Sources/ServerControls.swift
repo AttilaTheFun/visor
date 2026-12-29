@@ -155,6 +155,11 @@ public struct ServerControls: Equatable, Sendable {
     /// an update waits for (Visor.app's VisorUpdates); empty from a server
     /// before 0.80.
     public var turnsAtRisk: [String] = []
+    /// The sessions between turns whose agents have something running in the
+    /// background that a relaunch would end, by title: in one of the
+    /// computer's containers. An update waits for these too; empty from a
+    /// server before 0.113.
+    public var backgroundAtRisk: [String] = []
     /// Whether a password is kept but can't be read for now (a locked
     /// keychain): one is set all the same, and none is to be asked for.
     public var passwordUnreadable = false

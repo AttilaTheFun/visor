@@ -3002,6 +3002,13 @@ extension ServerTests {
         contained.info.busy = false
         hosted.info.busy = false
         #expect(server.turnsAtRisk.isEmpty, "the dial-in's turn goes on across a relaunch")
+        // Nor what a container's session runs in the background between turns.
+        dialIn.info.busy = false
+        for record in [contained, dialIn] { record.info.background = [StatusItem(id: "b1", kind: .shell, label: "Watching the build", running: true)] }
+        #expect(server.backgroundAtRisk == [contained.displayName], "\(server.backgroundAtRisk)")
+        #expect(ServerControls(json: server.controls.json)?.backgroundAtRisk == [contained.displayName], "said to the app")
+        contained.info.busy = true
+        #expect(server.backgroundAtRisk.isEmpty, "counted once, as mid-turn")
         wrapper.finish()
     }
 }

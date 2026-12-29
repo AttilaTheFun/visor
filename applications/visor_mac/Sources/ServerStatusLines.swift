@@ -28,7 +28,10 @@ struct ServerStatusLines: View {
                 if let error = controls.lastError { Text(error) }
                 if let notice = controls.updateNotice { Text(notice) }
                 // An update waiting for sessions to finish their turns.
-                if let wait = UpdateWait.shared.said { Text(wait) }
+                if let wait = UpdateWait.shared.said {
+                    Text(wait)
+                    Button("Don't Install the Update Now") { UpdateWait.shared.callOff() }
+                }
                 let counts = Self.counts(local.sessions)
                 Text(Self.count(counts.native, "native session"))
                 Text(Self.count(counts.admin, "admin container session"))
