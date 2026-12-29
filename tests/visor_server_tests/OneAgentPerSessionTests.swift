@@ -42,7 +42,7 @@ private final class Hosting: AgentHosting {
 
 /// A dial-in session's process as the server holds it.
 @MainActor
-private final class WrapperStream: AgentProcess {
+private final class WrapperStream: HandingBackProcess {
     let events: AsyncStream<AgentEvent>
     /// What the agent says.
     let says: AsyncStream<AgentEvent>.Continuation
@@ -55,6 +55,11 @@ private final class WrapperStream: AgentProcess {
     var stopped = false
     /// What `lostSends` answers.
     var lost: [String]?
+    var takesHandBack: Bool { false }
+    var takesModelLive: Bool { false }
+    /// As its agent ended: at work, and why.
+    var heardWorking = false
+    var cutOffWhy: String?
 
     init() { (events, says) = AsyncStream.makeStream() }
 
@@ -65,6 +70,9 @@ private final class WrapperStream: AgentProcess {
     func interrupt() {}
     func stop() { stopped = true }
     func end(within deadline: Duration) async {}
+    func handBack() {}
+    func changeModel(_ model: String?, effort: String?) {}
+    func setMemoryLimit(_ bytes: UInt64) {}
 }
 
 extension ServerTests {
@@ -345,6 +353,30 @@ extension ServerTests {
         #expect(hosting.agents.count == 2, "\(hosting.agents)")
         #expect(hosting.agents.last == record.move?.agent)
         #expect(record.info.queued == ["waiting"])
+    }
+
+    /// One that ended at work: its next agent is told, and why, ahead of
+    /// what waits. Held after quick ends, the one Start Agent starts is.
+    @Test func aWrapperThatEndsAtWorkHasItsNextAgentTold() async throws {
+        let record = native("s-cut", conversation: "c-6")
+        func endAtWork() throws {
+            let process = try #require(record.process as? WrapperStream)
+            process.heardWorking = true
+            process.cutOffWhy = "status 137."
+            server.nativeWrapperEnded(try #require(record.move?.agent), status: 1)
+        }
+        server.handle(.busy(true), from: record)
+        server.deliver("waiting", to: record)
+        try endAtWork()
+        #expect(record.info.queued == [VisorServer.endedNudge("status 137."), "waiting"], "\(record.info.queued)")
+        #expect(await eventually { self.hosting.agents.count == 2 })
+
+        record.info.queued = []
+        server.nativeWrappers.quickEnds["s-cut"] = NativeWrappers.quickEndsAllowed - 1
+        try endAtWork()
+        #expect(record.info.agentState == .stopped && record.info.queued.isEmpty, "\(record.info.queued)")
+        server.startAgent(record)
+        #expect(record.info.queued == [VisorServer.endedNudge("status 137.")], "\(record.info.queued)")
     }
 
     /// The third quick end in a row stops the session, with a message
