@@ -420,6 +420,28 @@ the default of each on this Mac, and `note`, when a change is taken.
   (every 30 seconds).
 - **The switch at once:** turned off, the container is stopped.
 
+### Restarting when idle
+
+**Restart When Idle**, in either container's settings
+(`POST /api/container/restart-idle`, `…/admin/restart-idle`), restarts it once
+none of its sessions works. Only a person's click starts it.
+
+- **Until then** its sessions finish what they do and start no new turn. What
+  one is sent waits in its queue, whether the person's words, another session's
+  or a wake-up's, and the session says why. `/login` and Stop work as ever.
+- **What counts as work:** a turn, a question waiting for its answer, a sign-in
+  under way, and anything running in the background, which a restart would end.
+  The row names each session and what it does, with **Restart Now** (which
+  interrupts them, as Restart does) and **Cancel**.
+- **After the restart** what waited goes to the sessions' next agents, each
+  session's in the order it came.
+- **It gives up after an hour,** as a session at work may be waiting for the
+  answer of one that is held. What waited goes over then, the container runs on,
+  and the row says who still worked and offers **Try Again**. It doesn't try
+  again by itself. The same when its new image can't be fetched.
+- **If Visor itself restarts meanwhile,** the container restarts with it. What
+  waited is in the sessions' stored queues, and goes over once they're back.
+
 **Settings › Sessions Container** has the switch (`PUT /api/settings
 {containerEnabled}`), off and disabled unless this Mac can run it; the
 **CPUs** and **Memory** pickers (`containerCPUs`, `containerMemoryGiB`:

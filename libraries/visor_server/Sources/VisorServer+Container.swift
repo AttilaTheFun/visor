@@ -8,7 +8,8 @@
 // `/restart`: its own VM and relay token, on the same relay port. And
 // `POST /api/container/antigravity/install`, `/uninstall` and `/forget`
 // (VisorServer+ContainerAntigravity), and `/api/container/programs…`
-// (VisorServer+ContainerPrograms).
+// (VisorServer+ContainerPrograms), and `…/restart-idle` and `/cancel-restart`
+// (VisorServer+IdleRestart).
 
 import Foundation
 import VisorProtocol
@@ -37,21 +38,26 @@ extension VisorServer {
         let rest = admin ? [parts[0]] + parts.dropFirst(2) : parts
         let action = rest.count == 2 ? rest[1] : nil
         switch (request.method, rest.count, action) {
-        case ("GET", 1, nil), ("POST", 2, "start"), ("POST", 2, "stop"), ("POST", 2, "restart"): break
+        case ("GET", 1, nil), ("POST", 2, "start"), ("POST", 2, "stop"), ("POST", 2, "restart"),
+             ("POST", 2, "restart-idle"), ("POST", 2, "cancel-restart"): break
         default: return respond(HTTPResponse(404, "{\"error\":\"not found\"}"))
         }
+        let placed: PlacedContainer = admin ? .admin : .sessions
         Task {
+            if action == "restart-idle" { restartWhenIdle(placed) }
+            // Stopped by hand: nothing left to wait for.
+            if action == "cancel-restart" || action == "stop" { cancelIdleRestart(placed) }
             let act: (any SessionsContainer) async -> ContainerStatus = switch action {
             case "start": { await $0.start() }
             case "stop": { await $0.stop() }
-            case "restart": { await $0.restart() }
+            case "restart": { engine in await self.restartNow(placed) { await engine.restart() } }
             default: { await $0.status() }
             }
             let status = admin ? await adminContainerStatus(act) : await containerStatus(act)
             // Started (or restarted): the sessions whose agents ended with it
             // carry on.
             if action == "start" || action == "restart", status.takesSessions {
-                resumeHeldContainerSessions(in: admin ? .admin : .sessions)
+                resumeHeldContainerSessions(in: placed)
             }
             respond(.json(status.json.encoded()))
         }
@@ -70,6 +76,7 @@ extension VisorServer {
         if status.state == .running, adminContainer != nil {
             status.claudeSignedIn = await checkContainerClaudeSignIn(in: .admin, running: true).map { $0 && containerSignedInByItself(.admin) }
         }
+        status.idleRestart = idleRestartStatus(.admin)
         return status
     }
 
@@ -95,6 +102,7 @@ extension VisorServer {
             status.codexSignInProblem = codexSignIn.problem
         }
         status.antigravity = antigravityStatus(status)
+        status.idleRestart = idleRestartStatus(.sessions)
         return status
     }
 
