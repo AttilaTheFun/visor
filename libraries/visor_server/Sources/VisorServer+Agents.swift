@@ -220,7 +220,10 @@ extension VisorServer {
     func startAgent(_ record: SessionRecord) {
         Self.log("starting the agent of \(record.info.title) (\(record.info.id))")
         if record.driven {
-            resumeDriven(record, why: "starting the agent of")
+            // Stopped with its container, or as its agents kept ending: told
+            // what that cut off. After a person's Stop nothing is owed.
+            let held = record.heldByContainer
+            if resumeDriven(record, why: "starting the agent of") { tellWhatItIsOwed(record, containerStopped: held) }
             return
         }
         launchAgent(record)

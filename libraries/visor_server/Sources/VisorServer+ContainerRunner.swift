@@ -388,11 +388,9 @@ extension VisorServer {
         guard let placed = containerRunner.ended(agent) else { return }
         Self.log("container: \(agent) of \(placed.session) ended with \(status)\(placed.released ? " (let go)" : "")")
         guard !placed.released, let record = session(placed.session), wantsContainerAgent(record, agent) else { return }
-        // What went with it. Asked of its process: the session's own turn
-        // ends with the connection, and counts as begun by a message held
-        // for the next one.
-        let cut = (record.process as? HandingBackProcess)?.heardWorking == true
-        let background = SessionRecord.backgroundProcesses(record.info.background)
+        await hearOut(record)
+        // What went with it.
+        let end = AgentEnd(of: record)
         let lasted = containerRunner.now().timeIntervalSince(placed.started)
         let where_ = placed.container
         let state = await engine(for: where_)?.status()
@@ -402,12 +400,12 @@ extension VisorServer {
         if let held = state.held {
             containerRunner.quickEnds[id] = nil
             return holdInContainer(record, "Its agent in \(where_.named) ended, as \(held). It carries on when \(where_.named) starts again; "
-                + "Start Agent carries it on there now; Move Back brings it to this computer.", byContainer: true, owing: (cut, background))
+                + "Start Agent carries it on there now; Move Back brings it to this computer.", byContainer: true, owing: end)
         }
         guard state.takesSessions else {
             containerRunner.quickEnds[id] = nil
             return holdInContainer(record, "Its agent in \(where_.named) ended, and the container can't take it now. "
-                + Self.containerRefusal(state, where_), byContainer: true, owing: (cut, background))
+                + Self.containerRefusal(state, where_), byContainer: true, owing: end)
         }
         // The container started again after it did: a restart (an image's
         // update, a crash), not an agent that didn't get going.
@@ -418,26 +416,13 @@ extension VisorServer {
         if count >= ContainerRunner.quickEndsAllowed {
             containerRunner.quickEnds[id] = nil
             return holdInContainer(record, "Its agent in \(where_.named) ended \(count) times as it started (\(Self.lastEnd(of: record, status: status))); "
-                + "its log is Containers/\(where_.folder)/logs/\(agent).log on the Visor volume. Start Agent tries again; Move Back brings it to this computer.")
+                + "its log is Containers/\(where_.folder)/logs/\(agent).log on the Visor volume. Start Agent tries again; Move Back brings it to this computer.", owing: end)
         }
         let why = restartedUnder ? "carrying on, as \(where_.named) restarted under it, the agent of"
                                  : "carrying on, as its agent there ended (\(status)), the agent in \(where_.named) of"
-        guard resumeInContainer(record, why: why, after: quick ? .seconds(count) : .zero), restartedUnder else { return }
-        record.interrupted = cut
-        record.lostBackground = background
-        nudgeAfterContainer(record)
-    }
-
-    /// What `record` is owed after its container stopped under it (a turn
-    /// cut short, background work lost) put first in its queue.
-    private func nudgeAfterContainer(_ record: SessionRecord) {
-        let nudge = record.interrupted ? Self.containerNudge
-            : record.lostBackground.isEmpty ? nil : Self.backgroundNudge(record.lostBackground, when: "The container you run in")
-        guard let nudge else { return }
-        record.nudged()
-        record.enqueue(nudge, images: [], first: true, origin: .system)
-        saveArchive()
-        broadcastSessions()
+        guard resumeInContainer(record, why: why, after: quick ? .seconds(count) : .zero) else { return }
+        owe(end, to: record)
+        tellWhatItIsOwed(record, containerStopped: restartedUnder)
     }
 
     /// What was sent to `record` since its agent's connection ended, put
@@ -507,14 +492,13 @@ extension VisorServer {
     /// sessions again (resumeHeldContainerSessions), and is then told of
     /// what its agent's end cut off (`owing`).
     private func holdInContainer(_ record: SessionRecord, _ words: String, byContainer: Bool = false,
-                                 owing: (turn: Bool, background: [String]) = (false, [])) {
+                                 owing: AgentEnd = AgentEnd()) {
         Self.log("\(record.info.title) (\(record.info.id)): \(words)")
         record.heldByContainer = byContainer
         broadcast(record.apply(.notice(Self.dated(words))), session: record)
         endTurn(record, as: .stopped)
         takeBackHeld(record)
-        record.interrupted = owing.turn
-        record.lostBackground = owing.background
+        owe(owing, to: record)
         saveArchiveNow()
         broadcastSessions()
     }
@@ -548,7 +532,7 @@ extension VisorServer {
             // After it: ending the turn before clears what's owed.
             if held {
                 (record.interrupted, record.lostBackground) = owed
-                nudgeAfterContainer(record)
+                tellWhatItIsOwed(record, containerStopped: true)
             }
         }
     }

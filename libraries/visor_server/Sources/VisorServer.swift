@@ -444,12 +444,12 @@ public final class VisorServer {
     /// subagents), though no turn was cut short. Claude Code says only
     /// "stopped" of them and starts no turn, so without this a session that
     /// waited on one (a CI watch, a timer) would wait on for good.
-    /// `what` restarted: the server, or the session's container.
-    static func backgroundNudge(_ labels: [String], when what: String = "The Visor server") -> String {
+    /// `what` happened: the server or its container restarted, or it ended itself.
+    static func backgroundNudge(_ labels: [String], when what: String = "The Visor server restarted, and your agent with it") -> String {
         let named = labels.prefix(10).map { "- \($0)" }.joined(separator: "\n")
         let more = labels.count > 10 ? "\n- and \(labels.count - 10) more" : ""
         return """
-            [Visor] \(what) restarted, and your agent with it, so what you had running in the background \
+            [Visor] \(what), so what you had running in the background \
             stopped and will not report its end:
             \(named)\(more)
             Check where each one had got to, start again what still needs to run, and carry on with what you were \
@@ -463,6 +463,17 @@ public final class VisorServer {
         and whatever you were part-way through did not finish. Pick it up from where you left \
         off, checking the state of anything you had started before you carry on.
         """
+
+    /// What a session is told when its agent ended at work, by itself:
+    /// `why`, as far as that's known.
+    static func endedNudge(_ why: String?) -> String {
+        """
+        [Visor] Your process ended while you were working, and was started again, so that turn was cut short \
+        and whatever you were part-way through did not finish. \(why.map { "What is known of why: \($0) " } ?? "")\
+        Pick it up from where you left off, checking the state of anything you had started. Don't simply run again what may \
+        have ended it: if memory ran out, use less (a build with fewer jobs, say).
+        """
+    }
 
     /// What an agent restarted from a client is told, when it was working.
     static let restartNudge = """

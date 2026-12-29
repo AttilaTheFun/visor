@@ -1013,7 +1013,10 @@ intake's containment and caps).
   it, each saying why; Start Agent tries again. After the container's own
   restart, or its stop and start, the next agent is told of a turn that was
   cut short, or of what it had running in the background, and gets what was
-  sent meanwhile. An agent that couldn't be
+  sent meanwhile. So is one started by hand after that, and one whose agent
+  ended at work by itself, with why (the memory limit, say). After three such
+  ends in a row, none finishing a turn, the next isn't sent back to that work,
+  and a notice says so. An agent that couldn't be
   started is tried again after 5, 30 and 120 seconds before its session
   stops, unless it was refused. An agent let go that hasn't
   ended within 10 seconds (30 after a hand-back) is sent TERM, then KILL.
