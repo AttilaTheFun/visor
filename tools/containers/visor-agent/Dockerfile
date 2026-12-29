@@ -1,4 +1,4 @@
-# Visor's images, two targets of one file, the second built by
+# Visor's images, three targets of one file, the last two built by
 # tools/containers/build_agent_image.sh:
 #
 # - runtime: ghcr.io/attilathefun/visor:<version>, :<MAJOR.MINOR> and
@@ -16,6 +16,7 @@
 #   Android's tools; and OpenRouter's Ori (ori/README.md). CI's containers
 #   and the co-tenant run it; it moves to
 #   Shireworks' registry as visor-build once that is there.
+# - based: an agent image on a base of your own, never published.
 # No Xcode: Apple apps build with rules_applecross from the SDK archive a
 # Shireworks server serves, and Android's x86_64 build tools run under
 # Rosetta on an arm64 Mac. No sign-in is ever in the image: a Visor server
@@ -27,6 +28,14 @@
 # linked in (--static-swift-stdlib; SwiftPM's native build system, as its
 # newer one leaves CoreFoundation out of that link in 6.4.0), so the runtime
 # image needs no toolchain: only libcurl, which FoundationNetworking opens.
+
+# Claude Code at a version of its own, so an image says what it carries: an
+# agent driven through agent-wrapper doesn't update itself, so it's the
+# version every container session runs until the next image. Raise it here
+# (or with --build-arg) and rebuild; it's every target's.
+ARG CLAUDE_CODE_VERSION=2.1.356
+# The image the `based` target starts from (below).
+ARG BASE_IMAGE=docker.io/library/ubuntu:26.04
 
 # Visor's own server and the agents' host (visor-server, visor-agent-host),
 # for a container that runs a Visor server of its own,
@@ -53,11 +62,8 @@ RUN apt-get update \
 COPY --from=docker.io/library/node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
 COPY --from=docker.io/library/node:22-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
-# Claude Code at a version of its own, so an image says what it carries: an
-# agent driven through agent-wrapper doesn't update itself, so it's the
-# version every container session runs until the next image. Raise it here
-# (or with --build-arg) and rebuild the image; the other target's is the same.
-ARG CLAUDE_CODE_VERSION=2.1.356
+# Claude Code at the version named at the top.
+ARG CLAUDE_CODE_VERSION
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" @openai/codex && npm cache clean --force
 ARG TARGETARCH
 # GitHub's CLI, pinned and checked like bazelisk: CI's scripts (a draft
@@ -97,6 +103,45 @@ RUN [ "${TARGETARCH:-arm64}" = arm64 ] || { echo "no ori for ${TARGETARCH}" >&2;
  && echo "$ORI_SHA256  /tmp/ori" | sha256sum -c - \
  && install -D -m 755 /tmp/ori /ori/usr/local/bin/ori
 COPY ori/ /ori/usr/share/doc/ori/
+
+# An agent image on a base of your own (tools/containers/build_agent_image.sh
+# with VISOR_AGENT_BASE; docs/containers.md, Another image): what agents need
+# beside a toolchain the base brings, so agents and CI can stand on the same
+# one and share a build cache. It changes nothing of the base's: no package
+# of it is upgraded, its system bazelrc is added to, and nothing that
+# compiles or links is put before its own on PATH. The base brings
+# Node 22 or later with npm, git, and whatever is built with; Visor's own
+# programs are the app's, shared in at /opt/visor/bin.
+FROM ${BASE_IMAGE} AS based
+LABEL org.opencontainers.image.title="visor-agent"
+LABEL org.opencontainers.image.description="Visor's agent image on a base of its owner's."
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-upgrade --no-install-recommends ca-certificates tmux ripgrep bubblewrap tini \
+ && rm -rf /var/lib/apt/lists/*
+# Beside the base's Node, wherever that is: on PATH here.
+ENV npm_config_prefix=/usr/local
+ARG CLAUDE_CODE_VERSION
+RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" @openai/codex && npm cache clean --force
+COPY --from=ori /ori/ /
+ENV ORI_TELEMETRY=0 \
+    ORI_DISABLE_UPDATES=1 \
+    ORI_NO_UPDATE_CHECK=1
+# Bazel's output on the container's own disk, as in the build image below. A
+# folder for this base: what was built on another isn't good here.
+ARG BAZEL_OUTPUT=/var/cache/bazel
+RUN printf '%s\n' "startup --output_user_root=${BAZEL_OUTPUT}" 'build --experimental_convenience_symlinks=ignore' >> /etc/bazel.bazelrc
+ENV XDG_CACHE_HOME=/var/cache/bazel/xdg \
+    BAZELISK_HOME=/var/cache/bazel/bazelisk \
+    npm_config_cache=/var/cache/bazel/npm \
+    GRADLE_USER_HOME=/var/cache/bazel/gradle
+RUN git config --system --add safe.directory '*'
+ENV PATH=/opt/visor/bin:/opt/visor:$PATH
+ENV IS_SANDBOX=1
+ENTRYPOINT ["/usr/bin/tini", "--"]
+# The base's own check that nothing of it changed, if it has one: a command.
+ARG BASE_CHECK=
+RUN if [ -n "$BASE_CHECK" ]; then sh -c "$BASE_CHECK"; else echo "no check of the base asked for"; fi
 
 # The build image: ghcr.io/attilathefun/visor-agent.
 
@@ -170,8 +215,8 @@ RUN case "${TARGETARCH:-arm64}" in \
  && tar -xzf /tmp/gh.tar.gz -C /tmp \
  && install -m 755 "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH:-arm64}/bin/gh" /usr/local/bin/gh \
  && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH:-arm64}"
-# Claude Code at the runtime target's version (its ARG, above).
-ARG CLAUDE_CODE_VERSION=2.1.356
+# Claude Code at the version named at the top.
+ARG CLAUDE_CODE_VERSION
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" @openai/codex && npm cache clean --force
 # Ori, which starts the two above with OpenRouter as their provider. For
 # every process in the container, not only the agents Visor starts: no usage

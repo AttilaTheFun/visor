@@ -27,7 +27,7 @@ public enum AgentHostCommand {
         case "codex-refresh":
             return refreshCodex(environment)
         case "bazel-setup":
-            guard let problem = BazelSetup.run(lines: arguments.dropFirst().first ?? "") else { return 0 }
+            guard let problem = BazelSetup.run(lines: arguments.dropFirst().first ?? "", needed: arguments.dropFirst(2).first ?? "") else { return 0 }
             FileHandle.standardError.write(Data((problem + "\n").utf8))
             return 1
         case "--version":

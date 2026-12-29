@@ -62,6 +62,24 @@ struct BazelSetupTests {
         }
     }
 
+    /// A shared cache's address, say, meant for images that say how their
+    /// toolchain is told apart: another image never gets it, and says so.
+    @Test func linesThatNeedALineOfTheImagesGoInOnlyWithIt() throws {
+        let lines = "build --remote_cache=grpc://cache.example:1", needed = "common --experimental_remote_scrubbing_config=/etc/toolchain.cfg"
+        try folder { root in
+            let system = URL(fileURLWithPath: root + "/etc/bazel.bazelrc")
+            try Data(Self.bundle.utf8).write(to: URL(fileURLWithPath: root + "/etc/ssl/certs/ca-certificates.crt"))
+            try Data("# \(needed)\n".utf8).write(to: system)
+            #expect(BazelSetup.run(lines: lines, needed: needed, root: root)?.contains("left out") == true, "a comment isn't the line")
+            #expect(text(root + BazelSetup.bazelrc)?.contains("remote_cache") == false)
+            #expect(text(root + BazelSetup.bazelrc)?.contains("trustStore") == true, "the rest is done")
+            #expect(BazelSetup.run(lines: "", needed: needed, root: root) == nil, "nothing left out")
+            try Data(" \(needed) \n".utf8).write(to: system)
+            #expect(BazelSetup.run(lines: lines, needed: needed, root: root) == nil)
+            #expect(text(root + BazelSetup.bazelrc)?.hasSuffix(lines + "\n") == true)
+        }
+    }
+
     /// No certificates: said, and Bazel left with its own list, never
     /// pointed at a store that isn't there.
     @Test func withoutCertificatesBazelKeepsItsOwn() throws {

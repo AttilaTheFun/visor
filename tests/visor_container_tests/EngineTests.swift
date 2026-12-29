@@ -199,6 +199,9 @@ import VisorProtocol
         let machine = try #require(await rig.machines.last)
         #expect(await machine.execs.first?.arguments == ["/opt/visor/bin/visor-agent-host", "bazel-setup",
                                                         "build --remote_cache=grpc://cache.example:1\nbuild --noremote_upload_local_results"])
+        rig.change { $0.bazelrcNeeds = "common --config=ours" }
+        _ = await engine.restart()
+        #expect(await rig.machines.last?.execs.first?.arguments.last == "common --config=ours", "and the line they need")
         _ = await engine.stop()
     }
 

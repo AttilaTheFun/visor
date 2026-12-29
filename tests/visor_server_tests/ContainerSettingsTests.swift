@@ -44,6 +44,7 @@ import Testing
     @Test func bazelsLinesAreTextOrNone() throws {
         #expect(try decoded(#"{"container":{"bazelrc":"build --jobs=4\n"}}"#).container?.bazelrc == "build --jobs=4")
         #expect(try decoded(#"{"container":{"bazelrc":" \n"}}"#).container?.bazelrc == nil)
+        #expect(try decoded(#"{"container":{"bazelrcNeeds":" common --config=ours\n"}}"#).container?.bazelrcNeeds == "common --config=ours")
         #expect(try decoded(#"{"container":{"bazelrc":7,"cpus":6}}"#).container?.cpus == 6, "the rest still read")
     }
 

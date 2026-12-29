@@ -293,6 +293,7 @@ none is the defaults, off:
 | `image` | none | Another image, by `address` (`registry.example/team/image@sha256:…`), with its registry's `user` and `authority` where it isn't a public one. Before `imageDigest`. |
 | `checkouts` | the Sources volume | A folder of this Mac's (an absolute path) shared read-write at the same path, for the checkouts; none set, the Sources volume, when it's mounted. |
 | `bazelrc` | none | Lines for Bazel in the container, as a bazelrc has them (a remote cache, say). In the file alone; read at the container's next start. No `import` in them: when its file isn't there, Bazel skips every line after it without a word (the certificates' lines come before these, and stay). Every agent in it can read them: never a secret. `adminContainer` has its own. |
+| `bazelrcNeeds` | none | A line the image's own `/etc/bazel.bazelrc` must have for `bazelrc` to go in. Without it they are left out, and `logs/bazel-setup.log` says so: a cache meant for one toolchain is kept from an image with another. In the file alone. |
 
 A value in the file that isn't one (a tag for `imageDigest`, a CPU count
 of 0) reads as its default. One out of range that is a number is taken
@@ -359,6 +360,24 @@ form for it.
   `update-ca-certificates` or a bundle at
   `/etc/ssl/certs/ca-certificates.crt`, and the agents to be used on its PATH.
   Visor's own programs are shared in, not in the image.
+
+#### An agent image on a base of your own
+
+Bazel doesn't look at the system's headers and libraries when it takes a
+result from a cache, so machines that share one need the same toolchain.
+`tools/containers/build_agent_image.sh` with `VISOR_AGENT_BASE` (an image by
+its digest) puts what agents need on that base, for you to keep in your own
+registry: tmux, ripgrep, bubblewrap and tini, Claude Code, Codex and Ori,
+and Bazel's output on the container's disk. The base brings Node with npm,
+git and the toolchain, on an Ubuntu or a Debian.
+
+- `VISOR_BAZEL_OUTPUT` is a folder for this base alone, so output kept from
+  another image is never used: `/var/cache/bazel/<the base's name>`.
+- `VISOR_BASE_CHECK` is a command run last in the image, the base's own
+  check that nothing of it changed; the build fails when it does.
+
+Then name the image in Settings, and the cache in `bazelrc`, with the line
+that marks that base in `bazelrcNeeds`.
 
 ### Changing them
 

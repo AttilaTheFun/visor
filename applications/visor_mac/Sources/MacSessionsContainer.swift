@@ -137,6 +137,7 @@ final class MacSessionsContainer: SessionsContainer {
             configuration.managedClaude = ContainerManagedClaude(instructions: VisorServer.adminClaudeInstructions(admin: sessions.guest),
                                                                  userFolder: claudeFolder)
             configuration.bazelrc = container.bazelrc
+            configuration.bazelrcNeeds = container.bazelrcNeeds
             configuration.diskGiB = container.resolvedDiskGiB
             configuration.rosetta = container.rosetta
             if let address { configuration.imageRepository = address.repository }
@@ -161,6 +162,7 @@ final class MacSessionsContainer: SessionsContainer {
         configuration.diskGiB = container.resolvedDiskGiB
         configuration.rosetta = container.rosetta
         configuration.bazelrc = container.bazelrc
+        configuration.bazelrcNeeds = container.bazelrcNeeds
         return configuration
     }
 

@@ -43,6 +43,8 @@ public struct ContainerEngineConfiguration: Equatable, Sendable {
     public var managedClaude: ContainerManagedClaude?
     /// This computer's own lines for Bazel in it (ContainerSettings.bazelrc).
     public var bazelrc: String?
+    /// The line its image's own bazelrc must have for them to go in.
+    public var bazelrcNeeds: String?
 
     public init(enabled: Bool, cpus: Int, memoryGiB: Int, idleMinutes: Int, image: ImageDigest?, relayPort: Int?, checkouts: String? = nil,
                 claudeMCP: ContainerClaudeMCP? = nil, claudeInstructions: ContainerClaudeInstructions? = nil) {

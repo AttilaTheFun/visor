@@ -14,6 +14,12 @@
 # org.opencontainers.image.revision, the commit, and .version, the release
 # before it and the commit (0.105.1-1a2b3c4).
 #
+# On a base of your own instead of the public ones (the `based` target;
+# docs/containers.md, Another image), an image to keep to yourself:
+# VISOR_AGENT_BASE, the base by its digest; VISOR_BAZEL_OUTPUT, where Bazel
+# keeps its output in it, a folder for that base alone; VISOR_BASE_CHECK, a
+# command run last in the image, which fails the build when it fails.
+#
 # As root, or with sudo; in a Nimbus lease of CI's image (local/ci), which
 # has buildah. Elsewhere buildah comes from the distribution's packages.
 set -euo pipefail
@@ -45,7 +51,14 @@ buildah --version
 # the internet through a proxy on its own loopback, which a network of the
 # build's own wouldn't see (the proxy's variables go in by default).
 storage="${VISOR_BUILDAH_STORAGE:-overlay}"
-root_do buildah --storage-driver "$storage" build --isolation chroot --network host --layers --target build \
+target=(--target build)
+if [ -n "${VISOR_AGENT_BASE:-}" ]; then
+  case "$VISOR_AGENT_BASE" in *@sha256:*) ;; *) echo "$(basename "$0"): VISOR_AGENT_BASE names an image by its digest (…@sha256:…)" >&2; exit 1 ;; esac
+  target=(--target based --build-arg BASE_IMAGE="$VISOR_AGENT_BASE"
+    --build-arg BAZEL_OUTPUT="${VISOR_BAZEL_OUTPUT:?a folder for this base alone, as /var/cache/bazel/<its name>}"
+    --build-arg BASE_CHECK="${VISOR_BASE_CHECK:-}" --label org.opencontainers.image.base.digest="${VISOR_AGENT_BASE##*@}")
+fi
+root_do buildah --storage-driver "$storage" build --isolation chroot --network host --layers "${target[@]}" \
   --build-arg VISOR_REF="$commit" --build-arg TARGETARCH=arm64 --platform linux/arm64 \
   --label org.opencontainers.image.revision="$commit" --label org.opencontainers.image.version="$version" \
   --tag "$image" --file "$here/visor-agent/Dockerfile" "$here/visor-agent"
