@@ -287,6 +287,7 @@ none is the defaults, off:
 | `cpus` | 8, leaving two of this Mac's | At least 1, at most this Mac's cores. |
 | `memoryGiB` | Half of what's free when it starts, at least 4, at most 24 | At least 4, at most all of this Mac's less 4 GiB. The default's cap of 24 leaves this Mac's own apps room; a setting may go past it. The Mini (32 GB) runs agents and Visor alone, with no Nimbus VMs (Logan, 26 Nov 2026), so 24 GiB of its 32 is fine there. Memory the guest frees isn't given back while it runs: the idle stop gives it back. |
 | `diskGiB` | 64 | The disk its root filesystem is on, 64 to 2048: what agents install in it, and builds' output. **Another size starts it on a new, empty disk** at its next start, so nothing but a person's change of it does; Sessions, the sign-ins and the checkouts are on shared folders and stay. It takes this Mac's space only as it fills. |
+| `rosetta` | `false` | Whether programs made for Intel run in it ("Programs made for Intel", below). `adminContainer` has its own. |
 | `idleMinutes` | 30 | Minutes with no session in it before it's stopped: 1 to 1440. |
 | `imageDigest` | none | An agent image digest in place of the release's, of Visor's own repository. |
 | `image` | none | Another image, by `address` (`registry.example/team/image@sha256:…`), with its registry's `user` and `authority` where it isn't a public one. Before `imageDigest`. |
@@ -297,6 +298,20 @@ A value in the file that isn't one (a tag for `imageDigest`, a CPU count
 of 0) reads as its default. One out of range that is a number is taken
 within this Mac's when the container starts (a `cpus` of 64 on a Mac of
 10 cores starts it with 10).
+
+### Programs made for Intel
+
+The container is ARM Linux. With `rosetta` on, Apple's Rosetta for Linux is
+shared into its VM and Linux told to run x86-64 programs with it, from the
+container's next start (`PUT /api/settings` takes `containerRosetta` and
+`adminContainerRosetta`; Settings has a switch in each container's section).
+A program made for Intel still needs its own x86-64 libraries in the image.
+
+- **Off,** such a program fails with "Exec format error", Linux's own words.
+- **On a Mac without Rosetta,** the container starts all the same, without
+  it, and its status says so. Visor never installs Rosetta by itself:
+  Settings has a button, and Apple's installer asks the person.
+- `GET /api/container`'s `rosetta` is whether the running container has it.
 
 ### Another image
 

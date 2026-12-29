@@ -21,6 +21,8 @@ struct AgentProxySettingsSection: View {
     @State private var newHeader = "Authorization"
     @State private var newPrefix = "Bearer"
     @State private var newMCP = true
+    @State private var newReadOnly = false
+    @State private var newPaths = ""
     @State private var newPlaces = ["sessions"]
     @State private var problem: String?
     /// Why the pass-through would refuse this computer's own sessions' MCP
@@ -73,7 +75,17 @@ struct AgentProxySettingsSection: View {
                 TextField("Header the token is sent in", text: $newHeader)
                 TextField("Word before the token", text: $newPrefix, prompt: Text("None"))
                 Toggle("An MCP server agents are told of", isOn: $newMCP)
-                    .onChange(of: newMCP) { if !newMCP { newPlaces.removeAll { $0 == "mac" } } }
+                    .onChange(of: newMCP) { if !newMCP { newPlaces.removeAll { $0 == "mac" } } else { newReadOnly = false } }
+                if !newMCP {
+                    Toggle("Agents may only read there", isOn: $newReadOnly).accessibilityIdentifier("entry-new-read-only")
+                    if newReadOnly {
+                        TextField("Paths they may read", text: $newPaths, prompt: Text(verbatim: "/files, /pictures"))
+                            .accessibilityIdentifier("entry-new-paths")
+                        Text("Only these paths, and what's under them. An address on this Mac itself (http://127.0.0.1 and a port) opens to the "
+                             + "containers chosen above, for reading alone. This opens nothing else on this Mac.")
+                            .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
             HStack {
                 Spacer()
@@ -107,6 +119,8 @@ struct AgentProxySettingsSection: View {
         let name = newName.trimmingCharacters(in: .whitespaces), url = newURL.trimmingCharacters(in: .whitespaces)
         let header = newHeader.trimmingCharacters(in: .whitespaces), prefix = newPrefix.trimmingCharacters(in: .whitespaces)
         let typed = newToken, mcp = newMCP, places = newPlaces
+        let paths = newMCP || !newReadOnly ? nil
+            : newPaths.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard !entries.contains(where: { $0.name == name }) else {
             problem = "There's a server named \(name) already."
             return
@@ -115,7 +129,7 @@ struct AgentProxySettingsSection: View {
             // The entry first: what can't be one is refused before a token is kept for it.
             let token = AgentProxyEntryTokens.tokenName(name)
             _ = try await client.setAgentProxyEntry(name, url: url, mcp: mcp, header: typed.isEmpty ? nil : header, token: typed.isEmpty ? nil : token,
-                                                    prefix: prefix, containers: places)
+                                                    prefix: prefix, containers: places, readingPaths: paths)
             if !typed.isEmpty, let why = AgentProxyEntryTokens.keep(typed, as: token) {
                 _ = try? await client.removeAgentProxyEntry(name)
                 throw AgentServerError.message(why)
@@ -123,6 +137,8 @@ struct AgentProxySettingsSection: View {
             newName = ""
             newURL = ""
             newToken = ""
+            newReadOnly = false
+            newPaths = ""
             newPlaces = ["sessions"]
         }
     }

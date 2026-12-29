@@ -118,7 +118,7 @@ extension ContainerEngine {
             relay.stop()
             throw error
         }
-        let spec = ContainerBootSpec(
+        var spec = ContainerBootSpec(
             name: context.name, kernel: assets.kernel, initfs: assets.initfs, rootfs: rootfs, image: image.reference(in: configuration.imageRepository), store: layout.store,
             cpus: configuration.cpus, memoryBytes: UInt64(configuration.memoryGiB) << 30,
             shares: shares(tools, configuration) + managed + (trusted ? [ContainerBootSpec.Share(source: layout.trust.path, destination: Self.trustInGuest,
@@ -126,7 +126,13 @@ extension ContainerEngine {
             sockets: [ContainerBootSpec.Socket(host: context.relaySocket.path, guest: HostRelay.guestPath),
                       ContainerBootSpec.Socket(host: context.driverSocket.path, guest: Self.driverInGuest)],
             arguments: Self.mainArguments, mainLog: layout.log(process: "relay-client"), bootLog: layout.bootLog)
-        context.log("container: booting \(image.reference(in: configuration.imageRepository)) (\(configuration.cpus) CPUs, \(configuration.memoryGiB) GiB, no network), "
+        // Without it, never asked for here: installing it is a person's, in Settings.
+        if configuration.rosetta {
+            let missing = context.rosetta().missing
+            spec.rosetta = missing == nil
+            if let missing { note(missing) }
+        }
+        context.log("container: booting \(image.reference(in: configuration.imageRepository)) (\(configuration.cpus) CPUs, \(configuration.memoryGiB) GiB, \(spec.rosetta ? "Rosetta, " : "")no network), "
                     + "relayed to agent-proxy on port \(port), Visor's driver at \(Self.driverURL) in it")
         let machine: any ContainerMachine
         do {
@@ -141,7 +147,7 @@ extension ContainerEngine {
         self.machine = machine
         self.relay = relay
         self.driverLink = driverLink
-        booted = (configuration.cpus, configuration.memoryGiB, configuration.diskGiB, image)
+        booted = (configuration.cpus, configuration.memoryGiB, configuration.diskGiB, spec.rosetta, image)
         idleSince = context.now()
         Task { [weak self] in
             let status = await machine.waitMain()

@@ -55,17 +55,20 @@ import VisorProtocol
 
         func engine(name: String = ContainerEngine.name, container: String = ContainerLayout.sessions, sessions: String = "/Volumes/Sessions",
                     sessionsOnHost: String? = nil, driverPort: Int = 7434, authorities: [URL] = [],
-                    openFiles: @escaping @Sendable () -> HostOpenFiles? = { nil }, log: @escaping @Sendable (String) -> Void = { _ in }) -> ContainerEngine {
+                    openFiles: @escaping @Sendable () -> HostOpenFiles? = { nil }, rosetta: @escaping @Sendable () -> RosettaAvailability = { .notSupported },
+                    log: @escaping @Sendable (String) -> Void = { _ in }) -> ContainerEngine {
             let layout = layout(container)
             let suffix = name == ContainerEngine.name ? "" : "-a"
-            return ContainerEngine(context: ContainerEngine.Context(
+            var context = ContainerEngine.Context(
                 name: name, host: host.withLock { $0 }, locate: { layout }, linuxPrograms: programs, version: "0.64.7", sessions: sessions,
                 sessionsOnHost: sessionsOnHost, relaySocket: socketFolder.appendingPathComponent("relay\(suffix).sock"), relayToken: { "relay-secret" },
                 driverSocket: socketFolder.appendingPathComponent("driver\(suffix).sock"), driverPort: driverPort,
                 authorities: { authorities }, assets: assets,
                 pins: AssetsTests.pins(), backend: machines, configuration: { self.configuration.withLock { $0 } },
                 placedSessions: { self.placed.withLock { $0 } }, openFiles: openFiles, now: { self.clock.withLock { $0 } },
-                log: log, checkTimeout: .seconds(2), checkRetryPause: .milliseconds(10)))
+                log: log, checkTimeout: .seconds(2), checkRetryPause: .milliseconds(10))
+            context.rosetta = rosetta
+            return ContainerEngine(context: context)
         }
 
         func change(_ edit: (inout ContainerEngineConfiguration) -> Void) { configuration.withLock { edit(&$0) } }
@@ -362,6 +365,31 @@ import VisorProtocol
         await engine.serverStarted(idleCheckEvery: .seconds(3600))
         #expect(await engine.status().state == .running)
         #expect(await rig.machines.boots.count == 1)
+        _ = await engine.stop()
+    }
+
+    /// Rosetta: only when asked for, only at a start, and a Mac without it
+    /// starts the container all the same and says so.
+    @Test func rosettaIsTheSettingsAndThisMacs() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let mac = Mutex(RosettaAvailability.installed)
+        let engine = rig.engine(rosetta: { mac.withLock { $0 } })
+        #expect(await engine.start().rosetta == false, "off unless it's turned on")
+        rig.change { $0.rosetta = true }
+        #expect(await engine.status().rosetta == false, "the running one's")
+        #expect(await engine.restart().rosetta == true)
+        #expect(await rig.machines.boots.map(\.spec.rosetta) == [false, true])
+        #expect(await engine.stop().rosetta == nil)
+        for (now, says) in [(RosettaAvailability.notInstalled, "Install Rosetta in Settings"), (.notSupported, "this Mac can't have")] {
+            mac.withLock { $0 = now }
+            let status = await engine.start()
+            #expect(status.state == .running && status.rosetta == false && status.errors.last?.contains(says) == true, "\(status.errors)")
+            _ = await engine.stop()
+        }
+        rig.change { $0.rosetta = false }
+        let errors = await engine.status().errors
+        #expect(await engine.start().errors == errors, "nothing to say while it's off")
         _ = await engine.stop()
     }
 
