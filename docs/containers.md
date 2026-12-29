@@ -498,6 +498,29 @@ helper process of its own.
   to signal and wait on. `startWrapper(session:)` runs a session's
   agent-wrapper so (below).
 
+### Its devices
+
+A container gets only the devices it needs: null, zero, full, random, the
+terminals its programs open, and the kernel's log. The guest's `/dev` is the
+kernel's own (Containerization mounts a devtmpfs), so this is set as it
+starts:
+
+- **No process may make a device file:** `CAP_MKNOD` is taken out of the
+  main process's rights and of every exec's. Named pipes and sockets need
+  no such right. Packages or archives that hold device files don't install
+  or unpack whole. Its own disk is mounted `nodev`.
+- **What nothing here needs is covered** (`ContainerDevices.covered`, by
+  Containerization's masked paths): block devices, consoles, vsock, fuse,
+  `/dev/net`, `/dev/vfio` and the like. Their names stay; a file is
+  `/dev/null` and a folder is empty. Taking a cover off needs
+  `CAP_SYS_ADMIN`, which nothing in it has.
+- `/dev/kmsg` stays: agent-wrapper reads there which process was ended for
+  memory.
+- Two minutes after a start, in the background, it's **looked at what is
+  left** (`ContainerEngine+Devices`): a device that is neither one of the
+  usual nor covered, or a device file on the container's own disk (not the
+  shared folders), is named in Visor's log. Nothing is stopped or deleted.
+
 ### The files it keeps open
 
 macOS keeps a file open for every shared file or folder the guest has
@@ -1106,9 +1129,9 @@ session. So the token goes in no environment:
 - The wrapper makes itself undumpable (`PR_SET_DUMPABLE` 0) before it
   reads it, so the others are refused its `/proc/<pid>/environ`, `fd` and
   `mem` (EACCES). That holds against root only without `CAP_SYS_PTRACE`:
-  an exec has Containerization's default capabilities (the OCI set, which
-  leaves it out; `CAP_NET_ADMIN` is relay-client's alone), and must keep
-  them so.
+  an exec has Containerization's default capabilities but `CAP_MKNOD` (the
+  OCI set, which leaves it out; `CAP_NET_ADMIN` is relay-client's alone),
+  and must keep them so.
 - Its refresh is unchanged: the driver sends a fresh one down the stream
   (`DriverMessage.token`), which never touches the container's files.
 - `hidepid=2` on the container's `/proc` (Containerization's
@@ -1602,7 +1625,8 @@ conversations and rights.
   <Linux programs> [--image <reference by digest>]` boots it for real, **on
   bare metal only** (never a macOS VM: it can't nest): on a throwaway data
   folder in /tmp, with agent-proxy's relay listener in its own process on a
-  free port, it checks the boot and `relay-client check`, `uname`, a file
+  free port, it checks the boot and `relay-client check`, `uname`, that it gets
+  only the devices it needs, a file
   each way through `/Volumes/Sessions/.visor-e2e-container-<id>`, and no
   LAN (only `lo`, and this Mac's addresses and a private one refused); then,
   with agent-proxy stopped, that `relay-client check` fails while
@@ -1624,7 +1648,9 @@ conversations and rights.
   virtualization entitlement and runs that. `--linux` is a build's
   `Contents/Resources/Linux` with `relay-client run --forward` and
   agent-wrapper (0.64 or later), or `tools/linux_programs.sh <folder>`'s
-  output. `--cache <folder>` keeps the assets (the kernel, the image store,
+  output. With `--devices </private/tmp/…>` it checks the devices alone
+  ("Its devices"), everything in that new folder, so it may run beside a
+  Visor in use. `--cache <folder>` keeps the assets (the kernel, the image store,
   the unpacked template) in that folder between runs, so a rerun skips the
   fetch and the template's unpacking (about 4 minutes); each run's root
   filesystem clone, logs and staged programs there are deleted before and

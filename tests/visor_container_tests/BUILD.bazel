@@ -12,7 +12,7 @@ load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 # own relay listener (relay-client check's health answer); the driver link
 # (carried in, no header, no agent-proxy needed) and startWrapper's argv and
 # environment; a stop on purpose held, a restart, the
-# guest's cached files dropped when the Mac has too many open, and the container
+# look at its devices after a start, the guest's cached files dropped when the Mac has too many open, and the container
 # runner's agent exec'd (VisorContainerRunner), agent-proxy's MCP
 # pass-through's servers put in its Claude's file, and its Claude's CLAUDE.md
 # made where there's none. No VM: on Linux, in
@@ -24,10 +24,13 @@ swift_test(
         "AgentPackageDownloadsTests.swift",
         "AgentPackageTests.swift",
         "AssetsTests.swift",
+        "ClosedRelayTests.swift",
+        "ContainerDevicesTests.swift",
         "EngineTests.swift",
         "EngineTests+AgentPrograms.swift",
         "EngineTests+ClaudeInstructions.swift",
         "EngineTests+ClaudeMCP.swift",
+        "EngineTests+Devices.swift",
         "EngineTests+ManagedClaude.swift",
         "EngineTests+OneVolume.swift",
         "EngineTests+OpenFiles.swift",
@@ -52,21 +55,27 @@ swift_test(
         "//libraries/visor_disk_volumes",
         "//libraries/visor_protocol",
         "//libraries/visor_server",
+        "//tools/e2e/container:closed_relay",
         "@swiftpkg_swift_crypto//:Crypto",
     ],
 )
 
 # The Mac's half: this Mac's readiness and memory, and the Containerization
-# backend taking a member out of an archive. macOS alone; pulling a real
+# backend taking a member out of an archive; and the settings the VM's
+# container gets (what its processes may do, the devices covered). macOS alone; pulling a real
 # image is //tools/e2e/container_assets's (it needs the network).
 swift_test(
     name = "visor_container_mac_tests",
     copts = STRICT_SWIFT,
-    srcs = ["HostTests.swift"],
+    srcs = [
+        "ConfigurationTests.swift",
+        "HostTests.swift",
+    ],
     module_name = "VisorContainerMacTests",
     target_compatible_with = ["@platforms//os:macos"],
     deps = [
         "//libraries/visor_container",
         "//libraries/visor_container:visor_container_core",
+        "@swiftpkg_containerization//:Containerization",
     ],
 )

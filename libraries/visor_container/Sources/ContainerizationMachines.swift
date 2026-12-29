@@ -27,18 +27,42 @@ public struct ContainerizationMachines: ContainerBackend {
         let vmm = VZVirtualMachineManager(kernel: Kernel(path: spec.kernel, platform: .linuxArm),
                                           initialFilesystem: .block(format: "ext4", source: spec.initfs.path, destination: "/", options: ["ro"]),
                                           rosetta: spec.rosetta)
-        var config = LinuxContainer.Configuration()
-        if let image = try await images.imageConfig(spec.image, store: spec.store) {
-            config.process = LinuxProcessConfiguration(from: image)
+        let image = try await images.imageConfig(spec.image, store: spec.store).map { LinuxProcessConfiguration(from: $0) }
+        let (config, base) = try Self.configuration(spec, image: image)
+        let container = try LinuxContainer(spec.name, rootfs: Self.disk(spec), vmm: vmm,
+                                           vm: VMResources(cpus: spec.cpus, memoryInBytes: spec.memoryBytes + VMResources.guestMemoryOverhead),
+                                           configuration: config)
+        try await container.create()
+        do {
+            try await container.start()
+        } catch {
+            try? await container.stop()
+            throw error
         }
+        return ContainerizationMachine(container: container, base: base)
+    }
+
+    /// The container's own disk, which holds no devices.
+    public static func disk(_ spec: ContainerBootSpec) -> Containerization.Mount {
+        .block(format: "ext4", source: spec.rootfs.path, destination: "/", options: ["nodev"])
+    }
+
+    /// The container's settings, and those each process exec'd in it later
+    /// starts from; `image`: what its image says of a process.
+    public static func configuration(_ spec: ContainerBootSpec, image: LinuxProcessConfiguration?) throws -> (LinuxContainer.Configuration, LinuxProcessConfiguration) {
+        var config = LinuxContainer.Configuration()
+        if let image { config.process = image }
         // relay-client sets the guest's network up (netlink, nftables): root.
         config.process.user = ContainerizationOCI.User()
         config.process.arguments = spec.arguments
         let main = try LogWriter(spec.mainLog)
         config.process.stdout = main
         config.process.stderr = main
+        // Only the devices it needs (ContainerDevices).
+        config.maskedPaths += ContainerDevices.covered
+        config.process.capabilities.remove(.mknod)
         // Each process exec'd later (an agent, say) starts from these
-        // settings, with Containerization's default capabilities.
+        // settings, with the rest of Containerization's default capabilities.
         let base = config.process
         // relay-client brings the guest's loopback up and sets its nftables:
         // CAP_NET_ADMIN, which the default set leaves out ("loopback up:
@@ -65,16 +89,17 @@ public struct ContainerizationMachines: ContainerBackend {
         config.hostname = spec.name
         config.useInit = true
         config.bootLog = .file(path: spec.bootLog, append: false)
-        let container = try LinuxContainer(spec.name, rootfs: .block(format: "ext4", source: spec.rootfs.path, destination: "/"), vmm: vmm,
-                                           vm: VMResources(cpus: spec.cpus, memoryInBytes: spec.memoryBytes + VMResources.guestMemoryOverhead),
-                                           configuration: config)
-        try await container.create()
-        do {
-            try await container.start()
-        } catch {
-            try? await container.stop()
-            throw error
-        }
-        return ContainerizationMachine(container: container, base: base)
+        return (config, base)
+    }
+}
+
+private extension Containerization.LinuxCapabilities {
+    /// Out of every set, so nothing started later can have it either.
+    mutating func remove(_ name: CapabilityName) {
+        bounding.removeAll { $0 == name }
+        effective.removeAll { $0 == name }
+        inheritable.removeAll { $0 == name }
+        permitted.removeAll { $0 == name }
+        ambient.removeAll { $0 == name }
     }
 }

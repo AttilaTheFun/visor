@@ -158,6 +158,7 @@ extension ContainerEngine {
         if trusted { await trustAuthorities(machine, layout) }
         if trusted || configuration.bazelrc != nil { await setUpBazel(machine, layout, lines: configuration.bazelrc) }
         try await checkEgressAgain()
+        lookAtDevices(machine, layout)
     }
 
     /// The main process: relay-client, the relay its way out and the
