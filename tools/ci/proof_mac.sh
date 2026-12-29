@@ -51,6 +51,7 @@ finished=""
 screen=""
 faults=()
 unpictured=0
+evidenced=0
 scrollbars_set=""
 new_places=()
 new_services=()
@@ -100,6 +101,25 @@ within() {
         }
         exit($? & 127 ? 1 : $? >> 8)' "$@"
 }
+# What the system said as a picture failed, `$1` seconds after the capture
+# began: at a screen's first failed try, for the first two such screens (35
+# seconds each at most). The run's log is public: the app's own windows
+# without their titles, of the others only how many, programs by name alone,
+# and three of the system's processes, each line marked as quoted.
+evidence() {
+    [ "$evidenced" -lt 2 ] || return 0
+    evidenced=$((evidenced + 1))
+    echo "$screen: what the system said, $1 s after the capture began:"
+    {
+        uptime
+        "$work/mac_windows" "$pid" seen
+        echo "The busiest programs (CPU, running for, name):"
+        ps -Aro pcpu,etime,comm 2> /dev/null | sed -n 2,8p | awk '{ n = split($0, p, "/"); print $1, $2, (n > 1 ? p[n] : $3) }'
+        echo "The log since 5 s before it:"
+        within 30 log show --last "$(($1 + 5))" --info --style compact \
+            --predicate 'process == "screencapture" OR process == "replayd" OR (process == "WindowServer" AND messageType >= 16)' 2>&1 | tail -n 100
+    } 2>&1 | sed "s#$HOME#~#g" | cut -c1-200 | sed 's/^/    | /' || true
+}
 # The app's window pictured in `file`, tried up to five times, two seconds
 # apart, each given 20 seconds. The site's (the dark look): the window alone,
 # clear around its corners. The rest: its place on the screen.
@@ -107,7 +127,7 @@ within() {
 # pictured again: with none to be had, the summary still comes within the
 # step's 1500 seconds.
 picture() {
-    local file="$1" try tries=5 frame number why="" part
+    local file="$1" try tries=5 frame number why="" part began
     [ "$unpictured" -lt 2 ] || tries=1
     for try in $(seq 1 "$tries"); do
         # Gone, `open` would start another, on no fixture.
@@ -118,6 +138,7 @@ picture() {
         frame="$("$work/mac_windows" "$pid" || true)"
         number="$("$work/mac_windows" "$pid" number || true)"
         rm -f "$file"
+        began=$SECONDS
         if [ -z "$frame" ] || [ -z "$number" ]; then
             why="no window of the app on the screen"
         else
@@ -131,6 +152,7 @@ picture() {
             why="no picture of the window at $frame (${why:-screencapture said nothing})"
         fi
         echo "$screen: try $try of $tries: $why"
+        [ "$try" -gt 1 ] || evidence "$((SECONDS - began))"
     done
     rm -f "$file"
     unpictured=$((unpictured + 1))
