@@ -187,7 +187,8 @@ rule (no passed-on servers in a container) for Nimbus only.
   the pass-through sends a container agent's `Authorization` on to no
   upstream).
 - **Nimbus's alone.** A call let in by an agent's token reaches only the
-  servers containers are given (`NativeMCPProxy.containerServers`:
+  servers containers are given (agent-proxy's MCP entries for its container,
+  docs/agent-proxy-host-rules.md, and `NativeMCPProxy.containerServers`:
   `nimbus`). On any other path (`/mcp/gh`, `/mcp/oss`, `/mcp/shireworks`)
   it's refused with 403, its server never called. A token that's no one's
   is refused (401) first.

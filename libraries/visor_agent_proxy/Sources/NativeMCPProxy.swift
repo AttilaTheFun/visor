@@ -37,7 +37,7 @@ public final class NativeMCPProxy: Sendable {
     /// (ContainerClaudeMCP).
     public static let containerServers: Set<String> = ["nimbus", "nimbus-devices"]
 
-    /// An MCP server calls are passed on to: its name (`/mcp/<name>`), its plain HTTP address, its headers, the names
+    /// An MCP server calls are passed on to: its name (`/mcp/<name>`), its HTTP(S) address, its headers, the names
     /// of those whose values are secrets (kept by agent-proxy), and the tools it keeps from sessions.
     public struct Endpoint: Codable, Equatable, Sendable {
         public var name: String
@@ -114,6 +114,8 @@ public final class NativeMCPProxy: Sendable {
     public let maxVouches: Int
     /// The calls waiting so.
     private let vouching = Locked(0)
+    /// What an https server is reached with; nil: none is.
+    private let tls: UpstreamTLS?
     /// Where a refused call is said (agent-proxy's log); none: not said.
     private let log: (@Sendable (String) -> Void)?
     /// The refusals said already, by agent and reason (`refusalKey`).
@@ -135,7 +137,7 @@ public final class NativeMCPProxy: Sendable {
                  entryEndpoints: @escaping @Sendable (Caller) -> [Endpoint] = { _ in [] },
                  maxConnections: Int = NativeMCPProxy.defaultMaxConnections,
                  maxVouches: Int = NativeMCPProxy.defaultMaxVouches,
-                 admin: AdminMCP? = nil,
+                 admin: AdminMCP? = nil, tls: UpstreamTLS? = try? UpstreamTLS(),
                  log: (@Sendable (String) -> Void)? = nil) {
         agent_proxy_ignore_broken_pipes()
         let listener = agent_proxy_listen(port, 0)
@@ -152,6 +154,7 @@ public final class NativeMCPProxy: Sendable {
         self.agentServers = agentServers
         self.entryEndpoints = entryEndpoints
         self.admin = admin
+        self.tls = tls
         self.maxConnections = maxConnections
         self.maxVouches = maxVouches
         self.log = log
@@ -188,6 +191,7 @@ public final class NativeMCPProxy: Sendable {
 
     public func stop() {
         listener.stop()
+        tls?.stop()
     }
 
     /// A request as it came: its line, its headers (as given), its body.
@@ -515,9 +519,11 @@ public final class NativeMCPProxy: Sendable {
             let answer = Self.answered(request, by: server)
             return Self.send(client, listing ? Self.withoutTools(withheld, in: answer) : answer)
         }
-        guard let url = URLComponents(string: endpoint.url), url.scheme == "http", let host = url.host else {
-            return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) is not a plain HTTP address.")
+        guard let url = URLComponents(string: endpoint.url), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host else {
+            return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) is not an HTTP address.")
         }
+        let secure = scheme == "https"
         let withheld = Set(endpoint.withheldTools)
         var listing = false
         if !withheld.isEmpty {
@@ -528,8 +534,15 @@ public final class NativeMCPProxy: Sendable {
                 listing = lists
             }
         }
-        let port = url.port ?? 80
-        let connected = Self.connectUpstream(host, UInt16(port))
+        let port = url.port ?? (secure ? 443 : 80)
+        guard let wire = UInt16(exactly: port) else { return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) names no port.") }
+        var connected = Self.connectUpstream(host, wire)
+        if secure, let socket = connected.socket {
+            if let tls { connected = tls.open(socket, host: host) } else {
+                close(socket)
+                connected = (nil, "TLS can't be had here")
+            }
+        }
         guard let upstream = connected.socket else {
             log?("the MCP pass-through couldn't reach /mcp/\(name) at \(endpoint.url): \(connected.why)")
             return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) doesn't answer: \(connected.why).")
@@ -544,7 +557,8 @@ public final class NativeMCPProxy: Sendable {
         var head = "\(request.method) \(path) HTTP/1.1\r\n"
         // The admin key in place of the endpoint's own Authorization: the admin container's agent's call alone.
         let overriding = adminKey.map { ["Authorization": "Bearer " + $0] } ?? [:]
-        for header in forwarded(request, to: endpoint, host: "\(host):\(port)", session: session, overriding: overriding) {
+        let named = secure && port == 443 ? host : "\(host):\(port)"
+        for header in forwarded(request, to: endpoint, host: named, session: session, overriding: overriding) {
             // No line break in a header: it would be another header, or another request.
             guard !(header.name + header.value).unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" }) else {
                 return Self.reply(client, "400 Bad Request", "A header with a line break.")
@@ -555,12 +569,27 @@ public final class NativeMCPProxy: Sendable {
         var buffer = [UInt8](repeating: 0, count: 64 << 10)
         var held = Data()
         var first = Data()
+        var opening = Data()
+        var begun = false
         while true {
             let count = buffer.withUnsafeMutableBytes { Foundation.read(upstream, $0.baseAddress, $0.count) }
             if count <= 0 { break }
             if first.count < 32 { first.append(contentsOf: buffer[0..<min(count, 32 - first.count)]) }
+            // Its status first. A redirect isn't handed on: a caller that followed it would take its token there.
+            if !begun {
+                opening.append(contentsOf: buffer[0..<count])
+                guard opening.count >= "HTTP/1.1 200".utf8.count else { continue }
+                let status = Self.status(of: Data(opening.prefix(32)))
+                guard !(300..<400).contains(status) else {
+                    return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) sent this to another address (\(status)). If it has moved, change its address.")
+                }
+                begun = true
+                if listing { held = opening } else { Self.send(client, opening) }
+                continue
+            }
             if listing { held.append(contentsOf: buffer[0..<count]) } else { Self.send(client, Data(buffer[0..<count])) }
         }
+        if !begun, !opening.isEmpty { Self.send(client, opening) }
         if listing { Self.send(client, Self.withoutTools(withheld, in: held)) }
         // An admin call's tools, to the trail once answered: their names and the status, never their arguments.
         if adminKey != nil, let admin, let session {

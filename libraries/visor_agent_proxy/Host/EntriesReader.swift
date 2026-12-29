@@ -84,7 +84,8 @@ public final class EntriesReader: Sendable {
 
     /// The MCP entries for `caller` as the pass-through's endpoints: those
     /// for the Sessions container to a native session or the Sessions
-    /// container's agents, those for the admin container to its agents;
+    /// container's agents, those for this computer's own sessions to a
+    /// native session alone, those for the admin container to its agents;
     /// each with its plain headers and its token's header, and its session
     /// header as `$SESSION_ID`, which the pass-through fills from the caller's
     /// own token. Those named in `excluding` (an upstream still of that name)
@@ -106,7 +107,7 @@ public final class EntriesReader: Sendable {
 
     private func mcpEntries(for caller: NativeMCPProxy.Caller) -> [AgentProxySettings.Entry] {
         let lease = caller == .admin ? AgentProxySettings.adminLease : AgentProxySettings.sessionsLease
-        return current.filter { $0.mcp && $0.applies(toLease: lease) }
+        return current.filter { $0.mcp && ($0.applies(toLease: lease) || caller == .native && $0.isForThisComputer) }
     }
 
     /// A token's value now, read again within a minute.
