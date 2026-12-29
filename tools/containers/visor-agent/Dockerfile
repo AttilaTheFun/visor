@@ -53,12 +53,15 @@ RUN apt-get update \
 COPY --from=docker.io/library/node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
 COPY --from=docker.io/library/node:22-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
-# Claude Code at a version of its own, so an image says what it carries: an
-# agent driven through agent-wrapper doesn't update itself, so it's the
-# version every container session runs until the next image. Raise it here
-# (or with --build-arg) and rebuild the image; the other target's is the same.
+# Claude Code and Codex each at a version of its own, so an image says what it
+# carries: an agent driven through agent-wrapper doesn't update itself, so
+# they're the versions container sessions run until the next image, or until a
+# person installs a newer one in Settings. Raise them here and rebuild the
+# image; the other target's are the same, and so are the versions Settings says
+# Visor was tested with (VisorServer.testedPrograms), as check_rules.py checks.
 ARG CLAUDE_CODE_VERSION=2.1.356
-RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" @openai/codex && npm cache clean --force
+ARG CODEX_VERSION=0.180.0
+RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" && npm cache clean --force
 ARG TARGETARCH
 # GitHub's CLI, pinned and checked like bazelisk: CI's scripts (a draft
 # release, a run's artifacts) and the agents' own use.
@@ -170,9 +173,10 @@ RUN case "${TARGETARCH:-arm64}" in \
  && tar -xzf /tmp/gh.tar.gz -C /tmp \
  && install -m 755 "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH:-arm64}/bin/gh" /usr/local/bin/gh \
  && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${TARGETARCH:-arm64}"
-# Claude Code at the runtime target's version (its ARG, above).
+# Claude Code and Codex at the runtime target's versions (its ARGs, above).
 ARG CLAUDE_CODE_VERSION=2.1.356
-RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" @openai/codex && npm cache clean --force
+ARG CODEX_VERSION=0.180.0
+RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" && npm cache clean --force
 # Ori, which starts the two above with OpenRouter as their provider. For
 # every process in the container, not only the agents Visor starts: no usage
 # reports, no updating itself, no looking for an update.

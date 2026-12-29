@@ -102,6 +102,7 @@ extension ContainerEngine {
         configuration.claudeMCP?.write(log: context.log)
         configuration.claudeInstructions?.write(log: context.log)
         SessionsIgnore.write(in: context.sessionsOnHost, log: context.log)
+        let agents = try await shareAgentPackages(layout, configuration)
         var managed: [ContainerBootSpec.Share] = []
         if let claude = configuration.managedClaude {
             let folder = layout.ownFolder.appendingPathComponent("claude-code", isDirectory: true)
@@ -121,7 +122,7 @@ extension ContainerEngine {
         var spec = ContainerBootSpec(
             name: context.name, kernel: assets.kernel, initfs: assets.initfs, rootfs: rootfs, image: image.reference(in: configuration.imageRepository), store: layout.store,
             cpus: configuration.cpus, memoryBytes: UInt64(configuration.memoryGiB) << 30,
-            shares: shares(tools, configuration) + managed + (trusted ? [ContainerBootSpec.Share(source: layout.trust.path, destination: Self.trustInGuest,
+            shares: shares(tools, configuration) + agents + managed + (trusted ? [ContainerBootSpec.Share(source: layout.trust.path, destination: Self.trustInGuest,
                                                                                        readOnly: true)] : []),
             sockets: [ContainerBootSpec.Socket(host: context.relaySocket.path, guest: HostRelay.guestPath),
                       ContainerBootSpec.Socket(host: context.driverSocket.path, guest: Self.driverInGuest)],
@@ -148,6 +149,7 @@ extension ContainerEngine {
         self.relay = relay
         self.driverLink = driverLink
         booted = (configuration.cpus, configuration.memoryGiB, configuration.diskGiB, spec.rosetta, image)
+        sharesAgents = !agents.isEmpty
         idleSince = context.now()
         Task { [weak self] in
             let status = await machine.waitMain()

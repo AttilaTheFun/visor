@@ -41,6 +41,30 @@ extension VisorAgentServer {
         }
     }
 
+    /// The programs that can be updated in the Sessions container: none
+    /// while it doesn't run, or from a server that has none to tell of.
+    public func containerPrograms() async throws -> [ContainerAgentProgram] {
+        try Self.containerPrograms(from: try await callText("GET", "/container/programs", body: ""))
+    }
+
+    /// `action` done to `program`: `install` (with its version), `previous`,
+    /// `image` or `restart`: how they stand after.
+    public func containerProgram(_ program: AgentKind, _ action: String, version: String? = nil) async throws -> [ContainerAgentProgram] {
+        var body = Envelope(type: "program")
+        body.text = version
+        do {
+            return try Self.containerPrograms(from: try await callText("POST", "/container/programs/\(program.tool)/\(action)", body: body.encoded()))
+        } catch {
+            if let answer = VisorHost.http?.body(of: error), let said = Self.said(answer) { throw AgentServerError.message(said) }
+            throw error
+        }
+    }
+
+    private static func containerPrograms(from text: String) throws -> [ContainerAgentProgram] {
+        guard let programs = parseJSON(text).flatMap(ContainerAgentProgram.list(json:)) else { throw AgentServerError.message("The server doesn't say.") }
+        return programs
+    }
+
     static func containerPath(admin: Bool) -> String { admin ? "/container/admin" : "/container" }
 
     /// How it stands, or nil from a server that doesn't say (before 0.64,

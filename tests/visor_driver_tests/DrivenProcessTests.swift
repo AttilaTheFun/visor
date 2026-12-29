@@ -159,6 +159,25 @@ import Testing
         #expect(await events(of: process, after: [.with { $0.state = .init() }, .with { $0.ended = "one" }], count: 1).allSatisfy { !$0.hasPrefix("busy") })
     }
 
+    /// Mid-turn as its connection dropped, it counts as working until its
+    /// wrapper says otherwise.
+    @Test func testATurnGoesOnWhenItsConnectionDrops() {
+        let process = DrivenProcess()
+        let first = process.attach { _ in }
+        process.take(.with { $0.state = .init() })
+        #expect(!process.heardWorking)
+        process.take(.with { $0.state = .with { $0.busy = true } })
+        #expect(process.heardWorking)
+        process.detach(first)
+        #expect(process.heardWorking, "its agent goes on")
+        let second = process.attach { _ in }
+        #expect(process.heardWorking, "nothing said yet")
+        process.take(.with { $0.state = .init() })
+        #expect(!process.heardWorking)
+        process.detach(second)
+        #expect(!process.heardWorking, "idle as it dropped")
+    }
+
     /// A command typed with a space before it is still one.
     @Test func testACommandAfterASpaceIsNeverSaidAsNeverBegun() async throws {
         let process = DrivenProcess()

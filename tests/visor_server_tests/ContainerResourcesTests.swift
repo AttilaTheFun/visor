@@ -139,6 +139,36 @@ extension ServerTests {
         #expect(kept?.cpus == 10 && kept?.memoryGiB == 28 && kept?.idleMinutes == 1440)
     }
 
+    /// A limit no session can reach is said to be one.
+    @Test func aSessionsLimitAboveItsContainersMemoryIsSaidToHaveNoEffect() {
+        typealias Limits = ServerControls.ContainerLimits
+        #expect(Limits.unreachable(sessionMemoryGiB: 24, in: 16)?.hasPrefix("This container has 16 GiB, so this limit has no effect.") == true)
+        #expect(Limits.unreachable(sessionMemoryGiB: 16, in: 16) != nil)
+        #expect(Limits.unreachable(sessionMemoryGiB: 12, in: 16) == nil)
+        #expect(Limits.unreachable(sessionMemoryGiB: 0, in: 16) == nil, "no limit is what was asked for")
+    }
+
+    @Test func eachSessionsMemoryIsSetAndKept() async throws {
+        let limits = try #require(controls(await call("GET", "/api/settings"))?.containerLimits)
+        #expect(limits.defaultSessionMemoryGiB == 24 && limits.maximumSessionMemoryGiB == 1024)
+        #expect(server.sessionMemoryBytes(in: .sessions) == 24 << 30 && server.sessionMemoryBytes(in: .admin) == 24 << 30, "unless set")
+        let set = try #require(controls(await put(ServerControlsChange.sessionMemory(.to(32), admin: false).json.encoded())))
+        #expect(set.settings.containerSessionMemoryGiB == 32 && set.settings.adminContainerSessionMemoryGiB == nil)
+        #expect(kept?.sessionMemoryGiB == 32 && server.sessionMemoryBytes(in: .sessions) == 32 << 30)
+        // Off is a setting of its own, not the default.
+        let off = try #require(controls(await put(ServerControlsChange.sessionMemory(.to(0), admin: true).json.encoded())))
+        #expect(off.settings.adminContainerSessionMemoryGiB == 0 && off.settings.containerSessionMemoryGiB == 32)
+        #expect(ServerSettings.kept(at: VisorServer.settingsURL).adminContainer?.sessionMemoryGiB == 0)
+        #expect(server.sessionMemoryBytes(in: .admin) == 0)
+        for (body, why) in [("-1", "1 to 1024 GiB, or 0"), ("1025", "1 to 1024 GiB, or 0"), (#""lots""#, "whole number"), ("2.5", "whole number")] {
+            let refused = await put(#"{"containerSessionMemoryGiB":\#(body)}"#)
+            #expect(refused.status == 400 && refused.body.contains(why), "\(refused.body)")
+        }
+        #expect(kept?.sessionMemoryGiB == 32, "as it was")
+        #expect(await put(#"{"containerSessionMemoryGiB":null}"#).status == 200)
+        #expect(kept?.sessionMemoryGiB == nil && server.sessionMemoryBytes(in: .sessions) == 24 << 30)
+    }
+
     @Test func aValueOutsideTheLimitsIsRefusedNotClamped() async throws {
         #expect(await put(#"{"containerCPUs":6,"containerMemoryGiB":16}"#).status == 200)
         let refusals: [(String, String)] = [

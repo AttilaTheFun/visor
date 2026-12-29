@@ -92,6 +92,7 @@ extension VisorServer {
                     self?.moveAgentsOntoContainerAccount(in: placed)
                     self?.deliverHeldForSignIn(in: placed)
                 }
+                self?.moveMarkedOntoProgram()
                 try? await Task.sleep(for: Self.accountLookEvery)
             }
         }
@@ -159,6 +160,9 @@ extension VisorServer {
     /// Whether its agent runs with nothing under way, asked or waited for.
     func restartCutsNothing(_ record: SessionRecord) -> Bool {
         !record.info.busy && record.info.agentState == .running && !record.held && record.info.pendingApproval == nil
+            // Its connection dropped in the middle of a turn: the session's
+            // turn ended with it, its agent's perhaps not.
+            && (record.process as? HandingBackProcess)?.heardWorking != true
             && record.signIn == nil && !isHandingBack(record.info.id) && SessionRecord.backgroundProcesses(record.info.background).isEmpty
     }
 

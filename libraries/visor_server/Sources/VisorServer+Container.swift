@@ -7,7 +7,8 @@
 // the same at `/api/container/admin`, `…/admin/start`, `/stop` and
 // `/restart`: its own VM and relay token, on the same relay port. And
 // `POST /api/container/antigravity/install`, `/uninstall` and `/forget`
-// (VisorServer+ContainerAntigravity).
+// (VisorServer+ContainerAntigravity), and `/api/container/programs…`
+// (VisorServer+ContainerPrograms).
 
 import Foundation
 import VisorProtocol
@@ -24,6 +25,7 @@ extension VisorServer {
     /// `/api/container…`, answered once the engine has; `/api/container/admin…`
     /// the admin container's, as the Sessions container's.
     func routeContainer(_ request: HTTPRequest, parts: [String], respond: @escaping (HTTPResponse) -> Void) {
+        if parts.count >= 2, parts[1] == "programs" { return routeContainerPrograms(request, parts: parts, respond: respond) }
         if request.method == "POST", parts.count == 3, parts[1] == "antigravity", let action = AntigravityAction(rawValue: parts[2]) {
             Task {
                 if let refusal = await antigravityAct(action) { return respond(HTTPResponse(409, Envelope.error(refusal.reason).encoded())) }

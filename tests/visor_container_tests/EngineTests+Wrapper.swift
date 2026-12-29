@@ -107,7 +107,7 @@ extension EngineTests {
         let session = ContainerSession(
             id: id, dispatcherURL: "http://127.0.0.1:7434", title: "A task", prompt: "Start here", model: "opus", workingDirectory: folder,
             labels: ["container"], token: "eyJ.agent.jwt",
-            environment: ["CLAUDE_CODE_OAUTH_TOKEN": "oauth", "AGENT_TOKEN": "not this one", "AGENT_TOKEN_FILE": "/tmp/not-this",
+            environment: ["CLAUDE_CODE_OAUTH_TOKEN": "oauth", "AGENT_TOKEN": "not this one", "AGENT_TOKEN_FILE": "/tmp/not-this", "AGENT_OWN_GROUP": "not-this",
                           "AGENT_DRIVER_URL": "http://elsewhere:1"])
         let execution = try await engine.startWrapper(session: session)
         #expect(execution.id == id)
@@ -137,6 +137,7 @@ extension EngineTests {
         #expect(object["workingDirectory"] as? String == folder)
         #expect(object["title"] as? String == "A task" && object["prompt"] as? String == "Start here" && object["model"] as? String == "opus")
         #expect(object["labels"] as? [String] == ["container"])
+        #expect(object["memoryLimit"] == nil, "no limit, as it isn't given one")
         #expect(object["skipPermissions"] == nil, "the job doesn't say")
         #expect(object["harness"] == nil && object["resumeSessionID"] == nil)
         #expect(exec.input == Data("eyJ.agent.jwt".utf8), "the token is the wrapper's standard input (AGENT_TOKEN_FD=0) alone")

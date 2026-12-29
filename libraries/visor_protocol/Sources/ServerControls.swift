@@ -38,6 +38,9 @@ public struct ServerControls: Equatable, Sendable {
         public var containerDiskGiB: Int?
         /// Whether programs made for Intel run in it, under Rosetta.
         public var containerRosetta = false
+        /// The most memory each session in it may use, in GiB, as set: nil
+        /// for the default, 0 for no limit.
+        public var containerSessionMemoryGiB: Int?
         /// Minutes with nothing in it before it's stopped.
         public var containerIdleMinutes: Int
         /// The admin container's switch, CPUs, memory and idle minutes, as
@@ -48,6 +51,7 @@ public struct ServerControls: Equatable, Sendable {
         public var adminContainerMemoryGiB: Int?
         public var adminContainerDiskGiB: Int?
         public var adminContainerRosetta = false
+        public var adminContainerSessionMemoryGiB: Int?
         public var adminContainerIdleMinutes = 30
         /// The email the admin container's agents commit with; empty for
         /// the GitHub account's noreply address.
@@ -96,6 +100,10 @@ public struct ServerControls: Equatable, Sendable {
         public var minimumDiskGiB = 64
         public var maximumDiskGiB = 2048
         public var defaultDiskGiB = 64
+        /// Each session's memory: the most a setting may be, and the
+        /// default; nil from a server that holds sessions to none (before 0.112).
+        public var maximumSessionMemoryGiB: Int?
+        public var defaultSessionMemoryGiB: Int?
         public var minimumIdleMinutes: Int
         public var maximumIdleMinutes: Int
         public var defaultIdleMinutes: Int
@@ -115,6 +123,14 @@ public struct ServerControls: Equatable, Sendable {
             self.maximumIdleMinutes = maximumIdleMinutes
             self.defaultIdleMinutes = defaultIdleMinutes
             self.note = note
+        }
+
+        /// Said for a person whose limit for each session (`gib`, 0 for none)
+        /// can't be reached, their container having `memory` GiB: nil when
+        /// it can.
+        public static func unreachable(sessionMemoryGiB gib: Int, in memory: Int) -> String? {
+            guard gib >= memory else { return nil }
+            return "This container has \(memory) GiB, so this limit has no effect. Pick less than that to keep one session from using up the others' memory."
         }
     }
 

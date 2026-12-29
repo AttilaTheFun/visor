@@ -52,6 +52,11 @@ public struct ContainerizationMachines: ContainerBackend {
         config.sockets = spec.sockets.map {
             UnixSocketConfiguration(source: URL(fileURLWithPath: $0.host), destination: URL(fileURLWithPath: $0.guest), direction: .into)
         }
+        // Files in memory: 64 MB is too few for a browser. They count as
+        // the memory of the session that writes them.
+        if let shared = config.mounts.firstIndex(where: { $0.destination == "/dev/shm" }) {
+            config.mounts[shared].options = config.mounts[shared].options.filter { !$0.hasPrefix("size=") } + ["size=1g"]
+        }
         for share in spec.shares {
             config.mounts.append(.share(source: share.source, destination: share.destination, options: share.readOnly ? ["ro"] : []))
         }

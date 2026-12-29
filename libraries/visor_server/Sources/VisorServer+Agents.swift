@@ -590,6 +590,8 @@ extension VisorServer {
             } else if moveOntoContainerAccountAtTurnEnd(record) {
                 // Its agent starts again on the Claude account its
                 // container is signed in to now; what waited goes to it.
+            } else if moveOntoProgram(record) {
+                // Its agent starts again on the version in use there now.
             } else if !record.info.queued.isEmpty {
                 // What was said during the turn goes over in the order it
                 // was said, a message at a time (deliverQueued).

@@ -69,6 +69,8 @@ extension VisorServer {
         controls.settings.containerImage = settings.container?.image ?? ContainerImageSetting()
         controls.settings.containerRosetta = settings.container?.rosetta ?? false
         controls.settings.adminContainerRosetta = admin.rosetta
+        controls.settings.containerSessionMemoryGiB = settings.container?.sessionMemoryGiB
+        controls.settings.adminContainerSessionMemoryGiB = admin.sessionMemoryGiB
         controls.settings.containerDiskGiB = settings.container?.diskGiB
         controls.settings.adminContainerDiskGiB = admin.diskGiB
         controls.settings.adminContainerIdleMinutes = admin.idleMinutes
@@ -107,7 +109,7 @@ extension VisorServer {
         if let clientsKeepMessages = change.clientsKeepMessages { next.clientsKeepMessages = clientsKeepMessages }
         if change.containerEnabled != nil || change.containerCPUs != nil || change.containerMemoryGiB != nil
             || change.containerDiskGiB != nil || change.containerIdleMinutes != nil || change.containerImage != nil
-            || change.containerRosetta != nil {
+            || change.containerRosetta != nil || change.containerSessionMemoryGiB != nil {
             var container = next.container ?? ContainerSettings()
             if let containerEnabled = change.containerEnabled { container.enabled = containerEnabled }
             if let problem = applyContainerResources(change, to: &container) { return problem }
@@ -120,7 +122,7 @@ extension VisorServer {
         }
         if change.adminContainerEnabled != nil || change.adminContainerCPUs != nil || change.adminContainerMemoryGiB != nil
             || change.adminContainerDiskGiB != nil || change.adminContainerIdleMinutes != nil || change.adminContainerGitEmail != nil
-            || change.adminContainerRosetta != nil {
+            || change.adminContainerRosetta != nil || change.adminContainerSessionMemoryGiB != nil {
             var admin = next.adminContainer ?? ContainerSettings()
             if let enabled = change.adminContainerEnabled { admin.enabled = enabled }
             if let problem = applyAdminContainerResources(change, to: &admin) { return problem }
@@ -135,7 +137,9 @@ extension VisorServer {
         let newTLSPassword = change.tlsPassword.map { !$0.isEmpty } ?? false
         if let tlsPassword = change.tlsPassword, newTLSPassword { Self.secrets.set("tlsPassword", tlsPassword) }
         let sameIdentity = next.tlsIdentityPath == settings.tlsIdentityPath
+        let memory = PlacedContainer.allCases.map { ($0, sessionMemoryBytes(in: $0)) }
         if next != settings { settings = next }
+        for (container, bytes) in memory where sessionMemoryBytes(in: container) != bytes { holdSessionsToTheirMemory(in: container) }
         if newTLSPassword, sameIdentity { listenAgain() }
         if let password, password != self.password {
             self.password = password

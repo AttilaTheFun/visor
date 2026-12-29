@@ -18,6 +18,8 @@ public struct ContainerExec: Equatable, Sendable {
     /// agent's token, which agent-wrapper takes on AGENT_TOKEN_FD=0); nil:
     /// none. Never logged.
     public var input: Data?
+    /// The image's own agents' programs, whatever version was chosen.
+    public var imagesProgramsOnly = false
 
     public init(id: String, arguments: [String], environment: [String: String] = [:], workingDirectory: String? = nil, log: URL? = nil,
                 input: Data? = nil) {

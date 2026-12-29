@@ -158,6 +158,8 @@ extension ServerTests {
             ("POST", "/api/keys/rotate", "{}"), ("DELETE", "/api/sessions/B", ""), ("POST", "/api/sessions/B/archive", "{}"),
             ("GET", "/api/sessions/B/state", ""), ("GET", "/api/sessions/B/commands", ""), ("GET", "/api/sessions/B/mail", ""),
             ("GET", "/api/backups", ""), ("POST", "/api/backups", "{}"), ("GET", "/api/account?agent=claude", ""),
+            ("GET", "/api/container/programs", ""), ("POST", "/api/container/programs/claude/install", "{}"),
+            ("POST", "/api/container/programs/claude/restart", ""),
         ]
         let keysBefore = server.agentTokens.keys.kids
         let agentTokens = [server.agentToken(for: "A"), server.agentToken(for: "B"),

@@ -13,7 +13,7 @@ struct ContainerizationMachine: ContainerMachine {
     func exec(_ process: ContainerProcessSpec) async throws -> any ContainerMachineProcess {
         var config = base
         config.arguments = process.arguments
-        config.environmentVariables = Self.merged(base.environmentVariables, process.environment)
+        config.environmentVariables = process.environment(over: base.environmentVariables)
         if let directory = process.workingDirectory { config.workingDirectory = directory }
         config.terminal = false
         // Its standard input: the bytes given, then closed (Containerization
@@ -50,13 +50,6 @@ struct ContainerizationMachine: ContainerMachine {
 
     func stop() async {
         try? await container.stop()
-    }
-
-    /// `NAME=VALUE`s with `extra` set over them.
-    static func merged(_ list: [String], _ extra: [String: String]) -> [String] {
-        guard !extra.isEmpty else { return list }
-        let kept = list.filter { entry in !extra.keys.contains(String(entry.split(separator: "=", maxSplits: 1).first ?? "")) }
-        return kept + extra.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
     }
 }
 

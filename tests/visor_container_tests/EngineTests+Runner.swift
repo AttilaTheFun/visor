@@ -37,9 +37,10 @@ extension EngineTests {
         let engine = rig.engine(sessions: sessions.path)
         let id = "5f0c7a8e-2b1d-4c3e-9f4a-8b7c6d5e4f3a"
         let folder = sessions.path + "/Claude/" + id
-        let agent = ContainerAgent(agent: id, session: "a-session", title: "Moved", model: "opus", workingDirectory: folder,
+        var agent = ContainerAgent(agent: id, session: "a-session", title: "Moved", model: "opus", workingDirectory: folder,
                                    resumeSessionID: "c-1", skipPermissions: true, token: "eyJ.runner.agent",
                                    environment: ["CLAUDE_CONFIG_DIR": sessions.path + "/.claude"])
+        agent.memoryLimit = 24 << 30
         let run = try await engine.startAgent(agent)
         let exec = try #require(await rig.machines.last?.execs.last)
         #expect(exec.arguments == ["/opt/visor/bin/agent-wrapper", "--skip-permissions"])
@@ -53,6 +54,8 @@ extension EngineTests {
         let job = try #require(exec.environment["AGENT_JOB"])
         let object = try #require(try JSONSerialization.jsonObject(with: Data(job.utf8)) as? [String: Any])
         #expect(object["resumeSessionID"] as? String == "c-1" && object["workingDirectory"] as? String == folder)
+        #expect((object["memoryLimit"] as? NSNumber)?.uint64Value == 24 << 30, "its session's memory")
+        #expect(exec.environment["AGENT_OWN_GROUP"] == "a-session", "a group of the session's own, not of this agent's")
         #expect(object["sources"] == nil, "no repositories in its job")
         #expect(!job.contains("eyJ.runner.agent"))
         await run.signal(15)

@@ -318,6 +318,14 @@ public final class VisorServer {
     var containerRoutesAsking: Task<Void, Never>?
     /// When the container last couldn't be asked, and since when it ran.
     var containerRoutesFailed: (at: Date, since: Double?)?
+    /// What's known of the programs that can be updated in the Sessions
+    /// container (VisorServer+ContainerPrograms), and the sessions whose
+    /// agents start again once their turns end.
+    var programLooks: [AgentKind: ProgramLook] = [:]
+    var programMoves: Set<String> = []
+    /// How long an agent may take to run on another version, and the turn
+    /// that tries it.
+    @ObservationIgnored var programTrial: (start: Duration, turn: Duration) = (.seconds(120), .seconds(240))
     /// The containers' Claude accounts watched
     /// (VisorServer+ContainerAccountChange).
     var accountWatch: Task<Void, Never>?

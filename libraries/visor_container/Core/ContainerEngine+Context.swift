@@ -53,6 +53,9 @@ extension ContainerEngine {
         public var imageAccess: @Sendable () throws -> ImageAccess? = { nil }
         /// This Mac's Rosetta, as it is at each boot.
         public var rosetta: @Sendable () -> RosettaAvailability = { .notSupported }
+        /// The agents' programs Visor fetches for it, kept in the folder
+        /// given; nil: it has its image's alone.
+        public var agentPackages: (@Sendable (URL) -> AgentPackageStore)?
         /// What's free where a path is; nil when it can't be told.
         public var freeBytes: @Sendable (URL) -> Int? = {
             (try? FileManager.default.attributesOfFileSystem(forPath: $0.path))?[.systemFreeSize].flatMap { ($0 as? NSNumber)?.intValue }

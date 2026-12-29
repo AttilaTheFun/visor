@@ -109,7 +109,14 @@ final class DrivenProcess: HandingBackProcess {
         wrapperProtocol = hello.protocol
         harness = hello.spec.harness
         ended = false
+        if let bytes = memoryLimitWaiting {
+            memoryLimitWaiting = nil
+            setMemoryLimit(bytes)
+        }
     }
+
+    /// A limit set before any wrapper had said what it takes.
+    private var memoryLimitWaiting: UInt64?
 
     /// The connected wrapper's first state, after all its rows: what went
     /// down an earlier connection and has no row waits in the wrapper only
@@ -184,6 +191,8 @@ final class DrivenProcess: HandingBackProcess {
     }
 
     func setMemoryLimit(_ bytes: UInt64) {
+        // Its wrapper hasn't dialled in yet: what it takes isn't known.
+        guard wrapperProtocol > 0 else { return memoryLimitWaiting = bytes }
         guard wrapperProtocol >= 5 else { return }
         deliver(.with { $0.memoryLimit = bytes })
     }

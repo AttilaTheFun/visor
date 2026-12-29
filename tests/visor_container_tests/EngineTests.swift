@@ -56,6 +56,7 @@ import VisorProtocol
         func engine(name: String = ContainerEngine.name, container: String = ContainerLayout.sessions, sessions: String = "/Volumes/Sessions",
                     sessionsOnHost: String? = nil, driverPort: Int = 7434, authorities: [URL] = [],
                     openFiles: @escaping @Sendable () -> HostOpenFiles? = { nil }, rosetta: @escaping @Sendable () -> RosettaAvailability = { .notSupported },
+                    agentPackages: (@Sendable (URL) -> AgentPackageStore)? = nil,
                     log: @escaping @Sendable (String) -> Void = { _ in }) -> ContainerEngine {
             let layout = layout(container)
             let suffix = name == ContainerEngine.name ? "" : "-a"
@@ -68,6 +69,7 @@ import VisorProtocol
                 placedSessions: { self.placed.withLock { $0 } }, openFiles: openFiles, now: { self.clock.withLock { $0 } },
                 log: log, checkTimeout: .seconds(2), checkRetryPause: .milliseconds(10))
             context.rosetta = rosetta
+            context.agentPackages = agentPackages
             return ContainerEngine(context: context)
         }
 
