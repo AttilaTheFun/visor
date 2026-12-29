@@ -68,5 +68,6 @@ swift_library(
         "@swiftpkg_containerization//:ContainerizationArchive",
         "@swiftpkg_containerization//:ContainerizationOCI",
         "@swiftpkg_containerization//:ContainerizationOS",
+        "@swiftpkg_swift_nio_ssl//:NIOSSL",
     ],
 )

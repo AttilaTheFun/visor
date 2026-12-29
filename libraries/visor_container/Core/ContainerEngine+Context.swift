@@ -48,6 +48,13 @@ extension ContainerEngine {
         /// guest trusts (ContainerEngine+Trust). None: nothing trusted.
         public var authorities: @Sendable () -> [URL]
         public var assets: any ContainerAssetBackend
+        /// How the registry of Settings' image is reached (its key, read
+        /// when it's pulled); nil for a public one.
+        public var imageAccess: @Sendable () throws -> ImageAccess? = { nil }
+        /// What's free where a path is; nil when it can't be told.
+        public var freeBytes: @Sendable (URL) -> Int? = {
+            (try? FileManager.default.attributesOfFileSystem(forPath: $0.path))?[.systemFreeSize].flatMap { ($0 as? NSNumber)?.intValue }
+        }
         /// The kernel and init filesystem pinned (the build's; a test's own).
         public var pins: ContainerPins
         public var backend: any ContainerBackend

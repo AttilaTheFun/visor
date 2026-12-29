@@ -44,11 +44,47 @@ extension ContainerEngine {
         }
     }
 
+    private func assets(_ configuration: ContainerEngineConfiguration, _ layout: ContainerLayout) -> ContainerAssets {
+        ContainerAssets(layout: layout, image: configuration.image, repository: configuration.imageRepository, diskGiB: configuration.diskGiB,
+                        pins: context.pins, access: context.imageAccess, backend: context.assets, log: context.log)
+    }
+
+    /// All its next start boots from fetched and checked, beside the one
+    /// that runs.
+    func prepareNextStart() async throws {
+        let configuration = context.configuration()
+        guard let image = configuration.image else { throw ContainerAssetsError.noImagePinned }
+        _ = try await fetched(configuration, context.locate(), image)
+    }
+
+    /// The assets, with room for a second disk looked for before and after
+    /// an image is fetched, where there'll be one.
+    private func fetched(_ configuration: ContainerEngineConfiguration, _ layout: ContainerLayout, _ image: ImageDigest) async throws -> PreparedAssets {
+        try checkRoom(configuration, layout, image)
+        let assets = try await assets(configuration, layout).prepare()
+        try checkRoom(configuration, layout, image)
+        return assets
+    }
+
+    /// Room for a new disk while the one there is is set aside: none of the
+    /// disk's own is taken until it's written to, so it's what to work in,
+    /// and the image's download and its unpacked copy where they aren't here.
+    private func checkRoom(_ configuration: ContainerEngineConfiguration, _ layout: ContainerLayout, _ image: ImageDigest) throws {
+        let files = FileManager.default
+        guard files.fileExists(atPath: layout.rootfs.path), let record = RootfsRecord.read(layout.rootfsRecord), record.image != image.value,
+              configuration.imageChosen || record.chosen == true,
+              !files.fileExists(atPath: layout.keptDisk(image: image, gib: configuration.diskGiB).file.path),
+              let free = context.freeBytes(layout.root) else { return }
+        let here = files.fileExists(atPath: layout.template(image: image, gib: UInt64(configuration.diskGiB)).path)
+        let needed = here ? Self.workingRoomGiB : Self.workingRoomGiB + Self.imageRoomGiB
+        guard free >= needed << 30 else { throw ContainerEngineError.noRoom(neededGiB: needed, freeBytes: free) }
+    }
+
     private func bootChecked(_ configuration: ContainerEngineConfiguration) async throws {
         let layout = try context.locate()
         self.layout = layout
         guard let image = configuration.image else { throw ContainerAssetsError.noImagePinned }
-        let assets = try await ContainerAssets(layout: layout, image: image, diskGiB: configuration.diskGiB, pins: context.pins, backend: context.assets, log: context.log).prepare()
+        let assets = try await fetched(configuration, layout, image)
 
         // The relay-client link check, before the boot: a relay-client that
         // doesn't resolve inside the mount would leave it with no way out.
@@ -61,7 +97,7 @@ extension ContainerEngine {
         }
         guard let port = configuration.relayPort else { throw noEgress(ContainerEngineError.noRelayPort.description) }
 
-        let rootfs = try prepareRootfs(layout, template: assets.template, image: image)
+        let rootfs = try prepareRootfs(layout, template: assets.template, image: image, chosen: configuration.imageChosen)
         let trusted = stageAuthorities(layout)
         configuration.claudeMCP?.write(log: context.log)
         configuration.claudeInstructions?.write(log: context.log)
@@ -83,14 +119,14 @@ extension ContainerEngine {
             throw error
         }
         let spec = ContainerBootSpec(
-            name: context.name, kernel: assets.kernel, initfs: assets.initfs, rootfs: rootfs, image: image.reference(), store: layout.store,
+            name: context.name, kernel: assets.kernel, initfs: assets.initfs, rootfs: rootfs, image: image.reference(in: configuration.imageRepository), store: layout.store,
             cpus: configuration.cpus, memoryBytes: UInt64(configuration.memoryGiB) << 30,
             shares: shares(tools, configuration) + managed + (trusted ? [ContainerBootSpec.Share(source: layout.trust.path, destination: Self.trustInGuest,
                                                                                        readOnly: true)] : []),
             sockets: [ContainerBootSpec.Socket(host: context.relaySocket.path, guest: HostRelay.guestPath),
                       ContainerBootSpec.Socket(host: context.driverSocket.path, guest: Self.driverInGuest)],
             arguments: Self.mainArguments, mainLog: layout.log(process: "relay-client"), bootLog: layout.bootLog)
-        context.log("container: booting \(image.reference()) (\(configuration.cpus) CPUs, \(configuration.memoryGiB) GiB, no network), "
+        context.log("container: booting \(image.reference(in: configuration.imageRepository)) (\(configuration.cpus) CPUs, \(configuration.memoryGiB) GiB, no network), "
                     + "relayed to agent-proxy on port \(port), Visor's driver at \(Self.driverURL) in it")
         let machine: any ContainerMachine
         do {
@@ -150,21 +186,50 @@ extension ContainerEngine {
 
     /// sessions/rootfs.ext4: kept while it's of this image, else a new
     /// clone of the template (APFS clones it: only what's written takes
-    /// room), made beside it and moved into place once whole.
-    func prepareRootfs(_ layout: ContainerLayout, template: URL, image: ImageDigest) throws -> URL {
+    /// room), made beside it and moved into place once whole. Where a person
+    /// chose either image, the disk that was there is set aside whole, and
+    /// one set aside earlier for this image and size comes back.
+    func prepareRootfs(_ layout: ContainerLayout, template: URL, image: ImageDigest, chosen: Bool) throws -> URL {
         let files = FileManager.default
         try files.createDirectory(at: layout.ownFolder, withIntermediateDirectories: true)
         let kept = files.fileExists(atPath: layout.rootfs.path) ? RootfsRecord.read(layout.rootfsRecord) : nil
-        if let kept, kept.image == image.value, kept.gib == ContainerLayout.gib(ofTemplate: template.lastPathComponent) { return layout.rootfs }
+        let gib = ContainerLayout.gib(ofTemplate: template.lastPathComponent)
+        if let kept, kept.image == image.value, kept.gib == gib { return layout.rootfs }
+        let record = RootfsRecord(image: image.value, template: template.lastPathComponent, chosen: chosen)
+        let earlier = layout.keptDisk(image: image, gib: gib)
+        if files.fileExists(atPath: earlier.file.path) {
+            try leaveRootfs(layout, kept, for: image, chosen: chosen)
+            // The record first: a disk without one would be made again.
+            try record.write(layout.rootfsRecord)
+            try files.moveItem(at: earlier.file, to: layout.rootfs)
+            try? files.removeItem(at: ContainerLayout.record(ofKept: earlier.file))
+            context.log("container: its disk of image \(image.short) (\(gib) GiB) is back")
+            return layout.rootfs
+        }
         context.log("container: a new root filesystem, cloned from \(template.lastPathComponent)")
         let partial = layout.ownFolder.appendingPathComponent(".rootfs.partial-\(UUID().uuidString).ext4")
         defer { try? files.removeItem(at: partial) }
         try files.copyItem(at: template, to: partial)
-        try? files.removeItem(at: layout.rootfsRecord)
-        try? files.removeItem(at: layout.rootfs)
+        try leaveRootfs(layout, kept, for: image, chosen: chosen)
         try files.moveItem(at: partial, to: layout.rootfs)
-        try RootfsRecord(image: image.value, template: template.lastPathComponent).write(layout.rootfsRecord)
+        try record.write(layout.rootfsRecord)
         return layout.rootfs
+    }
+
+    /// The disk there is, out of the way of another: set aside when it's of
+    /// another image and a person chose either, else deleted.
+    private func leaveRootfs(_ layout: ContainerLayout, _ record: RootfsRecord?, for next: ImageDigest, chosen: Bool) throws {
+        let files = FileManager.default
+        if let record, let image = ImageDigest(record.image), image != next, chosen || record.chosen == true {
+            let disk = layout.keptDisk(image: image, gib: record.gib)
+            try files.createDirectory(at: layout.keptFolder, withIntermediateDirectories: true)
+            try record.write(ContainerLayout.record(ofKept: disk.file))
+            try files.moveItem(at: layout.rootfs, to: disk.file)
+            context.log("container: its disk of image \(image.short) (\(record.gib) GiB) is set aside, whole")
+        } else {
+            try? files.removeItem(at: layout.rootfs)
+        }
+        try? files.removeItem(at: layout.rootfsRecord)
     }
 
     /// `relay-client check` in it, a few tries: running if it passes, no

@@ -11,6 +11,10 @@ public actor ContainerAssets {
     /// The agent image: the release's (container.json) or Settings'; nil
     /// when neither pins one.
     public nonisolated let image: ImageDigest?
+    /// The repository it's pulled from: Visor's, or Settings'.
+    public nonisolated let repository: String
+    /// How that one's registry is reached, asked only when it's pulled.
+    private let access: @Sendable () throws -> ImageAccess?
     /// The size its root filesystem is unpacked at.
     public nonisolated let diskGiB: Int
     private let backend: any ContainerAssetBackend
@@ -19,10 +23,13 @@ public actor ContainerAssets {
     /// than fetching the same files beside it.
     private var preparing: Task<PreparedAssets, any Error>?
 
-    public init(layout: ContainerLayout, image: ImageDigest?, diskGiB: Int = Int(ContainerPins.templateGiB), pins: ContainerPins = .current,
-                backend: any ContainerAssetBackend, log: @escaping @Sendable (String) -> Void = { _ in }) {
+    public init(layout: ContainerLayout, image: ImageDigest?, repository: String = ContainerPins.imageRepository, diskGiB: Int = Int(ContainerPins.templateGiB),
+                pins: ContainerPins = .current, access: @escaping @Sendable () throws -> ImageAccess? = { nil }, backend: any ContainerAssetBackend,
+                log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.layout = layout
         self.image = image
+        self.repository = repository
+        self.access = access
         self.diskGiB = diskGiB
         self.pins = pins
         self.backend = backend
@@ -126,8 +133,8 @@ public actor ContainerAssets {
 
     /// The agent image's root filesystem, unpacked once.
     func prepareTemplate(_ image: ImageDigest) async throws -> URL {
-        let reference = image.reference()
-        try await pulled(reference, digest: image.value, what: "The agent image")
+        let reference = image.reference(in: repository)
+        try await pulled(reference, digest: image.value, what: "The agent image", access: access)
         let destination = layout.template(image: image, gib: UInt64(diskGiB))
         if FileManager.default.fileExists(atPath: destination.path) {
             // Its last use, for pruning templates no container has used.
@@ -144,9 +151,9 @@ public actor ContainerAssets {
 
     /// The image in the store (pulled if it isn't), refused unless it
     /// answers to the digest pinned.
-    private func pulled(_ reference: String, digest: String, what: String) async throws {
+    private func pulled(_ reference: String, digest: String, what: String, access: () throws -> ImageAccess? = { nil }) async throws {
         try FileManager.default.createDirectory(at: layout.store, withIntermediateDirectories: true)
-        let digests = try await backend.pull(reference, store: layout.store)
+        let digests = try await backend.pull(reference, store: layout.store, access: access())
         guard digests.contains(digest) else { throw ContainerAssetsError.digestMismatch(what: what, expected: digest, found: digests) }
     }
 

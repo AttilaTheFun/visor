@@ -6,6 +6,7 @@
 // only what's kept.
 
 import Foundation
+import VisorProtocol
 
 public struct ContainerSettings: Codable, Equatable, Sendable {
     /// Whether sessions may be placed in the container. Off by default; it
@@ -31,6 +32,11 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// (ghcr.io/attilathefun/visor-agent): never a tag. Nil for the
     /// release's.
     public var imageDigest: String?
+    /// Another image than the release's, from any registry: at the next
+    /// start, on a new, empty disk. The admin container's too, unless it
+    /// names its own. Its registry's key is with the server's secrets
+    /// (`imageKeyName`), never here. Nil for the release's.
+    public var image: ContainerImageSetting?
     /// A folder of this Mac's for the sessions' checkouts, mounted
     /// read-write at the same path in the container (an absolute path);
     /// nil: none, the checkouts are on Sessions. Where they belong is still
@@ -157,7 +163,19 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         return hex.count == 64 && hex.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
     }
 
-    enum CodingKeys: String, CodingKey { case enabled, cpus, memoryGiB, diskGiB, idleMinutes, imageDigest, checkouts, gitEmail, bazelrc }
+    /// The admin container's image where it names none of its own: the
+    /// Sessions container's.
+    public mutating func fallBack(toImageOf sessions: ContainerSettings?) {
+        guard image == nil, imageDigest == nil else { return }
+        image = sessions?.image
+        imageDigest = sessions?.imageDigest
+    }
+
+    /// What the key of `registry` is kept as with the server's secrets: by
+    /// the registry's name, so another image's registry is never sent it.
+    public static func imageKeyName(registry: String) -> String { "container-image-key/" + registry }
+
+    enum CodingKeys: String, CodingKey { case enabled, cpus, memoryGiB, diskGiB, idleMinutes, imageDigest, image, checkouts, gitEmail, bazelrc }
 
     // Field by field: one missing, or not what it should be, reads as its
     // default (an image digest that isn't one is dropped: the release's
@@ -171,6 +189,8 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         idleMinutes = ((try? c.decodeIfPresent(Int.self, forKey: .idleMinutes)) ?? nil).flatMap { $0 > 0 ? $0 : nil } ?? Self.defaultIdleMinutes
         let digest = ((try? c.decodeIfPresent(String.self, forKey: .imageDigest)) ?? nil)?.trimmingCharacters(in: .whitespaces)
         imageDigest = digest.flatMap { Self.isImageDigest($0) ? $0 : nil }
+        let other = ((try? c.decodeIfPresent(ContainerImageSetting.self, forKey: .image)) ?? nil)?.trimmed
+        image = other.flatMap { !$0.address.isEmpty && $0.refusal == nil ? $0 : nil }
         let folder = ((try? c.decodeIfPresent(String.self, forKey: .checkouts)) ?? nil)?.trimmingCharacters(in: .whitespaces)
         checkouts = folder.flatMap { $0.hasPrefix("/") && $0.count > 1 ? $0 : nil }
         let email = ((try? c.decodeIfPresent(String.self, forKey: .gitEmail)) ?? nil)?.trimmingCharacters(in: .whitespaces)

@@ -6,14 +6,16 @@
 
 import Containerization
 import ContainerizationArchive
+import ContainerizationError
 import ContainerizationOCI
 import Foundation
+import NIOSSL
 import VisorContainerCore
 
 public actor ContainerizationBackend: ContainerAssetBackend {
     /// One store per folder, kept: two over the same folder would each
     /// keep its own references.
-    private var stores: [URL: ImageStore] = [:]
+    private var stores: [URL: (images: ImageStore, content: LocalContentStore)] = [:]
 
     public init() {}
 
@@ -35,13 +37,56 @@ public actor ContainerizationBackend: ContainerAssetBackend {
         try data.write(to: destination)
     }
 
-    public func pull(_ reference: String, store: URL) async throws -> [String] {
-        let image = try await self.store(store).get(reference: reference, pull: true)
+    public func pull(_ reference: String, store: URL, access: ImageAccess?) async throws -> [String] {
+        let image = if let access, try await self.store(store).getOrNil(reference: reference) == nil {
+            try await pull(reference, store: store, with: access)
+        } else {
+            try await self.store(store).get(reference: reference, pull: true)
+        }
         var digests = [image.digest]
         // An image pushed as one manifest is kept under an index the store
         // made for it: the manifest's digest is the one pinned.
         if let index = try? await image.index() { digests += index.manifests.map(\.digest) }
         return digests
+    }
+
+    /// The image pulled with its registry's own key and authority, which
+    /// ImageStore's `pull` can't take: its steps, with a client of ours.
+    /// The authority given is the only one trusted, not one more.
+    private func pull(_ reference: String, store folder: URL, with access: ImageAccess) async throws -> Containerization.Image {
+        var tls = TLSConfiguration.makeClientConfiguration()
+        if let authority = access.authority {
+            guard let certificates = try? NIOSSLCertificate.fromPEMBytes(Array(authority.utf8)), certificates.count == 1 else {
+                throw ContainerAssetsError.badAuthority
+            }
+            tls.trustRoots = .certificates(certificates)
+        }
+        let hasKey = !access.key.isEmpty
+        let client = try RegistryClient(reference: reference, auth: hasKey ? BasicAuthentication(username: access.user, password: access.key) : nil,
+                                        tlsConfiguration: tls)
+        let parsed = try Reference.parse(reference)
+        guard let digest = parsed.digest else { throw ContainerAssetsError.noImagePinned }
+        let store = try stores(folder)
+        let session = try await store.content.newIngestSession()
+        do {
+            let root: Descriptor
+            do {
+                root = try await client.resolve(name: parsed.path, tag: digest)
+            } catch where !(error is RegistryClient.Error || error is ContainerizationError || error is CancellationError) {
+                // The connection's own words are a number, or a class's name.
+                throw ContainerAssetsError.registryNotReached(registry: parsed.domain ?? reference, ownAuthority: access.authority != nil, why: "\(error)")
+            }
+            let index = try await ImageStore.ImportOperation(name: parsed.path, contentStore: store.content, client: client, ingestDir: session.ingestDir)
+                .import(root: root, matcher: { $0.os == Self.platform.os && $0.architecture == Self.platform.architecture })
+            try await store.content.completeIngestSession(session.id)
+            return try await store.images.create(description: .init(reference: reference, descriptor: index))
+        } catch {
+            try? await store.content.cancelIngestSession(session.id)
+            if case RegistryClient.Error.invalidStatus(_, let status, _) = error, status == .unauthorized || status == .forbidden {
+                throw ContainerAssetsError.registryRefused(registry: parsed.domain ?? reference, hadKey: hasKey)
+            }
+            throw error
+        }
     }
 
     public func unpackInitfs(_ reference: String, store: URL, to destination: URL) async throws {
@@ -61,10 +106,14 @@ public actor ContainerizationBackend: ContainerAssetBackend {
         return try await image.config(for: Self.platform).config
     }
 
-    private func store(_ folder: URL) throws -> ImageStore {
+    private func store(_ folder: URL) throws -> ImageStore { try stores(folder).images }
+
+    private func stores(_ folder: URL) throws -> (images: ImageStore, content: LocalContentStore) {
         let key = folder.standardizedFileURL
         if let kept = stores[key] { return kept }
-        let made = try ImageStore(path: key)
+        // Where ImageStore puts its own (`content`), kept to pull into.
+        let content = try LocalContentStore(path: key.appendingPathComponent("content"))
+        let made = (images: try ImageStore(path: key, contentStore: content), content: content)
         stores[key] = made
         return made
     }

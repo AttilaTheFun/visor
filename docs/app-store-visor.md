@@ -10,24 +10,27 @@ Decided 13 Dec 2026, for the sandboxed Visor.app of docs/sandboxed.md (section 6
   the PATH, and signs them in in-app with `/login` when they aren't.
 - **Containers:** the Sessions and admin containers run only on a Visor volume, made by hand (Visor says how) or by
   Visor Disk Utility (linked). Visor refuses to start them until the volume exists and Visor has access to it.
-- **Custom images:** a person's own setup can swap the image, for example the owner's for Nimbus' CI image from Nimbus'
-  registry with a Nimbus token. Its scope (the owner's own machines, with a key) is being confirmed.
+- **Custom images:** a person's own setup can use its own image, from any registry, public or private (section 1).
 
-Planned, not built: code comes after the next Visor release.
+Planned; built so far: the image setting (section 1), by digest.
 
 ## 1. The image setting
+
+Built first with digests alone (docs/containers.md, Another image); a tag, resolved at the pull, may come later.
 
 Settings › Sessions Container › Image:
 
 | Field | What | Kept |
 | --- | --- | --- |
-| Image | A full reference: `registry/name@sha256:…`, or `registry/name:tag`, resolved to its digest at the pull and shown so. Empty: the release's default (container.json). | settings |
-| Token | Optional. A registry token, sent as the distribution spec asks (a bearer token, or `user:token` for basic). | keychain group, never the settings file |
+| Image | A full reference by digest: `registry/name@sha256:…`. Empty: the release's default (container.json). | settings |
+| User name | Optional: what its registry takes the key with. | settings |
+| Key | Optional: the registry's, sent as it asks (basic, or for a bearer token). | the server's keychain, by the registry's name |
+| Certificate authority | Optional: the one certificate its registry's must come from. | settings |
 
 - **Both containers:** the admin container uses the same image unless its own Image is set, as its digest falls back
   today.
 - **The pull:** the host pulls, never the guest, through Containerization's ImageStore with the token, from any
-  OCI-distribution registry (ghcr.io, Nimbus', Docker Hub, a private one). Nothing in Visor names Nimbus.
+  OCI-distribution registry, public or private. Nothing in Visor names a private one.
 - **A new image takes effect at the container's next start** (Restart), and the old one is kept until the new one
   boots, as with today's pins. A tag is pinned to the digest it resolved to until the person pulls again (Check for a
   Newer Image), so a moving tag never changes a running setup by itself.
@@ -50,7 +53,7 @@ release's container.json pins its digest as the default.
   - Node 22;
   - `gh` at a pinned, checksummed version;
   - `IS_SANDBOX=1`, and `safe.directory '*'` (checkouts on a virtiofs share belong to another uid).
-- **What isn't:** Swift, Bazel, the Android SDK, juicebox, or anything of Apple's. Those are a custom image's (section
+- **What isn't:** Swift, Bazel, the Android SDK, or anything of Apple's. Those are a custom image's (section
   5), so the default stays small (about 1 GB) and redistributable. It stays generic Linux plus Visor's tools (decided
   13 Dec 2026): anything more is a person's own image, from any registry, set in Settings.
 - **Claude Code and Codex:**
@@ -121,20 +124,20 @@ Settings › Sessions Container, when it isn't ready:
 
 The admin container needs the same volume, with its `Admin/` folder.
 
-## 5. A custom image: the owner's CI image
+## 5. A custom image
 
-Image = Nimbus' registry's reference to its CI image (juicebox, Swift 6.4.2, the Android SDK, Waydroid, Wine), and
-Token = a Nimbus token. Nimbus' saved images are never served today, since they hold Apple's macOS root, Xcode and the
-simulator runtime. Serving this one only to the owner's own machines, with a key, is Nimbus' change and its scope is
-being confirmed. For such an image, Visor's VM needs, beside the image:
-- **Rosetta** for Linux (VZ's Rosetta share), mounted and registered with binfmt_misc, for the Android build tools.
-- **Nested virtualization** (M3 or later, macOS 15+) and a kernel with KVM, for juicebox's iOS simulator.
-- **binder,** and cgroup v1's memcg and cpuset, for Waydroid.
+A person's own image, with what their work needs (compilers, an SDK) already in it. What it is, and its registry, are
+that person's settings alone: nothing in Visor's source, notes or defaults names one. Such an image may need of Visor's
+VM, beside the image:
+- **Rosetta** for Linux (VZ's Rosetta share), mounted and registered with binfmt_misc, for programs made for Intel (the
+  Android build tools, say): a setting of its own, off by default.
+- **Nested virtualization** (M3 or later, macOS 15+) and a kernel with KVM, for an emulator or VM inside it.
+- **binder,** and cgroup v1's memcg and cpuset, for Android in a container.
 
-These are three per-image switches in Settings (off by default), and a kernel pin: Nimbus' proven CI kernel, by URL and
+These are three per-image switches in Settings (off by default), and a kernel pin, by URL and
 sha256, set beside the image as an advanced setting. Memory: such a container wants 32 GB or more. Disk: about 200 GB
 per image version on the Visor volume (layers, the unpacked template, each container's writes), twice that during an
-upgrade. So the Studio's Visor volume should be 600 GB to 1 TB, and it's fixed once made.
+upgrade. So its Visor volume should be 600 GB to 1 TB, and it's fixed once made.
 
 ## Spikes before the code
 

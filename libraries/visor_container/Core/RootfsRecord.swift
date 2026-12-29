@@ -1,8 +1,9 @@
 // sessions/rootfs.json: the image the Sessions container's root filesystem
 // was cloned from. It's kept across starts (what agents installed in it
-// stays) while the image and its size are the same; a new image (a
-// release's, or Settings') or a new size gives it a new, empty clone at its next start, which is only ever
-// once it's idle.
+// stays) while the image and its size are the same. A release's new image
+// after a release's, or a new size, gives it a new, empty clone in its
+// place at its next start; where either image is one a person chose
+// (Settings'), the old disk is set aside whole instead (KeptDisk).
 
 import Foundation
 
@@ -11,6 +12,9 @@ struct RootfsRecord: Codable, Equatable, Sendable {
     var image: String
     /// The template it was cloned from.
     var template: String
+    /// Whether a person chose the image, rather than a release; nil from
+    /// before it was recorded: a release's.
+    var chosen: Bool?
 
     /// Its size; the default where the template's name has none.
     var gib: Int { ContainerLayout.gib(ofTemplate: template) }

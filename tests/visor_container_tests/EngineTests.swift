@@ -424,6 +424,160 @@ import VisorProtocol
         _ = await engine.stop()
     }
 
+    /// Settings' image: pulled from its own registry with that one's key,
+    /// booted by its address; the init filesystem's registry isn't told it.
+    @Test func anImageOfAnotherRegistryIsPulledWithItsKey() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let next = ImageDigest("sha256:" + String(repeating: "cd", count: 32))!
+        let reference = next.reference(in: "registry.example:5000/team/image")
+        await rig.assets.setDigests(reference, [next.value])
+        rig.change {
+            $0.image = next
+            $0.imageRepository = "registry.example:5000/team/image"
+        }
+        var context = rig.engine().context
+        context.imageAccess = { ImageAccess(user: "reader", key: "a-key", authority: nil) }
+        let engine = ContainerEngine(context: context)
+        let status = await engine.start()
+        #expect(status.state == .running && status.image == next.value, "\(status.errors)")
+        #expect(await rig.machines.last?.spec.image == reference)
+        #expect(await rig.assets.accesses == [reference: "reader a-key"])
+        _ = await engine.stop()
+        #expect(!"\(ImageAccess(user: "reader", key: "a-key", authority: nil))".contains("a-key"))
+    }
+
+    /// An image a person chose, and back: each keeps its own disk, whole. A
+    /// release's image after a release's: the old disk goes.
+    @Test func goingBackToAnImageBringsItsDiskBack() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        let other = ImageDigest("sha256:" + String(repeating: "cd", count: 32))!, later = ImageDigest("sha256:" + String(repeating: "ef", count: 32))!
+        for image in [other, later] { await rig.assets.setDigests(image.reference(), [image.value]) }
+        func rootfs() throws -> String { try String(contentsOf: rig.layout.rootfs, encoding: .utf8) }
+        func use(_ image: ImageDigest, chosen: Bool) async {
+            rig.change {
+                $0.image = image
+                $0.imageChosen = chosen
+            }
+            let status = await engine.restart()
+            #expect(status.state == .running && status.image == image.value, "\(status.errors)")
+        }
+        _ = await engine.start()
+        try Data("the release's".utf8).write(to: rig.layout.rootfs)
+        await use(other, chosen: true)
+        #expect(try rootfs().hasPrefix("rootfs "), "empty")
+        #expect(rig.layout.keptDisks().map(\.image) == [AssetsTests.image])
+        try Data("the other's".utf8).write(to: rig.layout.rootfs)
+        await use(AssetsTests.image, chosen: false)
+        #expect(try rootfs() == "the release's")
+        #expect(rig.layout.keptDisks().map(\.image) == [other])
+        await use(other, chosen: true)
+        #expect(try rootfs() == "the other's")
+        await use(AssetsTests.image, chosen: false)
+        await use(later, chosen: false)
+        #expect(try rootfs().hasPrefix("rootfs "))
+        #expect(rig.layout.keptDisks().map(\.image) == [other], "an update's old disk isn't kept, a chosen image's is")
+        try rig.layout.keptDisks().first?.delete()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: rig.layout.keptFolder.path).isEmpty)
+        _ = await engine.stop()
+    }
+
+    /// An image that can't be had (a wrong key, another digest) stops nothing.
+    @Test func anImageThatCannotBeHadLeavesTheRunningContainer() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        try Data("installed".utf8).write(to: rig.layout.rootfs)
+        let machine = await rig.machines.last
+        let wrong = ImageDigest("sha256:" + String(repeating: "cd", count: 32))!
+        rig.change {
+            $0.image = wrong
+            $0.imageChosen = true
+        }
+        let status = await engine.restart()
+        #expect(status.state == .running && status.image == AssetsTests.image.value && status.held == nil)
+        #expect(status.errors.last?.contains("still running as it was") == true)
+        #expect(await machine?.stopped == false)
+        #expect(await rig.machines.boots.count == 1)
+        #expect(try String(contentsOf: rig.layout.rootfs, encoding: .utf8) == "installed")
+        // Stopped, it doesn't start on it either, and its disk is untouched.
+        _ = await engine.stop()
+        #expect(await engine.start().state == .stopped)
+        #expect(try String(contentsOf: rig.layout.rootfs, encoding: .utf8) == "installed")
+        rig.change {
+            $0.image = AssetsTests.image
+            $0.imageChosen = false
+        }
+        #expect(await engine.start().state == .running)
+        #expect(try String(contentsOf: rig.layout.rootfs, encoding: .utf8) == "installed")
+        _ = await engine.stop()
+    }
+
+    /// Too little room for a second disk: refused before anything stops or is
+    /// fetched. One that comes back needs none.
+    @Test func aSecondDiskNeedsRoom() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let free = Mutex(29 << 30)
+        var context = rig.engine().context
+        context.freeBytes = { _ in free.withLock { $0 } }
+        let engine = ContainerEngine(context: context)
+        _ = await engine.start()
+        let other = ImageDigest("sha256:" + String(repeating: "cd", count: 32))!
+        await rig.assets.setDigests(other.reference(), [other.value])
+        rig.change {
+            $0.image = other
+            $0.imageChosen = true
+        }
+        let status = await engine.restart()
+        #expect(status.state == .running && status.image == AssetsTests.image.value)
+        #expect(status.errors.last?.contains("30 GiB free on the Visor volume, and 29.0 GiB is") == true, "\(status.errors)")
+        #expect(await !rig.assets.pulls.contains(other.reference()))
+        free.withLock { $0 = 30 << 30 }
+        let restarted = await engine.restart()
+        #expect(restarted.image == other.value && restarted.errors.isEmpty, "an earlier refusal isn't shown once it's done")
+        free.withLock { $0 = 0 }
+        rig.change {
+            $0.image = AssetsTests.image
+            $0.imageChosen = false
+        }
+        #expect(await engine.restart().image == AssetsTests.image.value)
+        _ = await engine.stop()
+    }
+
+    /// No image set in Settings: a restart, and a release's new image, take the
+    /// steps they always did, however little room there is.
+    @Test func withNoImageSetNothingIsDifferent() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let log = Mutex<[String]>([])
+        var context = rig.engine(log: { line in log.withLock { $0.append(line) } }).context
+        context.freeBytes = { _ in 0 }
+        context.imageAccess = { nil }
+        let engine = ContainerEngine(context: context)
+        _ = await engine.start()
+        let once = await rig.assets.pulls
+        try Data("installed".utf8).write(to: rig.layout.rootfs)
+        log.withLock { $0 = [] }
+        #expect(await engine.restart().state == .running)
+        #expect(log.withLock { $0.first } == "container: stopping (restarted)", "stopped first, with nothing looked for before")
+        #expect(await rig.assets.pulls == once + once)
+        #expect(try String(contentsOf: rig.layout.rootfs, encoding: .utf8) == "installed")
+        _ = await engine.stop()
+        // A release's new image is met by a new server: at a start.
+        let later = ImageDigest("sha256:" + String(repeating: "ef", count: 32))!
+        await rig.assets.setDigests(later.reference(), [later.value])
+        rig.change { $0.image = later }
+        #expect(await engine.start().state == .running)
+        #expect(try String(contentsOf: rig.layout.rootfs, encoding: .utf8).hasPrefix("rootfs "))
+        #expect(rig.layout.keptDisks().isEmpty && !FileManager.default.fileExists(atPath: rig.layout.keptFolder.path))
+        #expect(await rig.assets.accesses.isEmpty)
+        _ = await engine.stop()
+    }
+
     @Test func itsMainProcessEndingStopsIt() async throws {
         let rig = try await rig()
         defer { rig.remove() }
