@@ -96,6 +96,7 @@ struct ContainerSettingsSection: View {
                 .font(.caption).foregroundColor(.secondary)
                 .textSelection(.enabled)
             if !admin { ContainerImageRow(image: settings.containerImage, send: send) }
+            KeptDisksRow(admin: admin, running: status?.image)
             statusRow
         } header: {
             Text(admin ? "Admin Container" : "Sessions Container")
@@ -244,6 +245,10 @@ struct ContainerSettingsSection: View {
                     }
                 }
                 Spacer()
+                if status.state == .running {
+                    Button("Restart") { act { try await client.restartContainer(admin: admin) } }.disabled(busy)
+                        .help("Downloads and checks a new image first, if one is set, and restarts only then. What agents are doing in it is interrupted.")
+                }
                 if status.state == .running || status.state == .noEgress || status.state == .starting {
                     Button("Stop") { act { try await client.stopContainer(admin: admin) } }.disabled(busy || status.state == .starting)
                 }

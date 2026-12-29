@@ -59,6 +59,9 @@ public actor ContainerEngine {
     /// What the main process runs under relay-client: a process that waits,
     /// so everything else is exec'd.
     public static let waits = ["/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 86400 & wait $!; done"]
+    /// The room asked for a second disk to be worked on, and for an image
+    /// to be fetched and unpacked.
+    static let workingRoomGiB = 10, imageRoomGiB = 20
     /// The most errors kept for the status.
     static let errorsKept = 5
 
@@ -137,8 +140,19 @@ public actor ContainerEngine {
     /// Stopped and started again (Settings' Restart, `POST
     /// /api/container/restart`): a new image pinned meanwhile is taken
     /// now, and its sessions' agents are started again in it (the
-    /// container runner's). How it stands after.
+    /// container runner's). Another image than the one it runs is fetched
+    /// and checked first: where that fails, the one that runs is left as it was, and the
+    /// error says so. How it stands after.
     public func restart() async -> ContainerStatus {
+        let next = context.configuration()
+        if machine != nil, next.enabled, next.image != booted?.image {
+            do {
+                try await prepareNextStart()
+            } catch {
+                note("not restarted, and still running as it was: \(Self.describe(error))")
+                return status()
+            }
+        }
         held = nil
         await stop(reason: "restarted")
         return await start()

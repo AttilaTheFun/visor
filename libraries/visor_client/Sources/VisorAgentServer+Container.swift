@@ -1,6 +1,6 @@
 // The Sessions container of a server, as Settings shows it
-// (docs/containers.md): `GET /api/container`, and Start and Stop
-// (`POST /api/container/start`, `/stop`), each an admin's call; and as
+// (docs/containers.md): `GET /api/container`, and Start, Stop and Restart
+// (`POST /api/container/start`, `/stop`, `/restart`), each an admin's call; and as
 // Migrate… asks of it, whether it takes sessions now; New Session's
 // session started in it (`POST /api/container/sessions`).
 
@@ -21,6 +21,12 @@ extension VisorAgentServer {
     /// Stopped: how it stands after.
     public func stopContainer(admin: Bool = false) async throws -> ContainerStatus {
         try Self.containerStatus(from: try await callText("POST", Self.containerPath(admin: admin) + "/stop", body: ""))
+    }
+
+    /// Restarted, once what it starts from is fetched and checked (it runs
+    /// on until then, and stays as it was when that fails): how it stands after.
+    public func restartContainer(admin: Bool = false) async throws -> ContainerStatus {
+        try Self.containerStatus(from: try await callText("POST", Self.containerPath(admin: admin) + "/restart", body: ""))
     }
 
     /// Antigravity in the Sessions container: `install`ed there by Google's

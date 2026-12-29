@@ -10,6 +10,8 @@
 //   tools/<visor version>/              Visor's Linux programs, copied out of the app
 //   sessions/rootfs.ext4, rootfs.json   the Sessions container's root filesystem (a clone
 //                                       of the template) and the image it was cloned from
+//   sessions/kept/<digest>-<GiB>.ext4   its disks of other images, set aside whole (.json:
+//                                       each one's record); a person deletes them
 //   sessions/boot.log                   the guest's console, each boot
 //   sessions/logs/<process>.log         each process exec'd in it
 //   sessions/trust/                     agent-proxy's authorities' certificates, staged
@@ -90,6 +92,24 @@ public struct ContainerLayout: Equatable, Sendable {
     public var rootfs: URL { ownFolder.appendingPathComponent("rootfs.ext4") }
     /// Which image the root filesystem was cloned from (RootfsRecord).
     public var rootfsRecord: URL { ownFolder.appendingPathComponent("rootfs.json") }
+    /// Its disks of other images, set aside (KeptDisk).
+    public var keptFolder: URL { ownFolder.appendingPathComponent("kept", isDirectory: true) }
+
+    func keptDisk(image: ImageDigest, gib: Int) -> KeptDisk {
+        KeptDisk(file: keptFolder.appendingPathComponent("\(image.hex)-\(gib).ext4"), image: image, gib: gib)
+    }
+
+    static func record(ofKept file: URL) -> URL { file.deletingPathExtension().appendingPathExtension("json") }
+
+    /// The disks set aside now.
+    public func keptDisks() -> [KeptDisk] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: keptFolder.path)) ?? []
+        return names.sorted().compactMap { name in
+            guard name.hasSuffix(".ext4"), let hex = name.split(separator: "-").first, let image = ImageDigest("sha256:" + hex) else { return nil }
+            return keptDisk(image: image, gib: Self.gib(ofTemplate: name))
+        }
+    }
+
     public var bootLog: URL { ownFolder.appendingPathComponent("boot.log") }
     public var logs: URL { ownFolder.appendingPathComponent("logs", isDirectory: true) }
     /// agent-proxy's authorities' certificates, shared read-only at

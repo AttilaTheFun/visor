@@ -17,6 +17,9 @@ public struct ContainerEngineConfiguration: Equatable, Sendable {
     public var image: ImageDigest?
     /// The repository it's pulled from: Visor's, or Settings'.
     public var imageRepository = ContainerPins.imageRepository
+    /// Whether a person chose the image (Settings'), rather than a release:
+    /// a disk it takes the place of, or leaves, is set aside, not deleted.
+    public var imageChosen = false
     /// agent-proxy's relay listener on loopback: the container's way out.
     public var relayPort: Int?
     /// The checkouts' folder as the guest sees it (and agents are told it);

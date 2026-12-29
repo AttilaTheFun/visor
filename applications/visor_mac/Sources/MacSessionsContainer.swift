@@ -138,6 +138,7 @@ final class MacSessionsContainer: SessionsContainer {
             configuration.bazelrc = container.bazelrc
             configuration.diskGiB = container.resolvedDiskGiB
             if let address { configuration.imageRepository = address.repository }
+            configuration.imageChosen = address != nil || container.imageDigest != nil
             return configuration
         }
         let checkouts = container.checkouts.map { SharedFolder($0) } ?? sources
@@ -154,6 +155,7 @@ final class MacSessionsContainer: SessionsContainer {
             claudeInstructions: ContainerClaudeInstructions(folder: claudeFolder, checkouts: checkouts?.guest, sessions: sessions.guest))
         configuration.checkoutsOnHost = checkouts?.host
         if let address { configuration.imageRepository = address.repository }
+        configuration.imageChosen = address != nil || container.imageDigest != nil
         configuration.diskGiB = container.resolvedDiskGiB
         configuration.bazelrc = container.bazelrc
         return configuration

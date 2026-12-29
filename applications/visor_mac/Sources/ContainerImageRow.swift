@@ -28,6 +28,7 @@ struct ContainerImageRow: View {
                 .lineLimit(1...4)
                 .accessibilityIdentifier("container-image-authority")
             Text("Both containers start from it, in place of the release's image. It must be Linux for arm64, with a shell, git, and the agents you use. "
+                 + "Restart takes it at once: it's downloaded and checked first, and if that fails the container runs on as it was. "
                  + "The key is kept in this Mac's keychain and goes only to the image's registry: no agent sees it.")
                 .font(.caption).foregroundColor(.secondary)
             if let problem { Text(problem).font(.caption).foregroundColor(.red) }
@@ -53,11 +54,13 @@ struct ContainerImageRow: View {
         }
         .onChange(of: typed.address) { look() }
         .confirmationDialog(typed.address.isEmpty ? "Start on the release's image?" : "Start on this image?", isPresented: $asking) {
-            Button("Use an Empty Disk", role: .destructive) { save() }
+            Button(typed.address.isEmpty ? "Use the Release's Image" : "Use This Image") { save() }
             Button("Cancel", role: .cancel) { typed = image }
         } message: {
-            Text("At its next start each container gets a new, empty disk from it: what agents installed there, and builds' output, are gone. "
-                 + "Sessions, sign-ins and checkouts are on this Mac's volumes, and stay.")
+            Text("At its next start each container runs from a disk of that image: a new, empty one, or the one it had if it ran on that image before.\n\n"
+                 + "Not on a new disk: programs and packages agents installed, caches, builds' output, shell history, and other files in the home folder.\n\n"
+                 + "Stays: sessions and their threads, checkouts, and the sign-ins of Claude, Codex and Antigravity.\n\n"
+                 + "The disk it runs on now is set aside whole. It comes back if you go back to its image, and stays until you delete it here.")
         }
     }
 

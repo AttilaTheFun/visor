@@ -316,8 +316,27 @@ form for it.
   trusts.
 - **Pulled by the Mac**, never in a container, linux/arm64 alone, and checked
   against the digest as any image is.
-- **Taken at the next start, on a new, empty disk**, as a release's new image
-  is. Settings asks first.
+- **Taken at the next start, on another disk.** Settings asks first. Restart
+  downloads and checks the image while the container runs on, and stops it only
+  then: a wrong key, certificate or digest leaves it as it was, with the
+  error in Settings. A container that isn't running (after Stop, the idle stop,
+  or Visor's own restart) doesn't start until the image can be had, and says why.
+- **The disk it had is set aside whole** (`<container>/kept/<digest>-<GiB>.ext4`)
+  and comes back when the container starts on that image, at that size,
+  again: its image is still in the store, so its registry isn't asked. Settings
+  lists such disks, and only a person's Delete… there removes one.
+- **Room:** a second disk needs 30 GiB free on the Visor volume, 10 once the
+  image is here. With less, the change is refused before anything stops,
+  saying what's needed.
+- **What a new disk hasn't got:** programs and packages installed in the
+  container, caches (`/root/.cache`, Bazel's), builds' output, shell history and
+  whatever else is under `/root` and `/tmp`. Sessions, threads, checkouts and
+  the Claude, Codex and Antigravity sign-ins are on the shared folders, and stay.
+- **A release's new image after a release's** also starts an empty disk, at the
+  start that follows the update, and the old one is deleted, not set aside.
+  Its release notes say so: packages and files under `/root` are lost;
+  sign-ins, Sessions and Sources stay.
+  While another image is set, a release changes neither image nor disk.
 - **What it must have:** Linux for arm64, a shell and coreutils, `git`,
   `update-ca-certificates` or a bundle at
   `/etc/ssl/certs/ca-certificates.crt`, and the agents to be used on its PATH.
@@ -385,8 +404,8 @@ helper process of its own.
   filesystem read-only as the VM's `/`, and `sessions/rootfs.ext4` (an APFS
   clone of the image's template) as its root filesystem. The clone is kept
   across starts while the image is the same (what agents installed stays)
-  and made again from a new image's template at the next start, which is
-  only ever when it's idle. CPUs and memory are the settings' (the VM gets
+  and made again from a new image's template at the next start (the old one
+  set aside where a person chose either image: "Another image"). CPUs and memory are the settings' (the VM gets
   Containerization's guest overhead on top).
 - **No network interface** (`interfaces = []`). Its only way out is the
   relay, below.
