@@ -38,7 +38,7 @@ struct ContainerIdleRestartRow: View {
         }
     }
 
-    static func words(_ restart: ContainerIdleRestart, time: (Double) -> String = clock) -> (title: String, detail: String)? {
+    nonisolated static func words(_ restart: ContainerIdleRestart, time: (Double) -> String = clock) -> (title: String, detail: String)? {
         switch restart.phase {
         case .waiting:
             let count = restart.working.count
@@ -52,5 +52,5 @@ struct ContainerIdleRestartRow: View {
         }
     }
 
-    static func clock(_ time: Double) -> String { Date(timeIntervalSince1970: time).formatted(date: .omitted, time: .shortened) }
+    nonisolated static func clock(_ time: Double) -> String { Date(timeIntervalSince1970: time).formatted(date: .omitted, time: .shortened) }
 }
