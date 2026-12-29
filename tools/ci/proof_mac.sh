@@ -26,7 +26,10 @@
 # where it wasn't there before: a release's job opens the signed app later in
 # the same macOS, and launch_check wants one where Visor was never set up.
 #
-# Fails when a screen's window never showed, after every screen.
+# A picture that can't be taken is tried again, its window found anew each
+# time (a busy Mac: "could not create image from window", once at 100% CPU).
+# Fails when a screen has none after that, or another fault, after every
+# screen, and its last lines name each.
 set -euo pipefail
 me="$(basename "$0")"
 [ $# -eq 2 ] || { echo "usage: tools/ci/proof_mac.sh <apps> <out>" >&2; exit 2; }
@@ -45,6 +48,9 @@ SETTLE="${VISOR_SNAPSHOT_SETTLE:-8}"
 work="$(mktemp -d)"
 pid=""
 finished=""
+screen=""
+faults=()
+unpictured=0
 scrollbars_set=""
 new_places=()
 new_services=()
@@ -53,6 +59,7 @@ new_services=()
 cleanup() {
     local status=$?
     [ -n "$finished" ] || [ "$status" -ne 0 ] || status=1
+    [ -n "$finished" ] || echo "::error::The Mac's proof ended early${screen:+, at $screen}"
     [ -z "$pid" ] || kill "$pid" 2> /dev/null || true
     [ -z "$scrollbars_set" ] || scrollbars_back
     leave_nothing || status=1
@@ -76,6 +83,60 @@ leave_nothing() {
     return "$left"
 }
 trap cleanup EXIT
+
+# What's wrong with the screen, said where it is and again at the end.
+fault() {
+    echo "::error::$screen: $1"
+    faults+=("$screen: $1")
+}
+# A command ended after so many seconds (macOS has no `timeout`). Watched, not
+# by an alarm: one is never delivered where the signal came blocked.
+within() {
+    perl -e 'use POSIX ":sys_wait_h"; my $end = time + shift; my $pid = fork // die "fork: $!\n";
+        if (!$pid) { exec @ARGV or die "$ARGV[0]: $!\n" }
+        while (waitpid($pid, WNOHANG) == 0) {
+            if (time >= $end) { kill "KILL", $pid; waitpid $pid, 0; die "ended: it took too long\n" }
+            select undef, undef, undef, 0.1;
+        }
+        exit($? & 127 ? 1 : $? >> 8)' "$@"
+}
+# The app's window pictured in `file`, tried up to five times, two seconds
+# apart, each given 20 seconds. The site's (the dark look): the window alone,
+# clear around its corners. The rest: its place on the screen.
+# After two screens in a row without one, each has a single try until one is
+# pictured again: with none to be had, the summary still comes within the
+# step's 1500 seconds.
+picture() {
+    local file="$1" try tries=5 frame number why="" part
+    [ "$unpictured" -lt 2 ] || tries=1
+    for try in $(seq 1 "$tries"); do
+        # Gone, `open` would start another, on no fixture.
+        kill -0 "$pid" 2> /dev/null || { fault "the app ended before its picture"; return 1; }
+        # In front again, should another window have come over it.
+        open -a "$app" || true
+        if [ "$try" -eq 1 ]; then sleep 1; else sleep 2; fi
+        frame="$("$work/mac_windows" "$pid" || true)"
+        number="$("$work/mac_windows" "$pid" number || true)"
+        rm -f "$file"
+        if [ -z "$frame" ] || [ -z "$number" ]; then
+            why="no window of the app on the screen"
+        else
+            if [ "$look" = dark ]; then part=(-o "-l$number"); else part=("-R$frame"); fi
+            if why="$(within 20 screencapture -x "${part[@]}" "$file" 2>&1)" && [ -s "$file" ]; then
+                echo "$screen: the window at $frame"
+                [ "$try" -eq 1 ] || echo "::warning::$screen: pictured at try $try of $tries"
+                unpictured=0
+                return 0
+            fi
+            why="no picture of the window at $frame (${why:-screencapture said nothing})"
+        fi
+        echo "$screen: try $try of $tries: $why"
+    done
+    rm -f "$file"
+    unpictured=$((unpictured + 1))
+    fault "$why, after $tries $([ "$tries" -eq 1 ] && echo try || echo tries)"
+    return 1
+}
 
 ditto -x -k "$apps/visor_mac.zip" "$work"
 app="$(find "$work" -maxdepth 1 -name '*.app' | sed -n 1p)"
@@ -157,7 +218,7 @@ for screen in $SCREENS; do
         sleep 1
     done
     if [ -z "$pid" ]; then
-        echo "::error::$screen: the app did not start"
+        fault "the app did not start"
         status=1
         echo "::endgroup::"
         continue
@@ -170,34 +231,19 @@ for screen in $SCREENS; do
     # chat column beside an inspector) fails its screen, pictured or not.
     cpu="$(ps -o %cpu= -p "$pid" 2> /dev/null | tr -d ' ' || true)"
     if [ -z "$cpu" ]; then
-        echo "::error::$screen: ps gave no CPU use for the app (process $pid): whether it settled isn't known"
+        fault "ps gave no CPU use for the app (process $pid): whether it settled isn't known"
         status=1
     elif [ "${cpu%%.*}" -ge 50 ]; then
-        echo "::error::$screen: the app is busy at ${cpu}% CPU after ${settle} s, not settled"
+        fault "the app is busy at ${cpu}% CPU after ${settle} s, not settled"
         status=1
     fi
     echo "$screen: $cpu% CPU once settled"
     # The driver said nothing: it was off, so the CPU above is the app's own.
     if grep -q '^\[iso\] driver' "$out/logs/$screen.log" 2> /dev/null; then
-        echo "::error::$screen: Isomer's driver dialled out (ISO_DRIVER=none didn't reach the app)"
+        fault "Isomer's driver dialled out (ISO_DRIVER=none didn't reach the app)"
         status=1
     fi
-    # In front again, should another window have come over it.
-    open -a "$app"
-    sleep 1
-    frame="$("$work/mac_windows" "$pid")"
-    if [ -n "$frame" ]; then
-        # The site's: the window alone, clear around its corners. The rest: its place on the screen.
-        if [ "$look" = dark ]; then
-            screencapture -x -o -l"$("$work/mac_windows" "$pid" number)" "$out/screens/mac-$screen.png"
-        else
-            screencapture -x -R"$frame" "$out/screens/mac-$screen.png"
-        fi
-        echo "$screen: the window at $frame"
-    else
-        echo "::error::$screen: no window of the app on the screen"
-        status=1
-    fi
+    picture "$out/screens/mac-$screen.png" || status=1
     kill "$pid" 2> /dev/null || true
     for _ in $(seq 1 10); do
         kill -0 "$pid" 2> /dev/null || break
@@ -213,5 +259,9 @@ done
 count="$(find "$out/screens" -name 'mac-*.png' | wc -l | tr -d ' ')"
 echo "$count Mac screens"
 [ "$count" -gt 0 ] || status=1
+if [ ${#faults[@]} -gt 0 ]; then
+    echo "::error::The Mac's proof failed, ${#faults[@]} fault(s):"
+    printf '  %s\n' "${faults[@]}"
+fi
 finished=1
 exit "$status"
