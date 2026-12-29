@@ -313,7 +313,8 @@ form for it.
   registry's name, so another address is never sent it.
 - **`authority`** is one certificate (PEM), then the only one trusted for that
   registry: for one with a certificate of its own. None is those this Mac
-  trusts.
+  trusts. Whoever holds that authority can also receive the registry's key,
+  so give only one you trust with it.
 - **Pulled by the Mac**, never in a container, linux/arm64 alone, and checked
   against the digest as any image is.
 - **Taken at the next start, on another disk.** Settings asks first. Restart
