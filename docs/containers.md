@@ -1188,12 +1188,14 @@ container keeps to its image's.
   against npm's public key, which is built into Visor, and the file must be the
   one signed. A package with a link, or a path out of its folder, is refused.
   Then the program is run once in the container, `--version` alone, with no
-  sign-in, no secrets in its environment, an empty home folder and a minute at
-  most. Only once it has said the right version can it be used. Whatever goes
-  wrong before that changes nothing, and the row says why.
+  sign-in or secrets handed to it, an empty home folder and a minute at most.
+  Only once it has said the right version can it be used. Whatever goes wrong
+  before that changes nothing, and the row says why.
 - **What this doesn't prove:** that the maker's own npm account wasn't taken
   over. The signature shows that npm published exactly this file. Building an
-  image with npm has the same limit today.
+  image with npm has the same limit today. And the first run, `--version`, is
+  as the container's root, as its agents are: no sign-in is handed to it, but
+  it could read one there.
 - **Where it is.** `Containers/sessions/agents/<claude|codex>/<version>` on the
   Visor volume, shared read-only at `/opt/visor/agents`. A container started by
   an older Visor has no such folder until it's restarted. What's left of a

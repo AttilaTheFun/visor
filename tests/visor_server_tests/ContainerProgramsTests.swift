@@ -110,6 +110,9 @@ private final class Wrapped: HandingBackProcess {
     var idleSaidAt: ContinuousClock.Instant?
     var turnSaidAt: ContinuousClock.Instant?
     var answers: ProgramAnswers
+    /// True while its connection has dropped in the middle of a turn.
+    var heardWorking = false
+    private(set) var sent: [String] = []
 
     init(_ answers: ProgramAnswers) {
         self.answers = answers
@@ -117,6 +120,7 @@ private final class Wrapped: HandingBackProcess {
     }
 
     func send(_ text: String) throws {
+        sent.append(text)
         turnSaidAt = .now
         say.yield(.busy(true))
         if answers != .nothing { say.yield(.rows([TranscriptEntry(id: UUID().uuidString, role: .assistant, text: "ready")])) }
@@ -288,6 +292,49 @@ extension ServerTests {
         server.handle(.busy(false), from: working)
         #expect(await until { self.starts(working) == 2 && working.move?.agentBinary?.version == "2.1.400" })
         #expect(server.programMoves.isEmpty)
+    }
+
+    /// What was said to one at work waits for the agent that comes after it,
+    /// and goes over once, in order.
+    @Test func whatWaitsAtTheTurnsEndGoesToTheNewAgent() async throws {
+        let working = try await running("working")
+        let before = try #require(working.process as? Wrapped)
+        try await install("2.1.400")
+        server.handle(.busy(true), from: working)
+        working.enqueue("one")
+        working.enqueue("two")
+        #expect(await ask("POST", "/claude/restart").status == 200)
+        #expect(await restarted())
+        #expect(starts(working) == 1 && server.programMoves == [working.info.id])
+
+        server.handle(.busy(false), from: working)
+        #expect(await until { self.starts(working) == 2 && working.info.queued.isEmpty && !working.info.busy })
+        let after = try #require(working.process as? Wrapped)
+        #expect(after !== before && before.sent.isEmpty, "none went to the one that was leaving: \(before.sent)")
+        #expect(after.sent.joined(separator: "|").components(separatedBy: "one").count == 2 && after.sent.last?.hasSuffix("two") == true, "\(after.sent)")
+    }
+
+    /// A connection that drops ends the turn as the session has it, not the
+    /// agent's: that is left to work, and moves at its real end.
+    @Test func aConnectionThatDropsDoesNotRestartAnAgentAtWork() async throws {
+        let working = try await running("working")
+        let process = try #require(working.process as? Wrapped)
+        try await install("2.1.400")
+        server.handle(.busy(true), from: working)
+        #expect(await ask("POST", "/claude/restart").status == 200)
+        #expect(await restarted())
+
+        process.heardWorking = true
+        server.handle(.busy(false), from: working)
+        server.moveMarkedOntoProgram()
+        #expect(starts(working) == 1 && working.info.agentState == .running && server.programMoves == [working.info.id], "left alone, still marked")
+        // Back, and at work still; then done.
+        server.handle(.busy(true), from: working)
+        server.moveMarkedOntoProgram()
+        #expect(starts(working) == 1)
+        process.heardWorking = false
+        server.handle(.busy(false), from: working)
+        #expect(await until { self.starts(working) == 2 })
     }
 
     @Test(arguments: [ProgramAnswers.nothing, .noEnd, .fails]) fileprivate func oneThatDoesNoWholeTurnRestartsNoOne(answers: ProgramAnswers) async throws {
