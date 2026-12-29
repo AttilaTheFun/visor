@@ -6,13 +6,16 @@
 // request to an https entry's host never carries its header in the clear.
 
 import CAgentProxyPOSIX
+import Crypto
 import Foundation
 import NIOCore
 import NIOHTTP1
 import NIOPosix
 import NIOSSL
 import NIOTLS
+import SwiftASN1
 @testable import VisorAgentProxy
+import X509
 import XCTest
 
 /// An https host played: it answers each request 200 and keeps its headers.
@@ -22,8 +25,12 @@ private final class TLSHost: Sendable {
     private let channel: Channel
 
     /// `leaves`: it closes as soon as TLS is agreed on.
-    init(ca: AgentProxyCA, host: String, group: EventLoopGroup, leaves: Bool = false) throws {
+    convenience init(ca: AgentProxyCA, host: String, group: EventLoopGroup, leaves: Bool = false) throws {
         let (leaf, key) = try ca.leaf(forEntry: host)
+        try self.init(leaf, key, group: group, leaves: leaves)
+    }
+
+    init(_ leaf: Certificate, _ key: P256.Signing.PrivateKey, group: EventLoopGroup, leaves: Bool = false) throws {
         var configuration = TLSConfiguration.makeServerConfiguration(
             certificateChain: [.certificate(try NIOSSLCertificate(bytes: Array(try leaf.serializeAsPEM().pemString.utf8), format: .pem))],
             privateKey: .privateKey(try NIOSSLPrivateKey(bytes: Array(key.pemRepresentation.utf8), format: .pem)))
@@ -198,6 +205,33 @@ final class EntryTunnelTLSTests: XCTestCase {
         XCTAssertEqual(local.heard.withLock { $0.count }, 1)
         XCTAssertTrue(host.heard.withLock { $0.isEmpty }, "nothing sent where the certificate isn't its own")
         XCTAssertFalse(plain.requests.withLock { $0 }.joined().contains("key-1"))
+    }
+
+    /// A server given by its IP address, which TLS can't name: taken by a
+    /// certificate for that address, never by one for another address or a name.
+    func testAServerGivenByItsIPAddressIsCheckedByIt() throws {
+        func opened(_ names: SubjectAlternativeNames) throws -> String {
+            let key = P256.Signing.PrivateKey()
+            let name = try DistinguishedName { CommonName("127.0.0.1") }
+            let own = try Certificate(version: .v3, serialNumber: Certificate.SerialNumber(), publicKey: .init(key.publicKey),
+                                      notValidBefore: Date(timeIntervalSinceNow: -3600), notValidAfter: Date(timeIntervalSinceNow: 3600), issuer: name, subject: name,
+                                      signatureAlgorithm: .ecdsaWithSHA256, extensions: try Certificate.Extensions { names }, issuerPrivateKey: .init(key))
+            let server = try TLSHost(own, key, group: group)
+            defer { server.stop() }
+            var trust = TLSConfiguration.makeClientConfiguration()
+            trust.trustRoots = .certificates([try NIOSSLCertificate(bytes: Array(try own.serializeAsPEM().pemString.utf8), format: .pem)])
+            let tls = try UpstreamTLS(trust, within: .seconds(5))
+            defer { tls.stop() }
+            let (socket, why) = tls.open(agent_proxy_connect_tcp("127.0.0.1", UInt16(server.port)), host: "127.0.0.1")
+            if let socket { close(socket) }
+            return why
+        }
+        func address(_ last: UInt8) -> GeneralName { .ipAddress(ASN1OctetString(contentBytes: [127, 0, 0, last])) }
+        XCTAssertEqual(try opened(SubjectAlternativeNames([address(1)])), "")
+        for other in [SubjectAlternativeNames([address(2)]), SubjectAlternativeNames([.dnsName("127.0.0.1")]), SubjectAlternativeNames([.dnsName("localhost")])] {
+            let why = try opened(other)
+            XCTAssertTrue(why.contains("certificate isn't one this computer trusts for 127.0.0.1"), why)
+        }
     }
 
     /// A server that leaves as soon as TLS is agreed on, many times over:
