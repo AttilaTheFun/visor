@@ -1775,6 +1775,9 @@ extension ServerTests {
         container.refreshLine.withLock { $0 = "garbled" }
         await server.refreshContainerCodexSignIn()
         #expect(server.codexSignIn?.problem?.contains("said nothing it could read") == true)
+        status = await server.containerStatus { await $0.status() }
+        #expect(status.codexSignedIn == nil && status.codexSignInProblem != nil, "not told as signed out: it couldn't be checked")
+        #expect(ContainerStatus(json: status.json)?.codexSignedIn == nil)
     }
 
     /// Codex's code, picked out of what it printed.

@@ -15,11 +15,25 @@ public struct ContainerCodexSignInRow: View {
         self.status = status
     }
 
+    /// Whether there's anything to show: how it stands, or why that isn't known.
+    static func shows(_ status: ContainerStatus?) -> Bool {
+        guard let status, status.runs("codex") else { return false }
+        return status.codexSignedIn != nil || status.codexSignInProblem != nil
+    }
+
+    static func state(_ signedIn: Bool?) -> String {
+        switch signedIn {
+        case true?: "Signed in"
+        case false?: "Not signed in"
+        case nil: "Couldn’t check"
+        }
+    }
+
     public var body: some View {
-        if let status, status.runs("codex"), let signedIn = status.codexSignedIn {
+        if let status, Self.shows(status) {
             VStack(alignment: .leading, spacing: 4) {
                 LabeledContent("Codex sign-in") {
-                    Text(signedIn ? "Signed in" : "Not signed in")
+                    Text(Self.state(status.codexSignedIn))
                         .accessibilityIdentifier("container-codex-state")
                 }
                 if let problem = status.codexSignInProblem {
@@ -27,7 +41,7 @@ public struct ContainerCodexSignInRow: View {
                         .font(.footnote)
                         .foregroundColor(.red)
                         .accessibilityIdentifier("container-codex-problem")
-                } else if !signedIn {
+                } else if status.codexSignedIn == false {
                     Text("Send /login in a Codex session in the Sessions container.")
                         .font(.footnote)
                         .foregroundColor(.secondary)

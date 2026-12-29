@@ -53,8 +53,9 @@ public struct ContainerStatus: Equatable, Sendable {
     /// from 0.92). Nil from a server that doesn't say: Claude Code's alone.
     public var moves: [String]?
     /// Whether Codex is signed in there, as the last refresh found it
-    /// (`/login` in a Codex session there). Nil before it's looked at, or
-    /// from a server that doesn't say.
+    /// (`/login` in a Codex session there). Nil before it's looked at, when
+    /// that couldn't be told (`codexSignInProblem` says why), or from a
+    /// server that doesn't say.
     public var codexSignedIn: Bool?
     /// Why the last refresh of Codex's sign-in failed, when it did.
     public var codexSignInProblem: String?
