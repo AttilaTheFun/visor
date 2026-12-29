@@ -77,7 +77,10 @@ struct ContainerSettingsSection: View {
                     .font(.caption).foregroundColor(.secondary)
             }
             resourcesRows
-            if let limits { ContainerSessionMemoryRow(gib: admin ? settings.adminContainerSessionMemoryGiB : settings.containerSessionMemoryGiB, limits: limits, admin: admin, send: send) }
+            if let limits {
+                ContainerSessionMemoryRow(gib: admin ? settings.adminContainerSessionMemoryGiB : settings.containerSessionMemoryGiB, limits: limits,
+                                          memoryGiB: status?.memoryGiB ?? memoryGiB ?? limits.defaultMemoryCapGiB, admin: admin, send: send)
+            }
             ContainerRosettaRow(isOn: admin ? settings.adminContainerRosetta : settings.containerRosetta, running: status?.rosetta, admin: admin, send: send)
             if admin { AdminCommitEmailRow(email: settings.adminContainerGitEmail) { send(.adminContainer(gitEmail: $0)) } }
             if admin { AdminGitHubTokenRow() }
@@ -93,6 +96,7 @@ struct ContainerSettingsSection: View {
             }
             claudeRow
             if !admin { ContainerCodexSignInRow(status: status) }
+            if !admin { ContainerProgramsRow(status: status, client: client) }
             if !admin { OpenRouterKeyRow() }
             if !admin { AntigravityRow(status: status, act: { action in act { try await client.antigravity(action) } }, busy: busy) }
             Text(imageLine)

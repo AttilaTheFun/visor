@@ -16,6 +16,7 @@
 //   sessions/logs/<process>.log         each process exec'd in it
 //   sessions/trust/                     agent-proxy's authorities' certificates, staged
 //                                       each boot (public; never a key)
+//   sessions/agents/<program>/<version>/ the agents' programs Visor fetched for it, whole
 //   admin/…                             the admin container's own, as sessions/ is
 
 import DiskVolumes
@@ -115,6 +116,10 @@ public struct ContainerLayout: Equatable, Sendable {
     /// agent-proxy's authorities' certificates, shared read-only at
     /// ContainerEngine.trustInGuest.
     public var trust: URL { ownFolder.appendingPathComponent("trust", isDirectory: true) }
+
+    /// The agents' programs fetched for it (AgentPackageStore), shared
+    /// read-only at ContainerEngine.agentsInGuest.
+    public var agents: URL { ownFolder.appendingPathComponent("agents", isDirectory: true) }
 
     /// A process's log, by its id (letters, digits, `-`, `_` and `.`; any
     /// other character a `_`).

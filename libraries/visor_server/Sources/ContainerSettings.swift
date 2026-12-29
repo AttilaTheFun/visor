@@ -61,6 +61,9 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// read before a repository's own; nil: none. Every agent in it reads
     /// them: never a secret.
     public var bazelrc: String?
+    /// The agents' programs a person chose a version of, by the program's
+    /// name (`claude`, `codex`); none: the image's.
+    public var agentPrograms: [String: AgentProgramChoice] = [:]
 
     public init() {}
 
@@ -197,7 +200,9 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// the registry's name, so another image's registry is never sent it.
     public static func imageKeyName(registry: String) -> String { "container-image-key/" + registry }
 
-    enum CodingKeys: String, CodingKey { case enabled, cpus, memoryGiB, diskGiB, rosetta, sessionMemoryGiB, idleMinutes, imageDigest, image, checkouts, gitEmail, bazelrc }
+    enum CodingKeys: String, CodingKey {
+        case enabled, cpus, memoryGiB, diskGiB, rosetta, sessionMemoryGiB, idleMinutes, imageDigest, image, checkouts, gitEmail, bazelrc, agentPrograms
+    }
 
     // Field by field: one missing, or not what it should be, reads as its
     // default (an image digest that isn't one is dropped: the release's
@@ -221,5 +226,6 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         gitEmail = email.flatMap { Self.refusal(gitEmail: $0) == nil ? $0 : nil }
         let lines = ((try? c.decodeIfPresent(String.self, forKey: .bazelrc)) ?? nil)?.trimmingCharacters(in: .whitespacesAndNewlines)
         bazelrc = lines.flatMap { $0.isEmpty ? nil : $0 }
+        agentPrograms = ((try? c.decodeIfPresent([String: AgentProgramChoice].self, forKey: .agentPrograms)) ?? nil) ?? [:]
     }
 }

@@ -100,6 +100,8 @@ final class MacSessionsContainer: SessionsContainer {
             openFiles: { HostOpenFiles.current },
             log: { ServerPlatform.current.log($0) })
         context.rosetta = { .current }
+        // The admin container keeps to its image's.
+        if !admin { context.agentPackages = { AgentPackageStore(root: $0, source: AgentPackageDownloads()) } }
         context.imageAccess = {
             let settings = kept.current
             return try ContainerImageKeys.access(admin ? Self.adminSettings(settings).image : settings.container?.image)
@@ -161,6 +163,7 @@ final class MacSessionsContainer: SessionsContainer {
         configuration.diskGiB = container.resolvedDiskGiB
         configuration.rosetta = container.rosetta
         configuration.bazelrc = container.bazelrc
+        for package in AgentPackage.allCases { configuration.agentPrograms[package] = container.agentPrograms[package.rawValue] }
         return configuration
     }
 
@@ -191,6 +194,19 @@ final class MacSessionsContainer: SessionsContainer {
     /// The Sessions container's alone; one the keychain doesn't tell of now
     /// counts, and its request says why it can't go on.
     func hasOpenRouterKey() async -> Bool { !admin && OwnerOpenRouter.store.kept() != .none }
+
+    func programs() async -> [String: AgentPrograms] {
+        Dictionary(uniqueKeysWithValues: await engine.programs().map { ($0.key.rawValue, $0.value) })
+    }
+
+    func newestProgram(_ program: String) async throws -> String { try await engine.newestVersion(of: Self.package(program)) }
+
+    func fetchProgram(_ program: String, _ version: String) async throws { try await engine.fetchProgram(Self.package(program), version) }
+
+    private static func package(_ program: String) throws -> AgentPackage {
+        guard let package = AgentPackage(rawValue: program) else { throw AgentPackageError.notHere }
+        return package
+    }
 
     func run(_ command: ContainerCommand) async throws -> ContainerCommandOutput { try await engine.run(command) }
 

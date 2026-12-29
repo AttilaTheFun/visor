@@ -124,6 +124,14 @@ public struct ServerControls: Equatable, Sendable {
             self.defaultIdleMinutes = defaultIdleMinutes
             self.note = note
         }
+
+        /// Said for a person whose limit for each session (`gib`, 0 for none)
+        /// can't be reached, their container having `memory` GiB: nil when
+        /// it can.
+        public static func unreachable(sessionMemoryGiB gib: Int, in memory: Int) -> String? {
+            guard gib >= memory else { return nil }
+            return "This container has \(memory) GiB, so this limit has no effect. Pick less than that to keep one session from using up the others' memory."
+        }
     }
 
     /// The computer's name, the server's id and version.

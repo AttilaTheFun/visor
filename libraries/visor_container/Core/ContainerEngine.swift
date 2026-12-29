@@ -76,6 +76,17 @@ public actor ContainerEngine {
     var layout: ContainerLayout?
     /// What the running container was started with.
     var booted: (cpus: Int, memoryGiB: Int, diskGiB: Int, rosetta: Bool, image: ImageDigest)?
+    /// The agents' programs fetched for it, and whether the running
+    /// container was started with their folder.
+    var packages: AgentPackageStore?
+    var sharesAgents = false
+    /// The one being fetched, and the last fetched of each: chosen next.
+    var fetching: AgentPackage?
+    var fetched: [AgentPackage: String] = [:]
+    /// The fetched versions each process was started with.
+    var programsRun: [String: [AgentPackage: String]] = [:]
+    /// The image's own versions, as one start of it was asked.
+    var imageSaid: (generation: Int, versions: Task<[AgentPackage: String], Never>)?
     /// Each boot's number: what a late word from an earlier one is told apart by.
     var generation = 0
     var starting: Task<Void, any Error>?
@@ -197,6 +208,7 @@ public actor ContainerEngine {
         // Its Claude's MCP servers written again where they changed (an
         // entry of agent-proxy's edited): read by each agent at its start.
         if machine != nil { configuration.claudeMCP?.write(log: context.log) }
+        if let packages, starting == nil { await tidyAgentPackages(packages, configuration) }
         if (!configuration.enabled || !context.host.canRunContainer), machine != nil || starting != nil {
             held = "it was turned off in Settings"
             await stop(reason: "turned off in Settings")
@@ -219,7 +231,9 @@ public actor ContainerEngine {
         await machine.stop()
         stopLinks()
         booted = nil
+        sharesAgents = false
         executions.removeAll()
+        programsRun.removeAll()
         idleSince = nil
         let configuration = context.configuration()
         set(configuration.enabled && context.host.canRunContainer ? .stopped : .off)

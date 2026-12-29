@@ -45,6 +45,22 @@ public protocol SessionsContainer: AnyObject, Sendable {
     /// on this container's requests: its agents can run by Ori then. Never
     /// the key.
     func hasOpenRouterKey() async -> Bool
+    /// The versions of the agents' programs it has, by the program's name,
+    /// while it runs; none where it has its image's alone.
+    func programs() async -> [String: AgentPrograms]
+    /// The newest version of `program` published.
+    func newestProgram(_ program: String) async throws -> String
+    /// `version` of `program` fetched, checked, and tried in it: there to
+    /// be chosen once this returns. Never by itself: a person asked.
+    func fetchProgram(_ program: String, _ version: String) async throws
+}
+
+extension SessionsContainer {
+    public func programs() async -> [String: AgentPrograms] { [:] }
+    public func newestProgram(_ program: String) async throws -> String { throw AgentJobRefusal("This container's programs come with its image.") }
+    public func fetchProgram(_ program: String, _ version: String) async throws {
+        throw AgentJobRefusal("This container's programs come with its image.")
+    }
 }
 
 extension SessionsContainer {

@@ -42,6 +42,8 @@ actor FakeMachine: ContainerMachine {
     var checkStatus: Int32
     private(set) var execs: [ContainerProcessSpec] = []
     private(set) var stopped = false
+    /// What each program says when asked its version; any other can't be run.
+    private var says = ["claude": "2.1.356 (Claude Code)", "codex": "codex-cli 0.180.0"]
     private(set) var drops = 0
     private var dropFails = false
     private var dropHangs = false
@@ -58,6 +60,8 @@ actor FakeMachine: ContainerMachine {
 
     func setCheckStatus(_ status: Int32) { checkStatus = status }
 
+    func setSays(_ program: String, _ words: String?) { says[program] = words }
+
     func exec(_ process: ContainerProcessSpec) async throws -> any ContainerMachineProcess {
         execs.append(process)
         if process.arguments == [ContainerEngine.relayClient, "check"] {
@@ -71,6 +75,11 @@ actor FakeMachine: ContainerMachine {
             return FakeProcess(ended: 0)
         }
         if process.arguments.prefix(2) == ["/opt/visor/bin/visor-agent-host", "bazel-setup"] { return FakeProcess(ended: 0) }
+        if let ask = process.arguments.firstIndex(of: "sh"), process.arguments.dropFirst(2).first?.contains("--version") == true {
+            guard let words = says[Self.program(process.arguments[ask + 1])] else { return FakeProcess(ended: 127) }
+            try Self.append(words + "\n", to: process.log)
+            return FakeProcess(ended: 0)
+        }
         let made = FakeProcess(ended: nil)
         processes.append(made)
         return made
@@ -106,6 +115,11 @@ actor FakeMachine: ContainerMachine {
         mainStatus = status
         for waiter in mainWaiters { waiter.resume(returning: status) }
         mainWaiters = []
+    }
+
+    /// A version not chosen yet, by the program it holds.
+    private static func program(_ path: String) -> String {
+        path.contains("/.partial-") ? "new " + (path.split(separator: "/").last.map(String.init) ?? "") : path
     }
 
     var checks: Int { execs.filter { $0.arguments.last == "check" }.count }
