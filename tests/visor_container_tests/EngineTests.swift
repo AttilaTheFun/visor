@@ -484,6 +484,32 @@ import VisorProtocol
         _ = await engine.stop()
     }
 
+    /// Another size of a chosen image's disk: the one it had goes, as
+    /// Settings' question says; another image's, set aside, stays.
+    @Test func anotherSizeOfAChosenImageDoesNotSetItsDiskAside() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        let other = ImageDigest("sha256:" + String(repeating: "cd", count: 32))!
+        await rig.assets.setDigests(other.reference(), [other.value])
+        _ = await engine.start()
+        try Data("the release's".utf8).write(to: rig.layout.rootfs)
+        rig.change {
+            $0.image = other
+            $0.imageChosen = true
+        }
+        #expect(await engine.restart().image == other.value)
+        try Data("the other's".utf8).write(to: rig.layout.rootfs)
+        rig.change { $0.diskGiB = 256 }
+        let status = await engine.restart()
+        #expect(status.state == .running && status.diskGiB == 256, "\(status.errors)")
+        #expect(try Data(contentsOf: rig.layout.rootfs) == Data(contentsOf: rig.layout.template(image: other, gib: 256)))
+        let kept = rig.layout.keptDisks()
+        #expect(kept.map(\.image) == [AssetsTests.image])
+        #expect(try kept.map { try String(contentsOf: $0.file, encoding: .utf8) } == ["the release's"])
+        _ = await engine.stop()
+    }
+
     /// An image that can't be had (a wrong key, another digest) stops nothing.
     @Test func anImageThatCannotBeHadLeavesTheRunningContainer() async throws {
         let rig = try await rig()
