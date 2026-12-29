@@ -5,6 +5,7 @@
 
 import Foundation
 import VisorServer
+import VisorServerApple
 
 enum AgentProxyEntryTokens {
     /// The token's name for the entry `name`.
