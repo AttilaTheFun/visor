@@ -42,7 +42,8 @@ extension VisorServer {
             saveArchive()
             return
         }
-        let nudge = record.interrupted ? (containerStopped ? Self.containerNudge : Self.endedNudge(why))
+        let nudge = record.interrupted
+            ? Self.cutNudge(containerStopped ? Self.containerNudge : Self.endedNudge(why), losing: record.lostBackground)
             : record.lostBackground.isEmpty ? nil
             : Self.backgroundNudge(record.lostBackground, when: containerStopped
                 ? "The container you run in restarted, and your agent with it" : "Your process ended and was started again")

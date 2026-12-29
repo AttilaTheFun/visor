@@ -271,7 +271,15 @@ public final class VisorServer {
     var wrapperMoves: [String: (version: String, at: Date)] = [:]
     /// Sessions whose agents move onto the shipped agent-wrapper once their
     /// turn has ended and nothing waits for them.
-    var wrapperMovesWaiting: Set<String> = []
+    /// By session id, since when.
+    var wrapperMovesWaiting: [String: ContinuousClock.Instant] = [:]
+    /// How long such a move waits for what an agent has in the background:
+    /// some always have something there. Then it goes ahead between turns, and
+    /// the next agent is told what that ended.
+    var wrapperMoveWaitsForBackground: Duration = .seconds(3 * 3600)
+    /// How long an agent whose background work has just ended has to begin
+    /// the turn that tells it so before it counts as idle.
+    var backgroundHeardWithin: Duration = .seconds(10)
     /// Driven sessions moving back whose runners' agents were asked to
     /// return their conversations, by session id (VisorServer+HandBack).
     var handingBack: [String: PendingHandBack] = [:]
@@ -446,15 +454,23 @@ public final class VisorServer {
     /// waited on one (a CI watch, a timer) would wait on for good.
     /// `what` happened: the server or its container restarted, or it ended itself.
     static func backgroundNudge(_ labels: [String], when what: String = "The Visor server restarted, and your agent with it") -> String {
+        "[Visor] \(what), so what you had running in the background stopped and will not report its end:\n" + lost(labels)
+    }
+
+    private static func lost(_ labels: [String]) -> String {
         let named = labels.prefix(10).map { "- \($0)" }.joined(separator: "\n")
         let more = labels.count > 10 ? "\n- and \(labels.count - 10) more" : ""
         return """
-            [Visor] \(what), so what you had running in the background \
-            stopped and will not report its end:
             \(named)\(more)
             Check where each one had got to, start again what still needs to run, and carry on with what you were \
             waiting on it for.
             """
+    }
+
+    /// `nudge`, of a turn cut short, with what the agent had running in the
+    /// background besides (`labels`, if any): its next one hears of both.
+    static func cutNudge(_ nudge: String, losing labels: [String]) -> String {
+        labels.isEmpty ? nudge : nudge + "\n\nWhat you had running in the background stopped too, and will not report its end:\n" + lost(labels)
     }
 
     /// What a session in a container is told when that restarted under it.
