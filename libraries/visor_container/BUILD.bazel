@@ -66,6 +66,7 @@ swift_library(
         ":visor_container_core",
         "@swiftpkg_containerization//:Containerization",
         "@swiftpkg_containerization//:ContainerizationArchive",
+        "@swiftpkg_containerization//:ContainerizationExtras",
         "@swiftpkg_containerization//:ContainerizationOCI",
         "@swiftpkg_containerization//:ContainerizationOS",
         "@swiftpkg_swift_nio_ssl//:NIOSSL",
