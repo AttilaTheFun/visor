@@ -18,6 +18,8 @@ extension ServerControls.Settings {
         o["adminContainerGitEmail"] = .string(adminContainerGitEmail)
         o["containerRosetta"] = .bool(containerRosetta)
         o["adminContainerRosetta"] = .bool(adminContainerRosetta)
+        o["containerSessionMemoryGiB"] = containerSessionMemoryGiB.map { JSONValue.number(Double($0)) } ?? .null
+        o["adminContainerSessionMemoryGiB"] = adminContainerSessionMemoryGiB.map { JSONValue.number(Double($0)) } ?? .null
         o["containerImage"] = containerImage.address.isEmpty ? .null : containerImage.json
         return .object(o)
     }
@@ -41,19 +43,24 @@ extension ServerControls.Settings {
         adminContainerGitEmail = json["adminContainerGitEmail"].string ?? ""
         containerRosetta = json["containerRosetta"].bool ?? false
         adminContainerRosetta = json["adminContainerRosetta"].bool ?? false
+        containerSessionMemoryGiB = json["containerSessionMemoryGiB"].int
+        adminContainerSessionMemoryGiB = json["adminContainerSessionMemoryGiB"].int
         containerImage = ContainerImageSetting(json: json["containerImage"]) ?? ContainerImageSetting()
     }
 }
 
 extension ServerControls.ContainerLimits {
     public var json: JSONValue {
-        .object(["minimumCPUs": .number(Double(minimumCPUs)), "maximumCPUs": .number(Double(maximumCPUs)),
+        var o: [String: JSONValue] = ["minimumCPUs": .number(Double(minimumCPUs)), "maximumCPUs": .number(Double(maximumCPUs)),
                  "defaultCPUs": .number(Double(defaultCPUs)), "minimumMemoryGiB": .number(Double(minimumMemoryGiB)),
                  "maximumMemoryGiB": .number(Double(maximumMemoryGiB)), "defaultMemoryCapGiB": .number(Double(defaultMemoryCapGiB)),
                  "minimumIdleMinutes": .number(Double(minimumIdleMinutes)), "maximumIdleMinutes": .number(Double(maximumIdleMinutes)),
                  "defaultIdleMinutes": .number(Double(defaultIdleMinutes)),
                  "minimumDiskGiB": .number(Double(minimumDiskGiB)), "maximumDiskGiB": .number(Double(maximumDiskGiB)),
-                 "defaultDiskGiB": .number(Double(defaultDiskGiB)), "note": .string(note)])
+                 "defaultDiskGiB": .number(Double(defaultDiskGiB)), "note": .string(note)]
+        if let maximumSessionMemoryGiB { o["maximumSessionMemoryGiB"] = .number(Double(maximumSessionMemoryGiB)) }
+        if let defaultSessionMemoryGiB { o["defaultSessionMemoryGiB"] = .number(Double(defaultSessionMemoryGiB)) }
+        return .object(o)
     }
 
     /// Nil for what isn't one.
@@ -70,6 +77,8 @@ extension ServerControls.ContainerLimits {
         minimumDiskGiB = json["minimumDiskGiB"].int ?? defaults.minimumDiskGiB
         maximumDiskGiB = json["maximumDiskGiB"].int ?? defaults.maximumDiskGiB
         defaultDiskGiB = json["defaultDiskGiB"].int ?? defaults.defaultDiskGiB
+        maximumSessionMemoryGiB = json["maximumSessionMemoryGiB"].int
+        defaultSessionMemoryGiB = json["defaultSessionMemoryGiB"].int
     }
 }
 

@@ -34,6 +34,11 @@ public struct ContainerAgent: Equatable, Sendable {
     /// reads no `.claude.json`.
     public var mcpServers: [String: [String: String]] = [:]
 
+    /// The most memory its session may use with all it runs, in bytes (0:
+    /// no limit): its wrapper holds it to this, in a control group of the
+    /// session's own where the container has them.
+    public var memoryLimit: UInt64 = 0
+
     public init(agent: String, session: String, title: String, harness: String? = nil, model: String? = nil, effort: String? = nil,
                 workingDirectory: String, resumeSessionID: String, skipPermissions: Bool, token: String,
                 environment: [String: String] = [:]) {
