@@ -8,6 +8,8 @@ struct ContainerSessionMemoryRow: View {
     /// As set: nil for the default, 0 for no limit.
     var gib: Int?
     var limits: ServerControls.ContainerLimits
+    /// What the container has, or would start with.
+    var memoryGiB: Int
     var admin: Bool
     var send: (ServerControlsChange) -> Void
 
@@ -25,6 +27,9 @@ struct ContainerSessionMemoryRow: View {
             Text("It counts everything a session runs, and its files in /dev/shm. A session that goes over has its largest process ended, "
                  + "and its chat says which. It applies at once.")
                 .font(.caption).foregroundColor(.secondary)
+            if let unreachable = ServerControls.ContainerLimits.unreachable(sessionMemoryGiB: gib ?? normal, in: memoryGiB) {
+                Text(unreachable).font(.caption).foregroundColor(.orange)
+            }
         }
     }
 

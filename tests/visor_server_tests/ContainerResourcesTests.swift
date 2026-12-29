@@ -139,6 +139,15 @@ extension ServerTests {
         #expect(kept?.cpus == 10 && kept?.memoryGiB == 28 && kept?.idleMinutes == 1440)
     }
 
+    /// A limit no session can reach is said to be one.
+    @Test func aSessionsLimitAboveItsContainersMemoryIsSaidToHaveNoEffect() {
+        typealias Limits = ServerControls.ContainerLimits
+        #expect(Limits.unreachable(sessionMemoryGiB: 24, in: 16)?.hasPrefix("This container has 16 GiB, so this limit has no effect.") == true)
+        #expect(Limits.unreachable(sessionMemoryGiB: 16, in: 16) != nil)
+        #expect(Limits.unreachable(sessionMemoryGiB: 12, in: 16) == nil)
+        #expect(Limits.unreachable(sessionMemoryGiB: 0, in: 16) == nil, "no limit is what was asked for")
+    }
+
     @Test func eachSessionsMemoryIsSetAndKept() async throws {
         let limits = try #require(controls(await call("GET", "/api/settings"))?.containerLimits)
         #expect(limits.defaultSessionMemoryGiB == 24 && limits.maximumSessionMemoryGiB == 1024)

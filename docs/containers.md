@@ -378,6 +378,8 @@ others' place:
   process, how much it had and the limit. In the agent's shell it is
   "Killed", exit status 137: run the build with fewer jobs.
 - A change applies at once to the sessions that run.
+- A limit that isn't below the container's own memory has no effect, and
+  Settings says so: the default, 24 GiB, in a container of 24 or less.
 - It is against accidents, not a wall: the sessions of a container run as
   the same user.
 - Where groups can't be made, sessions run without them, the agent's log
