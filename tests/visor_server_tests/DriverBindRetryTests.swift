@@ -14,20 +14,24 @@ import Darwin
 
 @MainActor
 @Suite struct DriverBindRetryTests {
-    /// A socket listening on 127.0.0.1:`port`, as another process holding it.
-    private static func hold(_ port: UInt16) -> Int32 {
+    /// A socket listening on 127.0.0.1, as another process holding its port:
+    /// one the system gives as it binds, so no other test takes it between.
+    private static func hold() throws -> (socket: Int32, port: UInt16) {
         let socket = TCP.socket()
         var on: Int32 = 1
         setsockopt(socket, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = port.bigEndian
+        address.sin_port = 0
         address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        let bound = withUnsafePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(socket, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let held = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(socket, $0, length) == 0 && listen(socket, 4) == 0 && getsockname(socket, $0, &length) == 0
+            }
         }
-        precondition(bound == 0 && listen(socket, 4) == 0, "the port could be held")
-        return socket
+        try #require(held, "a port could be held")
+        return (socket, UInt16(bigEndian: address.sin_port))
     }
 
     /// Whether something accepts a connection on 127.0.0.1:`port` now.
@@ -50,8 +54,7 @@ import Darwin
         defer { try? FileManager.default.removeItem(at: root) }
         VisorServer.storeRoot = root
         VisorServer.secrets = MemorySecrets()
-        let port = ServerTestCase.freePort()
-        let held = Self.hold(port)
+        let (held, port) = try Self.hold()
         let listening = VisorDriver.Listening(host: "127.0.0.1", port: Int(port), url: "http://127.0.0.1:\(port)", harness: "echo")
         listening.listen()
         defer { listening.stop() }
