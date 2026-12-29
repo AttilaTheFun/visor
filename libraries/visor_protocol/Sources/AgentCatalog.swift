@@ -57,36 +57,61 @@ public struct AgentCatalog: Codable, Hashable, Sendable {
     public func model(matching id: String?) -> AgentModel? {
         let wanted = id ?? defaultModel
         if let wanted, let exact = models.first(where: { $0.id == wanted }) { return exact }
-        // Claude reports the full name ("claude-fable-5-1") for an alias ("fable").
+        // Claude reports the full name ("claude-fable-5-1") for an alias ("fable"),
+        // and its list says which the alias stands for.
+        if let wanted, let resolved = models.first(where: { $0.resolved == wanted })
+            ?? models.first(where: { $0.resolved.map(Self.bare) == Self.bare(wanted) }) { return resolved }
         // The longest one: "z-ai/glm-5.3-flash-1224" is that flash, not "z-ai/glm-5.3".
-        if let wanted, let byPrefix = models.filter({ wanted.contains($0.id) }).max(by: { $0.id.count < $1.id.count }) { return byPrefix }
+        // Never another version: "claude-opus-5-6" isn't "claude-opus-5".
+        if let wanted, let byPrefix = models.filter({ Self.name($0.id, isIn: wanted) && $0.canStand(for: wanted) })
+            .max(by: { $0.id.count < $1.id.count }) { return byPrefix }
         // And its list names some by alias with a context mark ("opus[1m]",
         // "claude-fable-5-1[1m]"), which a reported or older name reaches
         // without the mark. Not for provider/model ids, where a name inside
         // another is a different model.
         if let wanted, !wanted.contains("/") {
-            func bare(_ id: String) -> String { id.split(separator: "[").first.map(String.init) ?? id }
-            let plain = bare(wanted)
-            if let loose = models.first(where: { plain.contains(bare($0.id)) || bare($0.id).contains(plain) }) { return loose }
+            let plain = Self.bare(wanted)
+            if let loose = models.first(where: {
+                (Self.name(Self.bare($0.id), isIn: plain) || Self.name(plain, isIn: Self.bare($0.id))) && $0.canStand(for: wanted)
+            }) { return loose }
         }
         return nil
     }
 
+    /// A model's name without its context mark ("opus[1m]").
+    static func bare(_ id: String) -> String { id.split(separator: "[").first.map(String.init) ?? id }
+
+    /// Whether `full` holds `name` as the same version: what follows a
+    /// version's number isn't more of it ("claude-opus-5" in
+    /// "claude-opus-5-6"), though a date may follow ("-20251001").
+    static func name(_ name: String, isIn full: String) -> Bool {
+        guard let found = full.range(of: name) else { return false }
+        guard name.last?.isNumber == true else { return true }
+        let rest = full[found.upperBound...]
+        if rest.first?.isNumber == true { return false }
+        guard rest.first == "-" || rest.first == "." else { return true }
+        return !(1...2).contains(rest.dropFirst().prefix(while: \.isNumber).count)
+    }
+
     /// The model a turn ran on instead of the one chosen (nil: the
     /// default), when the agent fell back (a model busy or rate-limited);
-    /// nil when it ran on the chosen one, or either is unknown here.
+    /// nil when it ran on the chosen one, or that can't be told here.
     public func fallback(from chosen: String?, to reported: String?) -> AgentModel? {
-        guard let reported, let ran = model(matching: reported), let wanted = model(matching: chosen) else { return nil }
-        return ran.id == wanted.id ? nil : ran
+        guard let reported, isChosen(chosen, running: reported) == false else { return nil }
+        return model(matching: reported) ?? AgentModel(id: reported, title: AgentCatalog.prettyModelName(Self.bare(reported)), efforts: [])
     }
 
     /// Whether `reported` is the chosen model, whatever names the two go
-    /// by; nil when either is unknown here.
+    /// by; nil when that can't be told here: the chosen one is unknown, or
+    /// the other is and the chosen one doesn't say which it stands for.
     public func isChosen(_ chosen: String?, running reported: String?) -> Bool? {
         guard let reported else { return nil }
         if reported == chosen { return true }
-        guard let ran = model(matching: reported), let wanted = model(matching: chosen) else { return nil }
-        return ran.id == wanted.id
+        guard let wanted = model(matching: chosen) else { return nil }
+        if let ran = model(matching: reported) { return ran.id == wanted.id }
+        // Not in the list (an older one it fell back to): another, by name.
+        guard wanted.resolved != nil, reported.hasPrefix("claude-") else { return nil }
+        return false
     }
 
     /// A model id as a name: the catalog's title, or the id tidied up
