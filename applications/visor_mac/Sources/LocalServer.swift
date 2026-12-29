@@ -409,6 +409,13 @@ final class LocalServer {
         return controls.turnsAtRisk
     }
 
+    /// The sessions an update waits for: those whose turn a relaunch would
+    /// cut, and those whose background work it would end.
+    func workAtRisk() async -> (turns: [String], background: [String]) {
+        let turns = await turnsAtRisk()
+        return (turns, (try? await client.controls())?.backgroundAtRisk ?? [])
+    }
+
     /// The verified build at `path` installed by the server
     /// (`/api/restart {path}`): the app relaunches into it (AppRelauncher,
     /// watched and rolled back): how the ask went.

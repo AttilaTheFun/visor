@@ -48,6 +48,7 @@ extension VisorServer {
         controls.lastError = lastError
         controls.updateNotice = updateNotice
         controls.turnsAtRisk = turnsAtRisk
+        controls.backgroundAtRisk = backgroundAtRisk
         controls.passwordUnreadable = passwordUnreadable != nil
         controls.reachableAddress = reachableAddress
         controls.codes = connectionCodes
@@ -157,6 +158,16 @@ extension VisorServer {
             guard record.info.busy, !record.info.archived else { return false }
             if container(of: record) != nil { return true }
             return !record.driven
+        }.map(\.displayName)
+    }
+
+    /// The sessions between turns with something in the background that a
+    /// relaunch would end, by title (ServerControls.backgroundAtRisk): in a
+    /// container, or with an agent of the server's own.
+    var backgroundAtRisk: [String] {
+        sessions.filter { record in
+            guard !record.info.busy, !record.info.archived, record.info.agentState == .running, hasBackground(record) else { return false }
+            return container(of: record) != nil || !record.driven
         }.map(\.displayName)
     }
 }
