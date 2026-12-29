@@ -39,10 +39,6 @@ public final class UpstreamTLS: Sendable {
         let loop = group.next()
         let agreed = loop.makePromise(of: Void.self)
         let context = context
-        // An IP address can't be named in TLS: with no name, the certificate
-        // must be for the address the socket is connected to.
-        let address = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
-        let name = (try? SocketAddress(ipAddress: address, port: 0)) == nil ? host : nil
         // Whose each socket is to close: ours until NIO has a channel on it
         // (its initializer ran), the channel's alone from then on. Closed
         // by both, its number may be another connection's by the second.
@@ -53,7 +49,7 @@ public final class UpstreamTLS: Sendable {
                 farTaken.withLock { $0 = true }
                 return channel.eventLoop.makeCompletedFuture {
                     let operations = channel.pipeline.syncOperations
-                    try operations.addHandler(try NIOSSLClientHandler(context: context, serverHostname: name))
+                    try operations.addHandler(try ServerNameCheck.handler(context: context, host: host))
                     try operations.addHandler(Agreement(agreed))
                 }
             }.withConnectedSocket(connected).wait()
@@ -95,7 +91,7 @@ public final class UpstreamTLS: Sendable {
     static func words(_ error: Error, host: String) -> String {
         switch error {
         case ChannelError.connectTimeout: "it didn't agree on TLS in time"
-        case is NIOSSLExtraError, is BoringSSLError, NIOSSLError.handshakeFailed: "its certificate isn't one this computer trusts for \(host), or it doesn't speak TLS"
+        case is ServerNameError, is NIOSSLExtraError, is BoringSSLError, NIOSSLError.handshakeFailed: "its certificate isn't one this computer trusts for \(host), or it doesn't speak TLS"
         case ChannelError.eof, ChannelError.ioOnClosedChannel, ChannelError.alreadyClosed: "it closed the connection"
         default: "TLS failed (\(error))"
         }
