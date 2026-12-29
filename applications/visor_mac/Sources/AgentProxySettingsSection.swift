@@ -1,11 +1,10 @@
 // Settings' Proxy & MCP Servers section: agent-proxy's entries
-// (docs/agent-proxy-host-rules.md). Each is a URL whose host the containers'
-// requests get its auth header for, and, marked MCP, a server the agents are
-// told of; changed live in the server's proxy, with no restart
-// (VisorServer+AgentProxyEntries). One is added by its name, URL, header and
-// token's name; one taken out. A token is shown by its name, kept or not,
-// never its value: `Visor agent-proxy secret-set <token>` keeps it, from
-// standard input.
+// (docs/agent-proxy-host-rules.md). Each is an MCP server the agents are told
+// of, or an address the containers' requests get a token for; agents never see
+// the token. One is added by its name, address and token, for the places
+// chosen; changed live in the server's proxy, with no restart
+// (VisorServer+AgentProxyEntries). A token typed here goes straight to this
+// Mac's keychain (AgentProxyEntryTokens), and is never shown.
 
 import SwiftUI
 import VisorClient
@@ -15,13 +14,14 @@ import VisorProtocol
 struct AgentProxySettingsSection: View {
     var client: VisorAgentServer
     @State private var entries: [AgentProxyEntryInfo] = []
-    /// Each entry's url as typed, by name.
-    @State private var urls: [String: String] = [:]
+    @State private var checks: [String: AgentProxyEntryCheck] = [:]
     @State private var newName = ""
     @State private var newURL = ""
-    @State private var newHeader = ""
     @State private var newToken = ""
+    @State private var newHeader = "Authorization"
+    @State private var newPrefix = "Bearer"
     @State private var newMCP = true
+    @State private var newPlaces = ["sessions"]
     @State private var problem: String?
     /// Why the pass-through would refuse this computer's own sessions' MCP
     /// endpoints (their token and agent-proxy's), one line each.
@@ -31,99 +31,113 @@ struct AgentProxySettingsSection: View {
     var body: some View {
         Section {
             if entries.isEmpty {
-                Text("No entries: the containers' requests go out as they are, and no MCP server but Visor's is listed to the agents.")
-                    .font(.caption).foregroundColor(.secondary)
+                Text("None: agents have Visor's own tools alone.").font(.caption).foregroundColor(.secondary)
             }
             ForEach(entries) { entry in
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(entry.name + (entry.mcp ? " (MCP)" : "")).font(.headline)
-                    TextField("URL", text: urlBinding(entry))
-                        .accessibilityIdentifier("entry-url-\(entry.name)")
-                    Text(authLine(entry)).font(.caption).foregroundColor(.secondary).textSelection(.enabled)
-                    HStack {
-                        Toggle("Listed to the agents (MCP)", isOn: Binding(get: { entry.mcp }, set: { mcp in save(entry, mcp: mcp) }))
-                            .disabled(busy)
-                        Spacer()
-                        Button("Save") { save(entry, mcp: entry.mcp) }
-                            .disabled(busy || (urls[entry.name] ?? entry.url) == entry.url)
-                            .accessibilityIdentifier("entry-save-\(entry.name)")
-                        Button("Remove", role: .destructive) { remove(entry.name) }.disabled(busy)
-                    }
-                }
-            }
-            VStack(alignment: .leading) {
-                HStack {
-                    TextField("Name", text: $newName).frame(maxWidth: 120)
-                    TextField("http://host:port/path", text: $newURL)
-                }
-                HStack {
-                    TextField("Header (API_KEY)", text: $newHeader)
-                    TextField("Token's name (entries/<name>)", text: $newToken)
-                    Toggle("MCP", isOn: $newMCP)
-                    Button("Add") { add() }.disabled(busy || newName.isEmpty || newURL.isEmpty)
-                }
+                AgentProxyEntryRow(entry: entry, busy: busy, check: checks[entry.name],
+                                   save: { url, places in
+                                       act(checking: entry.name) {
+                                           _ = try await client.setAgentProxyEntry(entry.name, url: url, mcp: entry.mcp, containers: places)
+                                       }
+                                   },
+                                   replaceToken: { typed in
+                                       act(checking: entry.name) {
+                                           if let why = AgentProxyEntryTokens.keep(typed, as: entry.token ?? "") { throw AgentServerError.message(why) }
+                                       }
+                                   },
+                                   askCheck: { act(checking: entry.name) {} },
+                                   restartIdle: { act { try await client.restartForAgentProxyEntry(entry.name) } },
+                                   remove: { remove(entry) })
             }
             if let problem {
-                Text(problem).font(.caption).foregroundColor(.red).textSelection(.enabled)
+                Text(problem).font(.caption).foregroundColor(.red).textSelection(.enabled).accessibilityIdentifier("entry-problem")
             }
             ForEach(nativeProblems, id: \.self) { said in
                 Text(said).font(.caption).foregroundColor(.red).textSelection(.enabled)
                     .accessibilityIdentifier("native-mcp-problem")
             }
-            Text("A change applies to the next request, with no restart. A token's value: Visor agent-proxy secret-set <token>, from standard input.")
-                .font(.caption).foregroundColor(.secondary)
         } header: {
             Text("Proxy & MCP Servers")
+        } footer: {
+            Text("Agents call these servers through Visor, which adds the token: it stays in this Mac's keychain, and agents never see it. "
+                 + "Every agent in a place that's switched on can use all that the token allows.")
+                .font(.caption).foregroundColor(.secondary)
         }
         .task { await load() }
+        Section {
+            TextField("Name", text: $newName, prompt: Text("tools")).accessibilityIdentifier("entry-new-name")
+            TextField("Address", text: $newURL, prompt: Text(verbatim: "http://127.0.0.1:8000/mcp")).accessibilityIdentifier("entry-new-url")
+            SecureField("Token", text: $newToken, prompt: Text("None")).accessibilityIdentifier("entry-new-token")
+            AgentProxyEntryPlaces(places: $newPlaces, mcp: newMCP)
+            DisclosureGroup("Advanced") {
+                TextField("Header the token is sent in", text: $newHeader)
+                TextField("Word before the token", text: $newPrefix, prompt: Text("None"))
+                Toggle("An MCP server agents are told of", isOn: $newMCP)
+                    .onChange(of: newMCP) { if !newMCP { newPlaces.removeAll { $0 == "mac" } } }
+            }
+            HStack {
+                Spacer()
+                Button("Add") { add() }.disabled(busy || newName.isEmpty || newURL.isEmpty || newPlaces.isEmpty)
+                    .accessibilityIdentifier("entry-add")
+            }
+        } header: {
+            Text("Add an MCP Server")
+        } footer: {
+            Text("A session that's already running gets a new server when its agent next starts. A Claude session that started while a server was "
+                 + "off needs Restart Agent once it's back; Codex tries again at each turn.")
+                .font(.caption).foregroundColor(.secondary)
+        }
     }
 
-    private func authLine(_ entry: AgentProxyEntryInfo) -> String {
-        guard let header = entry.header, let token = entry.token else { return "No auth: the host is let through as it is." }
-        return "\(header): \(entry.prefix.map { $0 + " " } ?? "")<\(token), \(entry.tokenKept ? "kept" : "not kept")>"
-            + (entry.sessionHeader.map { " · \($0): the calling agent" } ?? "") + " · for " + entry.containers.joined(separator: ", ")
-    }
-
-    private func urlBinding(_ entry: AgentProxyEntryInfo) -> Binding<String> {
-        Binding(get: { urls[entry.name] ?? entry.url }, set: { urls[entry.name] = $0 })
+    /// What went wrong, for a person: the server's own words where it gave some.
+    private static func words(_ error: Error) -> String {
+        if case AgentServerError.message(let said) = error { said } else { "\(error)" }
     }
 
     private func load() async {
         do {
             entries = try await client.agentProxyEntries()
             nativeProblems = (try? await client.nativeMCPProblems()) ?? []
-            problem = nil
         } catch {
-            problem = "\(error)"
-        }
-    }
-
-    private func save(_ entry: AgentProxyEntryInfo, mcp: Bool) {
-        let url = urls[entry.name] ?? entry.url
-        act {
-            _ = try await client.setAgentProxyEntry(entry.name, url: url, mcp: mcp)
-            urls[entry.name] = nil
+            problem = Self.words(error)
         }
     }
 
     private func add() {
         let name = newName.trimmingCharacters(in: .whitespaces), url = newURL.trimmingCharacters(in: .whitespaces)
-        let header = newHeader.trimmingCharacters(in: .whitespaces), token = newToken.trimmingCharacters(in: .whitespaces)
-        act {
-            _ = try await client.setAgentProxyEntry(name, url: url, mcp: newMCP, header: header, token: token)
+        let header = newHeader.trimmingCharacters(in: .whitespaces), prefix = newPrefix.trimmingCharacters(in: .whitespaces)
+        let typed = newToken, mcp = newMCP, places = newPlaces
+        guard !entries.contains(where: { $0.name == name }) else {
+            problem = "There's a server named \(name) already."
+            return
+        }
+        act(checking: mcp ? name : nil) {
+            // The entry first: what can't be one is refused before a token is kept for it.
+            let token = AgentProxyEntryTokens.tokenName(name)
+            _ = try await client.setAgentProxyEntry(name, url: url, mcp: mcp, header: typed.isEmpty ? nil : header, token: typed.isEmpty ? nil : token,
+                                                    prefix: prefix, containers: places)
+            if !typed.isEmpty, let why = AgentProxyEntryTokens.keep(typed, as: token) {
+                _ = try? await client.removeAgentProxyEntry(name)
+                throw AgentServerError.message(why)
+            }
             newName = ""
             newURL = ""
-            newHeader = ""
             newToken = ""
+            newPlaces = ["sessions"]
         }
     }
 
-    private func remove(_ name: String) {
-        act { _ = try await client.removeAgentProxyEntry(name) }
+    private func remove(_ entry: AgentProxyEntryInfo) {
+        act {
+            _ = try await client.removeAgentProxyEntry(entry.name)
+            AgentProxyEntryTokens.forget(entry: entry.name, token: entry.token)
+            checks[entry.name] = nil
+        }
     }
 
-    /// One change, then the entries read again; what went wrong said.
-    private func act(_ change: @escaping @MainActor () async throws -> Void) {
+    /// One change, then the entries read again, and the MCP server `name`
+    /// asked whether it answers; what went wrong said.
+    private func act(checking name: String? = nil, _ change: @escaping @MainActor () async throws -> Void) {
         busy = true
         Task {
             defer { busy = false }
@@ -131,9 +145,15 @@ struct AgentProxySettingsSection: View {
                 try await change()
                 problem = nil
             } catch {
-                problem = "\(error)"
+                problem = Self.words(error)
             }
             await load()
+            guard let name, entries.first(where: { $0.name == name })?.mcp == true else { return }
+            do {
+                checks[name] = try await client.checkAgentProxyEntry(name)
+            } catch {
+                checks[name] = .fails(Self.words(error))
+            }
         }
     }
 }

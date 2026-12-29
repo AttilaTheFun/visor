@@ -65,25 +65,18 @@ private func boundPort(_ socket: Int32) -> UInt16? {
 /// handled on a thread of its own by `handle`.
 final class LoopbackServer: Sendable {
     let port: UInt16
-    private let listener: Int32
+    private let listener: ListeningSocket
 
     init?(port wanted: UInt16 = 0, _ handle: @escaping @Sendable (Int32) -> Void) {
-        guard let (socket, port) = loopbackListener(port: wanted) else { return nil }
+        guard let (socket, port) = loopbackListener(port: wanted), let listener = ListeningSocket(socket) else { return nil }
         self.port = port
-        listener = socket
-        Thread.detachNewThread { [listener] in
-            while true {
-                let connection = agent_proxy_accept(listener)
-                if connection < 0 { return }
-                Thread.detachNewThread { handle(connection) }
-            }
+        self.listener = listener
+        listener.start { connection in
+            Thread.detachNewThread { handle(connection) }
         }
     }
 
-    func stop() {
-        agent_proxy_shutdown(listener)
-        close(listener)
-    }
+    func stop() { listener.stop() }
 }
 
 /// Answers each connection with "PONG" once it has read something.
@@ -168,7 +161,8 @@ final class FakeEndpoint: Sendable {
 
     let requests: Locked<[String]>
 
-    init?(answer: String = #"{"jsonrpc":"2.0","id":1,"result":{}}"#, contentType: String = "application/json", port: UInt16 = 0) {
+    init?(answer: String = #"{"jsonrpc":"2.0","id":1,"result":{}}"#, contentType: String = "application/json", port: UInt16 = 0,
+          status: String = "200 OK", header: String = "") {
         let requests = Locked<[String]>([])
         self.requests = requests
         guard let server = LoopbackServer(port: port, { connection in
@@ -181,7 +175,7 @@ final class FakeEndpoint: Sendable {
                 if let end = request.range(of: Data("\r\n\r\n".utf8)), request.count > end.upperBound { break }
             }
             requests.withLock { $0.append(String(decoding: request, as: UTF8.self)) }
-            let response = "HTTP/1.1 200 OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(answer.utf8.count)\r\nConnection: close\r\n\r\n" + answer
+            let response = "HTTP/1.1 \(status)\r\n\(header)Content-Type: \(contentType)\r\nContent-Length: \(answer.utf8.count)\r\nConnection: close\r\n\r\n" + answer
             _ = Array(response.utf8).withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
             close(connection)
         }) else { return nil }

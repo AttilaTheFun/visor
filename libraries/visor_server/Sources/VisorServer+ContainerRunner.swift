@@ -257,6 +257,7 @@ extension VisorServer {
         }
         // Not known while it starts: nothing starts it again meanwhile.
         record.startedOnAccount = nil
+        record.startedWithEntries = nil
         // Who it commits as, asked of agent-proxy first (found once, then
         // kept): the guards below see the session as it is once answered.
         var git = await containerGitIdentityForStart(in: placed)
@@ -321,6 +322,7 @@ extension VisorServer {
         } else if record.info.agent == .codex, route == nil, placed == .sessions {
             record.startedOnAccount = containerCodexAccount() ?? Self.noAccountOfItsOwn
         }
+        record.startedWithEntries = entriesTold(record.info.agent, in: placed)
         do {
             // Never started as the plain agent instead, on another account.
             if let route, let refusal = await containerRouteRefusal(route, record.info.agent, in: placed) { throw refusal }

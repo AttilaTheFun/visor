@@ -81,6 +81,8 @@ extension ServerTests {
                       Entry(name: "a", url: "https://0x7f.0.0.1", auth: .init(header: "K", token: "entries/a")),
                       Entry(name: "a", url: "https://api.anthropic.com/v1"),
                       Entry(name: "a", url: "http://a", containers: ["somewhere"]),
+                      Entry(name: "a", url: "http://a", containers: ["mac"]),
+                      Entry(name: "a__b", url: "http://a", mcp: true, containers: ["mac"]),
                       Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "github-token")),
                       Entry(name: "a", url: "http://a", auth: .init(header: "K", token: "claude/oauth-token")),
                       Entry(name: "a", url: "http://api.github.com:8080/x"), Entry(name: "a", url: "http://a.example:443/x"),
@@ -175,7 +177,7 @@ extension ServerTests {
                                                  return (answer.status, answer.body)
                                              }, out: { printed.append($0) }, err: { said.append($0) })
         #expect(status == 0, "\(said)")
-        #expect(printed == ["studio: http://mac-b.example:7481/mcp · API_KEY: <entries/studio: kept> · MCP · for sessions, admin"])
+        #expect(printed == ["studio: http://mac-b.example:7481/mcp · API_KEY: <entries/studio: kept> · MCP · for sessions"], "a new one is the Sessions container's alone")
         #expect(!(printed + said).joined().contains("very-secret-key"))
     }
 }

@@ -498,6 +498,14 @@ int agent_proxy_open_log(const char *path) {
     return file;
 }
 
+// A connection just accepted: close-on-exec, its writes given up in time.
+static int agent_proxy_taken(int connection) {
+    (void)fcntl(connection, F_SETFD, FD_CLOEXEC);
+    struct timeval patience = {30, 0};
+    setsockopt(connection, SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof patience);
+    return connection;
+}
+
 // The next connection, or -1 once the listener is closed or shut down.
 // Every other failure is a connection's or a passing shortage, not the
 // listener's, and the next one is waited for: Linux hands a pending
@@ -515,10 +523,37 @@ int agent_proxy_accept(int listener) {
         if (errno == EBADF || errno == EINVAL || errno == ENOTSOCK || errno == EFAULT) return -1;
         if (errno != EINTR && errno != ECONNABORTED && errno != EPROTO) usleep(100 * 1000);
     }
-    (void)fcntl(connection, F_SETFD, FD_CLOEXEC);
-    struct timeval patience = {30, 0};
-    setsockopt(connection, SOL_SOCKET, SO_SNDTIMEO, &patience, sizeof patience);
-    return connection;
+    return agent_proxy_taken(connection);
+}
+
+int agent_proxy_accept_until(int listener, int wake) {
+    // Never blocked in accept itself, which nothing wakes on macOS: a
+    // connection gone again since poll said so is waited past.
+    (void)fcntl(listener, F_SETFL, fcntl(listener, F_GETFL) | O_NONBLOCK);
+    for (;;) {
+        struct pollfd either[2] = {{listener, POLLIN, 0}, {wake, POLLIN, 0}};
+        if (poll(either, 2, -1) < 0) {
+            if (errno != EINTR) usleep(100 * 1000);
+            continue;
+        }
+        if (either[1].revents != 0) return -1;
+        if (either[0].revents == 0) continue;
+        int connection = accept(listener, 0, 0);
+        if (connection >= 0) {
+            // macOS hands the listener's O_NONBLOCK on; Linux doesn't.
+            (void)fcntl(connection, F_SETFL, fcntl(connection, F_GETFL) & ~O_NONBLOCK);
+            return agent_proxy_taken(connection);
+        }
+        if (errno == EBADF || errno == EINVAL || errno == ENOTSOCK || errno == EFAULT) return -1;
+        if (errno != EAGAIN && errno != EINTR && errno != ECONNABORTED && errno != EPROTO) usleep(100 * 1000);
+    }
+}
+
+int agent_proxy_joined_sockets(int pair[2]) {
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair) != 0) return -1;
+    fcntl(pair[0], F_SETFD, FD_CLOEXEC);
+    fcntl(pair[1], F_SETFD, FD_CLOEXEC);
+    return 0;
 }
 
 void agent_proxy_shutdown(int socket) {

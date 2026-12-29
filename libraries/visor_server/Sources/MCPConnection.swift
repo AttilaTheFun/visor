@@ -65,6 +65,7 @@ final class MCPConnection {
                                     timeout: timeout)
         if answer.status == 404, sessionID != nil, method != "initialize" { throw MCPProxyError.sessionGone }
         if let session = answer.headers["mcp-session-id"], !session.isEmpty { sessionID = session }
+        if (300..<400).contains(answer.status) { throw MCPProxyError.sentElsewhere(answer.status) }
         guard (200..<300).contains(answer.status) else {
             throw MCPProxyError.http(answer.status, String(decoding: answer.body.prefix(300), as: UTF8.self))
         }
@@ -81,7 +82,9 @@ final class MCPConnection {
             headers["Mcp-Session-Id"] = sessionID
             headers["MCP-Protocol-Version"] = Self.protocolVersion
         }
-        let request = OutgoingRequest(url: url, method: "POST", headers: headers, body: Data(message.encoded().utf8), timeout: timeout)
+        var request = OutgoingRequest(url: url, method: "POST", headers: headers, body: Data(message.encoded().utf8), timeout: timeout)
+        // Its headers hold secrets, meant for this address alone.
+        request.followsRedirects = false
         do {
             return try await ServerPlatform.current.fetching.fetch(request)
         } catch {

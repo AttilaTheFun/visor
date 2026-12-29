@@ -6,12 +6,16 @@
 // request to an https entry's host never carries its header in the clear.
 
 import CAgentProxyPOSIX
+import Crypto
 import Foundation
 import NIOCore
 import NIOHTTP1
 import NIOPosix
 import NIOSSL
+import NIOTLS
+import SwiftASN1
 @testable import VisorAgentProxy
+import X509
 import XCTest
 
 /// An https host played: it answers each request 200 and keeps its headers.
@@ -20,16 +24,25 @@ private final class TLSHost: Sendable {
     let heard = Locked<[[String: String]]>([])
     private let channel: Channel
 
-    init(ca: AgentProxyCA, host: String, group: EventLoopGroup) throws {
+    /// `leaves`: it closes as soon as TLS is agreed on.
+    convenience init(ca: AgentProxyCA, host: String, group: EventLoopGroup, leaves: Bool = false) throws {
         let (leaf, key) = try ca.leaf(forEntry: host)
-        let context = try NIOSSLContext(configuration: .makeServerConfiguration(
+        try self.init(leaf, key, group: group, leaves: leaves)
+    }
+
+    init(_ leaf: Certificate, _ key: P256.Signing.PrivateKey, group: EventLoopGroup, leaves: Bool = false) throws {
+        var configuration = TLSConfiguration.makeServerConfiguration(
             certificateChain: [.certificate(try NIOSSLCertificate(bytes: Array(try leaf.serializeAsPEM().pemString.utf8), format: .pem))],
-            privateKey: .privateKey(try NIOSSLPrivateKey(bytes: Array(key.pemRepresentation.utf8), format: .pem))))
+            privateKey: .privateKey(try NIOSSLPrivateKey(bytes: Array(key.pemRepresentation.utf8), format: .pem)))
+        // In TLS 1.2 the server speaks last: its goodbye comes right behind.
+        if leaves { configuration.maximumTLSVersion = .tlsv12 }
+        let context = try NIOSSLContext(configuration: configuration)
         let heard = self.heard
         channel = try ServerBootstrap(group: group)
             .childChannelInitializer { channel in
                 channel.eventLoop.makeCompletedFuture {
                     try channel.pipeline.syncOperations.addHandler(NIOSSLServerHandler(context: context))
+                    if leaves { return try channel.pipeline.syncOperations.addHandler(Leaver()) }
                     try channel.pipeline.syncOperations.configureHTTPServerPipeline()
                     try channel.pipeline.syncOperations.addHandler(Keeper(heard: heard))
                 }
@@ -39,6 +52,14 @@ private final class TLSHost: Sendable {
     }
 
     func stop() { try? channel.close().wait() }
+
+    final class Leaver: ChannelInboundHandler {
+        typealias InboundIn = ByteBuffer
+
+        func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+            if case TLSUserEvent.handshakeCompleted? = event as? TLSUserEvent { context.close(promise: nil) }
+        }
+    }
 
     final class Keeper: ChannelInboundHandler {
         typealias InboundIn = HTTPServerRequestPart
@@ -63,7 +84,12 @@ private final class TLSHost: Sendable {
                 var buffer = context.channel.allocator.buffer(capacity: 2)
                 buffer.writeString("ok")
                 context.write(wrapOutboundOut(.body(.byteBuffer(buffer))), promise: nil)
-                context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
+                let sent = context.writeAndFlush(wrapOutboundOut(.end(nil)))
+                // As HTTP says: closed after the answer where it's asked.
+                if !head.isKeepAlive {
+                    let channel = context.channel
+                    sent.whenComplete { _ in channel.close(promise: nil) }
+                }
             }
         }
     }
@@ -123,6 +149,131 @@ final class EntryTunnelTLSTests: XCTestCase {
     override func tearDownWithError() throws {
         host?.stop()
         try group?.syncShutdownGracefully()
+    }
+
+    /// An https MCP server through the pass-through: reached inside TLS by its name with the entry's token, checked
+    /// by its certificate; one this computer doesn't trust, one of another name, or a server that speaks no TLS is
+    /// never sent the token, and the caller is told why.
+    func testThePassThroughReachesAnHTTPSServerByItsCertificateAlone() throws {
+        func answer(_ trust: TLSConfiguration, url: String) throws -> String {
+            let tls = try UpstreamTLS(trust, within: .seconds(5))
+            var proxy: NativeMCPProxy?
+            for _ in 0..<20 where proxy == nil {
+                proxy = NativeMCPProxy(port: UInt16.random(in: 20000...45000),
+                                       endpoints: { [NativeMCPProxy.Endpoint(name: "tools", url: url, headers: ["Authorization": "Bearer key-1"])] },
+                                       admits: { $0 == "one-token" }, secret: { _, _ in nil }, tls: tls)
+            }
+            let running = try XCTUnwrap(proxy, "no free port")
+            running.start()
+            defer { running.stop() }
+            let connection = agent_proxy_connect_tcp("127.0.0.1", running.port)
+            defer { close(connection) }
+            agent_proxy_set_receive_timeout(connection, 10)
+            let request = Array("POST /mcp/tools HTTP/1.1\r\nHost: x\r\nX-Visor-Proxy: one-token\r\nContent-Length: 2\r\n\r\n{}".utf8)
+            _ = request.withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
+            var answer = Data()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while true {
+                let count = buffer.withUnsafeMutableBytes { read(connection, $0.baseAddress, $0.count) }
+                if count <= 0 { break }
+                answer.append(contentsOf: buffer[0..<count])
+            }
+            return String(decoding: answer, as: UTF8.self)
+        }
+        // The stand-in under the one name a test's machine resolves.
+        let ca = try AgentProxyCA.make(now: Date(), scope: .entries)
+        let local = try TLSHost(ca: ca, host: "localhost", group: group)
+        defer { local.stop() }
+        var trust = TLSConfiguration.makeClientConfiguration()
+        trust.trustRoots = .certificates([try NIOSSLCertificate(bytes: Array(try ca.pem.utf8), format: .pem)])
+        let taken = try answer(trust, url: "https://localhost:\(local.port)/mcp?x=1")
+        XCTAssertTrue(taken.hasPrefix("HTTP/1.1 200"), taken)
+        let heard = local.heard.withLock { $0 }
+        XCTAssertEqual(heard.map { $0["request"] }, ["POST /mcp?x=1"])
+        XCTAssertEqual(heard.first?["authorization"], "Bearer key-1")
+        XCTAssertEqual(heard.first?["host"], "localhost:\(local.port)")
+        XCTAssertNil(heard.first?["x-visor-proxy"], "the sessions' token stops at the pass-through")
+
+        let untrusted = try answer(.makeClientConfiguration(), url: "https://localhost:\(local.port)/mcp")
+        XCTAssertTrue(untrusted.hasPrefix("HTTP/1.1 502") && untrusted.contains("certificate"), untrusted)
+        let anothers = try answer(upstreamTrust, url: "https://localhost:\(host.port)/mcp")
+        XCTAssertTrue(anothers.hasPrefix("HTTP/1.1 502") && anothers.contains("certificate"), anothers)
+        let plain = try XCTUnwrap(FakeEndpoint())
+        defer { plain.stop() }
+        let spokeNone = try answer(trust, url: "https://localhost:\(plain.port)/mcp")
+        XCTAssertTrue(spokeNone.hasPrefix("HTTP/1.1 502"), spokeNone)
+        XCTAssertEqual(local.heard.withLock { $0.count }, 1)
+        XCTAssertTrue(host.heard.withLock { $0.isEmpty }, "nothing sent where the certificate isn't its own")
+        XCTAssertFalse(plain.requests.withLock { $0 }.joined().contains("key-1"))
+    }
+
+    /// A server given by its IP address, which TLS can't name: taken by a
+    /// certificate for that address, never by one for another address or a name.
+    func testAServerGivenByItsIPAddressIsCheckedByIt() throws {
+        func opened(_ names: SubjectAlternativeNames) throws -> String {
+            let key = P256.Signing.PrivateKey()
+            let name = try DistinguishedName { CommonName("127.0.0.1") }
+            let own = try Certificate(version: .v3, serialNumber: Certificate.SerialNumber(), publicKey: .init(key.publicKey),
+                                      notValidBefore: Date(timeIntervalSinceNow: -3600), notValidAfter: Date(timeIntervalSinceNow: 3600), issuer: name, subject: name,
+                                      signatureAlgorithm: .ecdsaWithSHA256, extensions: try Certificate.Extensions { names }, issuerPrivateKey: .init(key))
+            let server = try TLSHost(own, key, group: group)
+            defer { server.stop() }
+            var trust = TLSConfiguration.makeClientConfiguration()
+            trust.trustRoots = .certificates([try NIOSSLCertificate(bytes: Array(try own.serializeAsPEM().pemString.utf8), format: .pem)])
+            let tls = try UpstreamTLS(trust, within: .seconds(5))
+            defer { tls.stop() }
+            let (socket, why) = tls.open(agent_proxy_connect_tcp("127.0.0.1", UInt16(server.port)), host: "127.0.0.1")
+            if let socket { close(socket) }
+            return why
+        }
+        func address(_ last: UInt8) -> GeneralName { .ipAddress(ASN1OctetString(contentBytes: [127, 0, 0, last])) }
+        XCTAssertEqual(try opened(SubjectAlternativeNames([address(1)])), "")
+        for other in [SubjectAlternativeNames([address(2)]), SubjectAlternativeNames([.dnsName("127.0.0.1")]), SubjectAlternativeNames([.dnsName("localhost")])] {
+            let why = try opened(other)
+            XCTAssertTrue(why.contains("certificate isn't one this computer trusts for 127.0.0.1"), why)
+        }
+    }
+
+    /// A server that leaves as soon as TLS is agreed on, many times over:
+    /// each socket is closed once, by the one it belongs to. One closed
+    /// twice takes another connection's, opened since under its number.
+    func testAServerThatLeavesAfterTheHandshakeClosesNothingElse() throws {
+        let ca = try AgentProxyCA.make(now: Date(), scope: .entries)
+        let leaving = try TLSHost(ca: ca, host: "localhost", group: group, leaves: true)
+        defer { leaving.stop() }
+        let staying = try TLSHost(ca: ca, host: "localhost", group: group)
+        defer { staying.stop() }
+        var trust = TLSConfiguration.makeClientConfiguration()
+        trust.trustRoots = .certificates([try NIOSSLCertificate(bytes: Array(try ca.pem.utf8), format: .pem)])
+        let tls = try UpstreamTLS(trust, within: .seconds(5))
+        defer { tls.stop() }
+        var others: [Int32] = []
+        defer { others.forEach { close($0) } }
+        var refused = 0
+        for _ in 0..<200 {
+            let socket = agent_proxy_connect_tcp("127.0.0.1", UInt16(leaving.port))
+            guard socket >= 0 else { continue }
+            let (joined, why) = tls.open(socket, host: "localhost")
+            // Another connection's, at once under whatever number is free.
+            others.append(dup(0))
+            if let joined { close(joined) } else {
+                refused += 1
+                XCTAssertFalse(why.isEmpty)
+            }
+        }
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertGreaterThan(refused, 0, "none left early enough to try it")
+        XCTAssertEqual(others.filter { fcntl($0, F_GETFD) < 0 }.count, 0, "of \(others.count) others' sockets, closed under them")
+
+        let (joined, why) = tls.open(agent_proxy_connect_tcp("127.0.0.1", UInt16(staying.port)), host: "localhost")
+        let connection = try XCTUnwrap(joined, why)
+        defer { close(connection) }
+        agent_proxy_set_receive_timeout(connection, 10)
+        let request = Array("GET /mcp HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".utf8)
+        _ = request.withUnsafeBytes { write(connection, $0.baseAddress, $0.count) }
+        var answer = [UInt8](repeating: 0, count: 12)
+        XCTAssertEqual(answer.withUnsafeMutableBytes { read(connection, $0.baseAddress, $0.count) }, 12)
+        XCTAssertEqual(String(decoding: answer, as: UTF8.self), "HTTP/1.1 200")
     }
 
     /// The relay, its entries' https host the stand-in (dialled at its port),

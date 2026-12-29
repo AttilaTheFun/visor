@@ -208,6 +208,9 @@ public final class SessionRecord {
     /// another account, and the one its session was told of
     /// (VisorServer+ContainerAccountChange).
     var startedOnAccount: String?
+    /// The MCP entries its container's agent was told of as it started; nil
+    /// for any other agent (VisorServer+EntryRestarts).
+    var startedWithEntries: Set<String>?
     /// What it was sent waits for its container to be signed in to Claude
     /// (VisorServer.waitsForSignIn).
     var heldForSignIn = false
