@@ -207,10 +207,10 @@ final class EntryTunnelTLSTests: XCTestCase {
         XCTAssertFalse(plain.requests.withLock { $0 }.joined().contains("key-1"))
     }
 
-    /// A server given by its IP address, which TLS can't name: taken by a
-    /// certificate for that address, never by one for another address or a name.
-    func testAServerGivenByItsIPAddressIsCheckedByIt() throws {
-        func opened(_ names: SubjectAlternativeNames) throws -> String {
+    /// The certificate must be for the server's name; or, given by its IP
+    /// address, which TLS can't name, for that address.
+    func testTheCertificateIsForWhatTheServerWasAskedForBy() throws {
+        func opened(_ names: SubjectAlternativeNames, host: String = "127.0.0.1") throws -> String {
             let key = P256.Signing.PrivateKey()
             let name = try DistinguishedName { CommonName("127.0.0.1") }
             let own = try Certificate(version: .v3, serialNumber: Certificate.SerialNumber(), publicKey: .init(key.publicKey),
@@ -222,7 +222,7 @@ final class EntryTunnelTLSTests: XCTestCase {
             trust.trustRoots = .certificates([try NIOSSLCertificate(bytes: Array(try own.serializeAsPEM().pemString.utf8), format: .pem)])
             let tls = try UpstreamTLS(trust, within: .seconds(5))
             defer { tls.stop() }
-            let (socket, why) = tls.open(agent_proxy_connect_tcp("127.0.0.1", UInt16(server.port)), host: "127.0.0.1")
+            let (socket, why) = tls.open(agent_proxy_connect_tcp("127.0.0.1", UInt16(server.port)), host: host)
             if let socket { close(socket) }
             return why
         }
@@ -232,6 +232,16 @@ final class EntryTunnelTLSTests: XCTestCase {
             let why = try opened(other)
             XCTAssertTrue(why.contains("certificate isn't one this computer trusts for 127.0.0.1"), why)
         }
+        let tools = "tools.studio.example"
+        for its in [[GeneralName.dnsName(tools)], [.dnsName("*.studio.example")], [address(1), .dnsName("Tools.Studio.Example")]] {
+            XCTAssertEqual(try opened(SubjectAlternativeNames(its), host: tools), "", "\(its)")
+        }
+        for others in [[address(1)], [address(1), .dnsName("studio.example")], [address(1), .dnsName("*.example")], [.dnsName("other.studio.example")]] {
+            let why = try opened(SubjectAlternativeNames(others), host: tools)
+            XCTAssertTrue(why.contains("certificate isn't one this computer trusts for \(tools)"), "\(others): \(why)")
+        }
+        XCTAssertFalse(ServerNameCheck.isFor(".studio.example", names: ["*.studio.example"]))
+        XCTAssertTrue(ServerNameCheck.isFor("tools.studio.example.", names: ["tools.studio.example"]))
     }
 
     /// A server that leaves as soon as TLS is agreed on, many times over:

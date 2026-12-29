@@ -28,6 +28,9 @@ public struct ServerControlsChange: Equatable, Sendable {
     /// Its disk's size in GiB (ContainerSettings.diskGiB): at its next start,
     /// on a new, empty disk.
     public var containerDiskGiB: Amount?
+    /// The containers' image (ContainerSettings.image), at their next
+    /// start, on a new, empty disk; one with no address for the release's.
+    public var containerImage: ContainerImageSetting?
     /// Minutes with nothing in it before it's stopped
     /// (ContainerSettings.idleMinutes): taken at once.
     public var containerIdleMinutes: Amount?
@@ -74,6 +77,13 @@ public struct ServerControlsChange: Equatable, Sendable {
     public static func disk(_ size: Amount, admin: Bool) -> ServerControlsChange {
         var change = ServerControlsChange()
         if admin { change.adminContainerDiskGiB = size } else { change.containerDiskGiB = size }
+        return change
+    }
+
+    /// A change of the containers' image alone.
+    public static func image(_ image: ContainerImageSetting) -> ServerControlsChange {
+        var change = ServerControlsChange()
+        change.containerImage = image
         return change
     }
 

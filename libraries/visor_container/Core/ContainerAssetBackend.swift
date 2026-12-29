@@ -15,9 +15,9 @@ public protocol ContainerAssetBackend: Sendable {
     func extract(member: String, from archive: URL, to destination: URL) async throws
 
     /// The image of `reference`, pulled into the image store at `store` if
-    /// it isn't there: the digests it answers to (its index's, and each
-    /// manifest's).
-    func pull(_ reference: String, store: URL) async throws -> [String]
+    /// it isn't there, its registry reached as `access` says (nil: a public
+    /// one): the digests it answers to (its index's, and each manifest's).
+    func pull(_ reference: String, store: URL, access: ImageAccess?) async throws -> [String]
 
     /// The init filesystem of `reference` (in the store) unpacked to a new
     /// file at `destination`.

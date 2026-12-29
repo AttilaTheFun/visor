@@ -16,6 +16,7 @@ extension ServerControls.Settings {
         o["adminContainerDiskGiB"] = adminContainerDiskGiB.map { JSONValue.number(Double($0)) } ?? .null
         o["adminContainerIdleMinutes"] = .number(Double(adminContainerIdleMinutes))
         o["adminContainerGitEmail"] = .string(adminContainerGitEmail)
+        o["containerImage"] = containerImage.address.isEmpty ? .null : containerImage.json
         return .object(o)
     }
 
@@ -36,6 +37,7 @@ extension ServerControls.Settings {
         adminContainerDiskGiB = json["adminContainerDiskGiB"].int
         adminContainerIdleMinutes = json["adminContainerIdleMinutes"].int ?? defaults.adminContainerIdleMinutes
         adminContainerGitEmail = json["adminContainerGitEmail"].string ?? ""
+        containerImage = ContainerImageSetting(json: json["containerImage"]) ?? ContainerImageSetting()
     }
 }
 

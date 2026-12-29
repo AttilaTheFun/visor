@@ -232,7 +232,7 @@ extension OpenRouterGateway {
                 .channelInitializer { channel in
                     channel.eventLoop.makeCompletedFuture {
                         let operations = channel.pipeline.syncOperations
-                        try operations.addHandler(try NIOSSLClientHandler(context: tls, serverHostname: OpenRouterGateway.host))
+                        try operations.addHandler(try ServerNameCheck.handler(context: tls, host: OpenRouterGateway.host))
                         try operations.addHTTPClientHandlers()
                         try operations.addHandler(answers.value)
                     }

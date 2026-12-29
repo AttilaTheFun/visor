@@ -13,6 +13,9 @@ public enum ContainerEngineError: Error, Equatable, Sendable, LocalizedError, Cu
     case noRelayPort
     /// It isn't running (stopped while asked).
     case notRunning
+    /// Too little room on the Visor volume for another disk beside the one
+    /// it has (GiB needed, bytes free).
+    case noRoom(neededGiB: Int, freeBytes: Int)
     /// A process of that id runs already.
     case duplicateProcess(String)
 
@@ -23,6 +26,9 @@ public enum ContainerEngineError: Error, Equatable, Sendable, LocalizedError, Cu
         case let .noEgress(why): "The Sessions container has no egress, so sessions aren't started in it: \(why)"
         case .noRelayPort: "agent-proxy has no relay port (agentProxy.relayPort), the container's only way out."
         case .notRunning: "The Sessions container isn't running."
+        case let .noRoom(needed, free):
+            "Another image needs a disk beside the one the container has: \(needed) GiB free on the Visor volume, and "
+                + "\(String(format: "%.1f", Double(free) / Double(1 << 30))) GiB is. Free some, or delete an earlier disk in Settings."
         case let .duplicateProcess(id): "A process \(id) runs in the Sessions container already."
         }
     }

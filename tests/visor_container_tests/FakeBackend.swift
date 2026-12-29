@@ -12,6 +12,8 @@ actor FakeBackend: ContainerAssetBackend {
     var digests: [String: [String]]
     private(set) var downloads = 0
     private(set) var pulls: [String] = []
+    /// The user name and key each was pulled with.
+    private(set) var accesses: [String: String] = [:]
     private(set) var unpacks: [String] = []
 
     init(archive: Data = Data("kata archive".utf8), member: String = ContainerPins.current.kernel.member,
@@ -34,7 +36,8 @@ actor FakeBackend: ContainerAssetBackend {
         try kernel.write(to: destination)
     }
 
-    func pull(_ reference: String, store: URL) async throws -> [String] {
+    func pull(_ reference: String, store: URL, access: ImageAccess?) async throws -> [String] {
+        accesses[reference] = access.map { $0.user + " " + $0.key }
         pulls.append(reference)
         return digests[reference] ?? []
     }
