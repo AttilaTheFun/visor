@@ -1369,6 +1369,34 @@ extension ServerTests {
         #expect(next.agent.agent != started.agent.agent)
     }
 
+    /// A Codex session's agent restarted, and restarted again before that
+    /// one has ended: the next starts only once it has, since a thread has
+    /// one writer at a time (Codex refuses a second, and the session then
+    /// answered nothing), and only the last one asked for starts.
+    @Test func aCodexRestartWaitsForTheAgentBeforeToEnd() async throws {
+        server.containerRunner.releaseGrace = .seconds(30)
+        try codexSignedIn(to: "one")
+        let record = try await codexSession("Twice"), id = record.info.id
+        let first = try #require(container.all.last { $0.agent.session == id })
+        #expect(starts(of: id) == 1)
+        server.restartAgent(record)
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(starts(of: id) == 1, "not beside the one before")
+        #expect(record.info.agentState == .starting)
+        server.restartAgent(record)
+        first.run.end(0)
+        #expect(await eventually { self.starts(of: id) == 2 ? true : nil } == true, "once it has ended")
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(starts(of: id) == 2, "once, for the last restart")
+        let next = try #require(container.all.last { $0.agent.session == id })
+        #expect(next.agent.agent == record.move?.agent)
+        let again = dial(next)
+        #expect(await eventually { record.info.agentState == .running ? true : nil } == true)
+        server.deliver("are you there?", to: record)
+        #expect(await eventually { again.sent.contains { $0.contains("are you there?") } ? true : nil } == true, "the new agent has what's said")
+        again.finish()
+    }
+
     /// A session placed in the admin container (only an approval asks for
     /// it): its agent started in the admin container's engine, never the
     /// Sessions container's; the server's own record of which container

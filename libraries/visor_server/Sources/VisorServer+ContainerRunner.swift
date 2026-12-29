@@ -458,6 +458,10 @@ extension VisorServer {
         Self.log("\(why) \(record.info.title) (\(record.info.id)) as \(move.agent), carrying on \(move.resumeOnRunner)")
         Task { [weak self] in
             if pause > .zero { try? await Task.sleep(for: pause) }
+            // Codex's thread takes one writer: the agent before has ended first.
+            if record.info.agent == .codex, await self?.containerRunner.waitForLetGo(session: record.info.id) == false {
+                Self.log("\(record.info.title) (\(record.info.id)): the agent before hasn't ended; \(move.agent) starts all the same")
+            }
             // Stopped meanwhile: it stays so.
             guard let self, record.move?.agent == move.agent, self.container(of: record) == placed, record.info.agentState == .starting else { return }
             await self.startInContainer(record, first: false, retrying: true)

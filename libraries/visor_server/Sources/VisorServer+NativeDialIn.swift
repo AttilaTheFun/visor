@@ -109,9 +109,14 @@ extension VisorServer {
             + (move.resume.isEmpty ? "" : ", carrying on \(move.resume)"))
         saveArchiveNow()
         broadcastSessions()
-        if pause > .zero {
+        // Codex's thread takes one writer: the agent before has ended first.
+        let waits = record.info.agent == .codex && nativeWrappers.isLeaving(session: record.info.id)
+        if pause > .zero || waits {
             Task { [weak self] in
-                try? await Task.sleep(for: pause)
+                if pause > .zero { try? await Task.sleep(for: pause) }
+                if waits, await self?.nativeWrappers.waitForLetGo(session: record.info.id) == false {
+                    Self.log("\(record.info.title) (\(record.info.id)): the agent before hasn't ended; \(move.agent) starts all the same")
+                }
                 // Stopped meanwhile, or another started: not this one.
                 guard let self, self.wantsNative(record, move.agent) else { return }
                 self.startNativeWrapper(record)
