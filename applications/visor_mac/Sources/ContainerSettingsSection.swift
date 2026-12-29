@@ -164,7 +164,8 @@ struct ContainerSettingsSection: View {
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("At its next start the container gets a new disk, and what's on its disk now is gone: what agents installed there, "
-                     + "and builds' output. Sessions, sign-ins and checkouts are on this Mac's volumes, and stay.")
+                     + "and builds' output. Unlike with another image, it isn't set aside. "
+                     + "Sessions, sign-ins and checkouts are on this Mac's volumes, and stay.")
             }
             Text(diskNote(limits)).font(.caption).foregroundColor(.secondary)
         }
