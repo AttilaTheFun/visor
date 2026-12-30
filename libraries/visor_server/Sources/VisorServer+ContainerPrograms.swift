@@ -272,8 +272,28 @@ extension VisorServer {
             return nil
         }
         if record.heldForSignIn { return "\(agent.title) isn't signed in in the Sessions container, so \(version) couldn't be tried." }
-        let why = record.error.map { ": \($0)" } ?? "."
-        return "\(agent.title) \(version) didn't finish a turn when it was tried\(why) See the session “\(title)”."
+        let why = whyTrialFailed(record, version)
+        // Said in its session too: a phone or another Mac has only that.
+        if session(id) === record {
+            broadcast(record.apply(.notice(Self.dated("Visor tried \(agent.title) \(version) in this session, and it didn't finish a turn: \(why) "
+                                                      + "No agent was restarted. End this session once you've looked at it."))), session: record)
+            saveArchive()
+        }
+        return "\(agent.title) \(version) didn't finish a turn when it was tried: \(why) See the session “\(title)”."
+    }
+
+    /// What kept a trial's turn from being a whole one, as a sentence.
+    private func whyTrialFailed(_ record: SessionRecord, _ version: String) -> String {
+        if let error = record.error?.trimmingCharacters(in: .whitespacesAndNewlines), !error.isEmpty {
+            return error.last.map { ".!?".contains($0) } == true ? error : error + "."
+        }
+        if session(record.info.id) !== record { return "the session was ended." }
+        if record.info.agentState == .stopped { return "its agent stopped." }
+        if let runs = record.move?.agentBinary?.version, runs != version { return "its agent ran \(runs) instead." }
+        let limit = "\(max(1, programTrial.turn.components.seconds / 60)) minutes"
+        if record.info.agentState != .running { return "its agent hadn't started after \(limit)." }
+        if !record.entries.contains(where: { $0.role == .assistant && !$0.text.isEmpty }) { return "it hadn't answered after \(limit)." }
+        return "it answered, but its turn hadn't ended after \(limit)."
     }
 
     /// True once `done`; false when `giveUp`; nil past `limit`.
