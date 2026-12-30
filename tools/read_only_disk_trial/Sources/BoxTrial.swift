@@ -217,9 +217,11 @@ extension DiskTrial {
     private struct Tally {
         var made = 0, refused = 0
         var different: [String] = []
+        /// Boxes of which nothing can be said: they couldn't be looked at, or what was said isn't one look's.
+        var unclear: [String] = []
         var whys: [String: Int] = [:]
         var seconds = 0.0
-        var said: String { "in \(DiskTrial.seconds(seconds)): \(made) made, \(refused) refused, \(different.count) not as in peace" }
+        var said: String { "in \(DiskTrial.seconds(seconds)): \(made) made, \(refused) refused, \(different.count) not as in peace, \(unclear.count) unclear" }
     }
 
     /// Boxes made one after another for `seconds`, each compared and ended.
@@ -231,8 +233,12 @@ extension DiskTrial {
             do {
                 let made = try await engine.makeBox("trial", session: Self.session)
                 tally.made += 1
-                let looks = await Self.look(engine, made.process, end: true) ?? "it couldn't be looked at"
-                if looks != peace { tally.different.append(Self.differences(peace, looks)) }
+                let said = await Self.exec(engine, "look", Self.sh(BoxScripts.look, "\(made.process)", "end"))
+                if let why = Self.unclear(said) {
+                    tally.unclear.append("\(why): \(said.output)")
+                } else if said.output != peace {
+                    tally.different.append(Self.differences(peace, said.output))
+                }
             } catch {
                 tally.refused += 1
                 tally.whys[String("\(error)".filter { !$0.isNumber }.prefix(160)), default: 0] += 1
@@ -243,7 +249,7 @@ extension DiskTrial {
     }
 
     private func disturb(_ engine: ContainerEngine, _ one: String, _ peace: String, untilDifferent: Bool = false, _ checks: inout Checks) async throws -> Tally {
-        let disturbing = try await engine.exec(ContainerExec(id: "disturb-\(id)-\(UUID().uuidString.prefix(4))", arguments: Self.sh("cd \(Self.disturbing) && exec ./disturb \"$1\"", one)))
+        let disturbing = try await engine.exec(ContainerExec(id: "disturb-\(UUID().uuidString)", arguments: Self.sh("cd \(Self.disturbing) && exec ./disturb \"$1\"", one)))
         try? await Task.sleep(for: .milliseconds(500))
         let running = await Self.exec(engine, "disturbing", Self.sh("pgrep -f '[.]/disturb' >/dev/null"))
         let tally = await makeMany(engine, peace, seconds: Double(options.disturbSeconds), untilDifferent: untilDifferent)
@@ -256,6 +262,7 @@ extension DiskTrial {
         Self.say("\(one): \(tally.said)")
         for (why, count) in tally.whys.sorted(by: { $0.key < $1.key }) { Self.say("  refused \(count) times: \(why)") }
         for different in tally.different.prefix(2) { Self.say("  not as in peace: \(different.prefix(1500))") }
+        for unclear in tally.unclear.prefix(2) { Self.say("  unclear: \(unclear.prefix(1500))") }
         return tally
     }
 
@@ -264,6 +271,7 @@ extension DiskTrial {
         for one in try await bringDisturbing(engine, &checks) {
             let tally = try await disturb(engine, one, peace, &checks)
             checks.record("\(one): every box is as in peace (\(tally.said))", tally.different.isEmpty)
+            checks.record("\(one): each was looked at, once", tally.unclear.isEmpty)
             checks.record("\(one): enough were made to say so (\(tally.made))", tally.made >= 20)
             await checkNothingLeft(engine, one, mountsBefore: mountsBefore, &checks)
         }
@@ -381,10 +389,11 @@ extension DiskTrial {
         Self.say("ended in the middle of making: \(tally.said); \(ended) processes ended")
         for (why, count) in tally.whys.sorted(by: { $0.key < $1.key }) { Self.say("  refused \(count) times: \(why)") }
         checks.record("boxes were ended in the middle of their making (\(tally.refused), of \(tally.refused + tally.made))", tally.refused >= 5 && (Int(ended) ?? 0) >= 5)
-        checks.record("and those that were made are whole", tally.different.isEmpty)
+        checks.record("and those that were made are whole", tally.different.isEmpty && tally.unclear.isEmpty)
+        for wrong in (tally.different + tally.unclear).prefix(2) { Self.say("  not whole, or unclear: \(wrong.prefix(1500))") }
         await checkNothingLeft(engine, "after those", mountsBefore: mountsBefore, &checks)
         let last = await makeMany(engine, peace, seconds: 1)
-        checks.record("then boxes are made as before (\(last.said))", last.made > 0 && last.refused == 0 && last.different.isEmpty)
+        checks.record("then boxes are made as before (\(last.said))", last.made > 0 && last.refused == 0 && last.different.isEmpty && last.unclear.isEmpty)
     }
 
     // MARK: 7. The end
@@ -464,10 +473,17 @@ extension DiskTrial {
 
     private static func seconds(_ value: Double) -> String { String(format: "%.1f s", value) }
 
-    /// What `BoxScripts.look` says of a box; nil when it couldn't look.
+    /// Why what `BoxScripts.look` said can't be compared; nil when it can: it looked, and once.
+    private static func unclear(_ said: (status: Int32, output: String, ran: Bool)) -> String? {
+        guard said.ran, said.status == 0 else { return "it couldn't be looked at (\(said.status))" }
+        let looks = said.output.split(separator: "\n").filter { $0.hasPrefix("names: ") }.count
+        return looks == 1 ? nil : "what was said is of \(looks) looks"
+    }
+
+    /// What `BoxScripts.look` says of a box; nil when it can't be compared.
     private static func look(_ engine: ContainerEngine, _ process: Int, end: Bool = false) async -> String? {
         let looked = await exec(engine, "look", sh(BoxScripts.look, "\(process)", end ? "end" : ""))
-        return looked.ran && looked.status == 0 && looked.output.contains("names: ") ? looked.output : nil
+        return unclear(looked) == nil ? looked.output : nil
     }
 
     /// A line for each thing a script of BoxScripts' looked at.

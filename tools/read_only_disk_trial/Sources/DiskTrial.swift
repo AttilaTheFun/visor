@@ -466,14 +466,12 @@ struct DiskTrial {
 
     // MARK: helpers
 
-    /// The lines only one of two lists has: `-` only `before`, `+` only `after`.
+    /// The lines only one of two lists has: `-` only `before`, which come first, and `+` only `after`.
     static func differences(_ before: String, _ after: String) -> String {
-        after.split(separator: "\n").difference(from: before.split(separator: "\n")).map { change in
-            switch change {
-            case .insert(_, let line, _): "+\(line)"
-            case .remove(_, let line, _): "-\(line)"
-            }
-        }.joined(separator: " ")
+        let changes = after.split(separator: "\n").difference(from: before.split(separator: "\n"))
+        let gone = changes.removals.map { change in if case .remove(_, let line, _) = change { "-\(line)" } else { "" } }
+        let more = changes.insertions.map { change in if case .insert(_, let line, _) = change { "+\(line)" } else { "" } }
+        return (gone + more).joined(separator: " ")
     }
 
     private func disk(_ url: URL, _ place: String, _ read: (sha256: String, identity: ContainerReadOnlyDiskIdentity)) -> ContainerReadOnlyDisk {
@@ -489,9 +487,10 @@ struct DiskTrial {
     /// A process run in the guest: its exit status, what it wrote (stdout and
     /// stderr, in the log), and whether it ran at all (false when the exec
     /// itself couldn't start — so a check never passes on a -1 that never ran).
+    /// Its name is its own: a log that is there already is written on in.
     static func exec(_ engine: ContainerEngine, _ execID: String, _ arguments: [String]) async -> (status: Int32, output: String, ran: Bool) {
         do {
-            let execution = try await engine.exec(ContainerExec(id: "\(execID)-\(UUID().uuidString.prefix(4))", arguments: arguments))
+            let execution = try await engine.exec(ContainerExec(id: "\(execID)-\(UUID().uuidString)", arguments: arguments))
             let status = await execution.wait()
             let output = ((try? String(contentsOf: execution.log, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return (status, output, true)
