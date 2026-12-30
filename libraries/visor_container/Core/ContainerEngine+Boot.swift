@@ -16,6 +16,8 @@ extension ContainerEngine {
     /// Running (or with no egress) once this returns; one start at a time,
     /// a second caller waiting for the first's.
     func ensureStarted() async throws {
+        // Two VMs never have its disk mounted at once.
+        while let stopping { await stopping.value }
         if machine != nil, state == .running || state == .noEgress { return }
         if let starting { return try await starting.value }
         guard !leaving else { throw ContainerEngineError.leaving }

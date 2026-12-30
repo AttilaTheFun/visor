@@ -75,6 +75,39 @@ extension EngineTests {
         #expect(said.withLock { $0 }.contains { $0.hasPrefix("container: warning: not stopped within") })
     }
 
+    /// A Restart ends its agents, whose sessions ask for it again at once.
+    @Test func aStartWaitsForTheStopUnderWay() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let first = try #require(await rig.machines.last)
+        await first.setStopTakes(.milliseconds(300))
+        async let stopped = engine.stop()
+        while await first.ending.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        let execution = try await engine.exec(ContainerExec(id: "meanwhile", arguments: ["true"]))
+        #expect(await rig.machines.boots.count == 2)
+        #expect(await rig.machines.bootsOnAMountedDisk == 0)
+        #expect(await engine.running == ["meanwhile"], "the stop took nothing of the next start's with it")
+        _ = await stopped
+        _ = execution
+        _ = await engine.stop()
+    }
+
+    @Test func leavingWaitsForAStopUnderWay() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        await machine.setStopTakes(.milliseconds(300))
+        async let stopped = engine.stop()
+        while await machine.ending.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        await engine.leave()
+        #expect(await machine.stopped)
+        _ = await stopped
+    }
+
     @Test func oneThatDoesntRunHasNothingToLeave() async throws {
         let rig = try await rig()
         defer { rig.remove() }

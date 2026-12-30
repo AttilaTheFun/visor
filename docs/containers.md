@@ -506,6 +506,8 @@ with Visor's process, so:
   disk out, ends the processes, writes out what they left, and then unmounts
   it and ends the VM. A step that fails is an error in Settings and the log,
   and the next is taken all the same.
+- **A start waits for a stop under way,** so no two VMs have the disk mounted
+  at once: a Restart's ended agents ask for the container again right away.
 - **An update, a relaunch, a quit and launchd's TERM** stop both containers
   so first, side by side, for at most 20 seconds each (launchd gives the
   process 30). They aren't held: their sessions carry on at the next start.

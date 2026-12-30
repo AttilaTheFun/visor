@@ -25,12 +25,17 @@ actor FakeMachines: ContainerBackend {
 
     func boot(_ spec: ContainerBootSpec) async throws -> any ContainerMachine {
         if failBoot { throw FakeBootError() }
+        for other in boots where other.spec.rootfs == spec.rootfs {
+            if await !other.stopped { bootsOnAMountedDisk += 1 }
+        }
         let machine = FakeMachine(spec: spec, checkStatus: checkStatus, onDrop: onDrop)
         boots.append(machine)
         return machine
     }
 
     var last: FakeMachine? { boots.last }
+    /// Boots on a disk another still had mounted.
+    private(set) var bootsOnAMountedDisk = 0
 }
 
 struct FakeBootError: Error, CustomStringConvertible {
@@ -116,6 +121,8 @@ actor FakeMachine: ContainerMachine {
     private var stopHangs = false
     func setWriteOutFails(_ fails: Bool) { writeOutFails = fails }
     func setStopFails(_ fails: Bool) { stopFails = fails }
+    private var stopTakes: Duration?
+    func setStopTakes(_ time: Duration) { stopTakes = time }
     func setStopHangs(_ hangs: Bool) { stopHangs = hangs }
 
     func writeOut() async throws {
@@ -132,6 +139,7 @@ actor FakeMachine: ContainerMachine {
         ending.append("stopped")
         // Never answers, cancelled or not.
         if stopHangs { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
+        if let stopTakes { try? await Task.sleep(for: stopTakes) }
         stopped = true
         for process in processes { await process.end(137) }
         endMain(0)

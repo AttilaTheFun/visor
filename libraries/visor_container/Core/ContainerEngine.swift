@@ -107,6 +107,9 @@ public actor ContainerEngine {
     var held: String?
     /// Visor's process is about to end (leave): not started again.
     var leaving = false
+    /// A stop under way: its VM still has the disk mounted, so nothing
+    /// starts until it's done.
+    var stopping: Task<Void, Never>?
 
     public init(context: Context) {
         self.context = context
@@ -222,6 +225,8 @@ public actor ContainerEngine {
     /// Stopped, whatever it was doing; a start under way finished first.
     func stop(reason: String, limits: EndLimits = .stopping) async {
         if let starting { _ = try? await starting.value }
+        // One stop at a time, a second caller waiting for the first's.
+        if let stopping { return await stopping.value }
         guard let machine else {
             stopLinks()
             if state != .starting { set(context.configuration().enabled && context.host.canRunContainer ? .stopped : .off) }
@@ -230,6 +235,12 @@ public actor ContainerEngine {
         context.log("container: stopping (\(reason))")
         self.machine = nil
         generation += 1
+        let task = Task { await self.finishStopping(machine, reason: reason, limits: limits) }
+        stopping = task
+        await task.value
+    }
+
+    private func finishStopping(_ machine: any ContainerMachine, reason: String, limits: EndLimits) async {
         await end(machine, limits)
         stopLinks()
         booted = nil
@@ -240,6 +251,7 @@ public actor ContainerEngine {
         let configuration = context.configuration()
         set(configuration.enabled && context.host.canRunContainer ? .stopped : .off)
         context.log("container: stopped (\(reason))")
+        stopping = nil
     }
 
     /// The relay and the driver link stopped, their sockets gone.

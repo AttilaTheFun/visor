@@ -27,7 +27,7 @@ extension ContainerEngine {
     /// stopped, or `within` has passed.
     public func leave(within limit: Duration = ContainerEngine.leaveLimit) async {
         leaving = true
-        guard machine != nil || starting != nil else { return }
+        guard machine != nil || starting != nil || stopping != nil else { return }
         do {
             try await Self.within(limit) { await self.stop(reason: "Visor is ending", limits: .leaving) }
         } catch {
