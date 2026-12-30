@@ -39,6 +39,10 @@ public protocol SessionsContainer: AnyObject, Sendable {
     /// volume's `Sessions/` for /Volumes/Sessions, once there's one volume).
     /// What the server reads and writes of them is at the host's path.
     var shares: [SharedFolder] { get }
+    /// Host folders a read-only disk's file may not be in besides the shared
+    /// ones (Visor's own containers folder). A requirement, not only the
+    /// extension's default, so an engine's own answer is used through `any`.
+    var reservedDiskFolders: [String] { get }
     /// A session's agent-wrapper started in it (started first if it isn't
     /// running); refused while it's off or has no egress.
     func startAgent(_ agent: ContainerAgent) async throws -> any ContainerAgentRun
@@ -114,6 +118,11 @@ extension SessionsContainer {
 extension SessionsContainer {
     /// The same path on both, unless it says otherwise.
     public var shares: [SharedFolder] { sharedFolders.map { SharedFolder($0) } }
+
+    /// Host folders a read-only disk's file may not be in besides the shared
+    /// ones: Visor's own containers folder, where the root disks and templates
+    /// it rewrites live. None, unless the engine says otherwise.
+    public var reservedDiskFolders: [String] { [] }
 
     /// The Sessions folder, host and guest; nil when it shares none.
     public var sessionsShare: SharedFolder? { shares.first }

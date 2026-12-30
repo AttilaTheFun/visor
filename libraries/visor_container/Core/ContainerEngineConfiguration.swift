@@ -47,6 +47,9 @@ public struct ContainerEngineConfiguration: Equatable, Sendable {
     public var boxes: ContainerBoxes?
     /// The agents' programs a person chose a version of; none, the image's.
     public var agentPrograms: [AgentPackage: AgentProgramChoice] = [:]
+    /// Read-only disks a person added: disk image files on this Mac, each
+    /// attached read-only at a whole path in the container. Empty: none.
+    public var readOnlyDisks: [ContainerReadOnlyDisk] = []
 
     public init(enabled: Bool, cpus: Int, memoryGiB: Int, idleMinutes: Int, image: ImageDigest?, relayPort: Int?, checkouts: String? = nil,
                 claudeMCP: ContainerClaudeMCP? = nil, claudeInstructions: ContainerClaudeInstructions? = nil) {

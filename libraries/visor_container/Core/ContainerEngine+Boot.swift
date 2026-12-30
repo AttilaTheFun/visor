@@ -97,7 +97,7 @@ extension ContainerEngine {
         guard free >= needed << 30 else { throw ContainerEngineError.noRoom(neededGiB: needed, freeBytes: free) }
     }
 
-    private func bootChecked(_ configuration: ContainerEngineConfiguration) async throws {
+    private func bootChecked(_ configuration: ContainerEngineConfiguration, withoutReadOnlyDisks: Bool = false) async throws {
         let layout = try context.locate()
         self.layout = layout
         guard let image = configuration.image else { throw ContainerAssetsError.noImagePinned }
@@ -153,6 +153,12 @@ extension ContainerEngine {
             spec.rosetta = missing == nil
             if let missing { note(missing) }
         }
+        // Read-only disks a person added: each verified cheaply (file there,
+        // same size, inode and change time), attached read-only. The retry
+        // after a boot that failed with them leaves them all off.
+        let (readOnlyDisks, readOnlyStatus) = resolveReadOnlyDisks(configuration, without: withoutReadOnlyDisks)
+        spec.disks = readOnlyDisks
+        for off in readOnlyStatus where off.off != nil { note("read-only disk at \(off.place) left off: \(off.off!)") }
         context.log("container: booting \(image.reference(in: configuration.imageRepository)) (\(configuration.cpus) CPUs, \(configuration.memoryGiB) GiB, \(spec.rosetta ? "Rosetta, " : "")no network), "
                     + "relayed to agent-proxy on port \(port), Visor's driver at \(Self.driverURL) in it")
         let machine: any ContainerMachine
@@ -168,7 +174,19 @@ extension ContainerEngine {
             try? await Self.within((leaving ? EndLimits.leavingSoon : .stopping).stop) { [log = context.log] in
                 try await Self.stopOrCutOff(failure.machine, log: log)
             }
-            await checkGone(failure.machine)
+            let gone = await checkGone(failure.machine)
+            if gone { expectDiskOfFailedBoot(layout) }
+            // A disk that fails to mount is one step of the start, so it
+            // stops the whole start. Start once more without the read-only
+            // disks, and say which weren't attached — but only once this VM
+            // has let go of the root filesystem: a VM that stays holds the
+            // disk, and a second on it is the one thing never allowed. When
+            // it stays, checkGone has kept it in mind, so the next start fails
+            // its checkLetGo until it's gone.
+            if gone, !spec.disks.isEmpty, !withoutReadOnlyDisks, !leaving {
+                note("the container didn't start with its read-only disks (\(Self.describe(failure.cause))); starting again without them")
+                return try await bootChecked(configuration, withoutReadOnlyDisks: true)
+            }
             throw failure.cause
         }
         generation += 1
@@ -177,6 +195,7 @@ extension ContainerEngine {
         self.relay = relay
         self.driverLink = driverLink
         booted = (configuration.cpus, configuration.memoryGiB, configuration.diskGiB, spec.rosetta, image)
+        readOnlyDiskStatus = readOnlyStatus
         sharesAgents = !agents.isEmpty
         idleSince = context.now()
         Task { [weak self] in

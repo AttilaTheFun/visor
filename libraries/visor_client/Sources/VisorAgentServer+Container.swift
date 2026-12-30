@@ -49,6 +49,45 @@ extension VisorAgentServer {
                                                           body: JSONValue.object(["wanted": .bool(wanted)]).encoded()))
     }
 
+    /// Starts adding a read-only disk to the Sessions container: validated at
+    /// once, then its whole file read in the background for the SHA-256, which
+    /// is compared with `sha256`. The reading's progress is in the container
+    /// status; the controls as they are after it started. The disk joins
+    /// `containerReadOnlyDisks` once the checksum matches.
+    public func addContainerReadOnlyDisk(path: String, place: String, sha256: String) async throws -> ServerControls {
+        try await readOnlyDisks("/container/read-only-disks", ["path": .string(path), "place": .string(place), "sha256": .string(sha256)])
+    }
+
+    /// The read-only disk at `place` taken out of the list (its file left
+    /// alone). The controls as they are after.
+    public func removeContainerReadOnlyDisk(place: String) async throws -> ServerControls {
+        try await readOnlyDisks("/container/read-only-disks/remove", ["place": .string(place)])
+    }
+
+    /// Starts reading the file of the read-only disk at `place` afresh to
+    /// compare it with its kept SHA-256; on a match it's set to attach at the
+    /// next start. The reading goes on in the background (its progress in the
+    /// container status); the controls as they are after it started.
+    public func checkContainerReadOnlyDisk(place: String) async throws -> ServerControls {
+        try await readOnlyDisks("/container/read-only-disks/check", ["place": .string(place)])
+    }
+
+    /// Stops the read-only disk file being read now (adding one, or Check
+    /// Again), or clears a finished one that couldn't be matched. The controls
+    /// as they are after.
+    public func cancelContainerReadOnlyDisk() async throws -> ServerControls {
+        try await readOnlyDisks("/container/read-only-disks/cancel", [:])
+    }
+
+    private func readOnlyDisks(_ path: String, _ body: [String: JSONValue]) async throws -> ServerControls {
+        do {
+            return try Self.controls(from: try await callText("POST", path, body: JSONValue.object(body).encoded()))
+        } catch {
+            if let answer = VisorHost.http?.body(of: error), let said = Self.said(answer) { throw AgentServerError.message(said) }
+            throw error
+        }
+    }
+
     /// Antigravity in the Sessions container: `install`ed there by Google's
     /// installer, its program `uninstall`ed, or its sign-in and files there
     /// removed (`forget`): how the container stands after.

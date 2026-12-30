@@ -87,6 +87,12 @@ public struct ContainerizationMachines: ContainerBackend {
         for share in spec.shares {
             config.mounts.append(.share(source: share.source, destination: share.destination, options: share.readOnly ? ["ro"] : []))
         }
+        // Read-only disk images, attached read-only (the block device itself),
+        // mounted ext4 with ro, nosuid and nodev: nothing in the guest can
+        // write to the file, and it carries no devices or setuid programs.
+        for disk in spec.disks {
+            config.mounts.append(.block(format: "ext4", source: disk.source, destination: disk.destination, options: ["ro", "nosuid", "nodev"]))
+        }
         config.cpus = spec.cpus
         config.memoryInBytes = spec.memoryBytes
         config.hostname = spec.name

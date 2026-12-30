@@ -80,6 +80,7 @@ extension VisorServer {
         controls.settings.adminContainerDiskGiB = admin.diskGiB
         controls.settings.adminContainerIdleMinutes = admin.idleMinutes
         controls.settings.adminContainerGitEmail = admin.gitEmail ?? ""
+        controls.settings.containerReadOnlyDisks = settings.container?.disks ?? []
         // Constants for clients that still show "Run agents apart from the
         // server": on, and not theirs to change.
         controls.detachingSet = true
