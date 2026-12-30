@@ -14,6 +14,7 @@ extension ContainerStatus {
         if let egress { o["egress"] = .string(egress) }
         if let held { o["held"] = .string(held) }
         if let preparing { o["preparing"] = .string(preparing) }
+        if let disk { o["disk"] = disk.json }
         if let claudeSignedIn { o["claudeSignedIn"] = .bool(claudeSignedIn) }
         if let agents { o["agents"] = .array(agents.map { .string($0) }) }
         if let moves { o["moves"] = .array(moves.map { .string($0) }) }
@@ -36,6 +37,7 @@ extension ContainerStatus {
         diskGiB = json["diskGiB"].int
         rosetta = json["rosetta"].bool
         preparing = json["preparing"].string
+        disk = ContainerDisk(json: json["disk"])
         agents = json["agents"].array?.compactMap(\.string)
         moves = json["moves"].array?.compactMap(\.string)
         codexSignedIn = json["codexSignedIn"].bool

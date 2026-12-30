@@ -74,6 +74,7 @@ extension EngineTests {
         #expect(ContinuousClock.now - began < .seconds(5))
         #expect(await machine.ending.prefix(3) == ["written out", "processes ended", "written out"])
         #expect(said.withLock { $0 }.contains { $0.contains("its disk wasn't unmounted, though all was written to it") })
+        #expect(said.withLock { $0 }.contains { $0.contains(ContainerEngineError.diskInUse.description) }, "its VM stays, and that is logged too")
     }
 
     /// Gigabytes not written yet can outlast the first write-out: the steps
@@ -100,6 +101,10 @@ extension EngineTests {
     @Test func leavingEndsBeforeAnyoneKillsVisor() {
         #expect(ContainerEngine.EndLimits.leaving.all == .seconds(45))
         #expect(ContainerEngine.EndLimits.leavingSoon.all == .seconds(20))
+        // The moment its VM has to be gone comes on top, and one second.
+        let gone = ContainerEngine.Context.goneLimit + .seconds(1)
+        #expect(ContainerEngine.EndLimits.leavingSoon.all + gone < .seconds(30))
+        #expect(ContainerEngine.EndLimits.leaving.all + gone < .seconds(60))
     }
 
     /// A VM that doesn't end may still write to the disk: no second one is

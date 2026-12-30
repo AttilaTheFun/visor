@@ -515,8 +515,8 @@ with Visor's process, so:
   so, until it's gone (it ends with Visor: Restart Server). The same for the
   VM of a start that failed halfway.
 - **An update, a relaunch and a quit** stop both containers so first, side by
-  side, within 45 seconds: an update's watch asks the app to end after 60. **A
-  TERM** (launchd's, or that watch's) has them stopped within 20, as launchd's
+  side, within about 50 seconds: an update's watch asks the app to end after 60. **A
+  TERM** (launchd's, or that watch's) has them stopped within about 25, as launchd's
   KILL comes after 30, and a watch's after 35. They aren't held: their sessions
   carry on at the next start. Before 0.114 the VM just ended, its disk mounted.
 - **A new disk has a journal** (ext4's, ordered) from 0.114 on, for what no code can put in
@@ -527,6 +527,15 @@ with Visor's process, so:
 - **After each stop the log says how the disk was left** ("its disk is clean,
   with a journal"), read from the file's own header (DiskHeader). Visor never
   repairs one.
+- **While it runs** the disk is written out every half a minute, so a crash of
+  Visor or the Mac loses little. One that fails is said, and tried again after
+  five minutes.
+- **A disk that may be damaged is said, and started all the same:** Linux has
+  counted errors on it, or it has no journal and was still mounted when its VM
+  last ended. The header is read before each start, after each stop and every
+  five minutes; the warning is in Settings, the log and `GET /api/container`
+  (`disk`), with what replaces the disk: another size, which deletes it. Each
+  session in it is told once, with the next words its agent is given.
 
 ### Its devices
 
@@ -663,7 +672,8 @@ its own. The container runner, below, is what starts it for a session.
 whether this server can run it, its CPUs, memory and idle minutes, the
 image's digest, the processes in it, the relay port, what the egress check
 said, what its start is `preparing` while its image is fetched or unpacked
-(minutes, with no limit), the latest errors, and, when it was stopped on purpose (Stop, or
+(minutes, with no limit), how its `disk` stands (its journal, the errors
+Linux has counted), the latest errors, and, when it was stopped on purpose (Stop, or
 turned off), why it's `held` stopped. `POST /api/container/start`, `/stop`
 and `/restart` (stopped and started again, taking a new image if one is
 pinned: what an image's update needs while sessions are in it) answer the

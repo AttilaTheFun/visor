@@ -223,6 +223,8 @@ public final class SessionRecord {
     var heldForRestart = false
     var accountMoved: Date?
     var toldOfAccount: String?
+    /// The container whose disk may be damaged, once its agent was told so. Kept.
+    var toldOfDisk: PlacedContainer?
 
     /// The ids of the clients' sends taken lately, with when: a send asked
     /// again (its answer lost on the way back) is taken once
@@ -374,7 +376,7 @@ public final class SessionRecord {
                              closedSubagents: closedSubagents.isEmpty ? nil : closedSubagents.sorted(),
                              mcpSwitched: mcpSwitched.isEmpty ? nil : mcpSwitched,
                              mailbox: mailbox.isEmpty ? nil : mailbox, driven: driven ? true : nil,
-                             move: driven ? move : nil, heldByContainer: heldByContainer ? true : nil,
+                             move: driven ? move : nil, heldByContainer: heldByContainer ? true : nil, toldOfDisk: toldOfDisk?.rawValue,
                              moreBefore: last.more, follows: last.follows,
                              wakeUps: wakeUps.isEmpty ? nil : wakeUps)
     }

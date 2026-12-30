@@ -81,7 +81,8 @@ extension ContainerEngine {
         public var devicesPause: Duration = .seconds(120)
         /// How long a VM is asked again whether it's gone, before it's taken
         /// for one that stays.
-        public var goneWithin: Duration = .seconds(5)
+        public var goneWithin: Duration = goneLimit
+        static let goneLimit: Duration = .seconds(5)
 
         public init(name: String = ContainerEngine.name, host: ContainerHost, locate: @escaping @Sendable () throws -> ContainerLayout, linuxPrograms: URL?, version: String,
                     sessions: String = VolumeRole.sessions.mountPoint, sessionsOnHost: String? = nil, relaySocket: URL, relayToken: @escaping @Sendable () -> String?,

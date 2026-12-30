@@ -109,7 +109,7 @@ extension ServerTests {
           "adminPlacement":{"id":"p1","session":"container","title":"Container","movedBy":"a signed-in client","at":1764000022,"state":"inside"},
           "contextUsed":4200,"contextLimit":1000000,
           "turnOrigin":"user"},
-         "entries":[],"resumeID":"conv-k","shape":2,"heldByContainer":true,
+         "entries":[],"resumeID":"conv-k","shape":2,"heldByContainer":true,"toldOfDisk":"visor-sessions",
          "wakeUps":[{"id":"w-0a1b2c","text":"Look at CI","due":820000000,"every":600,"remaining":3}]}
         """#
 
@@ -261,6 +261,7 @@ extension ServerTests {
         #expect(sessions[3].info.inContainer == true)
         #expect(sessions[3].info.placement == .container)
         #expect(sessions[3].heldByContainer == true)
+        #expect(sessions[3].toldOfDisk == "visor-sessions")
         #expect(sessions[3].wakeUps?.first?.id == "w-0a1b2c" && sessions[3].wakeUps?.first?.remaining == 3, "its wake-ups")
         #expect(sessions[4].driven == true)
         #expect(sessions[4].moreBefore == true && sessions[4].follows == "row-0", "where its rows begin")
