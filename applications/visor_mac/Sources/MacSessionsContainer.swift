@@ -186,6 +186,8 @@ final class MacSessionsContainer: SessionsContainer {
 
     func restart() async -> ContainerStatus { await engine.restart() }
 
+    func newDisk(wanted: Bool) async -> ContainerStatus { await engine.newDisk(wanted: wanted) }
+
     var sharedFolders: [String] { engine.sharedFolders(engine.context.configuration()) }
 
     var shares: [SharedFolder] { engine.sharedFolderPairs(engine.context.configuration()) }

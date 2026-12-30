@@ -10,6 +10,10 @@ public struct KeptDisk: Identifiable, Equatable, Sendable {
     /// The image's digest.
     public var image: ImageDigest
     public var gib: Int
+    /// A disk set aside to recover from (damaged, or replaced by a New
+    /// Disk): it never comes back by itself, only recovered from and
+    /// deleted by hand. The others come back on their image and size.
+    public var recovery: Bool = false
 
     public var id: String { file.path }
 

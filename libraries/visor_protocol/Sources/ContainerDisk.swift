@@ -12,12 +12,17 @@ public struct ContainerDisk: Equatable, Sendable {
     public var firstError: Double?
     /// Whether its last start found it not unmounted.
     public var foundMounted: Bool
+    /// Whether replacing it (another size, a New Disk, or another image)
+    /// sets it aside whole to recover from, rather than deleting it: so
+    /// where a damaged one, or one that ever had a box. Set by the server.
+    public var keptOnReplace: Bool
 
-    public init(journal: Bool, errors: Int = 0, firstError: Double? = nil, foundMounted: Bool = false) {
+    public init(journal: Bool, errors: Int = 0, firstError: Double? = nil, foundMounted: Bool = false, keptOnReplace: Bool = false) {
         self.journal = journal
         self.errors = errors
         self.firstError = firstError
         self.foundMounted = foundMounted
+        self.keptOnReplace = keptOnReplace
     }
 
     /// Whether files on it may be damaged. One with a journal that wasn't

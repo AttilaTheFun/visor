@@ -39,8 +39,18 @@ extension VisorServer {
         let action = rest.count == 2 ? rest[1] : nil
         switch (request.method, rest.count, action) {
         case ("GET", 1, nil), ("POST", 2, "start"), ("POST", 2, "stop"), ("POST", 2, "restart"),
-             ("POST", 2, "restart-idle"), ("POST", 2, "cancel-restart"): break
+             ("POST", 2, "restart-idle"), ("POST", 2, "cancel-restart"), ("POST", 2, "new-disk"): break
         default: return respond(HTTPResponse(404, "{\"error\":\"not found\"}"))
+        }
+        // New Disk says plainly what it wants ({"wanted": true|false}), so a
+        // request sent twice, or by a second client, can't flip it: a missing
+        // or wrong value is refused, and the same value twice changes nothing.
+        var newDiskWanted = false
+        if action == "new-disk" {
+            guard let wanted = parseJSON(request.body)?["wanted"].bool else {
+                return respond(HTTPResponse(400, Envelope.error("{\"wanted\": true} or {\"wanted\": false} is required").encoded()))
+            }
+            newDiskWanted = wanted
         }
         let placed: PlacedContainer = admin ? .admin : .sessions
         Task {
@@ -51,6 +61,7 @@ extension VisorServer {
             case "start": { await $0.start() }
             case "stop": { await $0.stop() }
             case "restart": { engine in await self.restartNow(placed) { await engine.restart() } }
+            case "new-disk": { await $0.newDisk(wanted: newDiskWanted) }
             default: { await $0.status() }
             }
             let status = admin ? await adminContainerStatus(act) : await containerStatus(act)
