@@ -57,7 +57,8 @@ import VisorProtocol
                     sessionsOnHost: String? = nil, driverPort: Int = 7434, authorities: [URL] = [],
                     openFiles: @escaping @Sendable () -> HostOpenFiles? = { nil }, rosetta: @escaping @Sendable () -> RosettaAvailability = { .notSupported },
                     agentPackages: (@Sendable (URL) -> AgentPackageStore)? = nil,
-                    devicesPause: Duration = .seconds(3600), log: @escaping @Sendable (String) -> Void = { _ in }) -> ContainerEngine {
+                    devicesPause: Duration = .seconds(3600), tellOwner: @escaping @Sendable (String) -> Void = { _ in },
+                    log: @escaping @Sendable (String) -> Void = { _ in }) -> ContainerEngine {
             let layout = layout(container)
             let suffix = name == ContainerEngine.name ? "" : "-a"
             var context = ContainerEngine.Context(
@@ -69,6 +70,7 @@ import VisorProtocol
                 placedSessions: { self.placed.withLock { $0 } }, openFiles: openFiles, now: { self.clock.withLock { $0 } },
                 log: log, checkTimeout: .seconds(2), checkRetryPause: .milliseconds(10))
             context.rosetta = rosetta
+            context.tellOwner = tellOwner
             context.devicesPause = devicesPause
             context.goneWithin = .milliseconds(500)
             context.agentPackages = agentPackages

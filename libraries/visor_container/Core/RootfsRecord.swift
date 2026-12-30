@@ -31,6 +31,9 @@ struct RootfsRecord: Codable, Equatable, Sendable {
     /// replaced, the fresh one has another id and the marker no longer
     /// applies, even if it was left behind. Nil from before it was recorded.
     var id: String?
+    /// What was last said to the owner of this disk (ContainerEngine+
+    /// DiskNotice), so that a restart doesn't say it again; nil: nothing.
+    var troubleSaid: String?
 
     /// Its size; the default where the template's name has none.
     var gib: Int { ContainerLayout.gib(ofTemplate: template) }

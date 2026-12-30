@@ -9,11 +9,12 @@ import VisorProtocol
 
 extension EngineTests {
     /// An ext4's first 2 KiB, as far as DiskHeader reads them.
-    private static func disk(state: UInt8, compat: UInt8 = 0, incompat: UInt8 = 0, errors: UInt8 = 0) -> Data {
+    private static func disk(state: UInt8, compat: UInt8 = 0, incompat: UInt8 = 0, errors: UInt8 = 0, written: UInt8 = 0) -> Data {
         var bytes = [UInt8](repeating: 0, count: 2048)
         bytes[1024 + 0x38] = 0x53
         bytes[1024 + 0x39] = 0xEF
         bytes[1024 + 0x3A] = state
+        bytes[1024 + 0x30] = written
         bytes[1024 + 0x5C] = compat
         bytes[1024 + 0x60] = incompat
         bytes[1024 + 0x194] = errors
@@ -103,5 +104,109 @@ extension EngineTests {
         #expect(status.disk == ContainerDisk(journal: true, foundMounted: true))
         #expect(status.disk?.warning == nil, "its journal puts it in order")
         _ = await engine.stop()
+    }
+
+    /// Its shared folder, and what its owner was told.
+    private func noticeRig() async throws -> (rig: Rig, shared: URL, told: @Sendable () -> [String], engine: @Sendable () -> ContainerEngine) {
+        let rig = try await rig()
+        let shared = rig.root.appendingPathComponent("shared", isDirectory: true)
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        let told = Told()
+        return (rig, shared, { told.words.withLock { $0 } }, {
+            rig.engine(sessionsOnHost: shared.path, tellOwner: { words in told.words.withLock { $0.append(words) } })
+        })
+    }
+
+    private final class Told: Sendable { let words = Mutex<[String]>([]) }
+
+    private func lines(_ shared: URL) -> [Substring] {
+        ((try? String(contentsOf: shared.appendingPathComponent("container-disk.log"), encoding: .utf8)) ?? "").split(separator: "\n")
+    }
+
+    @Test func theOwnerIsToldOnceOfADisksFirstError() async throws {
+        let (rig, shared, told, make) = try await noticeRig()
+        defer { rig.remove() }
+        let engine = make()
+        _ = await engine.start()
+        #expect(told().isEmpty && lines(shared).isEmpty)
+        try Data(count: 2 << 20).write(to: rig.layout.rootfs)
+        await engine.lookAtDisk()
+        await engine.lookAtDisk()
+        #expect(told().count == 1 && lines(shared).count == 1, "its header can't be read")
+        try Self.disk(state: 2, errors: 1).write(to: rig.layout.rootfs)
+        await engine.lookAtDisk()
+        try Self.disk(state: 2, errors: 5).write(to: rig.layout.rootfs)
+        await engine.lookAtDisk()
+        _ = await engine.stop()
+        #expect(told() == Array(repeating: "The Sessions container's disk is damaged. Copy what matters on it to a shared folder, "
+                                    + "then choose New Disk in Visor's Settings.", count: 2), "its errors are news all the same")
+        #expect(lines(shared).count == 2 && lines(shared).last?.hasSuffix(" visor-sessions: Its disk is damaged: Linux has found 1 error on it.") == true)
+
+        // Visor started again: kept in the disk's record.
+        let again = make()
+        _ = await again.start()
+        _ = await again.stop()
+        #expect(told().count == 2 && lines(shared).count == 2)
+
+        // Another disk: its own first error is news.
+        _ = await again.newDisk(wanted: true)
+        _ = await again.start()
+        try Self.disk(state: 2, errors: 1).write(to: rig.layout.rootfs)
+        await again.lookAtDisk()
+        #expect(told().count == 3 && lines(shared).count == 3)
+        _ = await again.stop()
+    }
+
+    @Test func theOwnerIsToldOfEachTimeADiskWasntUnmounted() async throws {
+        let (rig, shared, told, make) = try await noticeRig()
+        defer { rig.remove() }
+        let engine = make()
+        _ = await engine.start()
+        _ = await engine.stop()
+        try Self.disk(state: 1, compat: 4, incompat: 4, written: 1).write(to: rig.layout.rootfs)
+        await engine.lookAtDisk(mounted: false)
+        #expect(told().isEmpty, "a stop's look: its next start says it")
+        for _ in 0..<2 {
+            #expect(await engine.start().state == .running, "started all the same")
+            _ = await engine.stop()
+        }
+        #expect(told() == ["The Sessions container's disk wasn't closed cleanly, and its journal puts it in order. "
+                               + "If its files seem wrong, choose New Disk in Visor's Settings."])
+        try Self.disk(state: 0, written: 2).write(to: rig.layout.rootfs)
+        _ = await engine.start()
+        #expect(told().count == 2 && told().last?.contains("may be damaged") == true, "another time, without a journal")
+        #expect(lines(shared).count == 2)
+        _ = await engine.stop()
+    }
+
+    /// The shared folder is the agents' to write in.
+    @Test func theDisksLineNeverGoesThroughALink() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let other = folder.appendingPathComponent("other"), log = folder.appendingPathComponent("log")
+        try Data("mine".utf8).write(to: other)
+        try FileManager.default.createSymbolicLink(at: log, withDestinationURL: other)
+        #expect(throws: (any Error).self) { try ContainerEngine.addLine("x\n", to: log.path) }
+        try FileManager.default.removeItem(at: log)
+        try FileManager.default.linkItem(at: other, to: log)
+        #expect(throws: (any Error).self) { try ContainerEngine.addLine("x\n", to: log.path) }
+        try FileManager.default.removeItem(at: log)
+        #expect(mkfifo(log.path, 0o600) == 0)
+        #expect(throws: (any Error).self) { try ContainerEngine.addLine("x\n", to: log.path) }
+        #expect(try String(contentsOf: other, encoding: .utf8) == "mine")
+        try FileManager.default.removeItem(at: log)
+        try ContainerEngine.addLine("x\n", to: log.path)
+        try ContainerEngine.addLine("y\n", to: log.path)
+        #expect(try String(contentsOf: log, encoding: .utf8) == "x\ny\n")
+    }
+
+    @Test func aDisksErrorsAreCountedInWords() {
+        let time: (Double) -> String = { "at \(Int($0))" }
+        #expect(ContainerDisk(journal: true).errorsSaid(time) == "Disk errors: none")
+        let damaged = ContainerDisk(journal: true, errors: 3, firstError: 1, lastError: 9)
+        #expect(damaged.errorsSaid(time) == "Disk errors: 3, first at 1, last at 9")
+        #expect(ContainerDisk(json: damaged.json) == damaged)
+        #expect(ContainerDisk(journal: false, unreadable: true).errorsSaid(time) == nil)
     }
 }

@@ -311,6 +311,10 @@ struct ContainerSettingsSection: View {
                     Text(status.state.label)
                     Text(Self.detail(status)).font(.caption).foregroundColor(.secondary).textSelection(.enabled)
                     if let preparing = status.preparing { Text(preparing).font(.caption).foregroundColor(.secondary) }
+                    if let errors = status.disk?.errorsSaid({ Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .shortened) }) {
+                        Text(errors).font(.caption).foregroundColor(.secondary).textSelection(.enabled)
+                            .accessibilityIdentifier(admin ? "admin-container-disk-errors" : "container-disk-errors")
+                    }
                     if let disk = status.disk, let warning = disk.warning {
                         Text(warning + " Files on it may be wrong. Copy what matters to a shared folder (Sessions, say)."
                              + (disk.keptOnReplace

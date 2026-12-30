@@ -615,6 +615,15 @@ with Visor's process, so:
   and never comes back by itself — Settings lists it, to recover what matters
   from and then Delete…. Each session in it is told once, with the next words
   its agent is given.
+- **Its errors are counted in Settings,** with when the first and the last
+  were (`disk`'s `errors`, `firstError`, `lastError`).
+- **The owner is told once,** by a notification that says which container and
+  what to do: at the disk's first error, or when a start finds it wasn't
+  unmounted, with a journal or without. What was said is kept in the disk's
+  record (`rootfs.json`, `troubleSaid`): a restart doesn't say it again, and
+  a new disk starts afresh. A dated line goes to `container-disk.log` in the
+  container's first shared folder too (Sessions, or Admin). Agents can write
+  there, so Visor adds only to a plain file, never through a link.
 
 ### Its devices
 
