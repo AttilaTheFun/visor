@@ -25,6 +25,8 @@ extension ServerControlsChange {
         if let adminContainerGitEmail { o["adminContainerGitEmail"] = .string(adminContainerGitEmail) }
         if let containerRosetta { o["containerRosetta"] = .bool(containerRosetta) }
         if let adminContainerRosetta { o["adminContainerRosetta"] = .bool(adminContainerRosetta) }
+        if let containerBoxes { o["containerBoxes"] = .bool(containerBoxes) }
+        if let containerBoxesShown { o["containerBoxesShown"] = .array(containerBoxesShown.map(JSONValue.string)) }
         if let containerSessionMemoryGiB { o["containerSessionMemoryGiB"] = containerSessionMemoryGiB.json }
         if let adminContainerSessionMemoryGiB { o["adminContainerSessionMemoryGiB"] = adminContainerSessionMemoryGiB.json }
         if let containerImage { o["containerImage"] = containerImage.address.isEmpty ? .null : containerImage.json }
@@ -49,6 +51,9 @@ extension ServerControlsChange {
         adminContainerGitEmail = json["adminContainerGitEmail"].string
         containerRosetta = json["containerRosetta"].bool
         adminContainerRosetta = json["adminContainerRosetta"].bool
+        containerBoxes = json["containerBoxes"].bool
+        // What isn't a folder's path is kept as one that can't be, for the server to refuse.
+        containerBoxesShown = json["containerBoxesShown"].array?.map { $0.string ?? "" }
         containerSessionMemoryGiB = Amount(json: json, key: "containerSessionMemoryGiB")
         adminContainerSessionMemoryGiB = Amount(json: json, key: "adminContainerSessionMemoryGiB")
         // What isn't one is kept as words that aren't an address, for the server to refuse.

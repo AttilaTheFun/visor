@@ -31,6 +31,11 @@ public struct ServerControlsChange: Equatable, Sendable {
     /// Whether programs made for Intel run in it (ContainerSettings.rosetta):
     /// at its next start.
     public var containerRosetta: Bool?
+    /// Whether its agents may make boxes (ContainerSettings.boxes), and the
+    /// folders those see: at once, but for more watchers of files, at its
+    /// next start.
+    public var containerBoxes: Bool?
+    public var containerBoxesShown: [String]?
     /// The most memory each session in it may use, in GiB, 0 for no limit
     /// (ContainerSettings.sessionMemoryGiB): taken at once.
     public var containerSessionMemoryGiB: Amount?
@@ -92,6 +97,14 @@ public struct ServerControlsChange: Equatable, Sendable {
     public static func rosetta(_ on: Bool, admin: Bool) -> ServerControlsChange {
         var change = ServerControlsChange()
         if admin { change.adminContainerRosetta = on } else { change.containerRosetta = on }
+        return change
+    }
+
+    /// A change of the Sessions container's boxes alone.
+    public static func boxes(_ on: Bool? = nil, shown: [String]? = nil) -> ServerControlsChange {
+        var change = ServerControlsChange()
+        change.containerBoxes = on
+        change.containerBoxesShown = shown
         return change
     }
 

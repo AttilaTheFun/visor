@@ -173,6 +173,23 @@ extension ServerTests {
         }
     }
 
+    /// make_box is listed only for an agent that may make one, and asks for a name alone.
+    @Test func testMakeBoxIsListedOnlyWhereBoxesAreOn() async {
+        for shown in [nil, ["/usr", "/etc"]] {
+            let server = FakeServer(), said = Said()
+            let bridge = MCPBridge(link: server, output: said, approvals: false, contained: false, passesOn: false, boxes: { shown })
+            await bridge.handle(#"{"jsonrpc":"2.0","id":60,"method":"tools/list"}"#)
+            let tools = await said.answer(60)?["result"]["tools"].array ?? []
+            #expect(tools.count == Self.own.count + (shown == nil ? 0 : 1))
+            guard shown != nil else { continue }
+            #expect(tools.last?["name"].string == "make_box" && tools.last?["description"].string?.contains("/usr, /etc") == true)
+            await bridge.handle(call(61, "make_box", #"{"name":"apps","rights":"all"}"#))
+            _ = await said.answer(61)
+            let asked = server.state.withLock { $0.calls.last }
+            #expect(asked?["mode"] == .string("makeBox") && asked?["name"] == .string("apps") && asked?["rights"] == nil)
+        }
+    }
+
     /// An agent on a runner (VisorDriver's DrivenMCP): Visor's own tools
     /// only. The computer's passed-on ones aren't asked for, listed, looked
     /// at again or called, whatever the server would say.

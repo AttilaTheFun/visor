@@ -21,6 +21,7 @@ extension VisorServer {
     func restSettings(_ call: RESTCall) -> HTTPResponse {
         switch call.request.method {
         case "GET":
+            lookAtBoxes()
             return .json(controls.json.encoded())
         case "PUT":
             guard let fields = parseJSON(call.request.body) else { return HTTPResponse(400, Envelope.error("A JSON object is required").encoded()) }
@@ -70,6 +71,7 @@ extension VisorServer {
         controls.settings.containerImage = settings.container?.image ?? ContainerImageSetting()
         controls.settings.containerRosetta = settings.container?.rosetta ?? false
         controls.settings.adminContainerRosetta = admin.rosetta
+        controls.settings.containerBoxes = settings.container?.boxes
         controls.settings.containerSessionMemoryGiB = settings.container?.sessionMemoryGiB
         controls.settings.adminContainerSessionMemoryGiB = admin.sessionMemoryGiB
         controls.settings.containerDiskGiB = settings.container?.diskGiB
@@ -110,11 +112,19 @@ extension VisorServer {
         if let clientsKeepMessages = change.clientsKeepMessages { next.clientsKeepMessages = clientsKeepMessages }
         if change.containerEnabled != nil || change.containerCPUs != nil || change.containerMemoryGiB != nil
             || change.containerDiskGiB != nil || change.containerIdleMinutes != nil || change.containerImage != nil
-            || change.containerRosetta != nil || change.containerSessionMemoryGiB != nil {
+            || change.containerRosetta != nil || change.containerSessionMemoryGiB != nil || change.containerBoxes != nil
+            || change.containerBoxesShown != nil {
             var container = next.container ?? ContainerSettings()
             if let containerEnabled = change.containerEnabled { container.enabled = containerEnabled }
             if let problem = applyContainerResources(change, to: &container) { return problem }
             if let rosetta = change.containerRosetta { container.rosetta = rosetta }
+            if let boxes = change.containerBoxes { container.boxes = boxes ? container.boxes ?? ContainerBoxes() : nil }
+            if let shown = change.containerBoxesShown {
+                guard var boxes = container.boxes else { return "Boxes are off in this container's settings." }
+                boxes.shown = shown
+                if let problem = boxes.refusal { return problem }
+                container.boxes = boxes
+            }
             if let image = change.containerImage?.trimmed {
                 if let problem = image.refusal { return problem }
                 container.image = image.address.isEmpty ? nil : image
@@ -168,6 +178,6 @@ extension VisorServer {
         sessions.filter { record in
             guard !record.info.busy, !record.info.archived, record.info.agentState == .running, hasBackground(record) else { return false }
             return container(of: record) != nil || !record.driven
-        }.map(\.displayName)
+        }.map(\.displayName) + sessionsWithBoxes().filter { !$0.info.busy && !hasBackground($0) }.map(\.displayName)
     }
 }

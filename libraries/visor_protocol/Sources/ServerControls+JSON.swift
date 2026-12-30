@@ -18,6 +18,7 @@ extension ServerControls.Settings {
         o["adminContainerGitEmail"] = .string(adminContainerGitEmail)
         o["containerRosetta"] = .bool(containerRosetta)
         o["adminContainerRosetta"] = .bool(adminContainerRosetta)
+        if let containerBoxes { o["containerBoxes"] = containerBoxes.json }
         o["containerSessionMemoryGiB"] = containerSessionMemoryGiB.map { JSONValue.number(Double($0)) } ?? .null
         o["adminContainerSessionMemoryGiB"] = adminContainerSessionMemoryGiB.map { JSONValue.number(Double($0)) } ?? .null
         o["containerImage"] = containerImage.address.isEmpty ? .null : containerImage.json
@@ -43,6 +44,7 @@ extension ServerControls.Settings {
         adminContainerGitEmail = json["adminContainerGitEmail"].string ?? ""
         containerRosetta = json["containerRosetta"].bool ?? false
         adminContainerRosetta = json["adminContainerRosetta"].bool ?? false
+        containerBoxes = ContainerBoxes(json: json["containerBoxes"])
         containerSessionMemoryGiB = json["containerSessionMemoryGiB"].int
         adminContainerSessionMemoryGiB = json["adminContainerSessionMemoryGiB"].int
         containerImage = ContainerImageSetting(json: json["containerImage"]) ?? ContainerImageSetting()

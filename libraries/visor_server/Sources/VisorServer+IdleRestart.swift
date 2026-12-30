@@ -116,6 +116,8 @@ extension VisorServer {
             let status = await engine.status()
             guard !Task.isCancelled else { return }
             guard status.state == .running else { return endIdleRestart(placed, gaveUp: "it stopped meanwhile.") }
+            if placed == .sessions { await refreshBoxes() }
+            guard !Task.isCancelled else { return }
             let working = stillWorking(in: placed)
             if working.isEmpty {
                 idleRestarts[placed]?.phase = .restarting
@@ -138,10 +140,16 @@ extension VisorServer {
         }
     }
 
-    /// The sessions of `placed` that a restart would cut short, and in what.
+    /// The sessions of `placed` that a restart would cut short, and in what:
+    /// a box that runs too, whatever its session does.
     func stillWorking(in placed: PlacedContainer) -> [ContainerIdleRestart.Working] {
-        sessions.compactMap { record in
-            guard !record.info.archived, record.info.agentState == .running, container(of: record) == placed,
+        let boxed = placed == .sessions ? sessionsWithBoxes() : []
+        let boxes = boxed.map { record in
+            let names = runningBoxes.filter { $0.session == record.info.id }.map(\.name)
+            return ContainerIdleRestart.Working(name: record.displayName, what: "a box runs: " + names.joined(separator: ", "))
+        }
+        return boxes + sessions.compactMap { record in
+            guard !boxed.contains(where: { $0 === record }), !record.info.archived, record.info.agentState == .running, container(of: record) == placed,
                   !restartCutsNothing(record) || Self.justSent(record) else { return nil }
             let background = record.agentBackground
             let what = record.info.pendingApproval != nil ? "waiting for your answer"

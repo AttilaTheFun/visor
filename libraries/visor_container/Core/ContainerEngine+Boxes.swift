@@ -4,6 +4,7 @@
 // named by its session, and all of it counts as that session's memory.
 
 import Foundation
+import VisorProtocol
 
 extension ContainerEngine {
     /// What box-start needs, and no more: each was taken away in turn, and
@@ -101,23 +102,39 @@ extension ContainerEngine {
         return ContainerBox(session: session, name: name, running: first == "+")
     }
 
-    /// `session`'s boxes ended, and their folders deleted: a session that is
-    /// over. Never one that an agent named: its id is Visor's.
-    public func deleteBoxes(of session: String) async throws {
+    /// `session`'s boxes ended: its folders stay, for when it comes back.
+    public func endBoxes(of session: String) async throws { try await leaveBoxes(of: session, delete: false) }
+
+    /// `session`'s boxes ended, and their folders deleted: a session deleted.
+    public func deleteBoxes(of session: String) async throws { try await leaveBoxes(of: session, delete: true) }
+
+    private func leaveBoxes(of session: String, delete: Bool) async throws {
         guard ContainerBox.isSession(session) else { return }
         try await alone {
             guard let machine = await self.machine, let layout = await self.layout, let boxes = self.context.configuration().boxes else { return }
-            let mine = try await self.boxesAlone().filter { $0.session == session }
+            let mine = try await self.boxesAlone().filter { $0.session == session && (delete || $0.running) }
             guard !mine.isEmpty else { return }
+            // A box is whole in its first process: with that, all of it ends.
+            // It's the one named "box" that has the lock's file open.
             let end = """
-                group="/sys/fs/cgroup/session-$2"
-                [ -e "$group/cgroup.kill" ] && echo 1 > "$group/cgroup.kill"
                 cd "$1" || exit 1
+                delete="$2"
                 shift 2
-                rm -rf --one-file-system -- "$@"
+                for box in "$@"; do
+                  if [ -f "$box/box.lock" ] && ! flock -n "$box/box.lock" true; then
+                    lock=$(stat -c %d:%i "$box/box.lock")
+                    for process in /proc/[0-9]*; do
+                      [ "$(cat "$process/comm" 2>/dev/null)" = box ] || continue
+                      stat -L -c %d:%i "$process"/fd/* 2>/dev/null | grep -qx "$lock" && kill -9 "${process#/proc/}"
+                    done
+                    flock -w 20 "$box/box.lock" true || { echo "$box runs on"; exit 1; }
+                  fi
+                  [ "$delete" = no ] || rm -rf --one-file-system -- "$box"
+                done
                 """
-            let (status, said) = try await self.shell(end, [boxes.folder, session] + mine.map { "./" + $0.folder }, machine, layout)
-            self.context.log("container: \(mine.count) box\(mine.count == 1 ? "" : "es") of session \(session) deleted" + (status == 0 ? "" : ", not wholly: \(said.suffix(200))"))
+            let (status, said) = try await self.shell(end, [boxes.folder, delete ? "yes" : "no"] + mine.map { "./" + $0.folder }, machine, layout)
+            self.context.log("container: \(mine.count) box\(mine.count == 1 ? "" : "es") of session \(session) \(delete ? "deleted" : "ended")"
+                             + (status == 0 ? "" : ", not wholly: \(said.suffix(200))"))
         }
     }
 

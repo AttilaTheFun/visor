@@ -5,6 +5,7 @@
 import Foundation
 import Testing
 import VisorContainerCore
+import VisorProtocol
 
 extension EngineTests {
     private static let session = "0tvf1ycpckdrpgpk1cvfr3yk"
@@ -105,9 +106,10 @@ extension EngineTests {
                                          ContainerBox(session: Self.session, name: "old-one", running: false),
                                          ContainerBox(session: uuid, name: "a-b", running: true)])
 
+        try await engine.endBoxes(of: Self.session)
+        #expect(await machine.execs.last?.arguments.suffix(3) == ["/var/boxes", "no", "./\(Self.session)-apps"], "one that has ended is left alone")
         try await engine.deleteBoxes(of: Self.session)
-        let last = try #require(await machine.execs.last)
-        #expect(last.arguments.suffix(4) == ["/var/boxes", Self.session, "./\(Self.session)-apps", "./\(Self.session)-old-one"])
+        #expect(await machine.execs.last?.arguments.suffix(4) == ["/var/boxes", "yes", "./\(Self.session)-apps", "./\(Self.session)-old-one"])
         let count = await machine.execs.count
         try await engine.deleteBoxes(of: "another0session0without")
         #expect(await machine.execs.count == count + 1, "a look, and nothing to delete")

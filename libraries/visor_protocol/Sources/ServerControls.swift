@@ -38,6 +38,8 @@ public struct ServerControls: Equatable, Sendable {
         public var containerDiskGiB: Int?
         /// Whether programs made for Intel run in it, under Rosetta.
         public var containerRosetta = false
+        /// The boxes its agents may make; nil: none.
+        public var containerBoxes: ContainerBoxes?
         /// The most memory each session in it may use, in GiB, as set: nil
         /// for the default, 0 for no limit.
         public var containerSessionMemoryGiB: Int?

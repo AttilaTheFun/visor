@@ -36,4 +36,13 @@ public struct ContainerBoxes: Codable, Equatable, Sendable {
         path.hasPrefix("/") && path.count > 1 && path.utf8.count <= 100 && !path.contains("//") && !path.contains("/.") && !path.hasSuffix("/")
             && path.unicodeScalars.allSatisfy { $0.value > 0x20 && $0.value < 0x7f }
     }
+
+    enum CodingKeys: String, CodingKey { case folder, shown }
+
+    // A part missing reads as its default.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        folder = try c.decodeIfPresent(String.self, forKey: .folder) ?? Self.defaultFolder
+        shown = try c.decodeIfPresent([String].self, forKey: .shown) ?? Self.defaultShown
+    }
 }

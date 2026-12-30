@@ -45,6 +45,14 @@ public protocol SessionsContainer: AnyObject, Sendable {
     /// on this container's requests: its agents can run by Ori then. Never
     /// the key.
     func hasOpenRouterKey() async -> Bool
+    /// A box made for `session`, by the name its agent gives it: where its
+    /// folder is, and its first process as the container numbers it.
+    func makeBox(_ name: String, session: String) async throws -> (folder: String, process: Int)
+    /// The boxes on its disk, while it runs.
+    func boxes() async -> [ContainerBox]
+    /// `session`'s boxes ended, their folders kept; and deleted with them.
+    func endBoxes(of session: String) async
+    func deleteBoxes(of session: String) async
     /// The versions of the agents' programs it has, by the program's name,
     /// while it runs; none where it has its image's alone.
     func programs() async -> [String: AgentPrograms]
@@ -53,6 +61,16 @@ public protocol SessionsContainer: AnyObject, Sendable {
     /// `version` of `program` fetched, checked, and tried in it: there to
     /// be chosen once this returns. Never by itself: a person asked.
     func fetchProgram(_ program: String, _ version: String) async throws
+}
+
+extension SessionsContainer {
+    /// None, unless it says otherwise.
+    public func makeBox(_ name: String, session: String) async throws -> (folder: String, process: Int) {
+        throw AgentJobRefusal("This container makes no boxes.")
+    }
+    public func boxes() async -> [ContainerBox] { [] }
+    public func endBoxes(of session: String) async {}
+    public func deleteBoxes(of session: String) async {}
 }
 
 extension SessionsContainer {

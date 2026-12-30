@@ -32,6 +32,9 @@ package actor MCPBridge {
     /// The computer's apps this agent may name to mac_app, asked at each
     /// list of the tools: none, and it isn't offered.
     private let apps: (@Sendable () async -> [AdminAppName])?
+    /// The folders a box this agent makes would see, asked as `apps` is:
+    /// nil, and make_box isn't offered.
+    private let boxes: (@Sendable () async -> [String]?)?
     /// The passed-on tools as the server last listed them: what the tools'
     /// list answers with at once, kept through a look that fails. Nil until
     /// a look has come back.
@@ -47,8 +50,10 @@ package actor MCPBridge {
     private var asking: [String: MCPAsking] = [:]
 
     package init(link: any MCPServerLink, output: any MCPOutput, approvals: Bool, contained: Bool, passesOn: Bool = true,
-                 timing: MCPTiming = MCPTiming(), apps: (@Sendable () async -> [AdminAppName])? = nil) {
+                 timing: MCPTiming = MCPTiming(), apps: (@Sendable () async -> [AdminAppName])? = nil,
+                 boxes: (@Sendable () async -> [String]?)? = nil) {
         self.apps = apps
+        self.boxes = boxes
         self.link = link
         self.output = output
         self.approvals = approvals
@@ -77,10 +82,10 @@ package actor MCPBridge {
             asking[params["requestId"].encoded()]?.cancel("cancelled")
         case "tools/list":
             guard passesOn else {
-                guard let apps else { return listTools(id, []) }
                 Task {
-                    let names = await apps()
-                    listTools(id, names.isEmpty ? [] : [MCPTools.macApp(names)])
+                    let names = await apps?() ?? []
+                    let shown = await boxes?()
+                    listTools(id, (names.isEmpty ? [] : [MCPTools.macApp(names)]) + (shown.map { [MCPTools.makeBox($0)] } ?? []))
                 }
                 return
             }
@@ -227,6 +232,7 @@ package actor MCPBridge {
         if mode == "wakeMe" { fields["text"] = .string(JSONValue.object(arguments).encoded()) }
         // move_into_admin's hours, as given: the server checks them.
         if mode == "moveIntoAdmin" { fields["hours"] = given("hours") }
+        if mode == "makeBox" { fields["name"] = given("name") }
         if mode == "macApp" { for name in ["app", "action"] { fields[name] = given(name) } }
         // read_inbox's read messages too: said to the server as `text`.
         if mode == "inbox", let unreadOnly = arguments["unread_only"], unreadOnly.bool == false || unreadOnly.string == "false" {

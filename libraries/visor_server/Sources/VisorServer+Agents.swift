@@ -98,6 +98,7 @@ extension VisorServer {
         }
         record.refreshResume()
         record.setArchived(true)
+        leaveBoxes(of: record, delete: false)
         // Off the top of the list it has left (VisorServer+SessionPins).
         if record.info.pinned { setPinned(false, record) }
         record.restartWhenIdle = false

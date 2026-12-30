@@ -78,6 +78,11 @@ extension VisorServer {
             refused.id = envelope.id
             refused.error = "Only an agent in Visor's admin container moves sessions into or out of it, and this session isn't there."
             reply(refused)
+        case "makeBox":
+            var refused = Envelope(type: "agent_result")
+            refused.id = envelope.id
+            refused.error = "Only an agent in Visor's Sessions container can make a box, and this session isn't there."
+            reply(refused)
         case "macApp":
             var refused = Envelope(type: "agent_result")
             refused.id = envelope.id

@@ -82,6 +82,7 @@ struct ContainerSettingsSection: View {
                                           memoryGiB: status?.memoryGiB ?? memoryGiB ?? limits.defaultMemoryCapGiB, admin: admin, send: send)
             }
             ContainerRosettaRow(isOn: admin ? settings.adminContainerRosetta : settings.containerRosetta, running: status?.rosetta, admin: admin, send: send)
+            if !admin { ContainerBoxesRow(boxes: settings.containerBoxes, send: send) }
             if admin { AdminCommitEmailRow(email: settings.adminContainerGitEmail) { send(.adminContainer(gitEmail: $0)) } }
             if admin { AdminGitHubTokenRow() }
             ForEach(readiness.checks) { check in

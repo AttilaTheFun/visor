@@ -35,7 +35,7 @@ package enum MCPTools {
                         "read_inbox": "inbox", "read_outbox": "outbox", "notify": "notify", "wake_me": "wakeMe", "wake_ups": "wakeUps",
                         "release_admin": "releaseAdmin",
                         "move_into_admin": "moveIntoAdmin", "move_out_of_admin": "moveOutOfAdmin", "restart_agent": "restartAgent",
-                        "mac_app": "macApp"]
+                        "mac_app": "macApp", "make_box": "makeBox"]
 
     /// mac_app, for an admin session where the owner named `apps`: not in
     /// the list else.
@@ -58,6 +58,21 @@ package enum MCPTools {
                 + "in the admin trail. It installs nothing."),
             "inputSchema": .object(["type": .string("object"), "properties": .object(["app": .object(app), "action": .object(action)]),
                                     "required": .array([.string("app"), .string("action")])]),
+        ])
+    }
+
+    /// make_box, for an agent that may make one: not in the list else.
+    /// `shown`: what of its container a box sees.
+    static func makeBox(_ shown: [String]) -> JSONValue {
+        let name: [String: JSONValue] = ["type": .string("string"), "description": .string("The box's name, 1 to 40 of a-z, 0-9 and -. The same name again is the same box, with its files.")]
+        return .object([
+            "name": .string("make_box"),
+            "description": .string("Makes a box in your container: a set of processes with files, users, process numbers and a network of their own "
+                + "(no way out but its loopback), for a program that has to be a whole system of its own. It sees these of the container's folders, "
+                + "read-only: \(shown.joined(separator: ", ")); and it has its own /tmp, /var/tmp, /var/lib and /work, which stay when it ends. "
+                + "The answer says how to run programs in it and how to end it. All it uses counts as your session's memory, and while it "
+                + "runs your session counts as at work: end it when you're done. It ends with the container, and when your session is archived."),
+            "inputSchema": .object(["type": .string("object"), "properties": .object(["name": .object(name)]), "required": .array([.string("name")])]),
         ])
     }
 
