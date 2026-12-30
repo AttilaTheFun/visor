@@ -163,6 +163,7 @@ final class MacSessionsContainer: SessionsContainer {
         configuration.rosetta = container.rosetta
         configuration.boxes = container.boxes
         configuration.bazelrc = container.bazelrc
+        configuration.readOnlyDisks = container.disks
         for package in AgentPackage.allCases { configuration.agentPrograms[package] = container.agentPrograms[package.rawValue] }
         return configuration
     }

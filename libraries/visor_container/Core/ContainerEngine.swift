@@ -110,6 +110,9 @@ public actor ContainerEngine {
     var diskLoops: [Task<Void, Never>] = []
     /// Its disk, as its header had it last.
     var disk: ContainerDisk?
+    /// The read-only disks a person added, as the last start had them (where
+    /// each is mounted, and whether it's there). Empty before the first start.
+    var readOnlyDiskStatus: [ContainerReadOnlyDiskStatus] = []
     /// When it last couldn't be written out while it ran; nil once it could.
     var writeOutFailed: Date?
     /// Why it's held stopped (Stop, or turned off): its sessions' agents
@@ -146,6 +149,7 @@ public actor ContainerEngine {
         status.disk = disk
         status.diskGiB = booted?.diskGiB ?? configuration.diskGiB
         status.newDiskWanted = (try? context.locate()).map { FileManager.default.fileExists(atPath: $0.newDiskMarker.path) } ?? false
+        status.readOnlyDisks = readOnlyDiskStatus
         return status
     }
 

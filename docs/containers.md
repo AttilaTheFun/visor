@@ -365,6 +365,53 @@ the tool `make_box`, naming it and nothing else, and Visor makes it.
   goes on, and counts as work, until it ends.
 - A session whose agent has no control group of its own can't have a box.
 
+### Read-only disks (0.115)
+
+A person can add disk image files on this Mac to the Sessions container,
+each attached read-only at a whole path in it (`disks` in the container's
+settings, `ContainerReadOnlyDisk`; the Sessions container's alone). Off (an
+empty list) until a person adds one.
+
+- **Adding** (`POST /api/container/read-only-disks` with `{path, place,
+  sha256}`, Settings' Add…) gives the file's path on this Mac, where it's
+  mounted in the container, and the SHA-256 the person had from whoever made
+  the file. The server reads the whole file and compares the checksum; a
+  wrong one is refused, with both values shown. For a large disk that read
+  takes a while (tens of seconds a gigabyte), so it's its own route, done off
+  the server's actor, rather than a field of `PUT /api/settings`. The disk is
+  there from the container's next start.
+- **What's kept**: the path, place, SHA-256, and the file's identity (size,
+  inode and change time) as they were at the check. Only the identity is
+  compared at each start; the file isn't read again.
+- **A changed file is left off, not the whole container.** If a disk's file
+  is gone, or its size, inode or change time differ at a start, the container
+  starts *without that disk*, and its status and Settings say which, and
+  offer "Check Again" (`…/read-only-disks/check`, which reads the file afresh
+  and compares the SHA-256; on a match the identity is kept anew so it
+  attaches next start). A container that didn't start would stop every
+  session; a program that misses its files says so by itself.
+- **Attached read-only by the Mac.** The attachment itself is read-only
+  (`VZDiskImageStorageDeviceAttachment`, `readOnly: true`, from the `ro`
+  mount option), and the disk is mounted ext4 with `ro`, `nosuid` and
+  `nodev`: no right inside the container or the VM can write to the file. The
+  file has to have been unmounted cleanly — Linux can't replay a journal on a
+  disk it can't write to, and refuses the mount otherwise; whoever makes the
+  file checks that (`e2fsck -fn`).
+- **A mount that fails doesn't stop the container.** The framework mounts
+  everything as one step of the start, so a disk that fails there stops the
+  start; the engine then starts once more without the read-only disks, and
+  says which weren't attached.
+- **At most four**, one place each. Refused as a place: a path that isn't
+  whole, or that is in or over the VM's and the container's own folders (`/`,
+  `/usr`, `/etc`, `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, `/root`, `/var`,
+  and the rest) or the shared folders (everything under `/Volumes` and
+  `/opt/visor`).
+- **Remove** (`…/read-only-disks/remove`, Settings' Remove) takes a disk out
+  of the list. The file stays where it is: Visor never writes, copies or
+  deletes it.
+- **An agent** can read everything on such a disk, like any file in the
+  container, but can't add, change or remove one: that's in Settings alone.
+
 ### Another image
 
 `image` names an image of any registry. Each container has its own: a change

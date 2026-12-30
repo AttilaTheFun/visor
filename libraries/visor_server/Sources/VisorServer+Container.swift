@@ -27,6 +27,7 @@ extension VisorServer {
     /// the admin container's, as the Sessions container's.
     func routeContainer(_ request: HTTPRequest, parts: [String], respond: @escaping (HTTPResponse) -> Void) {
         if parts.count >= 2, parts[1] == "programs" { return routeContainerPrograms(request, parts: parts, respond: respond) }
+        if parts.count >= 2, parts[1] == "read-only-disks" { return routeContainerReadOnlyDisks(request, parts: parts, respond: respond) }
         if request.method == "POST", parts.count == 3, parts[1] == "antigravity", let action = AntigravityAction(rawValue: parts[2]) {
             Task {
                 if let refusal = await antigravityAct(action) { return respond(HTTPResponse(409, Envelope.error(refusal.reason).encoded())) }

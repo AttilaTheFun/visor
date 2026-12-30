@@ -31,12 +31,21 @@ actor FakeMachines: ContainerBackend {
 
     func setFailBoot(_ fail: Bool) { failBoot = fail }
 
+    /// A boot fails (its VM gone) whenever the spec has read-only disks: for
+    /// the retry that starts again without them.
+    private var failsWithDisks = false
+    func setFailsWithDisks(_ fail: Bool) { failsWithDisks = fail }
+
     func boot(_ spec: ContainerBootSpec) async throws -> any ContainerMachine {
         if failBoot { throw FakeBootError() }
         for other in boots where other.spec.rootfs == spec.rootfs {
             if await !other.stopped { bootsOnAMountedDisk += 1 }
         }
         let machine = FakeMachine(spec: spec, checkStatus: checkStatus, onDrop: onDrop)
+        if failsWithDisks, !spec.disks.isEmpty {
+            boots.append(machine)
+            throw ContainerBootFailure(FakeBootError(), machine: machine)
+        }
         await machine.setBoxes(boxes)
         boots.append(machine)
         if let failsHalfway {

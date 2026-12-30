@@ -67,6 +67,11 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// The agents' programs a person chose a version of, by the program's
     /// name (`claude`, `codex`); none: the image's.
     public var agentPrograms: [String: AgentProgramChoice] = [:]
+    /// Read-only disks a person added (ContainerReadOnlyDisk): disk image
+    /// files on this Mac, each attached read-only at a whole path in the
+    /// container. Empty unless a person adds one. At most
+    /// `ContainerReadOnlyDisk.maximum`, one place each.
+    public var disks: [ContainerReadOnlyDisk] = []
 
     public init() {}
 
@@ -204,8 +209,36 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// the registry's name, so another image's registry is never sent it.
     public static func imageKeyName(registry: String) -> String { "container-image-key/" + registry }
 
+    /// The disks that stand, out of `disks`: each trimmed, dropped if its
+    /// path isn't absolute, its place is refused, or its SHA-256 isn't one;
+    /// the first of any that share a place kept; at most the maximum.
+    public static func cleaned(disks: [ContainerReadOnlyDisk]) -> [ContainerReadOnlyDisk] {
+        var kept: [ContainerReadOnlyDisk] = []
+        for disk in disks.map(\.trimmed) {
+            guard disk.path.hasPrefix("/"), ContainerReadOnlyDisk.refusal(place: disk.place) == nil,
+                  ContainerReadOnlyDisk.isSHA256(disk.sha256),
+                  !kept.contains(where: { $0.place == disk.place }),
+                  kept.count < ContainerReadOnlyDisk.maximum
+            else { continue }
+            kept.append(disk)
+        }
+        return kept
+    }
+
+    /// Why `disk` can't be added to `disks` (its place taken, the list full,
+    /// a bad place or path, or a SHA-256 that isn't one); nil when it can.
+    public static func refusal(adding disk: ContainerReadOnlyDisk, to disks: [ContainerReadOnlyDisk]) -> String? {
+        let disk = disk.trimmed
+        guard disk.path.hasPrefix("/") else { return "A read-only disk's file is on this Mac, by its whole path." }
+        if let refusal = ContainerReadOnlyDisk.refusal(place: disk.place) { return refusal }
+        guard ContainerReadOnlyDisk.isSHA256(disk.sha256) else { return "A read-only disk's checksum is a SHA-256: 64 hexadecimal digits." }
+        if disks.contains(where: { $0.place == disk.place }) { return "A read-only disk is already mounted at \(disk.place)." }
+        if disks.count >= ContainerReadOnlyDisk.maximum { return "A container can have at most \(ContainerReadOnlyDisk.maximum) read-only disks." }
+        return nil
+    }
+
     enum CodingKeys: String, CodingKey {
-        case enabled, cpus, memoryGiB, diskGiB, rosetta, boxes, sessionMemoryGiB, idleMinutes, imageDigest, image, checkouts, gitEmail, bazelrc, agentPrograms
+        case enabled, cpus, memoryGiB, diskGiB, rosetta, boxes, sessionMemoryGiB, idleMinutes, imageDigest, image, checkouts, gitEmail, bazelrc, agentPrograms, disks
     }
 
     // Field by field: one missing, or not what it should be, reads as its
@@ -232,5 +265,7 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         let lines = ((try? c.decodeIfPresent(String.self, forKey: .bazelrc)) ?? nil)?.trimmingCharacters(in: .whitespacesAndNewlines)
         bazelrc = lines.flatMap { $0.isEmpty ? nil : $0 }
         agentPrograms = ((try? c.decodeIfPresent([String: AgentProgramChoice].self, forKey: .agentPrograms)) ?? nil) ?? [:]
+        let readOnly = ((try? c.decodeIfPresent([ContainerReadOnlyDisk].self, forKey: .disks)) ?? nil) ?? []
+        disks = Self.cleaned(disks: readOnly)
     }
 }

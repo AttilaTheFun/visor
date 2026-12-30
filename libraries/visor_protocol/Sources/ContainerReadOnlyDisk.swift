@@ -1,0 +1,103 @@
+import Foundation
+
+/// A read-only disk a person added to the Sessions container (Settings): a
+/// disk image file on this Mac, attached read-only at a whole path in the
+/// container, with the SHA-256 the person had from whoever made it. What's
+/// kept of it: its place, and the file's identity as it was when the checksum
+/// was checked (size, inode and change time), so a changed file can be told
+/// at a start without reading the whole thing again. Visor never writes,
+/// copies or deletes the file.
+public struct ContainerReadOnlyDisk: Codable, Equatable, Sendable {
+    /// The disk image file on this Mac (an absolute path).
+    public var path: String
+    /// Where it's mounted in the container (an absolute, whole path).
+    public var place: String
+    /// Its SHA-256, lowercase hex, as checked when it was added.
+    public var sha256: String
+    /// The file's size in bytes at the check.
+    public var size: UInt64
+    /// The file's inode at the check (a replaced file has another).
+    public var inode: UInt64
+    /// The file's change time at the check, in seconds since 1970.
+    public var changedAt: Double
+
+    public init(path: String, place: String, sha256: String, size: UInt64, inode: UInt64, changedAt: Double) {
+        self.path = path
+        self.place = place
+        self.sha256 = sha256
+        self.size = size
+        self.inode = inode
+        self.changedAt = changedAt
+    }
+
+    /// At most this many read-only disks on one container.
+    public static let maximum = 4
+
+    /// The places a disk may not be mounted at: the VM's and the container's
+    /// own, and the shared folders (everything under /Volumes and
+    /// /opt/visor). A disk's place may be neither one of these nor inside or
+    /// over one.
+    static let forbiddenRoots = [
+        "/usr", "/etc", "/proc", "/sys", "/dev", "/run", "/tmp", "/root", "/var",
+        "/bin", "/sbin", "/lib", "/lib64", "/boot", "/home", "/mnt", "/srv", "/media",
+        "/opt/visor", "/Volumes",
+    ]
+
+    /// Whether `place` is a whole, absolute path: no empty, `.` or `..` step,
+    /// and no trailing slash.
+    static func isWholePath(_ place: String) -> Bool {
+        guard place.hasPrefix("/"), place.count > 1, !place.hasSuffix("/") else { return false }
+        let steps = place.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
+        return steps.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+    }
+
+    /// Whether `a` is the same path as `b`, or inside it, or over it.
+    static func isInOrOver(_ a: String, _ b: String) -> Bool {
+        a == b || a.hasPrefix(b + "/") || b.hasPrefix(a + "/")
+    }
+
+    /// Why a disk can't be mounted at `place`; nil when it can.
+    public static func refusal(place: String) -> String? {
+        let place = place.trimmingCharacters(in: .whitespaces)
+        guard isWholePath(place) else {
+            return "A read-only disk's place is a whole path in the container, such as /opt/data."
+        }
+        if forbiddenRoots.contains(where: { isInOrOver(place, $0) }) {
+            return "A read-only disk can't be mounted at \(place): that's the container's own or a shared folder."
+        }
+        return nil
+    }
+
+    /// The disk with nothing around its words.
+    public var trimmed: ContainerReadOnlyDisk {
+        var copy = self
+        copy.path = path.trimmingCharacters(in: .whitespaces)
+        copy.place = place.trimmingCharacters(in: .whitespaces)
+        copy.sha256 = sha256.trimmingCharacters(in: .whitespaces).lowercased()
+        return copy
+    }
+
+    /// Whether `text` is a SHA-256: 64 lowercase hex digits.
+    public static func isSHA256(_ text: String) -> Bool {
+        text.count == 64 && text.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
+    }
+
+    public var json: JSONValue {
+        .object([
+            "path": .string(path), "place": .string(place), "sha256": .string(sha256),
+            "size": .number(Double(size)), "inode": .number(Double(inode)), "changedAt": .number(changedAt),
+        ])
+    }
+
+    public init?(json: JSONValue) {
+        guard let fields = json.object,
+              let path = fields["path"]?.string,
+              let place = fields["place"]?.string,
+              let sha256 = fields["sha256"]?.string
+        else { return nil }
+        self.init(path: path, place: place, sha256: sha256,
+                  size: fields["size"]?.double.map { UInt64($0) } ?? 0,
+                  inode: fields["inode"]?.double.map { UInt64($0) } ?? 0,
+                  changedAt: fields["changedAt"]?.double ?? 0)
+    }
+}

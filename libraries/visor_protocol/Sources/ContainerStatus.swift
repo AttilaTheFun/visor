@@ -78,6 +78,10 @@ public struct ContainerStatus: Equatable, Sendable {
     /// Its restart asked for once no session in it works, or why the last
     /// one didn't come to it. Nil: none, or a server that knows of none.
     public var idleRestart: ContainerIdleRestart?
+    /// The read-only disks a person added, as the last start had them (where
+    /// each is mounted, and whether it's there). Empty from a server that
+    /// doesn't say, and when none is added.
+    public var readOnlyDisks: [ContainerReadOnlyDiskStatus] = []
 
     public init(state: ContainerState, enabled: Bool = false, canRun: Bool = false, cpus: Int? = nil, memoryGiB: Int? = nil,
                 idleMinutes: Int? = nil, image: String? = nil, since: Double? = nil, processes: Int = 0, relayPort: Int? = nil,

@@ -37,6 +37,7 @@ swift_test(
         "EngineTests+ManagedClaude.swift",
         "EngineTests+NewDisk.swift",
         "EngineTests+OneVolume.swift",
+        "EngineTests+ReadOnlyDisks.swift",
         "EngineTests+OpenFiles.swift",
         "EngineTests+Runner.swift",
         "EngineTests+Wrapper.swift",

@@ -109,6 +109,10 @@ struct ContainerSettingsSection: View {
                 KeptDiskRow(disk: disk, admin: admin) { keptDisks = KeptDiskRow.disks(admin: admin) }
             }
             if !admin { OldTemplatesRow(settings: settings) }
+            if !admin {
+                ContainerReadOnlyDisksRow(disks: settings.containerReadOnlyDisks, status: status?.readOnlyDisks ?? [],
+                                          client: client, reload: { send(ServerControlsChange()) })
+            }
             statusRow
         } header: {
             Text(admin ? "Admin Container" : "Sessions Container")
