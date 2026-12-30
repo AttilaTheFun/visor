@@ -6,9 +6,10 @@ import Foundation
 import VisorProtocol
 
 extension VisorServer {
-    /// How `placed`'s disk stands now, kept for the turns to come.
+    /// How `placed`'s disk stands now, kept for the turns to come; not asked
+    /// while no session is there to be told.
     func lookAtContainerDisk(in placed: PlacedContainer) async {
-        guard let disk = await engine(for: placed)?.status().disk else { return }
+        guard sessions.contains(where: { !$0.info.archived && container(of: $0) == placed }), let disk = await engine(for: placed)?.status().disk else { return }
         containerDisks[placed] = disk
         // A sound one, since: told again should that be damaged too.
         guard !disk.isSuspect else { return }

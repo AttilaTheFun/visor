@@ -534,8 +534,8 @@ with Visor's process, so:
   counted errors on it, or it has no journal and was still mounted when its VM
   last ended. The header is read before each start, after each stop and every
   five minutes; the warning is in Settings, the log and `GET /api/container`
-  (`disk`), with what replaces the disk: another size, which deletes it. Each session in it is told once, with the next words its agent
-  is given.
+  (`disk`), with what replaces the disk: another size, which deletes it. Each
+  session in it is told once, with the next words its agent is given.
 
 ### Its devices
 
