@@ -3,7 +3,8 @@
 // stays) while the image and its size are the same. A release's new image
 // after a release's, or a new size, gives it a new, empty clone in its
 // place at its next start; where either image is one a person chose
-// (Settings'), the old disk is set aside whole instead (KeptDisk).
+// (Settings'), or a box was ever made on the old disk, that one is set aside
+// whole instead (KeptDisk).
 
 import Foundation
 
@@ -15,6 +16,9 @@ struct RootfsRecord: Codable, Equatable, Sendable {
     /// Whether a person chose the image, rather than a release; nil from
     /// before it was recorded: a release's.
     var chosen: Bool?
+    /// Whether a box was ever made on it: it's set aside then, not deleted,
+    /// when another takes its place.
+    var hadBoxes: Bool?
 
     /// Its size; the default where the template's name has none.
     var gib: Int { ContainerLayout.gib(ofTemplate: template) }

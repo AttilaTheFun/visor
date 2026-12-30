@@ -432,6 +432,7 @@ static int plain(const char *text, size_t most) {
 static int plain_path(const char *path) { return path[0] == '/' && path[1] && !strstr(path, "/.") && !strstr(path, "//") && strlen(path) <= 150; }
 
 int main(int argc, char **argv) {
+    dup2(1, 2);   // the engine reads one
     int right = argc >= 5 && plain(argv[1], 60) && (!strcmp(argv[2], "-") || plain(argv[2], 80)) && plain_path(argv[3]) && plain(argv[4], 80);
     for (int i = 5; right && i < argc; i++) right = plain_path(argv[i]);
     if (!right) { fprintf(stderr, "Usage: box-start <container> <group> <boxes> <name> <shown folder>...\n"); return 2; }

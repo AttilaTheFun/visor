@@ -71,12 +71,11 @@ extension ContainerEngine {
 
     /// `work`, given up on after `limit`: a call that never ends, and
     /// doesn't heed being cancelled, is left behind.
-    static func within(_ limit: Duration, _ work: @escaping @Sendable () async throws -> Void) async throws {
-        let (first, ended) = AsyncThrowingStream<Void, any Error>.makeStream()
+    static func within<T: Sendable>(_ limit: Duration, _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        let (first, ended) = AsyncThrowingStream<T, any Error>.makeStream()
         let working = Task {
             do {
-                try await work()
-                ended.yield(())
+                ended.yield(try await work())
                 ended.finish()
             } catch {
                 ended.finish(throwing: error)
@@ -90,6 +89,7 @@ extension ContainerEngine {
             working.cancel()
             timer.cancel()
         }
-        for try await _ in first { return }
+        for try await done in first { return done }
+        throw CancellationError()
     }
 }
