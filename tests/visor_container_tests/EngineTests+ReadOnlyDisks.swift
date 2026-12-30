@@ -72,8 +72,8 @@ extension EngineTests {
     @Test func aFileUnderASharedFolderIsLeftOff() async throws {
         let rig = try await rig()
         defer { rig.remove() }
-        let engine = rig.engine()   // Sessions is shared read-write at /Volumes/Sessions
-        let disk = ContainerReadOnlyDisk(path: "/Volumes/Sessions/x/a.ext4", place: "/opt/data",
+        let engine = rig.engine()
+        let disk = ContainerReadOnlyDisk(path: rig.shared.path + "/x/a.ext4", place: "/opt/data",
                                          sha256: String(repeating: "a", count: 64), size: 4096, inode: 1, ctimeNanos: 1)
         rig.change { $0.readOnlyDisks = [disk] }
 
