@@ -6,7 +6,9 @@
 //   kernel/vmlinux, vmlinux.json        the kernel, and what it was checked against
 //   store/                              Containerization's image store (content/, state.json)
 //   store/initfs/<digest>.ext4          the init filesystem, unpacked from vminit
-//   templates/<digest>-<GiB>.ext4       the agent image's root filesystem, unpacked once
+//   templates/journaled/<digest>-<GiB>.ext4  the agent image's root filesystem, unpacked
+//                                       once, with a journal (those of before 0.114, in
+//                                       templates/ itself, have none: used no more)
 //   tools/<visor version>/              Visor's Linux programs, copied out of the app
 //   sessions/rootfs.ext4, rootfs.json   the Sessions container's root filesystem (a clone
 //                                       of the template) and the image it was cloned from
@@ -65,9 +67,10 @@ public struct ContainerLayout: Equatable, Sendable {
 
     public var templates: URL { root.appendingPathComponent("templates", isDirectory: true) }
 
-    /// The image's root filesystem, unpacked once, at a size.
+    /// The image's root filesystem, unpacked once, at a size: in a folder of
+    /// those with a journal, so that one without is never cloned again.
     public func template(image: ImageDigest, gib: UInt64 = ContainerPins.templateGiB) -> URL {
-        templates.appendingPathComponent("\(image.hex)-\(gib).ext4")
+        templates.appendingPathComponent("journaled", isDirectory: true).appendingPathComponent("\(image.hex)-\(gib).ext4")
     }
 
     /// The size in a template's name (`template(image:gib:)`), the default

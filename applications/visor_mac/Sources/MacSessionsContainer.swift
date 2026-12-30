@@ -183,6 +183,8 @@ final class MacSessionsContainer: SessionsContainer {
 
     func stop() async -> ContainerStatus { await engine.stop() }
 
+    func leave() async { await engine.leave() }
+
     func restart() async -> ContainerStatus { await engine.restart() }
 
     var sharedFolders: [String] { engine.sharedFolders(engine.context.configuration()) }

@@ -387,7 +387,7 @@ extension VisorServer {
     func containerAgentEnded(_ agent: String, status: Int32) async {
         guard let placed = containerRunner.ended(agent) else { return }
         Self.log("container: \(agent) of \(placed.session) ended with \(status)\(placed.released ? " (let go)" : "")")
-        guard !placed.released, let record = session(placed.session), wantsContainerAgent(record, agent) else { return }
+        guard !leavingContainers, !placed.released, let record = session(placed.session), wantsContainerAgent(record, agent) else { return }
         await hearOut(record)
         // What went with it.
         let end = AgentEnd(of: record)

@@ -109,10 +109,33 @@ actor FakeMachine: ContainerMachine {
         return await withCheckedContinuation { mainWaiters.append($0) }
     }
 
-    func stop() async {
+    /// How it was ended, in order.
+    private(set) var ending: [String] = []
+    private var writeOutFails = false
+    private var stopFails = false
+    private var stopHangs = false
+    func setWriteOutFails(_ fails: Bool) { writeOutFails = fails }
+    func setStopFails(_ fails: Bool) { stopFails = fails }
+    func setStopHangs(_ hangs: Bool) { stopHangs = hangs }
+
+    func writeOut() async throws {
+        ending.append("written out")
+        if writeOutFails { throw FakeBootError() }
+    }
+
+    func endProcesses() async throws {
+        ending.append("processes ended")
+        for process in processes { await process.end(137) }
+    }
+
+    func stop() async throws {
+        ending.append("stopped")
+        // Never answers, cancelled or not.
+        if stopHangs { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
         stopped = true
         for process in processes { await process.end(137) }
         endMain(0)
+        if stopFails { throw FakeBootError() }
     }
 
     /// Its main process dies under it.

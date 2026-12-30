@@ -44,7 +44,7 @@ import VisorContainerCore
         let prepared = try await assets.prepare()
         #expect(prepared.kernel.path == root.path + "/kernel/vmlinux")
         #expect(prepared.initfs.path == root.path + "/store/initfs/c30d5a14c9c25762005363c1736831608806ee8c2a9d8de70dd5439d4812e656.ext4")
-        #expect(prepared.template.path == root.path + "/templates/\(Self.image.hex)-64.ext4")
+        #expect(prepared.template.path == root.path + "/templates/journaled/\(Self.image.hex)-64.ext4")
         #expect(try Data(contentsOf: prepared.kernel) == Data("vmlinux".utf8))
         #expect(try String(contentsOf: prepared.template, encoding: .utf8) == "rootfs \(UInt64(64) << 30)")
         #expect(assets.status().isComplete)

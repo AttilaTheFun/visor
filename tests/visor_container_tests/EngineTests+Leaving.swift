@@ -1,0 +1,151 @@
+// The container ended with its disk whole: written out before its processes
+// end and after, then unmounted, each step taken whatever the one before
+// did; before Visor's own process ends too, which starts it no more; and a
+// new disk never made from a copy without a journal.
+
+import Foundation
+import Synchronization
+import Testing
+@testable import VisorContainerCore
+import VisorProtocol
+
+extension EngineTests {
+    @Test func aStopWritesItsDiskOutBeforeItsProcessesEndAndAfter() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        _ = await engine.stop()
+        #expect(await machine.ending == ["written out", "processes ended", "written out", "stopped"])
+        #expect(await engine.status().errors.isEmpty)
+    }
+
+    @Test func aFailedUnmountIsSaidAndAllWasWrittenBefore() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        await machine.setStopFails(true)
+        let status = await engine.stop()
+        #expect(await machine.ending == ["written out", "processes ended", "written out", "stopped"])
+        #expect(status.state == .stopped)
+        #expect(status.errors.contains { $0.hasPrefix("its disk wasn't unmounted, though all was written to it: ") }, "\(status.errors)")
+    }
+
+    @Test func aDiskThatCantBeWrittenOutDoesntKeepItFromStopping() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        await machine.setWriteOutFails(true)
+        let status = await engine.stop()
+        #expect(await machine.stopped)
+        #expect(status.errors.contains { $0.hasPrefix("its disk couldn't be written out") }, "\(status.errors)")
+    }
+
+    @Test func leavingStopsItWithoutHoldingItAndStartsItNoMore() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        await engine.leave()
+        #expect(await machine.ending == ["written out", "processes ended", "written out", "stopped"])
+        #expect(await engine.status().held == nil, "its sessions carry on at the next start")
+        // An agent's end, or a client, asks for it meanwhile.
+        await #expect(throws: ContainerEngineError.leaving) { _ = try await engine.exec(ContainerExec(id: "late", arguments: ["true"])) }
+        #expect(await rig.machines.boots.count == 1)
+    }
+
+    @Test func leavingGivesUpOnAContainerThatDoesntStopAndSaysSo() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let said = Mutex<[String]>([])
+        let engine = rig.engine(log: { line in said.withLock { $0.append(line) } })
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        await machine.setStopHangs(true)
+        let began = ContinuousClock.now
+        await engine.leave(within: .milliseconds(300))
+        #expect(ContinuousClock.now - began < .seconds(5))
+        #expect(await machine.ending.prefix(3) == ["written out", "processes ended", "written out"])
+        #expect(said.withLock { $0 }.contains { $0.hasPrefix("container: warning: not stopped within") })
+    }
+
+    @Test func oneThatDoesntRunHasNothingToLeave() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        await engine.leave()
+        #expect(await rig.machines.boots.isEmpty)
+    }
+
+    /// One from before 0.114, in templates/ itself, is left where it is and
+    /// not cloned; a disk already made from one stays in use.
+    @Test func aCopyWithoutAJournalIsNeverClonedAgain() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let layout = rig.layout
+        let old = layout.templates.appendingPathComponent("\(AssetsTests.image.hex)-64.ext4")
+        try FileManager.default.createDirectory(at: layout.templates, withIntermediateDirectories: true)
+        try Data("without a journal".utf8).write(to: old)
+        let engine = rig.engine()
+        _ = await engine.start()
+        #expect(try String(contentsOf: layout.rootfs, encoding: .utf8) == "rootfs \(UInt64(64) << 30)")
+        #expect(try String(contentsOf: old, encoding: .utf8) == "without a journal", "left alone")
+        _ = await engine.stop()
+
+        try Data("in use".utf8).write(to: layout.rootfs)
+        _ = await engine.start()
+        #expect(try String(contentsOf: layout.rootfs, encoding: .utf8) == "in use")
+        _ = await engine.stop()
+    }
+
+    /// Its disk and record moved out by hand while it's stopped: it gets a
+    /// new one, of the size set.
+    @Test func aDiskMovedAwayIsReplacedByANewOneOfTheSizeSet() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        rig.change { $0.diskGiB = 256 }
+        let engine = rig.engine()
+        _ = await engine.start()
+        _ = await engine.stop()
+        let layout = rig.layout, aside = rig.root.appendingPathComponent("aside", isDirectory: true)
+        try Data("damaged".utf8).write(to: layout.rootfs)
+        try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: true)
+        for file in [layout.rootfs, layout.rootfsRecord] {
+            try FileManager.default.moveItem(at: file, to: aside.appendingPathComponent(file.lastPathComponent))
+        }
+        #expect(await engine.start().state == .running)
+        #expect(try String(contentsOf: layout.rootfs, encoding: .utf8) == "rootfs \(UInt64(256) << 30)")
+        #expect(try String(contentsOf: aside.appendingPathComponent("rootfs.ext4"), encoding: .utf8) == "damaged")
+        _ = await engine.stop()
+    }
+
+    @Test func aDisksHeaderSaysHowItWasLeft() throws {
+        func block(state: UInt8, compat: UInt8 = 0, incompat: UInt8 = 0, errors: UInt8 = 0, first: [UInt8] = [0, 0, 0, 0]) -> Data {
+            var bytes = [UInt8](repeating: 0, count: 1024)
+            bytes[0x38] = 0x53
+            bytes[0x39] = 0xEF
+            bytes[0x3A] = state
+            bytes[0x5C] = compat
+            bytes[0x60] = incompat
+            bytes[0x194] = errors
+            for (at, byte) in first.enumerated() { bytes[0x198 + at] = byte }
+            return Data(bytes)
+        }
+        let clean = try #require(DiskHeader(superblock: block(state: 1)))
+        #expect(clean.clean && !clean.hasJournal && clean.errors == 0 && clean.firstError == nil)
+        let cut = try #require(DiskHeader(superblock: block(state: 0)))
+        #expect(!cut.clean)
+        let replays = try #require(DiskHeader(superblock: block(state: 1, compat: 4, incompat: 4)))
+        #expect(replays.hasJournal && !replays.clean, "its journal has something to replay")
+        let damaged = try #require(DiskHeader(superblock: block(state: 3, errors: 87, first: [1, 0, 0, 0])))
+        #expect(damaged.clean && damaged.errors == 87 && damaged.firstError == Date(timeIntervalSince1970: 1))
+        #expect(damaged.said == "clean, without a journal, 87 errors counted")
+        #expect(DiskHeader(superblock: Data(count: 1024)) == nil, "no ext4")
+    }
+}

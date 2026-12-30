@@ -110,6 +110,13 @@ private final class FakeContainer: SessionsContainer {
     func status() async -> ContainerStatus { standing.withLock { $0 } }
     func start() async -> ContainerStatus { standing.withLock { $0 } }
     func stop() async -> ContainerStatus { standing.withLock { $0 } }
+    /// The server's process ending: its agents end with it.
+    let left = Mutex(0)
+    func leave() async {
+        left.withLock { $0 += 1 }
+        standing.withLock { $0.state = .stopped }
+        for each in started.withLock({ $0 }) { each.run.end(137) }
+    }
     /// What a restart does, and how many were asked for.
     let onRestart = Mutex<@Sendable () -> Void>({})
     let restarts = Mutex(0)
@@ -1308,6 +1315,20 @@ extension ServerTests {
         #expect(record.notice?.contains("as it was stopped by hand") == true, "\(record.notice ?? "")")
         #expect(container.all.count == 1, "not started again")
         #expect(record.heldByContainer, "held by its container, not by the person")
+    }
+
+    /// An update, a relaunch or a quit stops the container before the
+    /// process ends: its sessions aren't stopped with it, nor started again
+    /// by what's ending; the next start carries them on.
+    @Test(arguments: [true, false]) func theServersEndStopsTheContainerAndLeavesItsSessionsAsTheyWere(relaunching: Bool) async throws {
+        let (_, wrapper, record) = try await placed("leaving")
+        let state = record.info.agentState
+        if relaunching { await server.leaveAgents() } else { await server.endAll() }
+        wrapper.finish()
+        #expect(container.left.withLock { $0 } == 1)
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(container.all.count == 1, "not started again")
+        #expect(record.info.agentState == state && !record.heldByContainer && record.notice == nil, "\(record.notice ?? "")")
     }
 
     /// The container's Start in Settings (`POST /api/container/start`).

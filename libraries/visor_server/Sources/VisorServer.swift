@@ -623,4 +623,6 @@ public final class VisorServer {
 
     /// The agents have been ended for a quit: nothing is left to wait for.
     public internal(set) var agentsEnded = false
+    /// This process is ending, and its containers are being stopped for it.
+    var leavingContainers = false
 }

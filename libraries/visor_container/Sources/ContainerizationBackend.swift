@@ -103,7 +103,10 @@ public actor ContainerizationBackend: ContainerAssetBackend {
 
     public func unpackRootfs(_ reference: String, store: URL, to destination: URL, capacityBytes: UInt64) async throws {
         let image = try await self.store(store).get(reference: reference)
-        _ = try await EXT4Unpacker(capacityInBytes: capacityBytes).unpack(image, for: Self.platform, at: destination)
+        // With a journal: a VM that ends without unmounting it (a crash, a
+        // power cut) leaves it whole. Its metadata is written after the
+        // data it's of (ordered), as Linux's own default.
+        _ = try await EXT4Unpacker(capacityInBytes: capacityBytes, journal: .init(defaultMode: .ordered)).unpack(image, for: Self.platform, at: destination)
     }
 
     /// The image's own process settings (its environment, working folder,

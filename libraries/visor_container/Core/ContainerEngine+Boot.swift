@@ -18,6 +18,7 @@ extension ContainerEngine {
     func ensureStarted() async throws {
         if machine != nil, state == .running || state == .noEgress { return }
         if let starting { return try await starting.value }
+        guard !leaving else { throw ContainerEngineError.leaving }
         // Started again (an exec, Start, a server's start): no longer held.
         held = nil
         let task = Task { try await self.boot() }
@@ -137,6 +138,7 @@ extension ContainerEngine {
                     + "relayed to agent-proxy on port \(port), Visor's driver at \(Self.driverURL) in it")
         let machine: any ContainerMachine
         do {
+            guard !leaving else { throw ContainerEngineError.leaving }
             machine = try await context.backend.boot(spec)
         } catch {
             relay.stop()

@@ -17,6 +17,10 @@ public protocol SessionsContainer: AnyObject, Sendable {
     /// Stopped, and held so (its sessions' agents wait for Start Agent);
     /// how it stands after.
     func stop() async -> ContainerStatus
+    /// This server's process is about to end, and the container with it:
+    /// stopped with its disk whole, not held (its sessions carry on at the
+    /// next start), and not started again.
+    func leave() async
     /// Stopped and started again, taking a new image if one is pinned;
     /// how it stands after.
     func restart() async -> ContainerStatus
@@ -61,6 +65,11 @@ extension SessionsContainer {
     public func fetchProgram(_ program: String, _ version: String) async throws {
         throw AgentJobRefusal("This container's programs come with its image.")
     }
+}
+
+extension SessionsContainer {
+    /// One with nothing to put in order (a test's).
+    public func leave() async {}
 }
 
 extension SessionsContainer {

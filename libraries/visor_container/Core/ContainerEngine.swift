@@ -105,6 +105,8 @@ public actor ContainerEngine {
     /// Why it's held stopped (Stop, or turned off): its sessions' agents
     /// wait for Start Agent then. Nil once it starts again.
     var held: String?
+    /// Visor's process is about to end (leave): not started again.
+    var leaving = false
 
     public init(context: Context) {
         self.context = context
@@ -218,7 +220,7 @@ public actor ContainerEngine {
     }
 
     /// Stopped, whatever it was doing; a start under way finished first.
-    func stop(reason: String) async {
+    func stop(reason: String, limits: EndLimits = .stopping) async {
         if let starting { _ = try? await starting.value }
         guard let machine else {
             stopLinks()
@@ -228,7 +230,7 @@ public actor ContainerEngine {
         context.log("container: stopping (\(reason))")
         self.machine = nil
         generation += 1
-        await machine.stop()
+        await end(machine, limits)
         stopLinks()
         booted = nil
         sharesAgents = false

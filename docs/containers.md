@@ -498,6 +498,27 @@ helper process of its own.
   to signal and wait on. `startWrapper(session:)` runs a session's
   agent-wrapper so (below).
 
+### Its disk, whole
+
+A disk still mounted when its VM ends is as after a power cut. The VM ends
+with Visor's process, so:
+- **Every stop** (Stop, Restart, Restart When Idle, the idle stop) writes the
+  disk out, ends the processes, writes out what they left, and then unmounts
+  it and ends the VM. A step that fails is an error in Settings and the log,
+  and the next is taken all the same.
+- **An update, a relaunch, a quit and launchd's TERM** stop both containers
+  so first, side by side, for at most 20 seconds each (launchd gives the
+  process 30). They aren't held: their sessions carry on at the next start.
+  Before 0.114 the VM just ended, its disk mounted.
+- **A new disk has a journal** (ext4's, ordered) from 0.114 on, for what no code can put in
+  order: a crash of Visor or the Mac. The image's copies with one are in
+  `templates/journaled/`; one in `templates/` itself is from before, and is
+  never cloned again. A disk made before 0.114 stays as it is, without one,
+  until it's replaced (another size, another image).
+- **After each stop the log says how the disk was left** ("its disk is clean,
+  with a journal"), read from the file's own header (DiskHeader). Visor never
+  repairs one.
+
 ### Its devices
 
 A container gets only the devices it needs: null, zero, full, random, the

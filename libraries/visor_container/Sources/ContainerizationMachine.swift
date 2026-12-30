@@ -48,8 +48,31 @@ struct ContainerizationMachine: ContainerMachine {
         (try? await container.wait())?.exitCode ?? -1
     }
 
-    func stop() async {
-        try? await container.stop()
+    func writeOut() async throws {
+        try await withAgent { try await $0.sync() }
+    }
+
+    func endProcesses() async throws {
+        // As container.stop() does it: all but the VM's own init.
+        try await withAgent { _ = try await $0.kill(pid: -1, signal: SIGKILL) }
+    }
+
+    func stop() async throws {
+        try await container.stop()
+    }
+
+    /// `body` with a connection of its own to the VM's init.
+    private func withAgent(_ body: @escaping @Sendable (any VirtualMachineAgent) async throws -> Void) async throws {
+        try await container.withVirtualMachineInstance { vm in
+            let agent = try await vm.dialAgent()
+            do {
+                try await body(agent)
+            } catch {
+                try? await agent.close()
+                throw error
+            }
+            try await agent.close()
+        }
     }
 }
 

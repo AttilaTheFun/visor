@@ -31,6 +31,7 @@ swift_test(
         "EngineTests+ClaudeInstructions.swift",
         "EngineTests+ClaudeMCP.swift",
         "EngineTests+Devices.swift",
+        "EngineTests+Leaving.swift",
         "EngineTests+ManagedClaude.swift",
         "EngineTests+OneVolume.swift",
         "EngineTests+OpenFiles.swift",
