@@ -301,7 +301,8 @@ for key in ("path", "bundle", "entitlements", "profile", "embed"):
     value = step[key]
     print("1" if value is True else "" if value in (None, False) else value)' "$plan" "$index")
     local path="${step[0]}" bundle="${step[1]}" entitlements="${step[2]}" profile="${step[3]}" embed="${step[4]}"
-    [ -z "$profile" ] || cp "$profile" "$embed"
+    # Readable by every user of the Mac: the profile kept is its owner's alone (0600).
+    [ -z "$profile" ] || install -m 644 "$profile" "$embed"
     p12 "$p12" "$password"
     local arguments=(sign "${p12_arguments[@]}" "${extra[@]}")
     [ -z "$bundle" ] || arguments+=(--shallow)
