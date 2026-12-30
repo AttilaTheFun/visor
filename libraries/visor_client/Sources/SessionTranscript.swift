@@ -302,6 +302,19 @@ public final class SessionTranscript {
     /// The revision of the rows held, from the last sync; what the next
     /// sync asks to go past.
     @ObservationIgnored public var revision = 0
+    /// The last row the thread draws, where rows held after it are kept from
+    /// it (SessionTranscript+RowsBelow); nil: all of them are drawn.
+    @ObservationIgnored private var _lastShown: String?
+    var lastShown: String? {
+        get { _ = tick; return _lastShown }
+        set {
+            guard newValue != _lastShown else { return }
+            _lastShown = newValue
+            changed()
+        }
+    }
+    /// How many messages came after it when that was last set.
+    @ObservationIgnored var belowAtLast = 0
     /// Whether the thread goes back further than what has been sent.
     @ObservationIgnored private var _hasEarlier: Bool = false
     public var hasEarlier: Bool {
@@ -611,6 +624,8 @@ public final class SessionTranscript {
     /// opened again. What is on its way, or still to be told, stays.
     func release() {
         entries = []
+        // Opened again at its end.
+        lastShown = nil
         displayIDs = [:]
         // Told again on subscribing (`ephemeral`), as the server has it.
         toldTurn = nil

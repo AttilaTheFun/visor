@@ -183,14 +183,32 @@ extension AgentServerConnection {
 
 extension AgentServerConnection {
     /// Where the reader is in a session's thread, once they stop scrolling:
-    /// `top`, the row on screen at the top (by the id the thread shows it
-    /// under). Rows more than four pages above it are let go of, a page or
+    /// `top` and `bottom`, the first and last rows on screen (by the ids the
+    /// thread shows them under). Rows more than four pages above it are let go of, a page or
     /// more at a time; the cache has them (or the server, one that keeps
     /// them off this device's disk), and they come back a page at a time if
-    /// the reader does.
-    public func reading(_ sessionID: String, top: String?) {
-        guard let top, let transcript = transcripts[sessionID] else { return }
+    /// the reader does. Those as far below `bottom` are kept from the thread
+    /// (`keepBack`) until the reader comes down to them.
+    public func reading(_ sessionID: String, top: String?, bottom: String? = nil) {
+        guard let transcript = transcripts[sessionID] else { return }
+        if let bottom {
+            let back = transcript.keepBack(below: bottom, keeping: Self.keptBelowScreen, atLeast: Self.pageRows)
+            if back > 0 { note("thread \(sessionID.prefix(8)): \(back) rows far below the screen kept from it") }
+        }
+        guard let top else { return }
         let gone = transcript.letGo(above: top, keeping: Self.keptAboveScreen, atLeast: Self.pageRows)
         if gone > 0 { note("thread \(sessionID.prefix(8)): \(gone) rows far above the screen let go of") }
+    }
+
+    /// The reader has come down to the last row the thread draws: the next page.
+    public func showLater(_ sessionID: String) {
+        transcripts[sessionID]?.showLater(Self.pageRows, atMost: Self.gatheredRows)
+    }
+
+    /// Straight to the thread's end.
+    public func showEnd(_ sessionID: String) {
+        guard let transcript = transcripts[sessionID] else { return }
+        transcript.showEnd()
+        transcript.flush()
     }
 }
