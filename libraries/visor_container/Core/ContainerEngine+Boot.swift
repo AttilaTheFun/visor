@@ -16,8 +16,11 @@ extension ContainerEngine {
     /// Running (or with no egress) once this returns; one start at a time,
     /// a second caller waiting for the first's.
     func ensureStarted() async throws {
+        // Two VMs never have its disk mounted at once.
+        while let stopping { await stopping.value }
         if machine != nil, state == .running || state == .noEgress { return }
         if let starting { return try await starting.value }
+        guard !leaving else { throw ContainerEngineError.leaving }
         // Started again (an exec, Start, a server's start): no longer held.
         held = nil
         let task = Task { try await self.boot() }
@@ -29,6 +32,7 @@ extension ContainerEngine {
     private func boot() async throws {
         let configuration = context.configuration()
         guard configuration.enabled else { throw ContainerEngineError.off }
+        try await checkLetGo()
         guard context.host.canRunContainer else {
             throw ContainerEngineError.cannotRun("it needs macOS 26 or later on Apple silicon, where Virtualization can make a VM "
                                                  + "(this is macOS \(context.host.systemVersion)).")
@@ -61,9 +65,21 @@ extension ContainerEngine {
     /// an image is fetched, where there'll be one.
     private func fetched(_ configuration: ContainerEngineConfiguration, _ layout: ContainerLayout, _ image: ImageDigest) async throws -> PreparedAssets {
         try checkRoom(configuration, layout, image)
-        let assets = try await assets(configuration, layout).prepare()
+        let assets = try await prepared(assets(configuration, layout))
         try checkRoom(configuration, layout, image)
         return assets
+    }
+
+    /// The assets, saying so in the status and the log where they aren't
+    /// here yet: that takes minutes, and there's no limit to it.
+    private func prepared(_ assets: ContainerAssets) async throws -> PreparedAssets {
+        guard !assets.status().isComplete else { return try await assets.prepare() }
+        preparing = "Preparing its image for a new disk: this can take several minutes."
+        context.log("container: preparing its image (fetched or unpacked first): this can take several minutes")
+        defer { preparing = nil }
+        let prepared = try await assets.prepare()
+        context.log("container: its image is ready")
+        return prepared
     }
 
     /// Room for a new disk while the one there is is set aside: none of the
@@ -137,11 +153,16 @@ extension ContainerEngine {
                     + "relayed to agent-proxy on port \(port), Visor's driver at \(Self.driverURL) in it")
         let machine: any ContainerMachine
         do {
+            guard !leaving else { throw ContainerEngineError.leaving }
             machine = try await context.backend.boot(spec)
         } catch {
             relay.stop()
             driverLink.stop()
-            throw error
+            guard let failure = error as? ContainerBootFailure else { throw error }
+            // Said by checkGone, where its VM stays; else why it failed is all.
+            try? await Self.within(EndLimits.stopping.stop) { try await failure.machine.stop() }
+            await checkGone(failure.machine)
+            throw failure.cause
         }
         generation += 1
         let booting = generation

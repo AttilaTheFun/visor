@@ -364,6 +364,16 @@ import VisorServer
         #expect(scene.holder == nil, "and stopped by its pid")
     }
 
+    /// The app stops its containers at a TERM before it ends, which can take
+    /// 20 seconds: a KILL meanwhile would leave their disks as a power cut.
+    @Test func theStopGivesTheAppTheTimeItNeeds() {
+        let agent = AppRelaunchCommands.Agent(label: "l", command: ["app-agent", "start"], instanceLock: "/tmp/none", quitMarker: nil)
+        for one in [agent, nil] {
+            let commands = AppRelaunchCommands(executable: "/Applications/Visor.app/Contents/MacOS/Visor", open: "true", agent: one)
+            #expect(commands.stop.contains("[ $n -lt 175 ]; do sleep 0.2"), "35 seconds")
+        }
+    }
+
     /// The copies the stop looks for by the bundle's full path (the
     /// fallback's open): the app itself, alone or with its launch's
     /// arguments; never its agents or the watcher's own shell.

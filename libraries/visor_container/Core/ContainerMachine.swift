@@ -9,6 +9,14 @@ public protocol ContainerMachine: Sendable {
     /// Its main process's status, once it has ended (the container stopped,
     /// or the process died).
     func waitMain() async -> Int32
-    /// Stopped: every process in it ended, the VM gone.
-    func stop() async
+    /// What the guest hasn't written to its disk yet, written.
+    func writeOut() async throws
+    /// Every process in it ended at once (KILL), the VM still there.
+    func endProcesses() async throws
+    /// Stopped: every process in it ended, its disk unmounted, the VM gone.
+    /// Throws what of it failed: its disk perhaps not unmounted, or the VM
+    /// still there (isGone).
+    func stop() async throws
+    /// Whether its VM has ended, and so let go of its disk.
+    func isGone() async -> Bool
 }

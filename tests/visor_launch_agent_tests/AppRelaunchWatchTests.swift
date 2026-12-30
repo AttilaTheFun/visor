@@ -323,7 +323,7 @@ import VisorServer
         let watch = Scene.sampleWatch()
         #expect(watch.firstAnswer == 120)
         #expect(watch.appearWithin == 600)
-        #expect(watch.endWithin == 60 && watch.killAfter == 10)
+        #expect(watch.endWithin == 60 && watch.killAfter == 35, "longer than the app's containers take to stop")
         let script = watch.script()
         #expect(script.contains("[ $i -ge 60 ]"), "two minutes of looks two seconds apart")
         #expect(script.contains("[ $waited -ge 300 ]"), "ten, before any process")

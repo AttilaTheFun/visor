@@ -110,6 +110,15 @@ private final class FakeContainer: SessionsContainer {
     func status() async -> ContainerStatus { standing.withLock { $0 } }
     func start() async -> ContainerStatus { standing.withLock { $0 } }
     func stop() async -> ContainerStatus { standing.withLock { $0 } }
+    /// The server's process ending: its agents end with it.
+    let left = Mutex(0)
+    let leftSoon = Mutex<Bool?>(nil)
+    func leave(soon: Bool) async {
+        left.withLock { $0 += 1 }
+        leftSoon.withLock { $0 = soon }
+        standing.withLock { $0.state = .stopped }
+        for each in started.withLock({ $0 }) { each.run.end(137) }
+    }
     /// What a restart does, and how many were asked for.
     let onRestart = Mutex<@Sendable () -> Void>({})
     let restarts = Mutex(0)
@@ -1308,6 +1317,25 @@ extension ServerTests {
         #expect(record.notice?.contains("as it was stopped by hand") == true, "\(record.notice ?? "")")
         #expect(container.all.count == 1, "not started again")
         #expect(record.heldByContainer, "held by its container, not by the person")
+    }
+
+    /// An update, a relaunch or a quit stops the container before the
+    /// process ends: its sessions aren't stopped with it, nor started again
+    /// by what's ending; the next start carries them on.
+    @Test(arguments: ["relaunch", "quit", "TERM"]) func theServersEndStopsTheContainerAndLeavesItsSessionsAsTheyWere(by way: String) async throws {
+        let (_, wrapper, record) = try await placed("leaving")
+        let state = record.info.agentState
+        switch way {
+        case "relaunch": await server.leaveAgents()
+        case "quit": await server.endAll()
+        default: await server.stepAside()
+        }
+        wrapper.finish()
+        #expect(container.leftSoon.withLock { $0 } == (way == "TERM"), "launchd's KILL follows a TERM")
+        #expect(container.left.withLock { $0 } == 1)
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(container.all.count == 1, "not started again")
+        #expect(record.info.agentState == state && !record.heldByContainer && record.notice == nil, "\(record.notice ?? "")")
     }
 
     /// The container's Start in Settings (`POST /api/container/start`).

@@ -70,6 +70,7 @@ import VisorProtocol
                 log: log, checkTimeout: .seconds(2), checkRetryPause: .milliseconds(10))
             context.rosetta = rosetta
             context.devicesPause = devicesPause
+            context.goneWithin = .milliseconds(500)
             context.agentPackages = agentPackages
             return ContainerEngine(context: context)
         }

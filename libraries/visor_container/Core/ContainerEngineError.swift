@@ -13,6 +13,10 @@ public enum ContainerEngineError: Error, Equatable, Sendable, LocalizedError, Cu
     case noRelayPort
     /// It isn't running (stopped while asked).
     case notRunning
+    /// Its last VM hasn't ended, and may still have the disk.
+    case diskInUse
+    /// Visor is ending: it isn't started any more.
+    case leaving
     /// Too little room on the Visor volume for another disk beside the one
     /// it has (GiB needed, bytes free).
     case noRoom(neededGiB: Int, freeBytes: Int)
@@ -26,6 +30,9 @@ public enum ContainerEngineError: Error, Equatable, Sendable, LocalizedError, Cu
         case let .noEgress(why): "The Sessions container has no egress, so sessions aren't started in it: \(why)"
         case .noRelayPort: "agent-proxy has no relay port (agentProxy.relayPort), the container's only way out."
         case .notRunning: "The Sessions container isn't running."
+        case .diskInUse:
+            "The container's last VM hasn't let go of its disk, so no other is started on it. It ends with Visor: Restart Server in Visor's menu."
+        case .leaving: "Visor is ending; the container starts again with it."
         case let .noRoom(needed, free):
             "Another image needs a disk beside the one the container has: \(needed) GiB free on the Visor volume, and "
                 + "\(String(format: "%.1f", Double(free) / Double(1 << 30))) GiB is. Free some, or delete an earlier disk in Settings."
