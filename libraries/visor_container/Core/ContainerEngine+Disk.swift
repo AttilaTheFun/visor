@@ -42,7 +42,8 @@ extension ContainerEngine {
         guard next != disk else { return }
         disk = next
         if let warning = next.warning {
-            context.log("container: warning: \(warning) Files on it may be wrong. Another disk size, in Settings, gives it a new, empty one.")
+            context.log("container: warning: \(warning) Files on it may be wrong. Copy what matters to a shared folder first: another "
+                        + "disk size, in Settings, deletes this disk and makes a new, empty one")
         } else if next.foundMounted {
             context.log("container: its disk wasn't unmounted when its VM last ended: its journal puts it in order")
         }

@@ -253,7 +253,8 @@ struct ContainerSettingsSection: View {
                     Text(Self.detail(status)).font(.caption).foregroundColor(.secondary).textSelection(.enabled)
                     if let preparing = status.preparing { Text(preparing).font(.caption).foregroundColor(.secondary) }
                     if let warning = status.disk?.warning {
-                        Text(warning + " Files on it may be wrong. Another disk size gives it a new, empty one at its next start.")
+                        Text(warning + " Files on it may be wrong. Copy what matters to a shared folder (Sessions, say) first: another disk size "
+                             + "deletes this disk and makes a new, empty one at its next start.")
                             .font(.caption).foregroundColor(.red).textSelection(.enabled)
                     }
                     if let egress = status.egress { Text(egress).font(.caption).foregroundColor(.secondary).textSelection(.enabled) }
