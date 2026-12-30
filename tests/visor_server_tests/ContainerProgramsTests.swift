@@ -354,7 +354,10 @@ extension ServerTests {
         #expect(starts(working) == 2 && server.programMoves.isEmpty)
     }
 
-    @Test(arguments: [ProgramAnswers.nothing, .noEnd, .fails]) fileprivate func oneThatDoesNoWholeTurnRestartsNoOne(answers: ProgramAnswers) async throws {
+    /// What went wrong is said on the Mac and in the session itself, which is
+    /// all a phone or another Mac has of it.
+    @Test(arguments: [(ProgramAnswers.nothing, "it hadn't answered after"), (.noEnd, "it answered, but its turn hadn't ended after"), (.fails, "API Error: 400.")])
+    fileprivate func oneThatDoesNoWholeTurnRestartsNoOne(answers: ProgramAnswers, why: String) async throws {
         let idle = try await running("idle")
         try await install("2.1.400")
         self.answers = answers
@@ -365,7 +368,10 @@ extension ServerTests {
         let problem = try await claude().problem
         #expect(problem?.hasPrefix("Claude Code 2.1.400 didn't finish a turn when it was tried") == true, "\(problem ?? "")")
         #expect(problem?.hasSuffix("No agent was restarted.") == true)
-        #expect(server.sessions.contains { $0.info.title == "Trying Claude Code 2.1.400" }, "left to be looked at")
+        #expect(problem?.contains(why) == true, "\(problem ?? "")")
+        let trial = try #require(server.sessions.first { $0.info.title == "Trying Claude Code 2.1.400" }, "left to be looked at")
+        #expect(trial.notice?.hasPrefix("Visor tried Claude Code 2.1.400 in this session, and it didn't finish a turn: \(why)") == true, "\(trial.notice ?? "")")
+        #expect(idle.notice == nil)
     }
 
     @Test func theFirstThatDoesNotComeBackStopsTheRest() async throws {
