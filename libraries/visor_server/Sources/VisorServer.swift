@@ -640,4 +640,9 @@ public final class VisorServer {
     public internal(set) var agentsEnded = false
     /// This process is ending, and its containers are being stopped for it.
     var leavingContainers = false
+    /// The end under way (VisorServer+Lifecycle, `endOnce`).
+    var ending: Task<Void, Never>?
+    /// A quit or a relaunch was asked for: this process ends by itself then,
+    /// with 0, whatever else asks for its end meanwhile (a TERM).
+    public internal(set) var endAsked = false
 }

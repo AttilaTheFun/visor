@@ -152,6 +152,7 @@ public struct AppRelauncher: ServerLifecycle {
                                      answersWhere: serving ? "on port \(Envelope.defaultPort)" : "at its socket file",
                                      note: VisorServer.rollbackNoteURL.path, newVersion: newVersion, oldVersion: Self.version(of: Bundle.main),
                                      firstAnswer: Self.firstAnswer, appearWithin: Self.appearWithin,
+                                     stopping: .init(file: VisorServer.stoppingContainersURL.path, word: VisorServer.stoppingContainersWord),
                                      lock: RelaunchWatchLock.url.path, present: windowOpen ? agent?.presentMarker : nil)
         let script = watch.script()
         let process = Process()

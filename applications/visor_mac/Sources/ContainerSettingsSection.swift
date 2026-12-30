@@ -323,7 +323,7 @@ struct ContainerSettingsSection: View {
                         Text(warning + " Files on it may be wrong. Copy what matters to a shared folder (Sessions, say)."
                              + (disk.keptOnReplace
                                 ? " New Disk, or another size or image, starts a fresh, empty disk at its next start and sets this one aside to recover from — it isn't deleted."
-                                : " New Disk, or another size, starts a fresh, empty disk at its next start in its place."))
+                                : " New Disk starts a fresh, empty disk at its next start and sets this one aside to recover from. Another size or image may delete it."))
                             .font(.caption).foregroundColor(.red).textSelection(.enabled)
                     }
                     if let egress = status.egress { Text(egress).font(.caption).foregroundColor(.secondary).textSelection(.enabled) }

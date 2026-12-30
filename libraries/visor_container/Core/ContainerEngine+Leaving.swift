@@ -22,9 +22,11 @@ extension ContainerEngine {
 
         /// While Visor runs on: nothing waits for it.
         static let stopping = EndLimits(write: .seconds(60), processes: .seconds(10), writeAgain: .seconds(30), stop: .seconds(120))
-        /// An update, a relaunch or a quit: 45 seconds, less than the 60 an
-        /// update's watch gives the app to go (AppRelaunchWatch.endWithin).
-        static let leaving = EndLimits(write: .seconds(20), processes: .seconds(4), writeAgain: .seconds(6), stop: .seconds(15))
+        /// An update, a relaunch or a quit: 150 seconds, less than the 240 an
+        /// update's watch gives the app while it stops its containers
+        /// (AppRelaunchWatch.stoppingWithin). A write-out given up on goes on
+        /// in the guest, and the unmount, which waits for it, has the time.
+        static let leaving = EndLimits(write: .seconds(20), processes: .seconds(4), writeAgain: .seconds(6), stop: .seconds(120))
         /// Asked by TERM: 20 seconds, less than the 30 launchd gives before
         /// its KILL (ExitTimeOut).
         static let leavingSoon = EndLimits(write: .seconds(8), processes: .seconds(2), writeAgain: .seconds(3), stop: .seconds(7))
@@ -32,20 +34,30 @@ extension ContainerEngine {
 
     /// Visor's process is about to end: stopped, not held (its sessions
     /// carry on at the next start), and started no more. Returns once it's
-    /// stopped, or the time there is has passed; `soon`: a KILL follows.
+    /// stopped, or the time there is has passed; `soon`: a KILL follows. A
+    /// stop under way is waited for in its own times: only the wait for its
+    /// processes is shortened, never a write-out or the unmount.
     public func leave(soon: Bool) async {
         await leave(limits: soon ? .leavingSoon : .leaving)
     }
 
     func leave(limits: EndLimits) async {
         leaving = true
+        hurriedProcesses = min(hurriedProcesses ?? limits.processes, limits.processes)
+        if let endingProcesses {
+            Task {
+                try? await Task.sleep(for: limits.processes)
+                endingProcesses.cancel()
+            }
+        }
         guard machine != nil || starting != nil || stopping != nil else { return }
         // Past its steps' limits, the moment its VM has to be gone: one that
         // stays is logged before Visor ends.
+        let all = max(limits.all, stoppingLimits?.all ?? .zero)
         do {
-            try await Self.within(limits.all + context.goneWithin + .seconds(1)) { await self.stop(reason: "Visor is ending", limits: limits) }
+            try await Self.within(all + context.goneWithin + .seconds(1)) { await self.stop(reason: "Visor is ending", limits: limits) }
         } catch {
-            context.log("container: warning: not stopped within \(limits.all), and Visor ends now: its disk may not be unmounted")
+            context.log("container: warning: not stopped within \(all), and Visor ends now: its disk may not be unmounted")
         }
     }
 
@@ -54,15 +66,25 @@ extension ContainerEngine {
     func end(_ machine: any ContainerMachine, _ limits: EndLimits) async {
         let log = context.log
         await step("its disk couldn't be written out", limits.write, done: "its disk written out") { try await machine.writeOut() }
-        await step("its processes couldn't be ended", limits.processes) { try await machine.endProcesses() }
+        let ending = Task { _ = await step("its processes couldn't be ended", min(limits.processes, hurriedProcesses ?? limits.processes)) { try await machine.endProcesses() } }
+        endingProcesses = ending
+        await ending.value
+        endingProcesses = nil
         let written = await step("its disk couldn't be written out after its processes ended", limits.writeAgain,
                                  done: "what its processes left written out") { try await machine.writeOut() }
         await step("its disk wasn't unmounted" + (written ? ", though all was written to it" : ""), limits.stop, done: "its disk unmounted") {
             try await Self.stopOrCutOff(machine, log: log)
         }
-        guard await checkGone(machine) else { return }
-        guard let layout, let header = DiskHeader.read(layout.rootfs) else { return }
-        context.log("container: \(header.clean && header.errors == 0 ? "" : "warning: ")its disk is \(header.said)")
+        guard await checkGone(machine) else {
+            context.log("container: warning: how its disk was left isn't known: its VM is still there")
+            return
+        }
+        guard let layout else { return }
+        if let header = DiskHeader.read(layout.rootfs) {
+            context.log("container: \(header.clean && header.errors == 0 ? "" : "warning: ")its disk is \(header.said)")
+        } else {
+            context.log("container: warning: how its disk was left isn't known: its header can't be read")
+        }
         lookAtDisk(mounted: false)
     }
 
@@ -123,7 +145,7 @@ extension ContainerEngine {
             }
             return true
         } catch {
-            note("\(failed): \(Self.describe(error))")
+            note("\(failed): \(error is CancellationError ? "given up on, as Visor is ending" : Self.describe(error))")
             return false
         }
     }

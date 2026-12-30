@@ -24,7 +24,8 @@ extension ContainerEngine {
         /// Visor's version, naming the programs' folder on the volume.
         public var version: String
         /// The Sessions folder as the guest sees it, and as agents are told
-        /// it: /Volumes/Sessions unless given.
+        /// it (/Volumes/Sessions). Always given: what's made up in a test
+        /// must never reach this computer's own.
         public var sessions: String
         /// The same folder on the host: the Sessions volume where volumes.json
         /// says it's mounted, or the Visor volume's `Sessions/` (VisorLayout);
@@ -71,7 +72,8 @@ extension ContainerEngine {
         /// This Mac's open files; nil where they aren't known (not a Mac).
         public var openFiles: @Sendable () -> HostOpenFiles?
         public var now: @Sendable () -> Date
-        public var log: @Sendable (String) -> Void
+        /// Each line says which container it's about: two log side by side.
+        public let log: @Sendable (String) -> Void
         /// Says something to the owner, on their devices (the server's push).
         public var tellOwner: @Sendable (String) -> Void = { _ in }
         /// How long the egress check may take, each try.
@@ -87,7 +89,7 @@ extension ContainerEngine {
         static let goneLimit: Duration = .seconds(5)
 
         public init(name: String = ContainerEngine.name, host: ContainerHost, locate: @escaping @Sendable () throws -> ContainerLayout, linuxPrograms: URL?, version: String,
-                    sessions: String = VolumeRole.sessions.mountPoint, sessionsOnHost: String? = nil, relaySocket: URL, relayToken: @escaping @Sendable () -> String?,
+                    sessions: String, sessionsOnHost: String? = nil, relaySocket: URL, relayToken: @escaping @Sendable () -> String?,
                     driverSocket: URL? = nil, driverPort: Int = 7434, authorities: @escaping @Sendable () -> [URL] = { [] },
                     assets: any ContainerAssetBackend, pins: ContainerPins = .current, backend: any ContainerBackend,
                     configuration: @escaping @Sendable () -> ContainerEngineConfiguration,
@@ -114,7 +116,10 @@ extension ContainerEngine {
             self.placedSessions = placedSessions
             self.openFiles = openFiles
             self.now = now
-            self.log = log
+            self.log = { line in
+                let ours = "container: "
+                log(line.hasPrefix(ours) ? "container \(name): " + line.dropFirst(ours.count) : line)
+            }
             self.checkTimeout = checkTimeout
             self.checkRetryPause = checkRetryPause
         }

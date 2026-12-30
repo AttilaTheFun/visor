@@ -120,7 +120,7 @@ the agent starts). What the agent says reaches the record as one
 `stop()` (asked, then made to, not waited for) or `await end(within:)`;
 one is never started on a session while the one before is still going
 (`SessionRecord.held`), and quitting waits for all of them
-(`applicationShouldTerminate` → `endAll`). Processes are made by an
+(`applicationShouldTerminate` → `endForQuit`). Processes are made by an
 `AgentHarness` (`AgentHarnesses.standard`: `ClaudeHarness`,
 `CodexHarness`), each started under agent-wrapper. A server with no
 driver or no agent-wrapper starts no agent, and says so. A session kept under an agent Visor no longer offers
@@ -747,9 +747,11 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   (its start time, from the system, isn't when the lock says the watcher
   started: RelaunchWatchHolder) holds the hand-back up for nothing.
 - **Quitting** (Quit Visor in the menu, or ⌘Q):
-  the server ends its agents (`/api/quit`), then the app exits 0, which the
-  agent leaves stopped until the next login or the next time Visor is
-  opened.
+  the app has its server end its agents and stop its containers, waits up to
+  four minutes for that, then exits 0, which the agent leaves stopped until the next login or the next time Visor is
+  opened. An end already under way (`/api/quit`, a relaunch, a TERM) is
+  joined: the server ends once (`endOnce`). A TERM alone ends the app with 1,
+  and launchd starts it again; during a quit or a relaunch the app still exits 0.
 - **A crash** restarts the app through launchd: the agents' wrappers outlive
   it and redial its driver; the Sessions container's VM, in the process, goes
   with it and its placed sessions' agents start again on their latest
@@ -1044,7 +1046,7 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   rollback note (`updateNotice`, reported to Applications once) use
   `/api/settings`, `/api/sessions`, `/api/session-table`,
   `/api/admin-token…`, `/api/keys/rotate`, `/api/push/…`, `/api/restart`
-  and `/api/quit`. Nothing in the app touches a server object: the server
+  and `/api/quit`. But for its quit, nothing in the app touches a server object: the server
   in the app's process is made and started by LocalServer and asked like
   any other. The Mac's server serves its socket file from its start
   (password or none, `sshEnabled` or not: `VisorServer.appKey`), and
@@ -1067,8 +1069,8 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   as it was kept (a delete from the login keychain reaches the
   data-protection keychain too: ProtectedSecrets deletes the old copy
   first now), so with the server as the agent the app showed none. Quit Visor: in the app's process,
-  `/api/quit` (the agents ended, then the app, AppLifecycle; a quit from
-  outside waits for it the same way); with the agent, the app alone. The
+  the server's `endForQuit` (the agents and containers ended, then the app; a
+  quit from outside waits for it the same way); with the agent, the app alone. The
   agent's menu also has Restart Server, Stop Server (`/api/quit`, which
   launchd leaves stopped) and, while it doesn't answer, Start Server
   (`launchctl kickstart`). Notifications are the client's, as for any
@@ -1427,8 +1429,8 @@ container agents.
 - agent_ui changes: commit+push there, put the revision in
   third_party/swift_packages/Package.swift, `swift package resolve` in that
   folder (updates Package.resolved), then build here.
-- CI is one job before a merge, one after it and one for a release (Logan,
-  2026-12-12), each doing every platform in one runner of Nimbus' (local/ci:
+- CI is one job before a merge and one for a release, and nothing after a
+  merge (2026-12-30), each doing every platform in one runner of Nimbus' (local/ci:
   Linux, with juicebox's macOS). No job runs on GitHub's runners (Logan, 20
   Dec 2026). The workflows' headers and comments have the details.
   - **A pull request** (pr.yml) runs `pr`, main's required check: the rules
@@ -1444,9 +1446,10 @@ container agents.
     (tools/ci/container_build.sh, which builds the platform's targets where
     it runs), then the Mac app with `--config=drive`, as the proof has it.
     Its failure fails the job. The Mac's tests are built there, not run.
-  - **Each commit on main** (main.yml) runs `main`: much the same, writing
-    main's part of Nimbus' Bazel cache, which the others read. Nothing is
-    published.
+  - **Main, by hand alone** (main.yml, `gh workflow run main.yml`): much the
+    same on main's head, writing main's part of Nimbus' Bazel cache, which
+    the others read. Nothing is published. A merge starts nothing: a release
+    run builds and tests its commit itself.
   - **By hand** (`gh workflow run release.yml --ref main -f run=…`): `verify`
     runs the tests on Linux and on a Mac, checks the web client in Chromium
     (tools/ci/container_blue_web.sh) and makes the proof below, compared

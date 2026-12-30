@@ -672,18 +672,29 @@ with Visor's process, so:
   failed is cut off by macOS first. The same for the
   VM of a start that failed halfway.
 - **An update, a relaunch and a quit** stop both containers so first, side by
-  side, within about 50 seconds: an update's watch asks the app to end after 60. **A
+  side, within about 160 seconds, nearly all of it for an unmount that is slow;
+  one that isn't takes no longer than before. While they stop, Visor says so
+  (a line of this launch's own in `stopping-containers`, in its data folder), and an
+  update's watch gives it 240 seconds, and 15 of them at most once they're stopped; otherwise it asks the app to end after 60. **A
   TERM** (launchd's, or that watch's) has them stopped within about 25, as launchd's
   KILL comes after 30, and a watch's after 35. They aren't held: their sessions
   carry on at the next start. Before 0.114 the VM just ended, its disk mounted.
+- **One stop, however many ask.** An end of Visor's during a Stop, or a TERM
+  during a quit, waits for the stop under way in the times that one has: only
+  the wait for its processes is shortened, never a write-out or the unmount.
+  launchd still sends its KILL 30 seconds after its TERM, and an update's watch
+  35 after its own.
+  The app's own quit gives up after four minutes.
 - **A new disk has a journal** (ext4's, ordered) from 0.114 on, for what no code can put in
   order: a crash of Visor or the Mac. The image's copies with one are in
   `templates/journaled/`; one in `templates/` itself is from before, and is
   never cloned again. A disk made before 0.114 stays as it is, without one,
   until it's replaced (another size, another image).
-- **After each stop the log says how the disk was left** ("its disk is clean,
-  with a journal"), read from the file's own header (DiskHeader). Visor never
-  repairs one.
+- **After each stop the log says how the disk was left** ("container
+  visor-sessions: its disk is clean, with a journal": every line of the engine's
+  names its container, as both stop side by side), read from the file's own header
+  (DiskHeader), or that it isn't known: its header can't be read, or its VM is
+  still there. Visor never repairs one.
 - **While it runs** the disk is written out every half a minute, so a crash of
   Visor or the Mac loses little. One that fails is said, and tried again after
   five minutes.

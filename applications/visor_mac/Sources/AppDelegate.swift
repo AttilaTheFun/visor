@@ -50,25 +50,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
-    /// The agents go before the app does: quitting waits for them. The
-    /// server is asked to stop as any client asks it (`/api/quit`, at its
-    /// socket file): it ends its agents, then ends the app (AppLifecycle,
-    /// AppTermination), which exits 0, or, relaunching, has already left
-    /// them. Before the hand-back has given the app its server, or with
-    /// another server staying, the app quits alone.
+    /// The agents and the containers go before the app does: quitting waits
+    /// for them. The server is ended here, in this process, with no request
+    /// that could fail in between; an end under way (`/api/quit`, a relaunch,
+    /// a TERM) is joined. The app then exits 0. Before the hand-back has
+    /// given the app its server, or with another server staying, the app
+    /// quits alone.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard LocalServer.shared.mode == .inApp, !AppTermination.serverEnded else { return .terminateNow }
         AppTermination.pending = true
         Task {
-            do {
-                try await LocalServer.shared.client.quitServer()
-            } catch {
-                // Nobody to ask: the app goes as it is.
-                NSLog("Visor: the server didn't take /api/quit: %@", VisorAgentServer.problem(error))
-                guard AppTermination.pending else { return }
-                AppTermination.pending = false
-                sender.reply(toApplicationShouldTerminate: true)
-            }
+            await LocalServer.shared.endServer()
+            AppTermination.end()
         }
         return .terminateLater
     }

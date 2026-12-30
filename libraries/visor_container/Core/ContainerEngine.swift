@@ -128,6 +128,12 @@ public actor ContainerEngine {
     /// A stop under way: its VM still has the disk mounted, so nothing
     /// starts until it's done.
     var stopping: Task<Void, Never>?
+    /// Its times, for an end of Visor's that waits for it.
+    var stoppingLimits: EndLimits?
+    /// The wait for its processes to end, which Visor's end shortens, and to
+    /// how long (ContainerEngine+Leaving).
+    var endingProcesses: Task<Void, Never>?
+    var hurriedProcesses: Duration?
     /// The last VM, when it didn't end: it may still have the disk.
     var stuck: (any ContainerMachine)?
 
@@ -310,6 +316,7 @@ public actor ContainerEngine {
         generation += 1
         let task = Task { await self.finishStopping(machine, reason: reason, limits: limits) }
         stopping = task
+        stoppingLimits = limits
         await task.value
     }
 
@@ -325,6 +332,7 @@ public actor ContainerEngine {
         set(configuration.enabled && context.host.canRunContainer ? .stopped : .off)
         context.log("container: stopped (\(reason))")
         stopping = nil
+        stoppingLimits = nil
     }
 
     /// The relay and the driver link stopped, their sockets gone.

@@ -77,6 +77,97 @@ extension EngineTests {
         #expect(said.withLock { $0 }.contains { $0.contains(ContainerEngineError.diskInUse.description) }, "its VM stays, and that is logged too")
     }
 
+    /// A quit, or a TERM, during a Stop: the one stop goes on in its own
+    /// times, though the quit's (or TERM's) would be over long before.
+    @Test func anEndDuringASlowStopWaitsForItsUnmount() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        await machine.setStopTakes(.seconds(2))
+        await machine.setGoneAfter(.milliseconds(100))
+        let stopping = Task { await engine.stop() }
+        while await !machine.ending.contains("stopped") { try await Task.sleep(for: .milliseconds(10)) }
+        let short = ContainerEngine.EndLimits(write: .zero, processes: .zero, writeAgain: .zero, stop: .milliseconds(10))
+        async let quit: Void = engine.leave(limits: short)
+        async let term: Void = engine.leave(limits: short)
+        _ = await (quit, term)
+        #expect(await machine.isGone(), "unmounted, and its VM gone, before either returns")
+        #expect(await machine.ending == ["written out", "processes ended", "written out", "stopped"], "one stop, not two")
+        _ = await stopping.value
+        #expect(await engine.status().errors.isEmpty)
+    }
+
+    /// Only the wait for its processes is shortened.
+    @Test func anEndDuringAStopShortensTheWaitForItsProcessesAlone() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        await machine.setProcessesHang(true)
+        await machine.setStopTakes(.milliseconds(500))
+        let began = ContinuousClock.now
+        let stopping = Task { await engine.stop() }
+        while await !machine.ending.contains("processes ended") { try await Task.sleep(for: .milliseconds(10)) }
+        await engine.leave(limits: .init(write: .zero, processes: .milliseconds(200), writeAgain: .zero, stop: .zero))
+        #expect(ContinuousClock.now - began < .seconds(8), "not the ten seconds a Stop gives them")
+        #expect(await machine.ending == ["written out", "processes ended", "written out", "stopped"])
+        #expect(await machine.isGone())
+        _ = await stopping.value
+        let errors = await engine.status().errors
+        #expect(errors == ["its processes couldn't be ended: given up on, as Visor is ending"], "\(errors)")
+    }
+
+    /// Said after every stop, clean or not, or not known.
+    @Test func eachStopSaysHowTheDiskWasLeft() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let said = Mutex<[String]>([])
+        let engine = rig.engine(log: { line in said.withLock { $0.append(line) } })
+        func left(_ disk: Data) async throws -> [String] {
+            _ = await engine.start()
+            said.withLock { $0 = [] }
+            try disk.write(to: rig.layout.rootfs)
+            _ = await engine.stop()
+            return said.withLock { $0 }.filter { $0.contains("its disk is") || $0.contains("its disk was left") }
+        }
+        #expect(try await left(Self.disk(state: 1, compat: 4)) == ["container visor-sessions: its disk is clean, with a journal"])
+        #expect(try await left(Self.disk(state: 1, compat: 4, incompat: 4))
+            == ["container visor-sessions: warning: its disk is not unmounted cleanly, with a journal"])
+        #expect(try await left(Data(count: 2 << 20))
+            == ["container visor-sessions: warning: how its disk was left isn't known: its header can't be read"])
+        _ = await engine.start()
+        await rig.machines.last?.setStaysThere(true)
+        said.withLock { $0 = [] }
+        _ = await engine.stop()
+        #expect(said.withLock { $0 }.contains("container visor-sessions: warning: how its disk was left isn't known: its VM is still there"))
+    }
+
+    /// Two containers stop side by side as Visor ends: each line says whose
+    /// it is.
+    @Test func everyLineOfAStopNamesItsContainer() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        for (name, folder) in [(ContainerEngine.name, ContainerLayout.sessions), (ContainerEngine.adminName, ContainerLayout.admin)] {
+            let said = Mutex<[String]>([])
+            let engine = rig.engine(name: name, container: folder, log: { line in said.withLock { $0.append(line) } })
+            _ = await engine.start()
+            said.withLock { $0 = [] }
+            try Self.disk(state: 1, compat: 4).write(to: rig.layout(folder).rootfs)
+            await engine.leave(soon: false)
+            let lines = said.withLock { $0 }
+            #expect(lines.count >= 5 && lines.allSatisfy { $0.hasPrefix("container \(name): ") }, "\(lines)")
+        }
+    }
+
+    /// The app waits longer for its server (VisorServer.quitLimit, 240
+    /// seconds) than the slowest stop takes.
+    @Test func theAppsQuitOutlastsTheSlowestStop() {
+        #expect(ContainerEngine.EndLimits.stopping.all + ContainerEngine.Context.goneLimit + .seconds(1) < .seconds(240))
+    }
+
     /// Gigabytes not written yet can outlast the first write-out: the steps
     /// after it are taken all the same.
     @Test func aWriteOutThatOutlastsItsLimitIsSaidAndTheRestIsDone() async throws {
@@ -96,15 +187,15 @@ extension EngineTests {
         #expect(lines.contains { $0.contains("its disk unmounted in ") })
     }
 
-    /// The times there are: an update's watch gives the app 60 seconds,
-    /// launchd 30 after a TERM.
+    /// The times there are: an update's watch gives the app 240 seconds while
+    /// it stops its containers, launchd 30 after a TERM.
     @Test func leavingEndsBeforeAnyoneKillsVisor() {
-        #expect(ContainerEngine.EndLimits.leaving.all == .seconds(45))
+        #expect(ContainerEngine.EndLimits.leaving.all == .seconds(150))
         #expect(ContainerEngine.EndLimits.leavingSoon.all == .seconds(20))
         // The moment its VM has to be gone comes on top, and one second.
         let gone = ContainerEngine.Context.goneLimit + .seconds(1)
         #expect(ContainerEngine.EndLimits.leavingSoon.all + gone < .seconds(30))
-        #expect(ContainerEngine.EndLimits.leaving.all + gone < .seconds(60))
+        #expect(ContainerEngine.EndLimits.leaving.all + gone < .seconds(240))
     }
 
     /// A VM that doesn't end may still write to the disk: no second one is
