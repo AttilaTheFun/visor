@@ -29,12 +29,6 @@ struct AppLifecycle: ServerLifecycle {
 
     @MainActor
     func terminate() {
-        AppTermination.serverEnded = true
-        if AppTermination.pending {
-            AppTermination.pending = false
-            NSApplication.shared.reply(toApplicationShouldTerminate: true)
-        } else {
-            relauncher.terminate()
-        }
+        if !AppTermination.end() { relauncher.terminate() }
     }
 }

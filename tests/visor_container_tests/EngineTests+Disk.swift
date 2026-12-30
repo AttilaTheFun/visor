@@ -9,7 +9,7 @@ import VisorProtocol
 
 extension EngineTests {
     /// An ext4's first 2 KiB, as far as DiskHeader reads them.
-    private static func disk(state: UInt8, compat: UInt8 = 0, incompat: UInt8 = 0, errors: UInt8 = 0, written: UInt8 = 0) -> Data {
+    static func disk(state: UInt8, compat: UInt8 = 0, incompat: UInt8 = 0, errors: UInt8 = 0, written: UInt8 = 0) -> Data {
         var bytes = [UInt8](repeating: 0, count: 2048)
         bytes[1024 + 0x38] = 0x53
         bytes[1024 + 0x39] = 0xEF

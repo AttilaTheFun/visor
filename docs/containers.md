@@ -591,14 +591,20 @@ with Visor's process, so:
   TERM** (launchd's, or that watch's) has them stopped within about 25, as launchd's
   KILL comes after 30, and a watch's after 35. They aren't held: their sessions
   carry on at the next start. Before 0.114 the VM just ended, its disk mounted.
+- **One stop, however many ask.** An end of Visor's during a Stop, or a TERM
+  during a quit, waits for the stop under way in the times that one has: only
+  the wait for its processes is shortened, never a write-out or the unmount.
+  An update's watch and launchd still send their KILL when theirs are over.
+  The app's own quit gives up after four minutes.
 - **A new disk has a journal** (ext4's, ordered) from 0.114 on, for what no code can put in
   order: a crash of Visor or the Mac. The image's copies with one are in
   `templates/journaled/`; one in `templates/` itself is from before, and is
   never cloned again. A disk made before 0.114 stays as it is, without one,
   until it's replaced (another size, another image).
-- **After each stop the log says how the disk was left** ("its disk is clean,
-  with a journal"), read from the file's own header (DiskHeader). Visor never
-  repairs one.
+- **After each stop the log says how the disk was left** ("visor-sessions's
+  disk is clean, with a journal"), read from the file's own header
+  (DiskHeader), or that it isn't known: its header can't be read, or its VM is
+  still there. Visor never repairs one.
 - **While it runs** the disk is written out every half a minute, so a crash of
   Visor or the Mac loses little. One that fails is said, and tried again after
   five minutes.

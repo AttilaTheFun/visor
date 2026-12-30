@@ -192,8 +192,13 @@ actor FakeMachine: ContainerMachine {
         }
     }
 
+    /// Its processes' end never answers.
+    private var processesHang = false
+    func setProcessesHang(_ hangs: Bool) { processesHang = hangs }
+
     func endProcesses() async throws {
         ending.append("processes ended")
+        if processesHang { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
         for process in processes { await process.end(137) }
     }
 

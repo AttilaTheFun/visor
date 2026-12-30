@@ -226,6 +226,11 @@ final class LocalServer {
         }
     }
 
+    /// The app is quitting: its server's agents and containers ended first.
+    func endServer() async {
+        await server?.endForQuit()
+    }
+
     /// The client's store: this Mac's server added to it once it answers.
     func follow(in store: VisorStore) {
         self.store = store

@@ -113,9 +113,14 @@ private final class FakeContainer: SessionsContainer {
     /// The server's process ending: its agents end with it.
     let left = Mutex(0)
     let leftSoon = Mutex<Bool?>(nil)
+    /// How long its stop takes then, and whether it's over.
+    let leaveTakes = Mutex<Duration?>(nil)
+    let unmounted = Mutex(false)
     func leave(soon: Bool) async {
         left.withLock { $0 += 1 }
         leftSoon.withLock { $0 = soon }
+        if let leaveTakes = leaveTakes.withLock({ $0 }) { try? await Task.sleep(for: leaveTakes) }
+        unmounted.withLock { $0 = true }
         standing.withLock { $0.state = .stopped }
         for each in started.withLock({ $0 }) { each.run.end(137) }
     }
@@ -1373,6 +1378,34 @@ extension ServerTests {
         try? await Task.sleep(for: .milliseconds(300))
         #expect(container.all.count == 1, "not started again")
         #expect(record.info.agentState == state && !record.heldByContainer && record.notice == nil, "\(record.notice ?? "")")
+    }
+
+    /// The app's own quit joins the end a request began, whatever became of
+    /// the request; a TERM meanwhile does too. One stop, and it's waited for.
+    @Test(arguments: ["quit", "relaunch"]) func theAppsQuitAndATermJoinTheEndUnderWay(begunBy way: String) async throws {
+        _ = try await placed("joined")
+        container.leaveTakes.withLock { $0 = .milliseconds(600) }
+        let begun = Task { if way == "quit" { await server.endAll() } else { await server.leaveAgents() } }
+        #expect(await eventually { self.container.left.withLock { $0 } == 1 ? true : nil } == true)
+        let term = Task {
+            await server.stepAside()
+            return container.unmounted.withLock { $0 }
+        }
+        #expect(await server.endForQuit(), "ended, not given up on")
+        #expect(container.unmounted.withLock { $0 }, "waited for")
+        #expect(await term.value, "TERM too")
+        await begun.value
+        #expect(container.left.withLock { $0 } == 1, "one stop, not two")
+    }
+
+    /// A container that hangs doesn't keep the app from ending.
+    @Test func theAppsQuitGivesUpOnAContainerThatHangs() async throws {
+        _ = try await placed("hangs")
+        container.leaveTakes.withLock { $0 = .seconds(5) }
+        let began = ContinuousClock.now
+        #expect(await server.endForQuit(within: .milliseconds(200)) == false)
+        #expect(ContinuousClock.now - began < .seconds(4))
+        await server.endAll()
     }
 
     /// The container's Start in Settings (`POST /api/container/start`).

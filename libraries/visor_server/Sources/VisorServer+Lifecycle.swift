@@ -73,6 +73,21 @@ extension VisorServer {
     /// of `endAll`.
     /// `soon`: launchd kills it in half a minute.
     func leaveAgents(soon: Bool = false) async {
+        await endOnce { await self.leaveAgentsNow(soon: soon) }
+    }
+
+    /// One end at a time, however many ways ask for it (a quit, a TERM, a
+    /// relaunch): a second waits for the first's, in the times that has, so
+    /// a container's disk being unmounted isn't cut short.
+    private func endOnce(_ body: @escaping @MainActor () async -> Void) async {
+        if let ending { return await ending.value }
+        let task = Task { await body() }
+        ending = task
+        await task.value
+        ending = nil
+    }
+
+    private func leaveAgentsNow(soon: Bool) async {
         nativeWrappers.stopWatching()
         for record in sessions where record.info.busy { record.interrupted = true }
         saveArchiveNow()
@@ -107,6 +122,36 @@ extension VisorServer {
     /// runner, and its wrapper dials back when the server is here again
     /// (Stop Agent, or ending the session, is how it is stopped).
     public func endAll() async {
+        await endOnce { await self.endAllNow() }
+    }
+
+    /// The longest the app waits for its server's end before it goes all the
+    /// same: more than a container's slowest stop (ContainerEngine.EndLimits:
+    /// 220 seconds, and the moment its VM has to be gone).
+    public static let quitLimit: Duration = .seconds(240)
+
+    /// `endAll` for the app's own quit: given up on after `limit`, false then,
+    /// so that nothing that hangs keeps the app from ending.
+    @discardableResult
+    public func endForQuit(within limit: Duration = quitLimit) async -> Bool {
+        let (first, ended) = AsyncStream<Bool>.makeStream()
+        Task {
+            await endAll()
+            ended.yield(true)
+        }
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            ended.yield(false)
+        }
+        defer { timer.cancel() }
+        for await whole in first {
+            if !whole { Self.log("warning: not all ended within \(limit), and Visor ends now") }
+            return whole
+        }
+        return false
+    }
+
+    private func endAllNow() async {
         haltSuperCompaction()
         for record in sessions where record.info.busy { record.interrupted = true }
         saveArchiveNow()

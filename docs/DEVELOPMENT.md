@@ -120,7 +120,7 @@ the agent starts). What the agent says reaches the record as one
 `stop()` (asked, then made to, not waited for) or `await end(within:)`;
 one is never started on a session while the one before is still going
 (`SessionRecord.held`), and quitting waits for all of them
-(`applicationShouldTerminate` → `endAll`). Processes are made by an
+(`applicationShouldTerminate` → `endForQuit`). Processes are made by an
 `AgentHarness` (`AgentHarnesses.standard`: `ClaudeHarness`,
 `CodexHarness`), each started under agent-wrapper. A server with no
 driver or no agent-wrapper starts no agent, and says so. A session kept under an agent Visor no longer offers
@@ -747,9 +747,10 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   (its start time, from the system, isn't when the lock says the watcher
   started: RelaunchWatchHolder) holds the hand-back up for nothing.
 - **Quitting** (Quit Visor in the menu, or ⌘Q):
-  the server ends its agents (`/api/quit`), then the app exits 0, which the
-  agent leaves stopped until the next login or the next time Visor is
-  opened.
+  the app has its server end its agents and stop its containers, waits up to
+  four minutes for that, then exits 0, which the agent leaves stopped until the next login or the next time Visor is
+  opened. An end already under way (`/api/quit`, a relaunch, a TERM) is
+  joined: the server ends once (`endOnce`).
 - **A crash** restarts the app through launchd: the agents' wrappers outlive
   it and redial its driver; the Sessions container's VM, in the process, goes
   with it and its placed sessions' agents start again on their latest
@@ -1044,7 +1045,7 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   rollback note (`updateNotice`, reported to Applications once) use
   `/api/settings`, `/api/sessions`, `/api/session-table`,
   `/api/admin-token…`, `/api/keys/rotate`, `/api/push/…`, `/api/restart`
-  and `/api/quit`. Nothing in the app touches a server object: the server
+  and `/api/quit`. But for its quit, nothing in the app touches a server object: the server
   in the app's process is made and started by LocalServer and asked like
   any other. The Mac's server serves its socket file from its start
   (password or none, `sshEnabled` or not: `VisorServer.appKey`), and
@@ -1067,8 +1068,8 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   as it was kept (a delete from the login keychain reaches the
   data-protection keychain too: ProtectedSecrets deletes the old copy
   first now), so with the server as the agent the app showed none. Quit Visor: in the app's process,
-  `/api/quit` (the agents ended, then the app, AppLifecycle; a quit from
-  outside waits for it the same way); with the agent, the app alone. The
+  the server's `endForQuit` (the agents and containers ended, then the app; a
+  quit from outside waits for it the same way); with the agent, the app alone. The
   agent's menu also has Restart Server, Stop Server (`/api/quit`, which
   launchd leaves stopped) and, while it doesn't answer, Start Server
   (`launchctl kickstart`). Notifications are the client's, as for any
