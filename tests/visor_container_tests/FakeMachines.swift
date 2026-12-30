@@ -161,6 +161,15 @@ actor FakeMachine: ContainerMachine {
     func setStaysThere(_ stays: Bool) { staysThere = stays }
     /// How long after its stop it's gone.
     private var goneAfter: Duration?
+    /// Its own stop leaves the VM; the system's ends it, or can't.
+    private(set) var cutOffs = 0
+    private var cutOffFails = false
+    func setCutOffFails(_ fails: Bool) { cutOffFails = fails }
+    func cutOff() async throws {
+        cutOffs += 1
+        if cutOffFails { throw FakeBootError() }
+        staysThere = false
+    }
     func setGoneAfter(_ time: Duration) { goneAfter = time }
     private var stoppedAt: ContinuousClock.Instant?
     func isGone() async -> Bool {

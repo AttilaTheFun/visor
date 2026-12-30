@@ -67,10 +67,13 @@ public struct ContainerLayout: Equatable, Sendable {
 
     public var templates: URL { root.appendingPathComponent("templates", isDirectory: true) }
 
-    /// The image's root filesystem, unpacked once, at a size: in a folder of
-    /// those with a journal, so that one without is never cloned again.
+    /// Those with a journal: one without, in `templates` itself, is never
+    /// cloned again.
+    public var journaledTemplates: URL { templates.appendingPathComponent("journaled", isDirectory: true) }
+
+    /// The image's root filesystem, unpacked once, at a size.
     public func template(image: ImageDigest, gib: UInt64 = ContainerPins.templateGiB) -> URL {
-        templates.appendingPathComponent("journaled", isDirectory: true).appendingPathComponent("\(image.hex)-\(gib).ext4")
+        journaledTemplates.appendingPathComponent("\(image.hex)-\(gib).ext4")
     }
 
     /// The size in a template's name (`template(image:gib:)`), the default
