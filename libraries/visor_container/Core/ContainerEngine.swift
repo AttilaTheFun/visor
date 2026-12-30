@@ -165,7 +165,10 @@ public actor ContainerEngine {
                 var id = RootfsRecord.read(layout.rootfsRecord)?.id
                 if id == nil, var record = RootfsRecord.read(layout.rootfsRecord) {
                     record.id = UUID().uuidString
-                    try? record.write(layout.rootfsRecord)
+                    // Not try?: a failure here (a full volume) would leave the
+                    // marker naming an id the record hasn't got, so the next
+                    // start would quietly drop the ask. Fail loudly instead.
+                    try record.write(layout.rootfsRecord)
                     id = record.id
                 }
                 try Data((id ?? "").utf8).write(to: layout.newDiskMarker, options: .atomic)

@@ -604,7 +604,9 @@ with Visor's process, so:
   five minutes.
 - **A disk that may be damaged is said, and started all the same:** Linux has
   counted errors on it, or it has no journal and was still mounted when its VM
-  last ended. The header is read before each start, after each stop and every
+  last ended. A real-sized disk with no readable ext4 header at all is taken
+  as damaged too (the worst there is), so it's set aside, not deleted, when
+  it's replaced. The header is read before each start, after each stop and every
   five minutes; the warning is in Settings, the log and `GET /api/container`
   (`disk`, with `keptOnReplace` where replacing it sets it aside rather than
   deleting it). **A damaged disk is set aside to recover from, not deleted,

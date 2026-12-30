@@ -283,7 +283,11 @@ extension ContainerEngine {
             return
         }
         let header = DiskHeader.read(layout.rootfs)
-        let suspect = header.map { $0.errors > 0 || (!$0.clean && !$0.hasJournal) } ?? false
+        // No readable ext4 header on a real-sized disk (a real one is GiBs)
+        // is the worst damage there is, so set it aside rather than delete
+        // it; a tiny file isn't a disk (a test's stand-in), so leave it be.
+        let bytes = (try? files.attributesOfItem(atPath: layout.rootfs.path)[.size] as? Int) ?? 0
+        let suspect = header.map { $0.errors > 0 || (!$0.clean && !$0.hasJournal) } ?? (bytes >= 1 << 20)
         let image = record.flatMap { ImageDigest($0.image) } ?? next
         let gib = record?.gib ?? fallbackGiB
 
