@@ -52,17 +52,37 @@ extension ContainerEngine {
     /// `machine` ended, step by step: a step that fails is said, and the
     /// next is taken all the same.
     func end(_ machine: any ContainerMachine, _ limits: EndLimits) async {
+        let log = context.log
         await step("its disk couldn't be written out", limits.write, done: "its disk written out") { try await machine.writeOut() }
         await step("its processes couldn't be ended", limits.processes) { try await machine.endProcesses() }
         let written = await step("its disk couldn't be written out after its processes ended", limits.writeAgain,
                                  done: "what its processes left written out") { try await machine.writeOut() }
         await step("its disk wasn't unmounted" + (written ? ", though all was written to it" : ""), limits.stop, done: "its disk unmounted") {
-            try await machine.stop()
+            try await Self.stopOrCutOff(machine, log: log)
         }
         guard await checkGone(machine) else { return }
         guard let layout, let header = DiskHeader.read(layout.rootfs) else { return }
         context.log("container: \(header.clean && header.errors == 0 ? "" : "warning: ")its disk is \(header.said)")
         lookAtDisk(mounted: false)
+    }
+
+    /// Its own stop; where that fails and leaves its VM, which it does each
+    /// time it's asked then, the VM is cut off. Not where it failed only
+    /// for being given up on (within): it may be writing yet.
+    static func stopOrCutOff(_ machine: any ContainerMachine, log: @Sendable (String) -> Void) async throws {
+        do {
+            try await machine.stop()
+        } catch {
+            if !Task.isCancelled, await !machine.isGone() {
+                do {
+                    try await machine.cutOff()
+                    log("container: warning: its VM didn't stop by itself, and was cut off")
+                } catch {
+                    log("container: warning: its VM couldn't be cut off: \(describe(error))")
+                }
+            }
+            throw error
+        }
     }
 
     /// Whether `machine`'s VM has ended, asked for a few seconds: one that
