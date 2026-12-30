@@ -74,7 +74,8 @@ import VisorServer
         /// counted.
         func watch(update: Bool, beforeUndo: String = "", windowOpen: Bool = false, alsoStart: String = "",
                    appPID: Int32 = Scene.gonePID(), endWithin: Int = 60,
-                   stopping: AppRelaunchWatch.Stopping? = nil, stoppingWithin: Int = 240) -> AppRelaunchWatch {
+                   stopping: AppRelaunchWatch.Stopping? = nil, stoppingWithin: Int = 240,
+                   stoppedWithin: Int = 15) -> AppRelaunchWatch {
             let start = "echo x >> '\(started)'; { cat '\(present)' 2>/dev/null || echo none; } >> '\(seen)'; rm -f '\(present)'; "
                 + "( '\(destination)/Contents/MacOS/Visor' >/dev/null 2>&1 & echo $! > '\(pidFile)' )" + alsoStart
             return AppRelaunchWatch(appPID: appPID, destination: destination, backup: update ? backup : nil,
@@ -86,7 +87,7 @@ import VisorServer
                                         + "&& ! grep -q '^State:.*Z' /proc/$q/status 2>/dev/null && echo $q",
                                     answers: "[ -f '\(answering)' ]", answersWhere: "at its socket file", note: note,
                                     newVersion: "0.72.2", oldVersion: "0.72.1", seconds: 4, firstAnswer: 4, appearWithin: 4,
-                                    endWithin: endWithin, killAfter: 1, stopping: stopping, stoppingWithin: stoppingWithin, settle: 1, lock: lock, present: windowOpen ? present : nil)
+                                    endWithin: endWithin, killAfter: 1, stopping: stopping, stoppingWithin: stoppingWithin, stoppedWithin: stoppedWithin, settle: 1, lock: lock, present: windowOpen ? present : nil)
         }
 
         /// A process that has ended: the app the watcher waits for.
@@ -356,6 +357,40 @@ import VisorServer
         }
     }
 
+    /// Its containers stopped, after its usual time or just before that is
+    /// over, it still has the rest of its end to do: no TERM meanwhile, but
+    /// for one that hangs then.
+    enum Afterwards: String, CaseIterable { case goesOnAndEnds, stoppedJustBefore, hangs }
+
+    @Test(arguments: Afterwards.allCases) func anAppThatStoppedItsContainersHasTimeToEnd(afterwards: Afterwards) throws {
+        let scene = try Scene()
+        defer { scene.cleanUp() }
+        try scene.app(at: scene.destination, name: "same", body: scene.serves)
+        let file = scene.root + "/stopping-containers"
+        let app = Process()
+        app.executableURL = URL(fileURLWithPath: "/bin/sh")
+        let script = switch afterwards {
+        case .goesOnAndEnds: "sleep 3; rm -f '\(file)'; sleep 2; exit 0"
+        case .stoppedJustBefore: "sleep 1; rm -f '\(file)'; sleep 4; exit 0"
+        case .hangs: "sleep 3; rm -f '\(file)'; exec sleep 300"
+        }
+        app.arguments = ["-c", script]
+        // There before the app runs, so that it's never written after its rm.
+        let word = "this-launch"
+        try (word + "\n").write(toFile: file, atomically: true, encoding: .utf8)
+        try app.run()
+        let output = try scene.run(scene.watch(update: false, appPID: app.processIdentifier, endWithin: afterwards == .stoppedJustBefore ? 2 : 1,
+                                               stopping: .init(file: file, word: word), stoppingWithin: 60,
+                                               stoppedWithin: afterwards == .hangs ? 2 : 15))
+        app.waitUntilExit()
+        #expect(output.contains("stayed up"), "\(output)")
+        if afterwards == .hangs {
+            #expect(output.contains("sent TERM") && !output.contains("within 1 s") && !output.contains("within 60 s"), "\(output)")
+        } else {
+            #expect(!output.contains("sent TERM") && app.terminationReason == .exit && app.terminationStatus == 0, "\(output)")
+        }
+    }
+
     /// NCH's check of #537: a build that runs and never answers left the
     /// Mac with no server for about twelve minutes before it was undone.
     /// Two minutes once its process is up; ten only while none has appeared.
@@ -365,6 +400,7 @@ import VisorServer
         #expect(watch.appearWithin == 600)
         #expect(watch.endWithin == 60 && watch.killAfter == 35)
         #expect(watch.stoppingWithin == 240, "longer than its containers take to stop")
+        #expect(watch.stoppedWithin == 15)
         let script = watch.script()
         #expect(script.contains("[ $i -ge 60 ]"), "two minutes of looks two seconds apart")
         #expect(script.contains("[ $waited -ge 300 ]"), "ten, before any process")

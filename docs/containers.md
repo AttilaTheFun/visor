@@ -590,7 +590,7 @@ with Visor's process, so:
   side, within about 160 seconds, nearly all of it for an unmount that is slow;
   one that isn't takes no longer than before. While they stop, Visor says so
   (a line of this launch's own in `stopping-containers`, in its data folder), and an
-  update's watch gives it 240 seconds; otherwise it asks the app to end after 60. **A
+  update's watch gives it 240 seconds, and 15 of them at most once they're stopped; otherwise it asks the app to end after 60. **A
   TERM** (launchd's, or that watch's) has them stopped within about 25, as launchd's
   KILL comes after 30, and a watch's after 35. They aren't held: their sessions
   carry on at the next start. Before 0.114 the VM just ended, its disk mounted.
