@@ -10,6 +10,12 @@ import VisorProtocol
 @testable import VisorServer
 import Testing
 
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
+
 extension ServerTests {
 @Suite @MainActor final class ReadOnlyDisksRouteTests {
     private var server: VisorServer!
@@ -99,19 +105,53 @@ extension ServerTests {
         #expect(server.readOnlyDiskJob == nil)
     }
 
-    @Test func onlyOneReadAtATimeThenCancelFreesIt() async throws {
-        // A wrong checksum leaves a failed job sitting until it's cleared.
+    @Test func withoutAReaderAddAndCheckRefuseClearly() async {
+        server.readOnlyDiskReader = nil   // a server with no engine (Linux)
+        let added = await add()
+        #expect(added.status == 400)
+        #expect(added.body.contains("Mac"), "says the container runs on a Mac")
+        // Check: put a disk in the list first, so it reaches the reader guard.
+        var container = ContainerSettings()
+        container.disks = [ContainerReadOnlyDisk(path: file.path, place: "/opt/data", sha256: sha, size: 1, inode: 1, ctimeNanos: 1)]
+        server.settings.container = container
+        let checked = await check()
+        #expect(checked.status == 400)
+        #expect(checked.body.contains("Mac"))
+    }
+
+    @Test func aNamedPipeIsRefusedAndDoesntHang() async throws {
+        let fifo = root.appendingPathComponent("pipe")
+        #expect(mkfifo(fifo.path, 0o644) == 0)
+        // Nothing ever opens it for writing; the read must not wait for a
+        // writer (O_NONBLOCK), and the pipe isn't a plain file, so it's refused.
+        #expect(await add(path: fifo.path, place: "/opt/pipe").status == 400)
+        #expect(server.readOnlyDiskJob == nil)
+    }
+
+    @Test func onlyOneReadAtATime() async {
+        // A reading job is going on (set directly, since a real read of a tiny
+        // file finishes at once): a second add is refused.
+        let reading = ContainerReadOnlyDisk(path: file.path, place: "/opt/other", sha256: sha, size: 0, inode: 0, ctimeNanos: 0)
+        server.readOnlyDiskJob = ReadOnlyDiskJob(disk: reading, kind: .add, totalBytes: 10)
+        #expect(server.readOnlyDiskJob?.work.phase == .reading)
+        #expect(await add().status == 400, "busy while one is reading")
+    }
+
+    @Test func aFailedJobDoesNotBlockAndIsReplaced() async throws {
+        // A wrong checksum leaves a failed job; a new add replaces it and works.
         _ = await add(sha256: String(repeating: "cd", count: 32))
         try await waitForRead()
         #expect(server.readOnlyDiskJob?.work.phase == .failed)
-        // A second read is refused while that job is there.
-        #expect(await add().status == 400)
-        // Cancel clears it, and then a read can start and succeed.
-        #expect(await rest("POST", "/api/container/read-only-disks/cancel").status == 200)
-        #expect(server.readOnlyDiskJob == nil)
-        #expect(await add().status == 200)
+        #expect(await add().status == 200, "a failed job doesn't block")
         try await waitForRead()
         #expect(server.settings.container?.disks.map(\.place) == ["/opt/data"])
+    }
+
+    @Test func cancelStopsAReadingJob() async {
+        let reading = ContainerReadOnlyDisk(path: file.path, place: "/opt/other", sha256: sha, size: 0, inode: 0, ctimeNanos: 0)
+        server.readOnlyDiskJob = ReadOnlyDiskJob(disk: reading, kind: .add, totalBytes: 10)
+        #expect(await rest("POST", "/api/container/read-only-disks/cancel").status == 200)
+        #expect(server.readOnlyDiskJob == nil)
     }
 
     @Test func removingTakesItOutOfTheList() async throws {

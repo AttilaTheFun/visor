@@ -97,6 +97,22 @@ extension EngineTests {
         _ = await engine.stop()
     }
 
+    @Test func aFileInVisorsContainersFolderIsLeftOff() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        // Pointed at the container's own root filesystem, which Visor rewrites.
+        let disk = ContainerReadOnlyDisk(path: rig.layout.root.appendingPathComponent("rootfs.ext4").path, place: "/opt/data",
+                                         sha256: String(repeating: "a", count: 64), size: 4096, inode: 1, ctimeNanos: 1)
+        rig.change { $0.readOnlyDisks = [disk] }
+
+        #expect(await engine.start().state == .running)
+        #expect(try #require(await rig.machines.last).spec.disks.isEmpty)
+        let status = await engine.status().readOnlyDisks
+        #expect(status.count == 1 && !status[0].attached && (status[0].off?.contains("Visor rewrites") ?? false))
+        _ = await engine.stop()
+    }
+
     @Test func aBootThatFailsWithTheDisksAndWhoseVMStaysDoesNotRetry() async throws {
         let rig = try await rig()
         defer { rig.remove() }

@@ -68,14 +68,18 @@ import Testing
     }
 
     @Test func badNumbersInTheJSONDontCrashAndBecomeZero() throws {
-        // -1, a huge value and a fraction can't be a size, inode or ctime:
-        // the checked conversion makes them 0 rather than trapping.
-        let json = #"""
-        {"path":"/m/a.ext4","place":"/opt/a","sha256":"\#(Self.sha)","size":-1,"inode":1e300,"ctimeNanos":2.5}
-        """#
-        let value = try #require(parseJSON(json))
-        let disk = try #require(ContainerReadOnlyDisk(json: value))
-        #expect(disk.size == 0 && disk.inode == 0 && disk.ctimeNanos == 0)
+        // Values that can't be a size, inode or ctime — negative, fractional,
+        // infinite, or just past the type (2^64 for UInt64, 2^63 for Int64,
+        // the edges a `<=` guard would wrongly pass) — become 0, never a trap.
+        func bad(_ size: JSONValue, _ inode: JSONValue, _ ctime: JSONValue) throws -> ContainerReadOnlyDisk {
+            try #require(ContainerReadOnlyDisk(json: .object(
+                ["path": .string("/m/a.ext4"), "place": .string("/opt/a"), "sha256": .string(Self.sha),
+                 "size": size, "inode": inode, "ctimeNanos": ctime])))
+        }
+        let a = try bad(.number(-1), .number(1e300), .number(2.5))
+        #expect(a.size == 0 && a.inode == 0 && a.ctimeNanos == 0)
+        let b = try bad(.number(18_446_744_073_709_551_616), .number(.infinity), .number(9_223_372_036_854_775_808))
+        #expect(b.size == 0 && b.inode == 0 && b.ctimeNanos == 0)
     }
 
     @Test func settingsDropAnInvalidDiskAndKeepTheRest() throws {

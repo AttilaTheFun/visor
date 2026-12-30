@@ -394,11 +394,15 @@ empty list) until a person adds one.
   inode and ctime in nanoseconds) as they were at the read. ctime moves when
   the inode changes and can't be set back the way the modification time can.
   Only the identity is compared at each start, exactly; the file isn't read
-  again.
-- **A file the container could write is refused** (at adding and at each
-  start): a disk image under a shared folder (Sessions, or the checkouts'
-  folder) an agent could rewrite, so its read-only mount would no longer be
-  what was added. Keep the file outside the shared folders.
+  again. ctime also moves on a rename, a `chmod` or a new extended attribute,
+  so a file whose bytes are unchanged but which was touched that way is left
+  off until Check Again reads it and confirms the SHA-256.
+- **A file the container could write, or Visor rewrites, is refused** (at
+  adding and at each start): a disk image under a shared folder (Sessions or
+  the checkouts' folder, of either container) an agent could rewrite, or under
+  Visor's own containers folder, where it keeps and rewrites the root disks and
+  templates. Either would make its read-only mount no longer what was added.
+  Keep the file outside those folders.
 - **A changed file is left off, not the whole container.** If a disk's file
   is gone, is no longer a plain file, or its size, inode or ctime differ at a
   start, the container starts *without that disk*, and its status and Settings

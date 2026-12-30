@@ -96,19 +96,26 @@ public struct ContainerReadOnlyDisk: Codable, Equatable, Sendable {
         return false
     }
 
-    /// `value` as a UInt64, or 0 when it isn't a whole number in range (never
-    /// a trap on a negative, fractional, infinite or huge value).
+    /// `value` as a UInt64, or 0 when it isn't a whole number in range.
+    /// `UInt64(exactly:)` is nil for a negative, fractional, infinite or
+    /// out-of-range value (2^64 included, where a `<= Double(UInt64.max)`
+    /// guard would wrongly pass), so it never traps.
     static func whole(_ value: Double?) -> UInt64 {
-        guard let value, value.isFinite, value >= 0, value <= Double(UInt64.max), value.rounded() == value else { return 0 }
-        return UInt64(value)
+        value.flatMap { UInt64(exactly: $0) } ?? 0
     }
 
-    /// `value` as an Int64, or 0 when it isn't a whole number in range.
+    /// `value` as an Int64, or 0 when it isn't a whole number in range
+    /// (2^63 and infinity included); never a trap.
     static func signed(_ value: Double?) -> Int64 {
-        guard let value, value.isFinite, value >= Double(Int64.min), value <= Double(Int64.max), value.rounded() == value else { return 0 }
-        return Int64(value)
+        value.flatMap { Int64(exactly: $0) } ?? 0
     }
 
+    /// For the wire (the controls a client is shown), not for keeping: the
+    /// server persists a disk through Codable (its size, inode and ctime
+    /// exact), and only shows it over this JSON. A ctime in nanoseconds is
+    /// larger than a Double holds exactly (about 2^53), so it's rounded here
+    /// by up to a few hundred nanoseconds — harmless, because no client sends
+    /// it back to be kept or compared. The exact value lives in the settings.
     public var json: JSONValue {
         .object([
             "path": .string(path), "place": .string(place), "sha256": .string(sha256),

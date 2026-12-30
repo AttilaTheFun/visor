@@ -13,10 +13,13 @@ extension ContainerEngine {
     /// leaves them all off (the retry after a boot that failed with them).
     func resolveReadOnlyDisks(_ configuration: ContainerEngineConfiguration, without: Bool = false)
         -> (attach: [ContainerBootSpec.Disk], status: [ContainerReadOnlyDiskStatus]) {
-        // The folders the container is given read-write (Sessions, and the
-        // checkouts' folder): a disk image in one of them an agent could
-        // rewrite, so its read-only mount would no longer be what was added.
+        // Folders a disk image could be rewritten from: the ones the container
+        // is given read-write (Sessions, and the checkouts' folder), where an
+        // agent could, and Visor's own containers folder, where it keeps and
+        // rewrites the root disks and templates. Either would make its
+        // read-only mount no longer what was added.
         let writable = sharedFolderPairs(configuration).map(\.host)
+            + (((try? context.locate())?.root.path).map { [$0] } ?? [])
         let reader = ReadOnlyDiskFile()
         var attach: [ContainerBootSpec.Disk] = []
         var status: [ContainerReadOnlyDiskStatus] = []
@@ -25,7 +28,7 @@ extension ContainerEngine {
                 status.append(ContainerReadOnlyDiskStatus(place: disk.place, attached: false, off: "the container couldn't start with it"))
             } else if ContainerReadOnlyDisk.isUnderSharedFolder(disk.path, folders: writable) {
                 status.append(ContainerReadOnlyDiskStatus(place: disk.place, attached: false,
-                                                          off: "its file is in a folder the container can write to, so it can't be trusted read-only"))
+                                                          off: "its file is in a folder the container can write to, or that Visor rewrites, so it can't be trusted read-only"))
             } else if let reason = reader.changed(disk) {
                 status.append(ContainerReadOnlyDiskStatus(place: disk.place, attached: false, off: reason))
             } else {

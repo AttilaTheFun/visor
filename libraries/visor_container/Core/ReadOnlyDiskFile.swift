@@ -32,9 +32,12 @@ public struct ReadOnlyDiskFile: ReadOnlyDiskReading {
 
     /// The identity of a regular file at `path`; throws when it's missing, a
     /// symlink, or not a regular file. Opens with O_NOFOLLOW so a symlink in
-    /// the file's own place is refused, and reads the opened descriptor.
+    /// the file's own place is refused, O_NONBLOCK so a named pipe (or other
+    /// special file) with no writer can't make the open wait for ever (it has
+    /// no effect on a plain file, which is all that's taken), and O_CLOEXEC;
+    /// then reads the opened descriptor.
     public func identity(path: String) throws -> ContainerReadOnlyDiskIdentity {
-        let fd = open(path, O_RDONLY | O_NOFOLLOW)
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { throw Failure("the file can't be opened: \(path)") }
         defer { close(fd) }
         return try Self.identity(fd: fd, path: path)
@@ -58,7 +61,7 @@ public struct ReadOnlyDiskFile: ReadOnlyDiskReading {
 
     public func read(path: String, progress: @Sendable (UInt64) -> Void = { _ in },
                      isCancelled: @Sendable () -> Bool = { false }) throws -> (sha256: String, identity: ContainerReadOnlyDiskIdentity) {
-        let fd = open(path, O_RDONLY | O_NOFOLLOW)
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { throw Failure("the file can't be opened: \(path)") }
         defer { close(fd) }
         let recorded = try Self.identity(fd: fd, path: path)

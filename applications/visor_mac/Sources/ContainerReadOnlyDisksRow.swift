@@ -27,6 +27,9 @@ struct ContainerReadOnlyDisksRow: View {
     @State private var sha = ""
     @State private var busy = false
     @State private var problem: String?
+    /// The place of a disk being added: its Add fields are kept (so a late
+    /// checksum failure doesn't lose the typing) until it joins the list.
+    @State private var adding: String?
 
     /// Whether a file is being read now (so a second add or check waits).
     private var reading: Bool { work?.phase == .reading }
@@ -68,6 +71,7 @@ struct ContainerReadOnlyDisksRow: View {
                 if let problem { Text(problem).font(.caption).foregroundColor(.red) }
             }
         }
+        .onChange(of: disks.map(\.place)) { clearAddFieldsWhenAdded() }
     }
 
     /// The file being read now, with how far it's got, or why it couldn't be
@@ -93,8 +97,10 @@ struct ContainerReadOnlyDisksRow: View {
         let done = ByteCountFormatter.string(fromByteCount: Int64(min(work.bytesRead, UInt64(Int64.max))), countStyle: .file)
         guard work.totalBytes > 0 else { return "Reading the file for its SHA-256: \(done) so far." }
         let total = ByteCountFormatter.string(fromByteCount: Int64(min(work.totalBytes, UInt64(Int64.max))), countStyle: .file)
-        let percent = Int((Double(work.bytesRead) / Double(work.totalBytes) * 100).rounded())
-        return "Reading the file for its SHA-256: \(done) of \(total) (\(percent)%)."
+        // Clamp before converting: a bad server could send bytesRead over
+        // totalBytes, and Int() of a value past Int.max would trap.
+        let fraction = min(1, max(0, Double(work.bytesRead) / Double(work.totalBytes)))
+        return "Reading the file for its SHA-256: \(done) of \(total) (\(Int((fraction * 100).rounded()))%)."
     }
 
     /// The disk's status at the last start, by place.
@@ -110,21 +116,29 @@ struct ContainerReadOnlyDisksRow: View {
 
     private func add() {
         let (p, pl, s) = (path.trimmingCharacters(in: .whitespaces), place.trimmingCharacters(in: .whitespaces), sha.trimmingCharacters(in: .whitespaces))
-        act(clearOnSuccess: true) { try await client.addContainerReadOnlyDisk(path: p, place: pl, sha256: s) }
+        adding = pl   // keep the fields until this disk joins the list
+        act { try await client.addContainerReadOnlyDisk(path: p, place: pl, sha256: s) }
     }
 
-    private func act(clearOnSuccess: Bool = false, _ call: @escaping () async throws -> ServerControls) {
+    private func act(_ call: @escaping () async throws -> ServerControls) {
         busy = true
         Task {
             do {
                 _ = try await call()
                 problem = nil
-                if clearOnSuccess { path = ""; place = ""; sha = "" }
                 reload()
             } catch {
                 problem = VisorAgentServer.problem(error)
             }
             busy = false
         }
+    }
+
+    /// Once the disk being added has joined the list (its read matched), empty
+    /// the Add fields; a failed read keeps them, so nothing has to be retyped.
+    private func clearAddFieldsWhenAdded() {
+        guard let adding, disks.contains(where: { $0.place == adding }) else { return }
+        path = ""; place = ""; sha = ""
+        self.adding = nil
     }
 }

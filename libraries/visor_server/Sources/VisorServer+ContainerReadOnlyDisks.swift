@@ -101,21 +101,25 @@ extension VisorServer {
         return nil
     }
 
-    /// Why no reading can start now (one is going on, or a failed one awaits
-    /// Cancel), or nil.
+    /// Why no reading can start now (one is going on), or nil. A finished,
+    /// failed job doesn't block: starting a new read replaces it.
     private func readingBusy() -> String? {
-        guard let job = readOnlyDiskJob else { return nil }
+        guard let job = readOnlyDiskJob, job.work.phase == .reading else { return nil }
         return "A read-only disk's file is being read (\(job.place)). Wait for it, or Cancel it, first."
     }
 
-    /// Why a file at `path` can't be trusted read-only (it's under a folder the
-    /// container can write to), or nil. The writable shares are Sessions and
-    /// the checkouts' folder; without an engine there are none.
+    /// Why a file at `path` can't be trusted read-only — it's where either
+    /// container could write it (a shared folder of the Sessions or the admin
+    /// container) or where Visor rewrites it (its own containers folder) — or
+    /// nil. Without an engine there are none.
     private func underWritableShare(_ path: String) -> String? {
-        let writable = sessionsContainer?.shares.map(\.host) ?? []
+        let writable = (sessionsContainer?.shares.map(\.host) ?? [])
+            + (adminContainer?.shares.map(\.host) ?? [])
+            + (sessionsContainer?.reservedDiskFolders ?? [])
+            + (adminContainer?.reservedDiskFolders ?? [])
         guard ContainerReadOnlyDisk.isUnderSharedFolder(path, folders: writable) else { return nil }
-        return "That file is in a folder the container can write to, so it can't be trusted read-only. "
-            + "Keep it outside the shared folders (Sessions and the checkouts' folder)."
+        return "That file is in a folder the container can write to, or that Visor rewrites, so it can't be trusted "
+            + "read-only. Keep it outside the shared folders (Sessions and the checkouts' folder) and Visor's own containers folder."
     }
 
     /// Keeps the job and reads its file on a detached task, off this actor,

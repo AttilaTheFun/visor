@@ -193,6 +193,10 @@ final class MacSessionsContainer: SessionsContainer {
 
     var shares: [SharedFolder] { engine.sharedFolderPairs(engine.context.configuration()) }
 
+    /// Visor's containers folder, where it keeps and rewrites the root disks
+    /// and templates: a read-only disk's file may not be in it.
+    var reservedDiskFolders: [String] { ((try? engine.context.locate())?.root.path).map { [$0] } ?? [] }
+
     func startAgent(_ agent: ContainerAgent) async throws -> any ContainerAgentRun { try await engine.startAgent(agent) }
 
     /// The Sessions container's alone; one the keychain doesn't tell of now

@@ -148,7 +148,7 @@ public final class VisorServer {
     /// (VisorServer+ContainerReadOnlyDisks): the Mac's binary gives the engine's
     /// one reader; nil without an engine (Linux, a test without one), where the
     /// routes say the container runs on a Mac.
-    var readOnlyDiskReader: (any ReadOnlyDiskReading)?
+    public var readOnlyDiskReader: (any ReadOnlyDiskReading)?
     /// A folder for each session (VISOR_SESSIONS_DIR): nil where sessions
     /// work where they are asked to.
     public var sessionFolders: SessionFolders?
