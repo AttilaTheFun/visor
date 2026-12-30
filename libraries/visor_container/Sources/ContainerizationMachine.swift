@@ -4,6 +4,7 @@
 
 import Containerization
 import ContainerizationOCI
+import ContainerizationOS
 import Foundation
 import Synchronization
 import VisorContainerCore
