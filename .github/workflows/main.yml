@@ -1,4 +1,4 @@
-# By hand only: nothing runs after a merge (Logan, 2026-12-30); a release run builds and tests its commit itself.
+# By hand only: nothing runs after a merge; a release run builds and tests its commit itself.
 # Main, built and tested as a pull request is (pr.yml), on Nimbus' `ci` runner, writing main's partition of
 # Nimbus' Bazel cache, which pull requests and releases read. It replaced populate, populate-nimbus and the nightly
 # populate-apple. Nothing published (the site is site.yml's). The Apple step (juicebox) fails the job, as pr.yml's.
