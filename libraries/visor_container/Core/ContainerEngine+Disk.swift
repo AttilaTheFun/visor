@@ -32,13 +32,27 @@ extension ContainerEngine {
         }
     }
 
+    /// A disk's file is this big at least (a real one is GiBs); a smaller
+    /// file isn't a disk, so a missing ext4 header on it says nothing.
+    static let smallestRealDiskBytes = 1 << 20
+
     /// The disk's header read. Not `mounted`: before a start and after a
     /// stop, it says how it was left too; while it's mounted, only its
-    /// errors tell anything.
+    /// errors tell anything. A real-sized disk whose header can't be read at
+    /// all is the worst damage there is, and is said too.
     public func lookAtDisk(mounted: Bool = true) {
-        guard !mounted || machine != nil, let layout, let header = DiskHeader.read(layout.rootfs) else { return }
-        var next = ContainerDisk(journal: header.hasJournal, errors: header.errors, firstError: header.firstError?.timeIntervalSince1970,
+        guard !mounted || machine != nil, let layout else { return }
+        var next: ContainerDisk
+        if let header = DiskHeader.read(layout.rootfs) {
+            next = ContainerDisk(journal: header.hasJournal, errors: header.errors, firstError: header.firstError?.timeIntervalSince1970,
                                  foundMounted: mounted ? disk?.foundMounted ?? false : !header.clean)
+        } else {
+            // No readable header: damaged if it's a real-sized disk; a tiny
+            // file isn't one, and says nothing (leave the disk as it was).
+            let bytes = (try? FileManager.default.attributesOfItem(atPath: layout.rootfs.path)[.size] as? Int) ?? 0
+            guard bytes >= Self.smallestRealDiskBytes else { return }
+            next = ContainerDisk(journal: false, unreadable: true)
+        }
         // Set aside to recover from, rather than deleted, when it's replaced:
         // so where it's damaged, or a box was ever made on it.
         next.keptOnReplace = next.isSuspect || RootfsRecord.read(layout.rootfsRecord)?.hadBoxes == true

@@ -12,26 +12,32 @@ public struct ContainerDisk: Equatable, Sendable {
     public var firstError: Double?
     /// Whether its last start found it not unmounted.
     public var foundMounted: Bool
+    /// Whether its header can't be read at all (no ext4 superblock on a
+    /// real-sized disk): the worst damage there is.
+    public var unreadable: Bool
     /// Whether replacing it (another size, a New Disk, or another image)
     /// sets it aside whole to recover from, rather than deleting it: so
     /// where a damaged one, or one that ever had a box. Set by the server.
     public var keptOnReplace: Bool
 
-    public init(journal: Bool, errors: Int = 0, firstError: Double? = nil, foundMounted: Bool = false, keptOnReplace: Bool = false) {
+    public init(journal: Bool, errors: Int = 0, firstError: Double? = nil, foundMounted: Bool = false, unreadable: Bool = false,
+                keptOnReplace: Bool = false) {
         self.journal = journal
         self.errors = errors
         self.firstError = firstError
         self.foundMounted = foundMounted
+        self.unreadable = unreadable
         self.keptOnReplace = keptOnReplace
     }
 
     /// Whether files on it may be damaged. One with a journal that wasn't
     /// unmounted is put in order by it.
-    public var isSuspect: Bool { errors > 0 || foundMounted && !journal }
+    public var isSuspect: Bool { unreadable || errors > 0 || foundMounted && !journal }
 
     /// Why files on it may be damaged; nil where nothing says so.
     public var warning: String? {
         guard isSuspect else { return nil }
+        if unreadable { return "Its disk may be damaged: its header can't be read." }
         return errors > 0 ? "Its disk is damaged: Linux has found \(errors) error\(errors == 1 ? "" : "s") on it."
             : "Its disk may be damaged: it was still in use when its VM last ended, and it has no journal."
     }

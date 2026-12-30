@@ -22,6 +22,17 @@ extension EngineTests {
         return Data(bytes)
     }
 
+    /// A file with a clean ext4 superblock, with a journal and no errors:
+    /// DiskHeader.read calls it sound.
+    static func soundDisk() -> Data {
+        var bytes = [UInt8](repeating: 0, count: 2048)
+        bytes[1024 + 0x38] = 0x53
+        bytes[1024 + 0x39] = 0xEF
+        bytes[1024 + 0x3A] = 1      // valid
+        bytes[1024 + 0x5C] = 4      // has a journal (compat bit)
+        return Data(bytes)
+    }
+
     @Test func aNewDiskStartsFreshAndSetsTheDiskAsideToRecoverFrom() async throws {
         let rig = try await rig()
         defer { rig.remove() }
@@ -202,10 +213,64 @@ extension EngineTests {
         _ = await engine.stop()
     }
 
-    @Test func aDisksKeptOnReplaceSurvivesJSON() {
+    @Test func aDiskWhoseHeaderCantBeReadIsSaidDamagedAndKept() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        _ = await engine.stop()
+        try Data(count: 2 << 20).write(to: rig.layout.rootfs)
+        await engine.lookAtDisk(mounted: false)
+        let disk = try #require(await engine.status().disk)
+        #expect(disk.unreadable && disk.isSuspect && disk.keptOnReplace)
+        #expect(disk.warning == "Its disk may be damaged: its header can't be read.")
+    }
+
+    @Test func aTinyFileIsNotTakenForADamagedDisk() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        _ = await engine.stop()
+        try Data("tiny".utf8).write(to: rig.layout.rootfs)
+        await engine.lookAtDisk(mounted: false)
+        #expect(await engine.status().disk == nil, "a few bytes aren't a disk, so nothing is said")
+    }
+
+    /// What the status says of a disk (keptOnReplace) and what leaveRootfs
+    /// really does on a replace must agree, for every header case.
+    @Test func theStatusAndLeavingAgreeForEachHeaderCase() async throws {
+        func check(_ name: String, content: Data, kept expectedKept: Bool) async throws {
+            let rig = try await rig()
+            defer { rig.remove() }
+            let engine = rig.engine()
+            _ = await engine.start()
+            _ = await engine.stop()
+            try content.write(to: rig.layout.rootfs)
+            // What the status says.
+            await engine.lookAtDisk(mounted: false)
+            let saysKept = await engine.status().disk?.keptOnReplace ?? false
+            #expect(saysKept == expectedKept, "\(name): status keptOnReplace is \(saysKept)")
+            // What leaving really does, on a size change.
+            let size = rig.configuration.withLock { $0.diskGiB }
+            rig.change { $0.diskGiB = size * 2 }
+            #expect(await engine.start().state == .running, "\(name)")
+            let setAside = rig.layout.keptDisks().contains { $0.recovery }
+            #expect(setAside == saysKept, "\(name): status and leaving agree (\(setAside) vs \(saysKept))")
+            _ = await engine.stop()
+        }
+        try await check("unreadable and real-sized", content: Data(count: 2 << 20), kept: true)
+        try await check("unreadable and tiny", content: Data("tiny".utf8), kept: false)
+        try await check("sound", content: Self.soundDisk(), kept: false)
+    }
+
+    @Test func aDisksKeptOnReplaceAndUnreadableSurviveJSON() {
         var disk = ContainerDisk(journal: true, errors: 3)
         disk.keptOnReplace = true
         #expect(ContainerDisk(json: disk.json) == disk)
         #expect(ContainerDisk(json: ContainerDisk(journal: true).json)?.keptOnReplace == false)
+        let unreadable = ContainerDisk(journal: false, unreadable: true, keptOnReplace: true)
+        #expect(ContainerDisk(json: unreadable.json) == unreadable)
+        #expect(ContainerDisk(json: ContainerDisk(journal: true).json)?.unreadable == false)
     }
 }
