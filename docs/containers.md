@@ -375,21 +375,38 @@ empty list) until a person adds one.
 - **Adding** (`POST /api/container/read-only-disks` with `{path, place,
   sha256}`, Settings' Add…) gives the file's path on this Mac, where it's
   mounted in the container, and the SHA-256 the person had from whoever made
-  the file. The server reads the whole file and compares the checksum; a
-  wrong one is refused, with both values shown. For a large disk that read
-  takes a while (tens of seconds a gigabyte), so it's its own route, done off
-  the server's actor, rather than a field of `PUT /api/settings`. The disk is
-  there from the container's next start.
+  the file. The route validates at once and the file is read in the
+  background for the SHA-256, which is compared with the one given; a wrong
+  one leaves the disk unadded, with both values shown. Reading the whole file
+  takes far longer than a request may, so the route answers straight away and
+  the reading's progress (reading, bytes done, or why it failed) is in the
+  container status (`readOnlyDiskWork`), which Settings polls; it offers
+  Cancel, and only one disk is read at a time. Once the checksum matches, the
+  disk joins the list, there from the container's next start.
+- **One reader.** The file is opened once with `O_NOFOLLOW` (a symlink in the
+  file's place is refused), its descriptor `fstat`ed to take it only if it's a
+  plain file, hashed through that descriptor a few MiB at a time (each chunk
+  freed, so a 75 GB file doesn't stay in memory), and the path's `stat`
+  checked after to be sure it still names the same file. The server and the
+  container engine share this one reader (`VisorSystem.ReadOnlyDiskFile`), so
+  they never disagree on a file's identity or its hash.
 - **What's kept**: the path, place, SHA-256, and the file's identity (size,
-  inode and change time) as they were at the check. Only the identity is
-  compared at each start; the file isn't read again.
+  inode and ctime in nanoseconds) as they were at the read. ctime moves when
+  the inode changes and can't be set back the way the modification time can.
+  Only the identity is compared at each start, exactly; the file isn't read
+  again.
+- **A file the container could write is refused** (at adding and at each
+  start): a disk image under a shared folder (Sessions, or the checkouts'
+  folder) an agent could rewrite, so its read-only mount would no longer be
+  what was added. Keep the file outside the shared folders.
 - **A changed file is left off, not the whole container.** If a disk's file
-  is gone, or its size, inode or change time differ at a start, the container
-  starts *without that disk*, and its status and Settings say which, and
-  offer "Check Again" (`…/read-only-disks/check`, which reads the file afresh
-  and compares the SHA-256; on a match the identity is kept anew so it
-  attaches next start). A container that didn't start would stop every
-  session; a program that misses its files says so by itself.
+  is gone, is no longer a plain file, or its size, inode or ctime differ at a
+  start, the container starts *without that disk*, and its status and Settings
+  say which, and offer "Check Again" (`…/read-only-disks/check`, which reads
+  the file afresh in the background and compares the SHA-256; on a match the
+  identity is kept anew so it attaches next start). A container that didn't
+  start would stop every session; a program that misses its files says so by
+  itself.
 - **Attached read-only by the Mac.** The attachment itself is read-only
   (`VZDiskImageStorageDeviceAttachment`, `readOnly: true`, from the `ro`
   mount option), and the disk is mounted ext4 with `ro`, `nosuid` and
@@ -405,10 +422,13 @@ empty list) until a person adds one.
   whole, or that is in or over the VM's and the container's own folders (`/`,
   `/usr`, `/etc`, `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, `/root`, `/var`,
   and the rest) or the shared folders (everything under `/Volumes` and
-  `/opt/visor`).
+  `/opt/visor`). Two disks' places can't be the same, nor one inside the
+  other (`/opt/a` and `/opt/a/b`).
 - **Remove** (`…/read-only-disks/remove`, Settings' Remove) takes a disk out
   of the list. The file stays where it is: Visor never writes, copies or
   deletes it.
+- **Cancel** (`…/read-only-disks/cancel`, Settings' Cancel) stops the file
+  being read now, or clears a finished one that couldn't be matched.
 - **An agent** can read everything on such a disk, like any file in the
   container, but can't add, change or remove one: that's in Settings alone.
 

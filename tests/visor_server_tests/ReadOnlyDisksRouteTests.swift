@@ -1,8 +1,8 @@
-// The read-only disk routes (VisorServer+ContainerReadOnlyDisks): adding
-// reads the whole file and compares the SHA-256 (both shown when wrong),
-// removing takes it out of the list, and Check Again reads it afresh. No
-// container engine is needed: the file is on this Mac and the list is a
-// setting.
+// The read-only disk routes (VisorServer+ContainerReadOnlyDisks): adding and
+// Check Again validate at once and read the whole file in the background (its
+// progress in the container status), one at a time, with Cancel; removing
+// takes a disk out of the list. No container engine is needed: the file is on
+// this Mac and the list is a setting.
 
 import Foundation
 import VisorProtocol
@@ -27,7 +27,7 @@ extension ServerTests {
         server.password = "pw"
         file = root.appendingPathComponent("data.ext4")
         try Data("a read-only disk's contents".utf8).write(to: file)
-        sha = try ReadOnlyDiskFile.sha256(path: file.path)
+        sha = try ReadOnlyDiskFile.read(path: file.path).sha256
     }
 
     isolated deinit {
@@ -47,59 +47,121 @@ extension ServerTests {
         return await rest("POST", "/api/container/read-only-disks", body: JSONValue.object(o).encoded())
     }
 
-    private func disks(_ response: HTTPResponse) -> [ContainerReadOnlyDisk] {
-        parseJSON(response.body).flatMap(ServerControls.init(json:))?.settings.containerReadOnlyDisks ?? []
+    private func check(_ place: String = "/opt/data") async -> HTTPResponse {
+        await rest("POST", "/api/container/read-only-disks/check", body: JSONValue.object(["place": .string(place)]).encoded())
     }
 
-    @Test func addingWithTheRightChecksumKeepsIt() async throws {
-        let response = await add()
-        #expect(response.status == 200, response.body)
-        let kept = disks(response)
+    /// Waits for the background reading to finish (committed and cleared, or
+    /// stopped with a reason).
+    private func waitForRead(timeout: Duration = .seconds(10)) async throws {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if let job = server.readOnlyDiskJob {
+                if job.work.phase == .failed { return }
+            } else {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    @Test func addingWithTheRightChecksumReadsThenKeepsIt() async throws {
+        #expect(await add().status == 200)        // validated; the reading started
+        #expect(server.settings.container?.disks.isEmpty ?? true, "not kept until the read matches")
+        try await waitForRead()
+        #expect(server.readOnlyDiskJob == nil, "cleared on success")
+        let kept = server.settings.container?.disks ?? []
         #expect(kept.map(\.place) == ["/opt/data"])
         #expect(kept.first?.sha256 == sha)
         // Its identity was captured (not the zeros the client sent).
         #expect((kept.first?.size ?? 0) > 0)
-        // And it's in the server's settings.
+    }
+
+    @Test func addingWithAWrongChecksumFailsShowingBoth() async throws {
+        let wrong = String(repeating: "cd", count: 32)
+        #expect(await add(sha256: wrong).status == 200)   // validation passes; the read decides
+        try await waitForRead()
+        let work = try #require(server.readOnlyDiskJob?.work)
+        #expect(work.phase == .failed)
+        #expect((work.message?.contains(sha) ?? false) && (work.message?.contains(wrong) ?? false))
+        #expect(server.settings.container?.disks.isEmpty ?? true)
+    }
+
+    @Test func addingAtARefusedPlaceIsRefusedAtOnce() async {
+        #expect(await add(place: "/etc").status == 400)
+        #expect(server.readOnlyDiskJob == nil, "nothing started")
+        #expect(server.settings.container?.disks.isEmpty ?? true)
+    }
+
+    @Test func aMissingFileIsRefusedAtOnce() async {
+        #expect(await add(path: "/no/such/file.ext4").status == 400)
+        #expect(server.readOnlyDiskJob == nil)
+    }
+
+    @Test func onlyOneReadAtATimeThenCancelFreesIt() async throws {
+        // A wrong checksum leaves a failed job sitting until it's cleared.
+        _ = await add(sha256: String(repeating: "cd", count: 32))
+        try await waitForRead()
+        #expect(server.readOnlyDiskJob?.work.phase == .failed)
+        // A second read is refused while that job is there.
+        #expect(await add().status == 400)
+        // Cancel clears it, and then a read can start and succeed.
+        #expect(await rest("POST", "/api/container/read-only-disks/cancel").status == 200)
+        #expect(server.readOnlyDiskJob == nil)
+        #expect(await add().status == 200)
+        try await waitForRead()
         #expect(server.settings.container?.disks.map(\.place) == ["/opt/data"])
     }
 
-    @Test func addingWithAWrongChecksumIsRefusedShowingBoth() async {
-        let wrong = String(repeating: "cd", count: 32)
-        let response = await add(sha256: wrong)
-        #expect(response.status == 400)
-        #expect(response.body.contains(sha) && response.body.contains(wrong))
-        #expect(server.settings.container?.disks.isEmpty ?? true)
-    }
-
-    @Test func addingAtARefusedPlaceIsRefused() async {
-        #expect(await add(place: "/etc").status == 400)
-        #expect(server.settings.container?.disks.isEmpty ?? true)
-    }
-
-    @Test func aMissingFileIsRefused() async {
-        #expect(await add(path: "/no/such/file.ext4").status == 400)
-    }
-
-    @Test func removingTakesItOutOfTheList() async {
+    @Test func removingTakesItOutOfTheList() async throws {
         #expect(await add().status == 200)
+        try await waitForRead()
         let response = await rest("POST", "/api/container/read-only-disks/remove", body: JSONValue.object(["place": .string("/opt/data")]).encoded())
         #expect(response.status == 200)
-        #expect(disks(response).isEmpty)
         #expect(server.settings.container?.disks.isEmpty ?? true)
         // The file is left alone.
         #expect(FileManager.default.fileExists(atPath: file.path))
     }
 
-    @Test func checkAgainMatchesWhenUnchangedAndRefusesWhenChanged() async throws {
+    @Test func checkAgainMatchesWhenUnchangedAndFailsWhenChanged() async throws {
         #expect(await add().status == 200)
-        let same = await rest("POST", "/api/container/read-only-disks/check", body: JSONValue.object(["place": .string("/opt/data")]).encoded())
-        #expect(same.status == 200, same.body)
+        try await waitForRead()
+        #expect(await check().status == 200)
+        try await waitForRead()
+        #expect(server.readOnlyDiskJob == nil, "a match clears the job")
         // Change the file: its checksum no longer matches.
-        try Data("something else entirely".utf8).write(to: file)
-        let changed = await rest("POST", "/api/container/read-only-disks/check", body: JSONValue.object(["place": .string("/opt/data")]).encoded())
-        #expect(changed.status == 400)
+        try Data("something else entirely, and longer".utf8).write(to: file)
+        #expect(await check().status == 200)
+        try await waitForRead()
+        #expect(server.readOnlyDiskJob?.work.phase == .failed)
         // It stays in the list (off, to be fixed), not removed.
         #expect(server.settings.container?.disks.map(\.place) == ["/opt/data"])
+    }
+
+    // Fault #2: the settings are taken afresh after the long read and validated
+    // again, so a change while reading can't be undone.
+
+    @Test func anAddWhosePlaceWasTakenWhileReadingIsRefusedAtTheEnd() throws {
+        // A disk is at /opt/data already (as if added while this read ran).
+        var container = ContainerSettings()
+        container.disks = [ContainerReadOnlyDisk(path: "/m/other.ext4", place: "/opt/data",
+                                                 sha256: sha, size: 2, inode: 2, ctimeNanos: 2)]
+        server.settings.container = container
+        // The finishing read for a second /opt/data add re-runs the refusal.
+        let disk = ContainerReadOnlyDisk(path: file.path, place: "/opt/data", sha256: sha, size: 0, inode: 0, ctimeNanos: 0)
+        let job = ReadOnlyDiskJob(disk: disk, kind: .add, totalBytes: 10)
+        server.readOnlyDiskJob = job
+        server.readOnlyDiskRead(job, sha256: sha, identity: .init(size: 10, inode: 10, ctimeNanos: 10), failure: nil)
+        #expect(job.work.phase == .failed, "the place is taken now")
+        #expect(server.settings.container?.disks.count == 1, "the one already there is untouched")
+    }
+
+    @Test func aCheckWhoseDiskWasRemovedWhileReadingFailsAtTheEnd() {
+        let disk = ContainerReadOnlyDisk(path: file.path, place: "/opt/data", sha256: sha, size: 1, inode: 1, ctimeNanos: 1)
+        let job = ReadOnlyDiskJob(disk: disk, kind: .check, totalBytes: 10)
+        server.readOnlyDiskJob = job   // the disk is not in settings (removed meanwhile)
+        server.readOnlyDiskRead(job, sha256: sha, identity: .init(size: 10, inode: 10, ctimeNanos: 10), failure: nil)
+        #expect(job.work.phase == .failed)
     }
 }
 }

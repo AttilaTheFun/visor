@@ -82,6 +82,10 @@ public struct ContainerStatus: Equatable, Sendable {
     /// each is mounted, and whether it's there). Empty from a server that
     /// doesn't say, and when none is added.
     public var readOnlyDisks: [ContainerReadOnlyDiskStatus] = []
+    /// The reading of a read-only disk's file going on now (adding one, or
+    /// Check Again), with how far it's got; nil when none is. At most one at a
+    /// time.
+    public var readOnlyDiskWork: ContainerReadOnlyDiskWork?
 
     public init(state: ContainerState, enabled: Bool = false, canRun: Bool = false, cpus: Int? = nil, memoryGiB: Int? = nil,
                 idleMinutes: Int? = nil, image: String? = nil, since: Double? = nil, processes: Int = 0, relayPort: Int? = nil,

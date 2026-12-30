@@ -1,12 +1,15 @@
 // Read-only disks a person added: each verified cheaply at a start (file
-// there, same size, inode and change time), attached read-only. A changed
-// file is left off with a reason, not the whole container; and a boot that
-// fails with the disks starts again without them.
+// there, a plain file, same size, inode and ctime), its file not somewhere
+// the container could write to, attached read-only. A changed file is left
+// off with a reason, not the whole container; a boot that fails with the
+// disks starts again without them — but only once the failed VM has let go of
+// the disk, never two VMs on one.
 
 import Foundation
 import Testing
 @testable import VisorContainerCore
 import VisorProtocol
+import VisorSystem
 
 extension EngineTests {
     /// A disk file in the rig, with the identity a kept disk would carry.
@@ -16,7 +19,7 @@ extension EngineTests {
         try content.write(to: file)
         let id = try ReadOnlyDiskFile.identity(path: file.path)
         return ContainerReadOnlyDisk(path: file.path, place: place, sha256: String(repeating: "a", count: 64),
-                                     size: id.size, inode: id.inode, changedAt: id.changedAt)
+                                     size: id.size, inode: id.inode, ctimeNanos: id.ctimeNanos)
     }
 
     @Test func aReadOnlyDiskIsAttachedAndSaidThere() async throws {
@@ -53,13 +56,29 @@ extension EngineTests {
         defer { rig.remove() }
         let engine = rig.engine()
         let disk = ContainerReadOnlyDisk(path: "/no/such/file.ext4", place: "/opt/data", sha256: String(repeating: "a", count: 64),
-                                         size: 4096, inode: 1, changedAt: 1)
+                                         size: 4096, inode: 1, ctimeNanos: 1)
         rig.change { $0.readOnlyDisks = [disk] }
 
         #expect(await engine.start().state == .running)
         #expect(try #require(await rig.machines.last).spec.disks.isEmpty)
         let status = await engine.status().readOnlyDisks
-        #expect(status == [ContainerReadOnlyDiskStatus(place: "/opt/data", attached: false, off: "its file isn't on this Mac any more")])
+        #expect(status == [ContainerReadOnlyDiskStatus(place: "/opt/data", attached: false,
+                                                       off: "its file isn't a plain file on this Mac any more")])
+        _ = await engine.stop()
+    }
+
+    @Test func aFileUnderASharedFolderIsLeftOff() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()   // Sessions is shared read-write at /Volumes/Sessions
+        let disk = ContainerReadOnlyDisk(path: "/Volumes/Sessions/x/a.ext4", place: "/opt/data",
+                                         sha256: String(repeating: "a", count: 64), size: 4096, inode: 1, ctimeNanos: 1)
+        rig.change { $0.readOnlyDisks = [disk] }
+
+        #expect(await engine.start().state == .running)
+        #expect(try #require(await rig.machines.last).spec.disks.isEmpty, "a file the container can write isn't attached")
+        let status = await engine.status().readOnlyDisks
+        #expect(status.count == 1 && !status[0].attached && (status[0].off?.contains("can write") ?? false))
         _ = await engine.stop()
     }
 
@@ -77,6 +96,22 @@ extension EngineTests {
         #expect(status.count == 1 && status[0].place == "/opt/data" && !status[0].attached)
         #expect(status[0].off == "the container couldn't start with it")
         _ = await engine.stop()
+    }
+
+    @Test func aBootThatFailsWithTheDisksAndWhoseVMStaysDoesNotRetry() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        let disk = try aDisk(rig, at: "/opt/data")
+        rig.change { $0.readOnlyDisks = [disk] }
+        // The boot fails with the disks, and its VM stays (doesn't let go of
+        // the disk): the engine must not start a second VM on the same disk.
+        await rig.machines.setFailsWithDisks(true, vmStays: true)
+
+        let status = await engine.start()
+        #expect(status.state != .running, "it doesn't start a second VM on the held disk")
+        #expect(await rig.machines.boots.count == 1, "no second boot")
+        #expect(await rig.machines.bootsOnAMountedDisk == 0)
     }
 
     @Test func noReadOnlyDisksMeansNoneSaid() async throws {

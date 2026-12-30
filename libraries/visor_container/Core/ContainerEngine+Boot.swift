@@ -174,11 +174,15 @@ extension ContainerEngine {
             try? await Self.within((leaving ? EndLimits.leavingSoon : .stopping).stop) { [log = context.log] in
                 try await Self.stopOrCutOff(failure.machine, log: log)
             }
-            await checkGone(failure.machine)
+            let gone = await checkGone(failure.machine)
             // A disk that fails to mount is one step of the start, so it
             // stops the whole start. Start once more without the read-only
-            // disks, and say which weren't attached.
-            if !spec.disks.isEmpty, !withoutReadOnlyDisks, !leaving {
+            // disks, and say which weren't attached — but only once this VM
+            // has let go of the root filesystem: a VM that stays holds the
+            // disk, and a second on it is the one thing never allowed. When
+            // it stays, checkGone has kept it in mind, so the next start fails
+            // its checkLetGo until it's gone.
+            if gone, !spec.disks.isEmpty, !withoutReadOnlyDisks, !leaving {
                 note("the container didn't start with its read-only disks (\(Self.describe(failure.cause))); starting again without them")
                 return try await bootChecked(configuration, withoutReadOnlyDisks: true)
             }

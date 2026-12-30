@@ -26,6 +26,9 @@ swift_library(
         "//libraries/visor_agent_proxy:agent_proxy_c",
         "//libraries/visor_disk_volumes",
         "//libraries/visor_protocol",
+        # The one reader of a read-only disk's file (ReadOnlyDiskFile), shared
+        # with the server so the two agree on a file's identity.
+        "//libraries/visor_system",
         "@swiftpkg_swift_crypto//:Crypto",
     ],
 )

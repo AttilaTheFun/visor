@@ -40,7 +40,8 @@ let shared: [Target] = [
     ),
     // What the server and the agents' code below it share (the tools,
     // processes, folders, this computer), with a SystemPlatform of its own.
-    .target(name: "VisorSystem", dependencies: ["ClaudeTranscript", "VisorProtocol"],
+    .target(name: "VisorSystem",
+            dependencies: ["ClaudeTranscript", "VisorProtocol", .product(name: "Crypto", package: "swift-crypto")],
             path: "libraries/visor_system/Sources", swiftSettings: strict),
     // The agents' code, between the two: the idle sessions' process, the
     // agents' output parsers, and the harnesses, logs, transcripts and

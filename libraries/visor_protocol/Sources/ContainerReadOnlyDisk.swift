@@ -4,9 +4,9 @@ import Foundation
 /// disk image file on this Mac, attached read-only at a whole path in the
 /// container, with the SHA-256 the person had from whoever made it. What's
 /// kept of it: its place, and the file's identity as it was when the checksum
-/// was checked (size, inode and change time), so a changed file can be told
-/// at a start without reading the whole thing again. Visor never writes,
-/// copies or deletes the file.
+/// was checked (size, inode and ctime in nanoseconds), so a changed file can
+/// be told at a start without reading the whole thing again. Visor never
+/// writes, copies or deletes the file.
 public struct ContainerReadOnlyDisk: Codable, Equatable, Sendable {
     /// The disk image file on this Mac (an absolute path).
     public var path: String
@@ -18,16 +18,18 @@ public struct ContainerReadOnlyDisk: Codable, Equatable, Sendable {
     public var size: UInt64
     /// The file's inode at the check (a replaced file has another).
     public var inode: UInt64
-    /// The file's change time at the check, in seconds since 1970.
-    public var changedAt: Double
+    /// The file's ctime at the check, in nanoseconds since 1970 (the inode's
+    /// last change: it moves when the file is written or replaced, and can't
+    /// be set back the way the modification time can). Compared exactly.
+    public var ctimeNanos: Int64
 
-    public init(path: String, place: String, sha256: String, size: UInt64, inode: UInt64, changedAt: Double) {
+    public init(path: String, place: String, sha256: String, size: UInt64, inode: UInt64, ctimeNanos: Int64) {
         self.path = path
         self.place = place
         self.sha256 = sha256
         self.size = size
         self.inode = inode
-        self.changedAt = changedAt
+        self.ctimeNanos = ctimeNanos
     }
 
     /// At most this many read-only disks on one container.
@@ -52,7 +54,7 @@ public struct ContainerReadOnlyDisk: Codable, Equatable, Sendable {
     }
 
     /// Whether `a` is the same path as `b`, or inside it, or over it.
-    static func isInOrOver(_ a: String, _ b: String) -> Bool {
+    public static func isInOrOver(_ a: String, _ b: String) -> Bool {
         a == b || a.hasPrefix(b + "/") || b.hasPrefix(a + "/")
     }
 
@@ -82,10 +84,23 @@ public struct ContainerReadOnlyDisk: Codable, Equatable, Sendable {
         text.count == 64 && text.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
     }
 
+    /// `value` as a UInt64, or 0 when it isn't a whole number in range (never
+    /// a trap on a negative, fractional, infinite or huge value).
+    static func whole(_ value: Double?) -> UInt64 {
+        guard let value, value.isFinite, value >= 0, value <= Double(UInt64.max), value.rounded() == value else { return 0 }
+        return UInt64(value)
+    }
+
+    /// `value` as an Int64, or 0 when it isn't a whole number in range.
+    static func signed(_ value: Double?) -> Int64 {
+        guard let value, value.isFinite, value >= Double(Int64.min), value <= Double(Int64.max), value.rounded() == value else { return 0 }
+        return Int64(value)
+    }
+
     public var json: JSONValue {
         .object([
             "path": .string(path), "place": .string(place), "sha256": .string(sha256),
-            "size": .number(Double(size)), "inode": .number(Double(inode)), "changedAt": .number(changedAt),
+            "size": .number(Double(size)), "inode": .number(Double(inode)), "ctimeNanos": .number(Double(ctimeNanos)),
         ])
     }
 
@@ -96,8 +111,8 @@ public struct ContainerReadOnlyDisk: Codable, Equatable, Sendable {
               let sha256 = fields["sha256"]?.string
         else { return nil }
         self.init(path: path, place: place, sha256: sha256,
-                  size: fields["size"]?.double.map { UInt64($0) } ?? 0,
-                  inode: fields["inode"]?.double.map { UInt64($0) } ?? 0,
-                  changedAt: fields["changedAt"]?.double ?? 0)
+                  size: Self.whole(fields["size"]?.double),
+                  inode: Self.whole(fields["inode"]?.double),
+                  ctimeNanos: Self.signed(fields["ctimeNanos"]?.double))
     }
 }

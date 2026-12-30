@@ -49,10 +49,11 @@ extension VisorAgentServer {
                                                           body: JSONValue.object(["wanted": .bool(wanted)]).encoded()))
     }
 
-    /// A read-only disk added to the Sessions container: the server reads the
-    /// whole file for its SHA-256 and compares it with `sha256` (both shown
-    /// when they differ). The controls as they are after, with the disk in
-    /// `containerReadOnlyDisks`.
+    /// Starts adding a read-only disk to the Sessions container: validated at
+    /// once, then its whole file read in the background for the SHA-256, which
+    /// is compared with `sha256`. The reading's progress is in the container
+    /// status; the controls as they are after it started. The disk joins
+    /// `containerReadOnlyDisks` once the checksum matches.
     public func addContainerReadOnlyDisk(path: String, place: String, sha256: String) async throws -> ServerControls {
         try await readOnlyDisks("/container/read-only-disks", ["path": .string(path), "place": .string(place), "sha256": .string(sha256)])
     }
@@ -63,11 +64,19 @@ extension VisorAgentServer {
         try await readOnlyDisks("/container/read-only-disks/remove", ["place": .string(place)])
     }
 
-    /// The file of the read-only disk at `place` read afresh and compared
-    /// with its kept SHA-256: on a match it's set to attach at the next
-    /// start. The controls as they are after; the reason thrown on a mismatch.
+    /// Starts reading the file of the read-only disk at `place` afresh to
+    /// compare it with its kept SHA-256; on a match it's set to attach at the
+    /// next start. The reading goes on in the background (its progress in the
+    /// container status); the controls as they are after it started.
     public func checkContainerReadOnlyDisk(place: String) async throws -> ServerControls {
         try await readOnlyDisks("/container/read-only-disks/check", ["place": .string(place)])
+    }
+
+    /// Stops the read-only disk file being read now (adding one, or Check
+    /// Again), or clears a finished one that couldn't be matched. The controls
+    /// as they are after.
+    public func cancelContainerReadOnlyDisk() async throws -> ServerControls {
+        try await readOnlyDisks("/container/read-only-disks/cancel", [:])
     }
 
     private func readOnlyDisks(_ path: String, _ body: [String: JSONValue]) async throws -> ServerControls {

@@ -20,5 +20,7 @@ swift_library(
     deps = [
         "//libraries/claude_transcript",
         "//libraries/visor_protocol",
+        # SHA-256 for a read-only disk's file (ReadOnlyDiskFile).
+        "@swiftpkg_swift_crypto//:Crypto",
     ],
 )

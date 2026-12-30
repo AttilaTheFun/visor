@@ -115,6 +115,7 @@ extension VisorServer {
         }
         status.antigravity = antigravityStatus(status)
         status.idleRestart = idleRestartStatus(.sessions)
+        status.readOnlyDiskWork = readOnlyDiskJob?.work
         return status
     }
 

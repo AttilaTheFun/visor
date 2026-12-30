@@ -60,6 +60,7 @@ swift_test(
         "//libraries/visor_disk_volumes",
         "//libraries/visor_protocol",
         "//libraries/visor_server",
+        "//libraries/visor_system",
         "//tools/e2e/container:closed_relay",
         "@swiftpkg_swift_crypto//:Crypto",
     ],

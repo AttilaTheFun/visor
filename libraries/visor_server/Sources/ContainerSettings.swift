@@ -211,13 +211,14 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
 
     /// The disks that stand, out of `disks`: each trimmed, dropped if its
     /// path isn't absolute, its place is refused, or its SHA-256 isn't one;
-    /// the first of any that share a place kept; at most the maximum.
+    /// the first of any whose places are the same or one inside the other
+    /// kept; at most the maximum.
     public static func cleaned(disks: [ContainerReadOnlyDisk]) -> [ContainerReadOnlyDisk] {
         var kept: [ContainerReadOnlyDisk] = []
         for disk in disks.map(\.trimmed) {
             guard disk.path.hasPrefix("/"), ContainerReadOnlyDisk.refusal(place: disk.place) == nil,
                   ContainerReadOnlyDisk.isSHA256(disk.sha256),
-                  !kept.contains(where: { $0.place == disk.place }),
+                  !kept.contains(where: { ContainerReadOnlyDisk.isInOrOver(disk.place, $0.place) }),
                   kept.count < ContainerReadOnlyDisk.maximum
             else { continue }
             kept.append(disk)
@@ -225,14 +226,19 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         return kept
     }
 
-    /// Why `disk` can't be added to `disks` (its place taken, the list full,
-    /// a bad place or path, or a SHA-256 that isn't one); nil when it can.
+    /// Why `disk` can't be added to `disks` (its place taken or inside or over
+    /// another's, the list full, a bad place or path, or a SHA-256 that isn't
+    /// one); nil when it can.
     public static func refusal(adding disk: ContainerReadOnlyDisk, to disks: [ContainerReadOnlyDisk]) -> String? {
         let disk = disk.trimmed
         guard disk.path.hasPrefix("/") else { return "A read-only disk's file is on this Mac, by its whole path." }
         if let refusal = ContainerReadOnlyDisk.refusal(place: disk.place) { return refusal }
         guard ContainerReadOnlyDisk.isSHA256(disk.sha256) else { return "A read-only disk's checksum is a SHA-256: 64 hexadecimal digits." }
-        if disks.contains(where: { $0.place == disk.place }) { return "A read-only disk is already mounted at \(disk.place)." }
+        if let clash = disks.first(where: { ContainerReadOnlyDisk.isInOrOver(disk.place, $0.place) }) {
+            return clash.place == disk.place
+                ? "A read-only disk is already mounted at \(disk.place)."
+                : "A read-only disk can't be mounted at \(disk.place): it's inside or over \(clash.place), where another disk is."
+        }
         if disks.count >= ContainerReadOnlyDisk.maximum { return "A container can have at most \(ContainerReadOnlyDisk.maximum) read-only disks." }
         return nil
     }

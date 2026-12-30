@@ -111,7 +111,7 @@ struct ContainerSettingsSection: View {
             if !admin { OldTemplatesRow(settings: settings) }
             if !admin {
                 ContainerReadOnlyDisksRow(disks: settings.containerReadOnlyDisks, status: status?.readOnlyDisks ?? [],
-                                          client: client, reload: { send(ServerControlsChange()) })
+                                          work: status?.readOnlyDiskWork, client: client, reload: { send(ServerControlsChange()) })
             }
             statusRow
         } header: {
@@ -126,7 +126,7 @@ struct ContainerSettingsSection: View {
             // While Settings is open, as the server's engine has it.
             while !Task.isCancelled {
                 await refresh()
-                try? await Task.sleep(for: .seconds(status?.state == .starting || (status?.idleRestart.map { $0.phase != .gaveUp } ?? false) || status?.antigravity?.installing == true ? 2 : 10))
+                try? await Task.sleep(for: .seconds(status?.state == .starting || (status?.idleRestart.map { $0.phase != .gaveUp } ?? false) || status?.antigravity?.installing == true || status?.readOnlyDiskWork?.phase == .reading ? 2 : 10))
             }
         }
     }
