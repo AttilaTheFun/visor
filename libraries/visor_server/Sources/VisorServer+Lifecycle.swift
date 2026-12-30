@@ -25,6 +25,7 @@ extension VisorServer {
         if let problem = ServerPlatform.current.lifecycle.relaunch(installing: build, carrying: carrying.joined(separator: ",")) {
             return problem
         }
+        endAsked = true
         Self.log("relaunching\(build.map { " into \($0)" } ?? "")")
         // Once the answer to whoever asked has gone out. The native
         // sessions' wrappers work on, and dial the next launch's driver.
@@ -141,6 +142,7 @@ extension VisorServer {
     /// runner, and its wrapper dials back when the server is here again
     /// (Stop Agent, or ending the session, is how it is stopped).
     public func endAll() async {
+        endAsked = true
         await endOnce { await self.endAllNow() }
     }
 

@@ -1374,6 +1374,7 @@ extension ServerTests {
         }
         wrapper.finish()
         #expect(container.leftSoon.withLock { $0 } == (way == "TERM"), "launchd's KILL follows a TERM")
+        #expect(server.endAsked == (way == "quit"), "a TERM alone asks launchd to start it again")
         #expect(container.left.withLock { $0 } == 1)
         try? await Task.sleep(for: .milliseconds(300))
         #expect(container.all.count == 1, "not started again")

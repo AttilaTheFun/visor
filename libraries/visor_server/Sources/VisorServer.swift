@@ -633,4 +633,7 @@ public final class VisorServer {
     var leavingContainers = false
     /// The end under way (VisorServer+Lifecycle, `endOnce`).
     var ending: Task<Void, Never>?
+    /// A quit or a relaunch was asked for: this process ends by itself then,
+    /// with 0, whatever else asks for its end meanwhile (a TERM).
+    public internal(set) var endAsked = false
 }

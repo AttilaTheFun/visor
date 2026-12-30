@@ -215,13 +215,18 @@ final class LocalServer {
     /// launchd for a rollback, the Mac going down; an update's watch): the
     /// server makes way first, its containers stopped with their disks
     /// whole. It ends with 1, as a TERM would end it: launchd starts it
-    /// again, unless launchd is ending it.
+    /// again, unless launchd is ending it. During a quit or a relaunch it
+    /// ends as that does, with 0: launchd isn't to start it again then, nor
+    /// beside an update's watch.
     private static func stopsAtTERM(_ server: VisorServer) {
         POSIXStopSignals.onStop {
             Task { @MainActor in
                 ServerPlatform.current.log("Visor was sent TERM: its server steps aside, and Visor ends")
                 await server.stepAside()
-                exit(1)
+                guard server.endAsked else { exit(1) }
+                // AppKit ends it now; seen to where that hangs.
+                try? await Task.sleep(for: .seconds(5))
+                exit(0)
             }
         }
     }

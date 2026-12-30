@@ -750,7 +750,8 @@ longer a place it runs, and the `ServerAsAgent` default isn't read.
   the app has its server end its agents and stop its containers, waits up to
   four minutes for that, then exits 0, which the agent leaves stopped until the next login or the next time Visor is
   opened. An end already under way (`/api/quit`, a relaunch, a TERM) is
-  joined: the server ends once (`endOnce`).
+  joined: the server ends once (`endOnce`). A TERM alone ends the app with 1,
+  and launchd starts it again; during a quit or a relaunch the app still exits 0.
 - **A crash** restarts the app through launchd: the agents' wrappers outlive
   it and redial its driver; the Sessions container's VM, in the process, goes
   with it and its placed sessions' agents start again on their latest
