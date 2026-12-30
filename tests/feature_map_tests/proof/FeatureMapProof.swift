@@ -225,7 +225,7 @@ struct FeatureMapProof {
         if screen == "turn-compacting" {
             let shown = try app.screen(within: timeout) { Self.drawn(screen, on: $0) }
             #expect(Self.drawn(screen, on: shown), "\(screen): not its line yet: \(shown.summary)")
-            if Self.iPhone { try fitsTheNarrowest(app, Self.compactingLine) }
+            if Self.iPhone { try noteRow(app, of: Self.compactingLine) }
             return
         }
         guard let node = Self.node(screen) else {
@@ -328,14 +328,15 @@ struct FeatureMapProof {
     /// The compacting line, whole.
     static let compactingLine = "Compacting… 2 min 20 s (stopping starts it over)"
 
-    /// Whether a line that begins at the thread's left would be whole on the
-    /// narrowest iPhone too: it ends within 375 points, less the thread's
-    /// inset (16). Upright, where a frame is the screen's own.
-    private func fitsTheNarrowest(_ app: HeadlessApp, _ line: String) throws {
+    /// Where the row of `line` is, beside the pictures (`line.txt`: its top
+    /// and height in points), for proof_ios.sh to measure its words in the
+    /// picture: the driver's frame is the thread's whole row, as wide as the
+    /// screen whatever it says.
+    private func noteRow(_ app: HeadlessApp, of line: String) throws {
         let text = try app.inspect(line).params["frame"]
-        let frame = try #require(Frame(text), "no frame of the line: \(text ?? "none")")
-        print("[proof] the line's frame: \(frame)")
-        #expect(frame.x + frame.width <= 375 - 16, "too long for the narrowest iPhone: \(frame)")
+        let frame = try #require(Frame(text), "no frame of the line's row: \(text ?? "none")")
+        print("[proof] the line's row: \(frame)")
+        try "\(frame.y) \(frame.height)\n".write(to: HeadlessApp.proofFolder.appendingPathComponent("line.txt"), atomically: true, encoding: .utf8)
     }
 
     /// The picture, as the platform's device calls it (`phone`, or on its
