@@ -24,7 +24,10 @@ struct Options {
           --cpus      2.  --memory  4 (GiB).
           --size-mib  The size of each ext4 image the trial makes (default 200).
           --journaled A real-mke2fs ext4 image with a journal, made on Linux and brought in the handoff folder
-                      (for the attach-and-read checks against a journalled filesystem). Its hash is reported.
+                      (for the attach-and-read checks against a journalled filesystem). It must hold, at its root,
+                      a SHA256SUMS over a few files (one of them large) made on Linux: the trial runs
+                      `sha256sum -c SHA256SUMS` in the guest, so every file is proven read back byte-for-byte. Its
+                      hash is reported.
           --dirty     An ext4 image that wasn't unmounted cleanly (needs-recovery set), made on Linux: the trial
                       shows it is refused at adding, with its reason, and never read or booted.
           --keep      Keep the --work folder (its logs, the clones) instead of deleting the run's own parts.

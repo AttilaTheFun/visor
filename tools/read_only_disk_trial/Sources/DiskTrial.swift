@@ -73,6 +73,17 @@ struct DiskTrial {
             return 1
         }
 
+        // --work must be ours to delete at teardown: it may not exist, or be
+        // empty, or already carry this tool's marker. Anything else (a mistyped
+        // path onto a real folder) is refused before a thing is written or
+        // removed.
+        do {
+            try claimWork(work)
+        } catch {
+            Self.say("FAIL: \(error)")
+            return 1
+        }
+
         var checks = Checks()
         let rig = TrialRig(options: options, work: work, run: run)
         do {
@@ -106,6 +117,35 @@ struct DiskTrial {
         let real = folders.filter { !$0.hasPrefix("(") }
         let under = real.first { ContainerReadOnlyDisk.isUnderSharedFolder(work.path, folders: [$0]) }
         return (under, folders)
+    }
+
+    /// The marker file this tool drops in --work so a later run (and teardown)
+    /// knows the folder is its own and safe to write and delete inside.
+    static let markerName = ".read-only-disk-trial"
+
+    /// Refuses --work unless it is ours: it doesn't exist yet, or it's empty, or
+    /// it already holds our marker. Creates it and drops the marker when it's
+    /// cleared. Guards against a mistyped --work landing on a real folder whose
+    /// contents teardown would then delete.
+    private func claimWork(_ work: URL) throws {
+        let fm = FileManager.default
+        let marker = work.appendingPathComponent(Self.markerName)
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: work.path, isDirectory: &isDir) {
+            guard isDir.boolValue else { throw TrialError("--work \(work.path) is a file, not a folder") }
+            if !fm.fileExists(atPath: marker.path) {
+                let entries = (try? fm.contentsOfDirectory(atPath: work.path)) ?? []
+                let notHidden = entries.filter { !$0.hasPrefix(".") }
+                guard notHidden.isEmpty else {
+                    throw TrialError("--work \(work.path) is not empty and has no \(Self.markerName) marker; "
+                                     + "point --work at a new or this tool's own folder (it deletes files inside --work)")
+                }
+            }
+        }
+        try fm.createDirectory(at: work, withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: marker.path) {
+            try Data("read-only-disk-trial work folder; safe to delete\n".utf8).write(to: marker)
+        }
     }
 
     // MARK: images
@@ -232,12 +272,19 @@ struct DiskTrial {
 
     /// A real setuid-root program on the read-only (nosuid) disk, and a control
     /// copy on the writable root filesystem, each run as an ordinary user.
+    ///
+    /// The control sits at `/opt/control/id` in a world-reachable (0755) folder
+    /// so uid 65534 can actually reach and exec it — in /root (0700) it couldn't,
+    /// and the "Permission denied" that followed looked like the setuid bit being
+    /// honoured. The control proves the test can work here: only when it gains
+    /// root (prints `0`) does the disk's not gaining root mean the nosuid mount.
     private static func setuidCheck(_ engine: ContainerEngine, _ checks: inout Checks) async {
         let script = """
-            cp /opt/a/id /root/id-control 2>/dev/null && chown 0:0 /root/id-control && chmod 4755 /root/id-control || echo "control-setup-failed"
+            mkdir -p /opt/control && chmod 755 /opt/control
+            cp /opt/a/id /opt/control/id 2>/dev/null && chown 0:0 /opt/control/id && chmod 4755 /opt/control/id || echo "control-setup-failed"
             if command -v setpriv >/dev/null 2>&1; then
               echo "disk=$(setpriv --reuid 65534 --regid 65534 --clear-groups /opt/a/id -u 2>&1)"
-              echo "control=$(setpriv --reuid 65534 --regid 65534 --clear-groups /root/id-control -u 2>&1)"
+              echo "control=$(setpriv --reuid 65534 --regid 65534 --clear-groups /opt/control/id -u 2>&1)"
             else
               echo "no-setpriv"
             fi
@@ -252,10 +299,18 @@ struct DiskTrial {
         }
         let disk = lines["disk"] ?? "?", control = lines["control"] ?? "?"
         if control == "0" {
+            // The control reached root: setuid works here, so the disk's staying
+            // 65534 is the nosuid mount doing its job.
             checks.record("a setuid-root program gains root on a writable filesystem (control \(control)) but not on the read-only disk (\(disk))",
                           disk == "65534")
+        } else if control == "65534" {
+            // The control stayed nobody too: no-new-privileges in this guest, so
+            // the disk's result proves nothing beyond the mount option itself.
+            checks.record("the mount is nosuid; the control also stayed nobody (no-new-privileges here), so only the mount option is proven", true)
         } else {
-            checks.record("the mount is nosuid, but the control also didn't gain root (\(control)) — no-new-privileges here, so only the mount option is proven", true)
+            // Any other control result (an error, a setup failure) — the test
+            // couldn't be run, so it's a FAIL, not a quiet pass.
+            checks.record("the setuid control didn't run as expected (control=\(control), disk=\(disk)); can't judge the nosuid mount", false)
         }
     }
 
@@ -334,8 +389,9 @@ struct DiskTrial {
         }
     }
 
-    /// --journaled: attach the real-mke2fs journalled image, read its whole
-    /// device back by hash, and the Mac's file unchanged.
+    /// --journaled: attach the real-mke2fs journalled image, verify its files in
+    /// the guest against the SHA256SUMS it carries (and, when a block node is
+    /// present, hash the whole device too), and the Mac's file unchanged.
     private func checkJournaledAttaches(_ rig: TrialRig, _ checks: inout Checks) async throws {
         guard let journaled = options.journaled else { return }
         let reader = ReadOnlyDiskFile()
@@ -346,14 +402,22 @@ struct DiskTrial {
             let mounts = await Self.exec(engine, "j-mounts", ["/bin/sh", "-c", "grep ' /opt/j ' /proc/mounts"])
             checks.record("the journalled mount is read-only, nosuid, nodev (\(mounts.output))",
                           mounts.output.contains("ro,") && mounts.output.contains("nosuid") && mounts.output.contains("nodev"))
+            // The real proof the data reads back: the image carries a SHA256SUMS
+            // (made on Linux) over a few files, one of them large. Verify it in
+            // the guest in both cases — a passing `sha256sum -c` means every file
+            // read back byte-for-byte.
+            let verify = await Self.exec(engine, "j-verify", ["/bin/sh", "-c", "cd /opt/j && sha256sum -c SHA256SUMS 2>&1"])
+            checks.record("the journalled image's files verify against its SHA256SUMS (\(verify.output.split(separator: "\n").last.map(String.init) ?? ""))",
+                          verify.ran && verify.status == 0)
+            // When a block-device node is present, also hash the whole device
+            // against the Mac's file — a stronger check than reading the files.
             let device = await Self.deviceAt(engine, "/opt/j")
             let isBlock = await Self.exec(engine, "j-is-block", ["/bin/sh", "-c", "[ -b \(device) ] && echo block || echo none"])
             if isBlock.output == "block" {
                 let hash = await Self.exec(engine, "j-sha", ["/bin/sh", "-c", "sha256sum \(device) | cut -d' ' -f1"])
                 checks.record("the journalled device reads back as the file on the Mac", hash.ran && hash.output == before.sha256)
             } else {
-                let read = await Self.exec(engine, "j-read", ["/bin/sh", "-c", "ls -R /opt/j >/dev/null 2>&1 && echo readable || echo unreadable"])
-                checks.record("the journalled filesystem is readable (no block-device node to hash)", read.output == "readable")
+                checks.record("no block-device node for the journalled disk; SHA256SUMS in the guest is the read-back proof", true)
             }
         }
         let after = try reader.read(path: journaled.path)

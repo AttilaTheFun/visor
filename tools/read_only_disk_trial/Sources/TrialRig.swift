@@ -35,7 +35,7 @@ final class TrialRig {
     static let sessionsInGuest = "/Volumes/Sessions"
 
     private let secrets = MemorySecrets()
-    private let log = Mutex<[String]>([])
+    private let book = Logbook()
     private var proxy: AgentProxyHost.Running?
     private var relayPort = 0
     private var token: String?
@@ -78,7 +78,7 @@ final class TrialRig {
     /// The log lines of the last boot (reset at each start), in order — so a
     /// check can see the engine's own sequence (the failed boot and the
     /// starting-again-without-the-disks line).
-    func logLines() -> [String] { log.withLock { $0 } }
+    func logLines() -> [String] { book.all() }
 
     private func makeEngine(name layoutName: String, disks: [ContainerReadOnlyDisk]) throws -> ContainerEngine {
         let layout = ContainerLayout(root: containersRoot, container: layoutName)
@@ -90,13 +90,13 @@ final class TrialRig {
         var configuration = ContainerEngineConfiguration(enabled: true, cpus: options.cpus, memoryGiB: options.memoryGiB,
                                                          idleMinutes: 30, image: options.image, relayPort: relayPort)
         configuration.readOnlyDisks = disks
-        log.withLock { $0 = [] }
-        let sink = log
+        book.reset()
+        let book = self.book   // a reference (Sendable); captured by the log closure
         return ContainerEngine(context: ContainerEngine.Context(
             host: .current, locate: { layout }, linuxPrograms: options.linux, version: "read-only-disk-trial-\(layoutName)",
             sessions: Self.sessionsInGuest, sessionsOnHost: sessionsHost.path, relaySocket: relaySocket,
             relayToken: { token }, driverPort: driverPort, assets: images, backend: ContainerizationMachines(images: images),
-            configuration: { configuration }, log: { line in sink.withLock { $0.append(line) }; DiskTrial.say(line) }))
+            configuration: { configuration }, log: { line in book.append(line); DiskTrial.say(line) }))
     }
 
     /// Boots a container (the sessions relay lease) whose layout folder is
@@ -136,4 +136,14 @@ final class TrialRig {
         let text = (try? String(contentsOf: url, encoding: .utf8)) ?? "(none)"
         return text.split(separator: "\n").suffix(20).joined(separator: "\n")
     }
+}
+
+/// A thread-safe line buffer the engine's log closure appends to. A reference
+/// type so the closure captures the one buffer (a `Mutex` is non-copyable and
+/// can't be captured by value).
+private final class Logbook: Sendable {
+    private let lines = Mutex<[String]>([])
+    func reset() { lines.withLock { $0 = [] } }
+    func append(_ line: String) { lines.withLock { $0.append(line) } }
+    func all() -> [String] { lines.withLock { $0 } }
 }
