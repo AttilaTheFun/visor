@@ -1432,8 +1432,8 @@ container agents.
 - CI is two jobs, one before a merge (pr.yml) and one by hand for a release
   (release.yml), one container each, no machine leased, and nothing after a
   merge (2026-12-30): each doing every platform in one runner of Nimbus' (local/ci:
-  Linux, with juicebox's macOS). No job runs on GitHub's runners (Logan, 20
-  Dec 2026). The workflows' headers and comments have the details.
+  Linux, with juicebox's macOS). No job runs on GitHub's runners
+  (2026-12-20). The workflows' headers and comments have the details.
   - **A pull request** (pr.yml) runs `pr`, main's required check: the rules
     (tools/check_rules.py), then, unless only documentation changed, the
     Linux client and blue Visor's APK built, `//tests:linux`, the client's
@@ -1770,7 +1770,7 @@ nothing moves, the pill's count, its going, and its tap;
 rows are scrolled to. `tools/ios_ui_tests.sh` runs all three (and the proof).
 
 CI makes the proof in its `verify` run, only by hand: on main
-(`gh workflow run ci.yml --ref main -f run=verify`), and in every
+(`gh workflow run release.yml --ref main -f run=verify`), and in every
 `release` run, which proposes a release once it passes, never on a push or
 a pull request. Its apps are built where their tools run, the iPhone's and
 Visor.app on an `xcode-27` Mac and Android's on Ubuntu

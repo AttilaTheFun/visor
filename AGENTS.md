@@ -10,17 +10,27 @@ its rules, and its local CI, end-to-end and snapshot harnesses
 ## Changes
 
 This repo is public. Every change to `main` goes through a pull request:
-`main` is protected, direct pushes are rejected, and CI's required check,
-`pr` (on Nimbus' runner: the rules, the Linux client and the Android app
-built, the Linux tests, and the client's screens walked headless through
-Isomer's driver, FEATURE_MAP.md's `//tests/feature_map_tests`), must pass on
-main's head before a pull request can merge; nothing runs after a merge.
-Its Apple step builds the iPhone and Mac apps and the Mac's tests
-too, and fails the check when one doesn't build. The Mac's tests
-and the proof run by hand (release.yml, `run: verify`), and every release
-runs them (docs/DEVELOPMENT.md, CI). Run the tests
-that touch your change before you push. Keep each pull request to one focused change, and say in it how the
-change was verified.
+`main` is protected, direct pushes are rejected, and CI's required check
+must pass on main's head before a pull request can merge.
+
+CI is two jobs, each in one of Nimbus' containers that has every platform
+(juicebox for macOS and iOS, Waydroid for Android, Chromium for the web).
+Neither leases a machine, and nothing runs on GitHub's runners or after a
+merge:
+
+- `pr` (pr.yml), on every pull request: the rules, the Linux client and the
+  Android app built, the Linux tests, the client's screens walked headless
+  through Isomer's driver (FEATURE_MAP.md's `//tests/feature_map_tests`),
+  and the iPhone and Mac apps and the Mac's tests built, not run.
+- `release` (release.yml), by hand: `run: verify` for the Mac's tests, the
+  web client in Chromium and the proof; `run: release` for those and the
+  signed draft; `run: site` for the site, once a release is published.
+
+What a container can't do yet is fixed in Juicebox or Nimbus, not moved to
+another machine. docs/DEVELOPMENT.md, CI, has the details.
+
+Run the tests that touch your change before you push. Keep each pull
+request to one focused change, and say in it how the change was verified.
 
 ## Rules
 
