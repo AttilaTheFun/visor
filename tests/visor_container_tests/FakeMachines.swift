@@ -21,11 +21,16 @@ actor FakeMachines: ContainerBackend {
     /// What dropping the guest's cached files does, in each machine booted after.
     func setOnDrop(_ body: @escaping @Sendable () -> Void) { onDrop = body }
 
+    private var boxes = ""
+    /// What each machine booted after lists as its boxes.
+    func setBoxes(_ listing: String) { boxes = listing }
+
     func setFailBoot(_ fail: Bool) { failBoot = fail }
 
     func boot(_ spec: ContainerBootSpec) async throws -> any ContainerMachine {
         if failBoot { throw FakeBootError() }
         let machine = FakeMachine(spec: spec, checkStatus: checkStatus, onDrop: onDrop)
+        await machine.setBoxes(boxes)
         boots.append(machine)
         return machine
     }

@@ -196,7 +196,7 @@ final class MacSessionsContainer: SessionsContainer {
 
     func makeBox(_ name: String, session: String) async throws -> (folder: String, process: Int) { try await engine.makeBox(name, session: session) }
 
-    func boxes() async -> [ContainerBox] { await engine.boxes() }
+    func boxes(measured: Bool) async -> [ContainerBox]? { await engine.boxes(measured: measured) }
 
     func endBoxes(of session: String) async {
         do { try await engine.endBoxes(of: session) } catch { ServerPlatform.current.log("container: session \(session)'s boxes weren't ended: \(error)") }

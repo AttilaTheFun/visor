@@ -169,6 +169,9 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     /// (AdminPlacement: moved in by whom, since and until when); nil
     /// otherwise.
     public var adminPlacement: AdminPlacement?
+    /// What the files of the boxes its agent made take, in bytes, as last
+    /// measured (docs/containers.md, "Boxes"): deleted with it. Nil: none.
+    public var boxBytes: Double?
     /// True when its native agent commits and pushes as this computer's own
     /// user (its git config, and gh for its credentials) rather than as the
     /// bot the computer's agents file names (`agents/<kind>.env`): none of
@@ -270,6 +273,7 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
         placement = (try? c.decodeIfPresent(SessionPlacement.self, forKey: .placement)) ?? nil
         adminContainer = try c.decodeIfPresent(Bool.self, forKey: .adminContainer)
         adminPlacement = (try? c.decodeIfPresent(AdminPlacement.self, forKey: .adminPlacement)) ?? nil
+        boxBytes = try c.decodeIfPresent(Double.self, forKey: .boxBytes)
         actsAsOwner = try c.decodeIfPresent(Bool.self, forKey: .actsAsOwner) == true ? true : nil
     }
 }

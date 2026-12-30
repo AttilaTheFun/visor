@@ -160,6 +160,7 @@ extension ContainerEngine {
         if trusted || configuration.bazelrc != nil { await setUpBazel(machine, layout, lines: configuration.bazelrc) }
         try await checkEgressAgain()
         await allowForBoxes(machine, configuration)
+        deleteOwedBoxes(layout)
         lookAtDevices(machine, layout)
     }
 
@@ -211,8 +212,11 @@ extension ContainerEngine {
         if files.fileExists(atPath: earlier.file.path) {
             try leaveRootfs(layout, kept, for: image, chosen: chosen)
             // The record first: a disk without one would be made again.
-            let had = RootfsRecord.read(ContainerLayout.record(ofKept: earlier.file))?.hadBoxes
-            try RootfsRecord(image: record.image, template: record.template, chosen: chosen, hadBoxes: had).write(layout.rootfsRecord)
+            var back = record
+            let before = RootfsRecord.read(ContainerLayout.record(ofKept: earlier.file))
+            back.hadBoxes = before?.hadBoxes
+            back.boxesToDelete = before?.boxesToDelete
+            try back.write(layout.rootfsRecord)
             try files.moveItem(at: earlier.file, to: layout.rootfs)
             try? files.removeItem(at: ContainerLayout.record(ofKept: earlier.file))
             context.log("container: its disk of image \(image.short) (\(gib) GiB) is back")

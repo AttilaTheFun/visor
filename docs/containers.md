@@ -344,7 +344,9 @@ the tool `make_box`, naming it and nothing else, and Visor makes it.
 - **It counts as its session's**: its memory in the session's limit, and
   while it runs, its session as at work, so that updates and Restart When Idle wait
   for it. It ends with the container, and when its session is archived; its
-  files stay until the session is deleted.
+  files stay until the session is deleted, and the question before that says
+  how much they take (measured every ten minutes, and at the archiving).
+  Deleted while the container is stopped, they go at its next start.
 - **A disk that ever had a box is set aside, never deleted**, when a new
   release's image, another image or another size takes its place: Settings
   lists it, with the room it takes and its Delete….

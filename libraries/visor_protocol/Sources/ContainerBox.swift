@@ -5,11 +5,14 @@ public struct ContainerBox: Equatable, Sendable {
     /// The name its agent gave it.
     public var name: String
     public var running: Bool
+    /// What its files take, where that was measured.
+    public var bytes: Double?
 
-    public init(session: String, name: String, running: Bool) {
+    public init(session: String, name: String, running: Bool, bytes: Double? = nil) {
         self.session = session
         self.name = name
         self.running = running
+        self.bytes = bytes
     }
 
     /// Its folder's name. A session's id has no way to end where another's

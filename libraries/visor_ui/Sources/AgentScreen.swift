@@ -153,7 +153,8 @@ struct AgentScreen: View {
             }
             Button("Cancel", role: .cancel) { ending = nil }
         } message: {
-            Text("Its agent stops, and it leaves Visor. The agent keeps its conversation on the computer, to resume there.")
+            Text("Its agent stops, and it leaves Visor. The agent keeps its conversation on the computer, to resume there."
+                 + VisorRootView.boxesExplanation(host.transcript(for: ending?.id ?? "").info))
         }
         .navigationTitle(sessionTitle)
         .toolbarTitleDisplayMode(.inline)

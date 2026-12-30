@@ -69,49 +69,82 @@ extension ContainerEngine {
         return (path, process)
     }
 
-    /// The boxes on its disk; none while it doesn't run, or none may be made.
-    public func boxes() async -> [ContainerBox] {
-        guard state == .running, context.configuration().boxes != nil else { return [] }
-        return (try? await alone { try await self.boxesAlone() }) ?? []
+    /// The boxes on its disk, `measured` with what their files take; none
+    /// while it doesn't run, or never had one. Nil: it didn't say in time.
+    public func boxes(measured: Bool = false) async -> [ContainerBox]? {
+        guard state == .running, let layout, context.configuration().boxes != nil || RootfsRecord.read(layout.rootfsRecord)?.hadBoxes == true else { return [] }
+        return try? await alone { try await self.boxesAlone(measured: measured) }
     }
 
-    private func boxesAlone() async throws -> [ContainerBox] {
-        guard let machine, let layout, let boxes = context.configuration().boxes else { return [] }
+    /// The boxes' folder: the setting's, or the usual one once they're off.
+    private var boxesFolder: String { (context.configuration().boxes ?? ContainerBoxes()).folder }
+
+    private func boxesAlone(measured: Bool = false) async throws -> [ContainerBox] {
+        guard let machine, let layout else { return [] }
         // A box's first process holds its lock for as long as the box is there.
         let look = """
             cd "$1" 2>/dev/null || exit 0
             for box in *; do
               [ -d "$box" ] || continue
-              if [ -f "$box/box.lock" ] && ! flock -n "$box/box.lock" true; then echo "+$box"; else echo "-$box"; fi
+              size=; [ "$2" = no ] || size=$(du -skx "./$box" 2>/dev/null | cut -f1)
+              if [ -f "$box/box.lock" ] && ! flock -n "$box/box.lock" true; then echo "+$box $size"; else echo "-$box $size"; fi
             done
             """
-        let (_, said) = try await shell(look, [boxes.folder], machine, layout)
+        let (_, said) = try await shell(look, [boxesFolder, measured ? "yes" : "no"], machine, layout)
         return said.split(separator: "\n").compactMap(Self.box(listed:))
     }
 
-    /// `+<session>-<name>`; nil for a folder that no session's box has.
+    /// `+<session>-<name> <KiB>`; nil for a folder that no session's box has.
     static func box(listed line: Substring) -> ContainerBox? {
         guard let first = line.first, first == "+" || first == "-" else { return nil }
-        let folder = String(line.dropFirst())
+        let said = line.dropFirst().split(separator: " ", maxSplits: 1)
+        guard let folder = said.first.map(String.init) else { return nil }
         // An id of Visor's own has no "-"; another agent's is a UUID.
         let parts = folder.split(separator: "-", omittingEmptySubsequences: false)
         let uuid = parts.count > 5 && parts.prefix(5).map(\.count) == [8, 4, 4, 4, 12]
         let session = parts.prefix(uuid ? 5 : 1).joined(separator: "-")
         let name = String(folder.dropFirst(session.count + 1))
         guard ContainerBox.isSession(session), ContainerBox.isName(name) else { return nil }
-        return ContainerBox(session: session, name: name, running: first == "+")
+        return ContainerBox(session: session, name: name, running: first == "+", bytes: said.count == 2 ? Double(said[1]).map { $0 * 1024 } : nil)
     }
 
     /// `session`'s boxes ended: its folders stay, for when it comes back.
     public func endBoxes(of session: String) async throws { try await leaveBoxes(of: session, delete: false) }
 
     /// `session`'s boxes ended, and their folders deleted: a session deleted.
-    public func deleteBoxes(of session: String) async throws { try await leaveBoxes(of: session, delete: true) }
+    /// While it doesn't run, at its next start.
+    public func deleteBoxes(of session: String) async throws {
+        guard ContainerBox.isSession(session) else { return }
+        if state == .running { return try await leaveBoxes(of: session, delete: true) }
+        let layout = try layout ?? context.locate()
+        guard var record = RootfsRecord.read(layout.rootfsRecord), record.hadBoxes == true else { return }
+        record.boxesToDelete = Array(Set((record.boxesToDelete ?? []) + [session])).sorted()
+        try record.write(layout.rootfsRecord)
+    }
+
+    /// The boxes of sessions deleted while it didn't run, once it does:
+    /// beside its start, which doesn't wait for it.
+    func deleteOwedBoxes(_ layout: ContainerLayout) {
+        guard let owed = RootfsRecord.read(layout.rootfsRecord)?.boxesToDelete, !owed.isEmpty else { return }
+        Task {
+            for session in owed {
+                do {
+                    try await self.leaveBoxes(of: session, delete: true)
+                    guard var record = RootfsRecord.read(layout.rootfsRecord) else { return }
+                    record.boxesToDelete?.removeAll { $0 == session }
+                    try record.write(layout.rootfsRecord)
+                } catch {
+                    self.context.log("container: session \(session)'s boxes weren't deleted: \(Self.describe(error))")
+                }
+            }
+        }
+    }
 
     private func leaveBoxes(of session: String, delete: Bool) async throws {
         guard ContainerBox.isSession(session) else { return }
         try await alone {
-            guard let machine = await self.machine, let layout = await self.layout, let boxes = self.context.configuration().boxes else { return }
+            guard let machine = await self.machine, let layout = await self.layout else { return }
+            let folder = await self.boxesFolder
             let mine = try await self.boxesAlone().filter { $0.session == session && (delete || $0.running) }
             guard !mine.isEmpty else { return }
             // A box is whole in its first process: with that, all of it ends.
@@ -132,9 +165,10 @@ extension ContainerEngine {
                   [ "$delete" = no ] || rm -rf --one-file-system -- "$box"
                 done
                 """
-            let (status, said) = try await self.shell(end, [boxes.folder, delete ? "yes" : "no"] + mine.map { "./" + $0.folder }, machine, layout)
+            let (status, said) = try await self.shell(end, [folder, delete ? "yes" : "no"] + mine.map { "./" + $0.folder }, machine, layout)
             self.context.log("container: \(mine.count) box\(mine.count == 1 ? "" : "es") of session \(session) \(delete ? "deleted" : "ended")"
                              + (status == 0 ? "" : ", not wholly: \(said.suffix(200))"))
+            if status != 0 { throw ContainerEngineError.noBox("not all of session \(session)'s boxes could be \(delete ? "deleted" : "ended").") }
         }
     }
 

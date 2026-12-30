@@ -61,13 +61,31 @@ extension VisorServer {
 
     /// The boxes that run now, kept. Only this server makes one, and looks
     /// after each: so at most one that has ended since is still among them.
-    func refreshBoxes() async {
-        guard settings.container?.boxes != nil, let engine = sessionsContainer else {
+    /// `measured`, with what each session's take, for the question before
+    /// one is deleted.
+    func refreshBoxes(measured: Bool = false) async {
+        guard let engine = sessionsContainer else {
             runningBoxes = []
             return
         }
-        runningBoxes = await engine.boxes().filter(\.running)
+        if measured { boxesMeasuredAt = .now }
+        // Not told in time: what was known stays.
+        guard let boxes = await engine.boxes(measured: measured) else { return }
+        runningBoxes = boxes.filter(\.running)
         boxesLookedAt = .now
+        // Stopped, it lists none, and theirs are on its disk all the same.
+        guard measured, await engine.status().state == .running else { return }
+        let sizes = Dictionary(grouping: boxes, by: \.session).mapValues { $0.reduce(0) { $0 + ($1.bytes ?? 0) } }
+        let changed = sessions.filter { $0.info.boxBytes != sizes[$0.info.id] }
+        for record in changed { record.info.boxBytes = sizes[record.info.id] }
+        if !changed.isEmpty { broadcastSessions() }
+    }
+
+    /// Their sizes, every ten minutes while boxes are on.
+    func measureBoxesWhenDue() {
+        guard settings.container?.boxes != nil, boxesMeasuredAt.map({ ContinuousClock.now - $0 > .seconds(600) }) ?? true else { return }
+        boxesMeasuredAt = .now
+        Task { await refreshBoxes(measured: true) }
     }
 
     /// The sessions with a box that runs.
@@ -79,11 +97,11 @@ extension VisorServer {
 
     /// The boxes of an archived session ended, or a deleted one's deleted.
     func leaveBoxes(of record: SessionRecord, delete: Bool) {
-        guard settings.container?.boxes != nil, let engine = sessionsContainer else { return }
+        guard settings.container?.boxes != nil || record.info.boxBytes != nil, let engine = sessionsContainer else { return }
         let id = record.info.id
         Task {
             if delete { await engine.deleteBoxes(of: id) } else { await engine.endBoxes(of: id) }
-            await refreshBoxes()
+            await refreshBoxes(measured: !delete)
         }
     }
 }

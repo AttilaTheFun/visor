@@ -139,7 +139,7 @@ private final class FakeContainer: SessionsContainer {
         boxed.withLock { $0.append(ContainerBox(session: session, name: name, running: true)) }
         return ("/var/boxes/\(session)-\(name)", 4711)
     }
-    func boxes() async -> [ContainerBox] { boxed.withLock { $0 } }
+    func boxes(measured: Bool) async -> [ContainerBox]? { boxed.withLock { $0.map { ContainerBox(session: $0.session, name: $0.name, running: $0.running, bytes: measured ? 3e9 : nil) } } }
     func endBoxes(of session: String) async { leftBoxes.withLock { $0.append("ended \(session)") } }
     func deleteBoxes(of session: String) async { leftBoxes.withLock { $0.append("deleted \(session)") } }
 
@@ -1450,8 +1450,11 @@ extension ServerTests {
         container.boxed.withLock { $0[0].running = false }
         await server.refreshBoxes()
         #expect(server.stillWorking(in: .sessions).isEmpty && server.backgroundAtRisk.isEmpty)
+        #expect(record.info.boxBytes == nil)
 
         server.archive(record)
+        #expect(await eventually { record.info.boxBytes == 3e9 ? true : nil } == true, "measured, for the question before it's deleted")
+        #expect(SessionInfo(json: record.info.json)?.boxBytes == 3e9)
         #expect(await eventually { container.leftBoxes.withLock { $0 } == ["ended bx1"] ? true : nil } == true)
         #expect(server.boxFolders(session: "bx1", agent: agent) == nil)
     }

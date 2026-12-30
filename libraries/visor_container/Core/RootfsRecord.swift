@@ -19,6 +19,9 @@ struct RootfsRecord: Codable, Equatable, Sendable {
     /// Whether a box was ever made on it: it's set aside then, not deleted,
     /// when another takes its place.
     var hadBoxes: Bool?
+    /// The sessions deleted while it didn't run, whose boxes' files go at its
+    /// next start.
+    var boxesToDelete: [String]?
 
     /// Its size; the default where the template's name has none.
     var gib: Int { ContainerLayout.gib(ofTemplate: template) }

@@ -48,7 +48,7 @@ extension EngineTests {
         let (engine, machine) = try await boxes(rig)
         await #expect(throws: ContainerEngineError.self) { try await engine.makeBox("apps", session: Self.session) }
         await machine.setBoxes("+\(Self.session)-apps\n")
-        #expect(await engine.boxes().isEmpty)
+        #expect(await engine.boxes()?.isEmpty == true)
         #expect(await machine.beside.isEmpty)
         #expect(await machine.kernel.isEmpty)
         _ = await engine.stop()
@@ -101,8 +101,8 @@ extension EngineTests {
         rig.change { $0.boxes = ContainerBoxes() }
         let (engine, machine) = try await boxes(rig)
         let uuid = "294b906e-dd62-4138-be0e-91033787aee4"
-        await machine.setBoxes("+\(Self.session)-apps\n-\(Self.session)-old-one\n+\(uuid)-a-b\n-lost+found\n-notes\n")
-        #expect(await engine.boxes() == [ContainerBox(session: Self.session, name: "apps", running: true),
+        await machine.setBoxes("+\(Self.session)-apps 2048\n-\(Self.session)-old-one \n+\(uuid)-a-b \n-lost+found \n-notes \n")
+        #expect(await engine.boxes(measured: true) == [ContainerBox(session: Self.session, name: "apps", running: true, bytes: 2_097_152),
                                          ContainerBox(session: Self.session, name: "old-one", running: false),
                                          ContainerBox(session: uuid, name: "a-b", running: true)])
 
@@ -113,6 +113,29 @@ extension EngineTests {
         let count = await machine.execs.count
         try await engine.deleteBoxes(of: "another0session0without")
         #expect(await machine.execs.count == count + 1, "a look, and nothing to delete")
+        _ = await engine.stop()
+    }
+
+    /// A session deleted while the container doesn't run: at its next start.
+    @Test func aStoppedContainersBoxesGoAtItsNextStart() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        rig.change { $0.boxes = ContainerBoxes() }
+        let (engine, _) = try await boxes(rig)
+        _ = try await engine.makeBox("apps", session: Self.session)
+        _ = await engine.stop()
+        try await engine.deleteBoxes(of: Self.session)
+        #expect(try String(contentsOf: rig.layout.rootfsRecord, encoding: .utf8).contains(Self.session), "remembered")
+        rig.change { $0.boxes = nil }
+        await rig.machines.setBoxes("-\(Self.session)-apps \n")
+        #expect(await engine.start().state == .running)
+        let machine = try #require(await rig.machines.last)
+        var deleted = false
+        for _ in 0..<200 where !deleted {
+            deleted = await machine.execs.contains { $0.arguments.suffix(3) == ["/var/boxes", "yes", "./\(Self.session)-apps"] }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(deleted, "though boxes are off by now")
         _ = await engine.stop()
     }
 
