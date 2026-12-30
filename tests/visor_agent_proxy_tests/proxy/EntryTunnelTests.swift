@@ -205,10 +205,10 @@ import VisorServer
                                   listed: { reader.lists(host: $0, port: $1, caller: $2) }, dial: { policy.connect($0, listed: true) }, log: { _ in })
         defer { entries.stop() }
         let proxy = EgressProxy(policy: policy, entries: entries, log: { _ in })
-        let found = (0..<20).lazy.compactMap { _ -> (RelayListener, Int)? in
+        let found = firstOf(20) { () -> (RelayListener, Int)? in
             let port = Int.random(in: 20000...45000)
             return RelayListener(port: port, relayTokens: { _ in Self.relayToken }, proxy: proxy, log: { _ in }).map { ($0, port) }
-        }.first
+        }
         let (relay, port) = try #require(found)
         relay.start()
         defer { relay.stop() }
