@@ -19,4 +19,7 @@ public protocol ContainerMachine: Sendable {
     func stop() async throws
     /// Whether its VM has ended, and so let go of its disk.
     func isGone() async -> Bool
+    /// This VM ended at once by the system itself, whatever its guest is
+    /// doing: for one whose `stop` failed.
+    func cutOff() async throws
 }
