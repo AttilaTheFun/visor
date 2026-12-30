@@ -231,16 +231,20 @@ extension ContainerEngine {
     func prepareRootfs(_ layout: ContainerLayout, template: URL, image: ImageDigest, chosen: Bool) throws -> URL {
         let files = FileManager.default
         try files.createDirectory(at: layout.ownFolder, withIntermediateDirectories: true)
-        // A New Disk was asked for: the disk there is replaced with a fresh
-        // one, whatever its image and size, and set aside to recover from.
-        let newDisk = files.fileExists(atPath: layout.newDiskMarker.path)
         let kept = files.fileExists(atPath: layout.rootfs.path) ? RootfsRecord.read(layout.rootfsRecord) : nil
         let gib = ContainerLayout.gib(ofTemplate: template.lastPathComponent)
+        // A New Disk is wanted only when its marker names the disk there now
+        // (by the id in its record): once that disk is replaced, the fresh
+        // one has another id, so a marker left behind can't replace it again.
+        let markerID = (try? String(contentsOf: layout.newDiskMarker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newDisk = markerID != nil && markerID == (kept?.id ?? "")
+        if markerID != nil, !newDisk { try? files.removeItem(at: layout.newDiskMarker) }
         if !newDisk, let kept, kept.image == image.value, kept.gib == gib { return layout.rootfs }
-        let record = RootfsRecord(image: image.value, template: template.lastPathComponent, chosen: chosen)
+        var record = RootfsRecord(image: image.value, template: template.lastPathComponent, chosen: chosen)
+        record.id = UUID().uuidString
         let earlier = layout.keptDisk(image: image, gib: gib)
         if !newDisk, files.fileExists(atPath: earlier.file.path) {
-            try leaveRootfs(layout, kept, for: image, chosen: chosen, newDisk: false)
+            try leaveRootfs(layout, kept, for: image, chosen: chosen, newDisk: false, gib: gib)
             // The record first: a disk without one would be made again.
             var back = record
             let before = RootfsRecord.read(ContainerLayout.record(ofKept: earlier.file))
@@ -256,41 +260,54 @@ extension ContainerEngine {
         let partial = layout.ownFolder.appendingPathComponent(".rootfs.partial-\(UUID().uuidString).ext4")
         defer { try? files.removeItem(at: partial) }
         try files.copyItem(at: template, to: partial)
-        try leaveRootfs(layout, kept, for: image, chosen: chosen, newDisk: newDisk)
+        try leaveRootfs(layout, kept, for: image, chosen: chosen, newDisk: newDisk, gib: gib)
         try files.moveItem(at: partial, to: layout.rootfs)
         try record.write(layout.rootfsRecord)
-        try? files.removeItem(at: layout.newDiskMarker)
+        // The fresh disk's id now differs from the marker's, so leaving it is
+        // only tidying up: a failure here can't replace this disk again.
+        if newDisk { try? files.removeItem(at: layout.newDiskMarker) }
         return layout.rootfs
     }
 
     /// The disk there is, out of the way of another. Set aside to recover
     /// from, under a name it never comes back by itself under, when it may
-    /// be damaged or a New Disk replaces it; set aside whole, to come back
-    /// on its image and size, when a box was ever made on it or it's of
-    /// another image a person chose; else deleted.
-    private func leaveRootfs(_ layout: ContainerLayout, _ record: RootfsRecord?, for next: ImageDigest, chosen: Bool, newDisk: Bool) throws {
+    /// be damaged or a New Disk replaces it; set aside whole, to come back on
+    /// its image and size, when a box was ever made on it or it's of another
+    /// image a person chose; else deleted. `fallbackGiB` names a disk whose
+    /// record is missing (the current size will do). Never writes over or
+    /// moves onto another set-aside disk.
+    private func leaveRootfs(_ layout: ContainerLayout, _ record: RootfsRecord?, for next: ImageDigest, chosen: Bool, newDisk: Bool, gib fallbackGiB: Int) throws {
         let files = FileManager.default
-        guard let record, let image = ImageDigest(record.image) else {
-            try? files.removeItem(at: layout.rootfs)
+        guard files.fileExists(atPath: layout.rootfs.path) else {
             try? files.removeItem(at: layout.rootfsRecord)
             return
         }
         let header = DiskHeader.read(layout.rootfs)
         let suspect = header.map { $0.errors > 0 || (!$0.clean && !$0.hasJournal) } ?? false
-        if suspect || newDisk {
-            let disk = layout.keptRecoveryDisk(image: image, gib: record.gib)
+        let image = record.flatMap { ImageDigest($0.image) } ?? next
+        let gib = record?.gib ?? fallbackGiB
+
+        func setAside(recovery: Bool) throws {
             try files.createDirectory(at: layout.keptFolder, withIntermediateDirectories: true)
-            var aside = record
-            aside.suspect = true
+            // A whole backup takes the exact `<hex>-<gib>` name it comes back
+            // under, but only when it's free: onto another disk it would throw
+            // and over its record it would ruin it, so it becomes a recovery
+            // copy (a unique name, no coming back by itself) then.
+            let canonical = layout.keptDisk(image: image, gib: gib)
+            let disk = recovery || files.fileExists(atPath: canonical.file.path)
+                ? layout.keptRecoveryDisk(image: image, gib: gib) : canonical
+            var aside = record ?? RootfsRecord(image: image.value, template: "rootfs-\(gib).ext4", chosen: chosen)
+            if disk.recovery { aside.suspect = true }
+            if aside.id == nil { aside.id = UUID().uuidString }
             try aside.write(ContainerLayout.record(ofKept: disk.file))
             try files.moveItem(at: layout.rootfs, to: disk.file)
-            context.log("container: its \(newDisk ? "replaced" : "damaged") disk of image \(image.short) (\(record.gib) GiB) is set aside to recover from")
-        } else if record.hadBoxes == true || (image != next && (chosen || record.chosen == true)) {
-            let disk = layout.keptDisk(image: image, gib: record.gib)
-            try files.createDirectory(at: layout.keptFolder, withIntermediateDirectories: true)
-            try record.write(ContainerLayout.record(ofKept: disk.file))
-            try files.moveItem(at: layout.rootfs, to: disk.file)
-            context.log("container: its disk of image \(image.short) (\(record.gib) GiB) is set aside, whole")
+            context.log("container: its disk of image \(image.short) (\(gib) GiB) is set aside \(disk.recovery ? "to recover from" : "whole")")
+        }
+
+        if newDisk || suspect {
+            try setAside(recovery: true)
+        } else if let record, let recImage = ImageDigest(record.image), record.hadBoxes == true || (recImage != next && (chosen || record.chosen == true)) {
+            try setAside(recovery: false)
         } else {
             try? files.removeItem(at: layout.rootfs)
         }

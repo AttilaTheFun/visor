@@ -476,13 +476,18 @@ the default of each on this Mac, and `note`, when a change is taken.
   brings another image starts an empty disk too, of the size set. A sound
   disk is deleted when a new size replaces it; one that's damaged, or ever
   had a box, is set aside instead (above, "Its disk, whole").
-- **New Disk** (`POST /api/container/new-disk`, Settings' New Disk…): the
-  disk the container runs on is deliberately replaced with a fresh, empty
-  one at its next start, at the same size and image, and the one there is
-  set aside to recover from (`<container>/kept/…-recovery-….ext4`), never
-  deleted and never brought back by itself. A person asks for it and can
-  call it off (`newDiskWanted`); it's for starting over on a disk that's
-  gone wrong without losing the chance to recover from it.
+- **New Disk** (`POST /api/container/new-disk` with `{"wanted": true}` or
+  `{"wanted": false}`, Settings' New Disk…): the disk the container runs on
+  is deliberately replaced with a fresh, empty one at its next start, at the
+  same size and image, and the one there is set aside to recover from
+  (`<container>/kept/…-recovery-….ext4`), never deleted and never brought
+  back by itself. A person asks for it and can call it off (`newDiskWanted`);
+  the request says plainly which, so sending it twice or from a second
+  client can't flip it, and a bad or missing value is refused. It's for
+  starting over on a disk that's gone wrong without losing the chance to
+  recover from it. The ask is tied to the disk there when it's made (by an
+  id in the disk's record), so a marker left behind by a crash can't replace
+  the fresh disk a second time.
 - **The idle minutes at once:** the idle stop reads them each time it looks
   (every 30 seconds).
 - **The switch at once:** turned off, the container is stopped.

@@ -26,10 +26,11 @@ public protocol SessionsContainer: AnyObject, Sendable {
     /// Stopped and started again, taking a new image if one is pinned;
     /// how it stands after.
     func restart() async -> ContainerStatus
-    /// A New Disk asked for, or that called off: at its next start the
-    /// container gets a fresh, empty disk, and the disk there is set aside
-    /// to recover from. How it stands after.
-    func newDisk() async -> ContainerStatus
+    /// A New Disk wanted (`true`) or called off (`false`); asking or calling
+    /// off twice changes nothing. When wanted, at its next start the
+    /// container gets a fresh, empty disk, and the disk there is set aside to
+    /// recover from. How it stands after.
+    func newDisk(wanted: Bool) async -> ContainerStatus
     /// The folders it shares, as its guest sees them: Sessions first, then
     /// the checkouts' folder if one is set. A session working under one
     /// keeps its folder when it moves in.
@@ -97,7 +98,7 @@ extension SessionsContainer {
     public func leave(soon: Bool) async {}
 
     /// A container with no disk to replace (a test's): left as it is.
-    public func newDisk() async -> ContainerStatus { await status() }
+    public func newDisk(wanted: Bool) async -> ContainerStatus { await status() }
 }
 
 extension SessionsContainer {

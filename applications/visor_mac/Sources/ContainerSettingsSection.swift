@@ -173,9 +173,7 @@ struct ContainerSettingsSection: View {
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("At its next start the container gets a new disk, and what's on its disk now is gone: what agents installed there, "
-                     + "and builds' output. " + (keptOnReplace
-                        ? "The disk there now is set aside to recover from, below — not deleted."
-                        : "Unlike with another image, it isn't set aside\(hasBoxes ? ", unless an agent ever made a box on it" : "").") + " "
+                     + "and builds' output. " + diskSetAsideClause + " "
                      + "Sessions, sign-ins and checkouts are on this Mac's volumes, and stay.")
             }
             Text(diskNote(limits)).font(.caption).foregroundColor(.secondary)
@@ -199,13 +197,13 @@ struct ContainerSettingsSection: View {
             }
             Spacer()
             Button(wanted ? "Cancel New Disk" : "New Disk…") {
-                if wanted { newDiskAct() } else { askingNewDisk = true }
+                if wanted { newDiskAct(wanted: false) } else { askingNewDisk = true }
             }
             .disabled(busy)
             .accessibilityIdentifier(admin ? "admin-container-new-disk" : "container-new-disk")
         }
         .confirmationDialog("Start over on a new, empty disk?", isPresented: $askingNewDisk) {
-            Button("Start Over on a New Disk", role: .destructive) { newDiskAct() }
+            Button("Start Over on a New Disk", role: .destructive) { newDiskAct(wanted: true) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("At its next start the container gets a fresh, empty disk: what agents installed there and builds' output won't be on it. "
@@ -214,7 +212,7 @@ struct ContainerSettingsSection: View {
         }
     }
 
-    private func newDiskAct() { act { try await client.newDiskContainer(admin: admin) } }
+    private func newDiskAct(wanted: Bool) { act { try await client.newDiskContainer(wanted: wanted, admin: admin) } }
 
     /// This section's container's switch, CPUs and memory as set.
     private var enabled: Bool { admin ? settings.adminContainerEnabled : settings.containerEnabled }
@@ -248,15 +246,29 @@ struct ContainerSettingsSection: View {
 
     private var hasBoxes: Bool { !admin && settings.containerBoxes != nil }
 
-    /// Whether the disk the container runs on now is set aside to recover
-    /// from when it's replaced, rather than deleted: so where it's damaged
-    /// or ever had a box.
+    /// Whether the disk the container runs on now is set aside when it's
+    /// replaced, rather than deleted: so where it's damaged or ever had a box.
     private var keptOnReplace: Bool { status?.disk?.keptOnReplace == true }
+    /// Whether that disk may be damaged (so, set aside to recover from).
+    private var diskSuspect: Bool { status?.disk?.isSuspect == true }
+    /// Whether that disk is set aside whole and comes back on its image and
+    /// size (a box was made on it), rather than to recover from.
+    private var diskReturns: Bool { keptOnReplace && !diskSuspect }
+
+    /// What a size change does with the disk there now, named precisely
+    /// where it's known.
+    private var diskSetAsideClause: String {
+        if diskSuspect { return "The disk there now may be damaged, so it's set aside to recover from, below — not deleted." }
+        if diskReturns { return "The disk there now had a box, so it's set aside whole, below, and comes back when you return to this size." }
+        return status?.disk == nil && hasBoxes
+            ? "It isn't set aside, unless an agent ever made a box on it, when it is."
+            : "It isn't set aside: going back to this size starts an empty disk."
+    }
 
     /// What a new size does, and what the running container has until then.
     private func diskNote(_ limits: ServerControls.ContainerLimits) -> String {
         let note = "A new size starts an empty disk at the container's next start: what agents installed in it and builds' output are gone"
-            + (hasBoxes ? ", but a disk that ever had a box is set aside, below. " : ". ")
+            + " (a damaged disk" + (hasBoxes ? ", or one that ever had a box," : "") + " is set aside, below). "
             + "Sessions, sign-ins and checkouts stay. The disk takes this Mac's space only as it fills."
         guard let has = runningDiskGiB, has != diskGiB ?? limits.defaultDiskGiB else { return note }
         return note + " It runs on its \(has) GiB disk until then."

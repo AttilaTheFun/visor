@@ -149,20 +149,30 @@ public actor ContainerEngine {
         return status
     }
 
-    /// A New Disk asked for, or that called off: at its next start the
-    /// container gets a fresh, empty disk, and the one there is set aside to
-    /// recover from (never brought back by itself). A person's, in Settings.
-    /// How it stands after.
-    public func newDisk() async -> ContainerStatus {
+    /// A New Disk wanted (`true`) or called off (`false`): asking twice over,
+    /// or calling off what was never asked, changes nothing. When wanted, at
+    /// its next start the container gets a fresh, empty disk and the one
+    /// there is set aside to recover from (never brought back by itself). A
+    /// person's, in Settings. How it stands after.
+    public func newDisk(wanted: Bool) async -> ContainerStatus {
+        let files = FileManager.default
         do {
             let layout = try context.locate()
-            try FileManager.default.createDirectory(at: layout.ownFolder, withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: layout.newDiskMarker.path) {
-                try? FileManager.default.removeItem(at: layout.newDiskMarker)
-                context.log("container: a New Disk is called off")
-            } else {
-                try Data().write(to: layout.newDiskMarker)
+            if wanted {
+                try files.createDirectory(at: layout.ownFolder, withIntermediateDirectories: true)
+                // Tie the marker to the disk there now, so it can't replace a
+                // later one; give that disk an id first if it has none.
+                var id = RootfsRecord.read(layout.rootfsRecord)?.id
+                if id == nil, var record = RootfsRecord.read(layout.rootfsRecord) {
+                    record.id = UUID().uuidString
+                    try? record.write(layout.rootfsRecord)
+                    id = record.id
+                }
+                try Data((id ?? "").utf8).write(to: layout.newDiskMarker, options: .atomic)
                 context.log("container: a New Disk is wanted at its next start; the disk there is set aside to recover from")
+            } else if files.fileExists(atPath: layout.newDiskMarker.path) {
+                try files.removeItem(at: layout.newDiskMarker)
+                context.log("container: a New Disk is called off")
             }
         } catch {
             note(error)

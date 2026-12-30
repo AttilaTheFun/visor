@@ -26,6 +26,11 @@ struct RootfsRecord: Codable, Equatable, Sendable {
     /// New Disk): it's never brought back by itself, only recovered from and
     /// deleted by hand (KeptDisk, `recovery`).
     var suspect: Bool?
+    /// A fresh id each time a disk is made or brought into place, so a New
+    /// Disk marker names the exact disk it was asked for: once that disk is
+    /// replaced, the fresh one has another id and the marker no longer
+    /// applies, even if it was left behind. Nil from before it was recorded.
+    var id: String?
 
     /// Its size; the default where the template's name has none.
     var gib: Int { ContainerLayout.gib(ofTemplate: template) }
