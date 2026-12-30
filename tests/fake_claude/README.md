@@ -35,7 +35,7 @@ Visor's ClaudeProcess and agent-wrapper start it as they start `claude`:
   model change (`set_model`) taken, its inits and messages saying that model
   from then on (one to a model named `refused…` refused, "no access to …"), a side question answered "On the side:
   <question> (after <n>)", n the questions in its history. A turn is always
-  said whole.
+  said whole, except one whose recording waits for an interrupt (below).
 - **`FAKE_CLAUDE_LOG`:** a file where it notes what it began, resumed and
   answered, for a failing test's message.
 - **Signed out:** with `FAKE_CLAUDE_SIGNED_OUT_RECORDING` set, it plays that
@@ -57,6 +57,7 @@ A recording is JSON lines. Each line is one of these:
 | `{"in": {"type": "user", …}}` | A prompt claude read: it begins a turn. The lines after it, up to the next prompt, are that turn's. |
 | `{"in": {…}}` (any other type) | Another line claude read, such as a control request. It's kept, and begins nothing. |
 | `{"ms": 40, "out": {…}}` | A line claude wrote on stdout, `ms` milliseconds after the line before it. |
+| `{"until": "interrupt"}` | Nothing more is said until claude is interrupted: the lines after it are what it says then. A turn that never ends by itself. |
 | anything else, such as `{"comment": "…"}` | A note, skipped. |
 
 - **Turns:** a conversation's Nth prompt is answered with the Nth turn, and

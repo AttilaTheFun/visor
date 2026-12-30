@@ -18,6 +18,9 @@ struct AgentScreen: View {
     @State private var answering = false
     @State private var questionsOffered: String?
     @State private var draft = ""
+    /// The time the line under the thread counts from while the agent
+    /// compacts its context: moved on every ten seconds then, else still.
+    @State private var now = Date()
     @State private var showModels = false
     /// The goal whose words are being shown, with a way to clear it.
     @State private var goalShown: String?
@@ -166,6 +169,14 @@ struct AgentScreen: View {
         .background(DraftKeeper(draft: $draft, server: host.record.id, session: sessionID))
         // Words dictated for this session from outside the composer (the Mac's voice shortcut), after the draft.
         .background(DictatedTaker(draft: $draft, server: host.record.id, session: sessionID))
+        // The time the agent has been compacting its context, in the line
+        // under the thread: every ten seconds, and nothing otherwise.
+        .task(id: transcript.turnState.compacting) {
+            while transcript.turnState.compacting != nil, !Task.isCancelled {
+                now = Date()
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+            }
+        }
         // Left: a little later its rows go from memory (the cache keeps
         // them) and its sync stops, unless it is shown again first.
         .onDisappear {
@@ -232,7 +243,7 @@ struct AgentScreen: View {
             // thinking, responding, waiting on what), or the path to the
             // computer when it is down, which says more.
             status: connectionStatus == nil ? Self.turnLine(transcript.turnState) : [],
-            activity: connectionStatus ?? transcript.turnState.words,
+            activity: connectionStatus ?? transcript.turnState.words(at: now, startsOver: info?.agent == .claude),
             error: transcript.error ?? transcript.unsentWords,
             emptyTitle: transcript.loaded ? (info?.archived == true ? "Archived" : "What should we do?") : "Loading…",
             emptyBody: transcript.loaded

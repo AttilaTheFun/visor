@@ -37,6 +37,7 @@ import Testing
         case .delta: "words"
         case .context(let used, let limit): "context \(used) of \(limit.map(String.init) ?? "-")"
         case .compacted(let before): "compacted from \(before)"
+        case .compacting(let since): "compacting since \(since.map { "\($0)" } ?? "-")"
         default: "other"
         }
     }
@@ -330,6 +331,17 @@ import Testing
         let said = await events(of: process, after: messages, count: 5)
         #expect(said == ["context 918000 of 1000000", "compacted from 918000", "context 15784 of 1000000",
                          "context 700000 of 1000000", "context 15000 of 1000000"])
+    }
+
+    /// While it goes on (agent_protocol 0.27.0): since when, once; and once
+    /// when it is over.
+    @Test func testACompactionGoingOnIsSaidAsItBeginsAndEnds() async {
+        let process = DrivenProcess()
+        func state(_ since: Int64, thinking: Bool = false) -> AgentProtocol_V1_WrapperMessage {
+            .with { $0.state = .with { $0.compactingSince = since; $0.thinking = thinking } }
+        }
+        let said = await events(of: process, after: [state(1_500), state(1_500), state(0), state(0, thinking: true)], count: 3)
+        #expect(said == ["compacting since 1.5", "compacting since -", "thinking true"])
     }
 
     @Test func testWhatIsSentWaitsForAWrapperThenGoesDown() throws {

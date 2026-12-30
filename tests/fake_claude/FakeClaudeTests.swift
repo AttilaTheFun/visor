@@ -44,9 +44,10 @@ private struct Run {
 
     deinit { try? FileManager.default.removeItem(at: root) }
 
-    /// fake-claude in `cwd` with `arguments`, sent each of `prompts`.
+    /// fake-claude in `cwd` with `arguments`, sent each of `prompts`, then
+    /// `after` as they are.
     private func run(_ arguments: [String], in cwd: URL, prompts: [String], recording: String? = nil,
-                     extra: [String: String] = [:]) throws -> Run {
+                     after: [String] = [], extra: [String: String] = [:]) throws -> Run {
         try FileManager.default.createDirectory(at: cwd, withIntermediateDirectories: true)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: fake)
@@ -70,6 +71,7 @@ private struct Run {
             // stdin: the write fails (EPIPE), and is let go.
             try? input.fileHandleForWriting.write(contentsOf: try JSONSerialization.data(withJSONObject: line) + Data("\n".utf8))
         }
+        for line in after { try? input.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8)) }
         try input.fileHandleForWriting.close()
         let said = output.fileHandleForReading.readDataToEndOfFile()
         let complaints = errors.fileHandleForReading.readDataToEndOfFile()
@@ -192,6 +194,26 @@ private struct Run {
         let resumed = try run(Self.streamJSON + ["--resume", session], in: folder, prompts: ["two"])
         #expect(resumed.status == 1)
         #expect(resumed.errors.contains("No conversation found with session ID: \(session)"), "\(resumed.errors)")
+    }
+
+    /// A turn that never ends by itself: nothing after its wait is said
+    /// until an interrupt, and a prompt that came meanwhile is the next
+    /// turn's.
+    @Test func aTurnWaitsForAnInterrupt() throws {
+        let recording = root.appendingPathComponent("endless.jsonl")
+        try Data(#"""
+            {"in":{"type":"user"}}
+            {"out":{"type":"system","subtype":"status","status":"compacting"}}
+            {"until":"interrupt"}
+            {"out":{"type":"result","result":"stopped {{prompt}}"}}
+            {"in":{"type":"user"}}
+            {"out":{"type":"result","result":"answered {{prompt}}"}}
+            """#.utf8).write(to: recording)
+        let interrupt = #"{"type":"control_request","request_id":"r1","request":{"subtype":"interrupt"}}"#
+        let played = try run(Self.streamJSON, in: root.appendingPathComponent("endless"), prompts: ["one", "two"],
+                             recording: recording.path, after: [interrupt])
+        #expect(played.types == ["system", "control_response", "result", "result"], "\(played.errors)")
+        #expect(played.lines.compactMap { $0["result"] as? String } == ["stopped one", "answered two"])
     }
 
     @Test func aRecordedRunPlaysBackAsItRan() throws {
