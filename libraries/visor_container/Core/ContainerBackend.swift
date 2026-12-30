@@ -6,6 +6,7 @@
 // tested on Linux and macOS without virtualization.
 
 public protocol ContainerBackend: Sendable {
-    /// The container made and started, its main process running.
+    /// The container made and started, its main process running. Once its VM
+    /// was made, a failure is a ContainerBootFailure, with it, not stopped yet.
     func boot(_ spec: ContainerBootSpec) async throws -> any ContainerMachine
 }

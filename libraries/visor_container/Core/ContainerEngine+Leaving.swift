@@ -57,12 +57,25 @@ extension ContainerEngine {
         await step("its disk wasn't unmounted" + (written ? ", though all was written to it" : ""), limits.stop, done: "its disk unmounted") {
             try await machine.stop()
         }
-        guard await machine.isGone() else {
-            stuck = machine
-            return note(ContainerEngineError.diskInUse.description)
-        }
+        guard await checkGone(machine) else { return }
         guard let layout, let header = DiskHeader.read(layout.rootfs) else { return }
         context.log("container: \(header.clean && header.errors == 0 ? "" : "warning: ")its disk is \(header.said)")
+    }
+
+    /// Whether `machine`'s VM has ended, asked for a few seconds: one that
+    /// stays is kept in mind, and said.
+    @discardableResult
+    func checkGone(_ machine: any ContainerMachine) async -> Bool {
+        let until = ContinuousClock.now + context.goneWithin
+        while await !machine.isGone() {
+            guard ContinuousClock.now < until else {
+                stuck = machine
+                note(ContainerEngineError.diskInUse.description)
+                return false
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
     }
 
     /// Throws while the last VM hasn't let go of the disk: never two on one.

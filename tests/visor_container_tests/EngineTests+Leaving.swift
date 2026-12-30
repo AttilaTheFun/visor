@@ -157,6 +157,48 @@ extension EngineTests {
         _ = await stopped
     }
 
+    /// A start that failed halfway may leave its VM, with the disk.
+    @Test func aFailedBootWhoseVMStaysKeepsTheDiskToItself() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        await rig.machines.setFailsHalfway(true)
+        let failed = await engine.start()
+        #expect(failed.state == .stopped)
+        #expect(failed.errors.contains { $0.contains("the fake VM wouldn't boot") }, "why it failed: \(failed.errors)")
+        await rig.machines.setFailsHalfway(nil)
+        let refused = await engine.start()
+        #expect(refused.state == .stopped && refused.held == "its last VM hasn't let go of its disk")
+        #expect(await rig.machines.boots.count == 1)
+        await rig.machines.last?.setStaysThere(false)
+        #expect(await engine.start().state == .running)
+        #expect(await rig.machines.boots.count == 2)
+        _ = await engine.stop()
+    }
+
+    @Test func aFailedBootWhoseVMEndedIsTriedAgain() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        await rig.machines.setFailsHalfway(false)
+        #expect(await engine.start().held == nil)
+        await rig.machines.setFailsHalfway(nil)
+        #expect(await engine.start().state == .running)
+        _ = await engine.stop()
+    }
+
+    /// The VM may say it's ended a moment after its stop returned.
+    @Test func aVMThatEndsAMomentLaterIsWaitedFor() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        await rig.machines.last?.setGoneAfter(.milliseconds(150))
+        let status = await engine.restart()
+        #expect(status.state == .running && status.held == nil && status.errors.isEmpty, "\(status.errors)")
+        _ = await engine.stop()
+    }
+
     @Test func oneThatDoesntRunHasNothingToLeave() async throws {
         let rig = try await rig()
         defer { rig.remove() }

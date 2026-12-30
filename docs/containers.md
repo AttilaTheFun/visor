@@ -511,7 +511,8 @@ with Visor's process, so:
 - **Each step has a limit,** and the log says how long the write-outs and the
   unmount took. A VM that hasn't ended after them (two minutes for its last
   step) may still have the disk: nothing is started on it, and Settings says
-  so, until it's gone (it ends with Visor: Restart Server).
+  so, until it's gone (it ends with Visor: Restart Server). The same for the
+  VM of a start that failed halfway.
 - **An update, a relaunch and a quit** stop both containers so first, side by
   side, within 45 seconds: an update's watch asks the app to end after 60. **A
   TERM** (launchd's, or that watch's) has them stopped within 20, as launchd's

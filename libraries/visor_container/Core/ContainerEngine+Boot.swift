@@ -158,7 +158,11 @@ extension ContainerEngine {
         } catch {
             relay.stop()
             driverLink.stop()
-            throw error
+            guard let failure = error as? ContainerBootFailure else { throw error }
+            // Said by checkGone, where its VM stays; else why it failed is all.
+            try? await Self.within(EndLimits.stopping.stop) { try await failure.machine.stop() }
+            await checkGone(failure.machine)
+            throw failure.cause
         }
         generation += 1
         let booting = generation

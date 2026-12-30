@@ -21,6 +21,10 @@ actor FakeMachines: ContainerBackend {
     /// What dropping the guest's cached files does, in each machine booted after.
     func setOnDrop(_ body: @escaping @Sendable () -> Void) { onDrop = body }
 
+    /// A boot fails once its VM is made; whether that VM stays.
+    private var failsHalfway: Bool?
+    func setFailsHalfway(_ stays: Bool?) { failsHalfway = stays }
+
     func setFailBoot(_ fail: Bool) { failBoot = fail }
 
     func boot(_ spec: ContainerBootSpec) async throws -> any ContainerMachine {
@@ -30,6 +34,10 @@ actor FakeMachines: ContainerBackend {
         }
         let machine = FakeMachine(spec: spec, checkStatus: checkStatus, onDrop: onDrop)
         boots.append(machine)
+        if let failsHalfway {
+            await machine.setStaysThere(failsHalfway)
+            throw ContainerBootFailure(FakeBootError(), machine: machine)
+        }
         return machine
     }
 
@@ -125,7 +133,14 @@ actor FakeMachine: ContainerMachine {
     /// Its VM stays, whatever its stop did.
     private var staysThere = false
     func setStaysThere(_ stays: Bool) { staysThere = stays }
-    func isGone() async -> Bool { stopped && !staysThere }
+    /// How long after its stop it's gone.
+    private var goneAfter: Duration?
+    func setGoneAfter(_ time: Duration) { goneAfter = time }
+    private var stoppedAt: ContinuousClock.Instant?
+    func isGone() async -> Bool {
+        guard stopped, !staysThere, let stoppedAt else { return false }
+        return goneAfter.map { ContinuousClock.now >= stoppedAt + $0 } ?? true
+    }
     func setWriteOutFails(_ fails: Bool) { writeOutFails = fails }
     func setStopFails(_ fails: Bool) { stopFails = fails }
     private var stopTakes: Duration?
@@ -153,6 +168,7 @@ actor FakeMachine: ContainerMachine {
         if stopHangs { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
         if let stopTakes { try? await Task.sleep(for: stopTakes) }
         stopped = true
+        stoppedAt = .now
         for process in processes { await process.end(137) }
         endMain(0)
         if stopFails { throw FakeBootError() }

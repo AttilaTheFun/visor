@@ -69,7 +69,15 @@ struct ContainerizationMachine: ContainerMachine {
         }
     }
 
-    func isGone() async -> Bool { vm.state == .stopped }
+    func isGone() async -> Bool {
+        switch vm.state {
+        // `unknown` is what Containerization makes of a VM that ended with an
+        // error (Virtualization starts one again as it does a stopped one),
+        // or is paused or saved, which Visor never does.
+        case .stopped, .unknown: true
+        case .starting, .running, .stopping: false
+        }
+    }
 
     /// `body` with a connection of its own to the VM's init.
     private func withAgent(_ body: @escaping @Sendable (any VirtualMachineAgent) async throws -> Void) async throws {
