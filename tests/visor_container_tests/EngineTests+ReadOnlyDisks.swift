@@ -12,9 +12,12 @@ import VisorProtocol
 
 extension EngineTests {
     /// A disk file in the rig, with the identity a kept disk would carry.
+    /// Kept outside the container's own folders (Visor's Containers/) and the
+    /// shared ones, so it isn't left off as a file the container could rewrite.
     private func aDisk(_ rig: Rig, at place: String, content: Data = Data(count: 4096)) throws -> ContainerReadOnlyDisk {
-        let file = rig.layout.ownFolder.appendingPathComponent("ro-\(UUID().uuidString.prefix(8)).ext4")
-        try FileManager.default.createDirectory(at: rig.layout.ownFolder, withIntermediateDirectories: true)
+        let folder = rig.root.appendingPathComponent("external-disks", isDirectory: true)
+        let file = folder.appendingPathComponent("ro-\(UUID().uuidString.prefix(8)).ext4")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try content.write(to: file)
         let id = try ReadOnlyDiskFile().identity(path: file.path)
         return ContainerReadOnlyDisk(path: file.path, place: place, sha256: String(repeating: "a", count: 64),
