@@ -1327,7 +1327,7 @@ container agents.
   scratch; a `VisorServer()` built over the real archive KILLS every agent
   it lists as an orphan (it has: "claude exited 143").
   `RealFileIndexTests` indexes a real file when `--test_env=VISOR_REAL_FILE=…`.
-  CI runs `//tests:linux` in `pr.yml`, `main.yml` and `release.yml` (verify
+  CI runs `//tests:linux` in `pr.yml` and `release.yml` (verify
   and release), and the headless screens (`//tests/feature_map_tests/...`)
   with it. `release.yml` alone also runs the web client's tests and its
   checks in Chromium (tools/ci/container_blue_web.sh), and builds the Mac's
@@ -1429,8 +1429,9 @@ container agents.
 - agent_ui changes: commit+push there, put the revision in
   third_party/swift_packages/Package.swift, `swift package resolve` in that
   folder (updates Package.resolved), then build here.
-- CI is one job before a merge and one for a release, and nothing after a
-  merge (2026-12-30), each doing every platform in one runner of Nimbus' (local/ci:
+- CI is two jobs, one before a merge (pr.yml) and one by hand for a release
+  (release.yml), one container each, no machine leased, and nothing after a
+  merge (2026-12-30): each doing every platform in one runner of Nimbus' (local/ci:
   Linux, with juicebox's macOS). No job runs on GitHub's runners (Logan, 20
   Dec 2026). The workflows' headers and comments have the details.
   - **A pull request** (pr.yml) runs `pr`, main's required check: the rules
@@ -1446,10 +1447,9 @@ container agents.
     (tools/ci/container_build.sh, which builds the platform's targets where
     it runs), then the Mac app with `--config=drive`, as the proof has it.
     Its failure fails the job. The Mac's tests are built there, not run.
-  - **Main, by hand alone** (main.yml, `gh workflow run main.yml`): much the
-    same on main's head, writing main's part of Nimbus' Bazel cache, which
-    the others read. Nothing is published. A merge starts nothing: a release
-    run builds and tests its commit itself.
+  - **After a merge** nothing runs: a release's run builds and tests its
+    commit itself, and any run of release.yml on main but the site's fills
+    main's part of Nimbus' Bazel cache, which pull requests read.
   - **By hand** (`gh workflow run release.yml --ref main -f run=…`): `verify`
     runs the tests on Linux and on a Mac, checks the web client in Chromium
     (tools/ci/container_blue_web.sh) and makes the proof below, compared
@@ -1504,8 +1504,9 @@ container agents.
     the items that one left). A release's job runs it on the
     signed Visor.app before it makes the draft.
   - The site (site/, with the newest release's web client at app/) goes up
-    from site.yml, on Nimbus' `ci` runner: when a commit on main changes
-    it, when a release is published, and by hand. Its pictures are the same
+    by hand, from release.yml (`gh workflow run release.yml --ref main -f
+    run=site`): once a release is published, since nothing starts it then,
+    and after a change to site/. Its pictures are the same
     release's: the dark ones of its proof (`ios/phone-dark/…`,
     `macos/window-dark/chat`), copied from its proof.zip by
     .github/actions/site. Those in site/images stand in for a release

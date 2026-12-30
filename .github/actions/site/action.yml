@@ -1,6 +1,6 @@
 # The site (site/) on GitHub Pages: a static page, put up as it is, with the web client of the latest release at app/
 # (its Visor-Web asset; site/app/ stands in where a release has none). Compiled output never goes into git. Its pictures
-# are the same release's, its proof's dark ones. Used by site.yml.
+# are the same release's, its proof's dark ones. Used by release.yml's `run: site`.
 # The job calling it needs `pages: write`, `id-token: write` and `deployments: read`, and the github-pages environment, which lets main and
 # tags `v*` deploy (Settings > Environments > github-pages). Pages names a deployment by its commit: one of a commit
 # already deployed reports success and changes nothing; deploy from a later commit on main then.
