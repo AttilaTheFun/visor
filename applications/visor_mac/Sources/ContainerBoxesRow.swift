@@ -16,7 +16,7 @@ struct ContainerBoxesRow: View {
             .accessibilityIdentifier("container-boxes")
         Text("A box is a set of processes in the container with files, users and a network of their own, for a program that has to be a whole system. "
              + "Visor makes it with rights that no agent has, and nothing in it gets them. Of the container's files it can write only its own folder's, all of which can be changed from inside it. What it uses counts as its session's memory. "
-             + "While a box runs, updates and Restart When Idle wait for it. A disk that ever had one is set aside, never deleted, when "
+             + "While a box runs, updates and Restart When Idle wait for it, also when this is turned off meanwhile. A disk that ever had one is set aside, never deleted, when "
              + "another image or size takes its place: it's listed below then, with the room it takes.")
             .font(.caption).foregroundColor(.secondary)
         if let boxes {

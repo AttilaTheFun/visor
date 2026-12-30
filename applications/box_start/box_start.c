@@ -9,7 +9,16 @@
 // have; it ends once the box stands. An agent chooses the name alone. The rest is the engine's: the container's name, the
 // control group the box counts in ("-": the container's own), the folder of the boxes, and what a box sees read-only.
 // Nothing that an agent can change is run or trusted here: no program of the container is started, no link is followed,
-// and each folder is opened once and used through that descriptor. It says "box <its first process, as the container
+// and each of the container's folders is opened once and used through that descriptor.
+//
+// The box's tree is built where the container can't reach it. An agent is the container's root: it can rename or replace
+// any folder of the container at any moment, and stop and continue the processes made here that are among its own (a
+// signal needs no more than the same user). So the tree is a file system with no name in the container: made by itself,
+// put over this process's own view of the root, and from then on named only by what is relative to it, which starts in it
+// and never at "/". No process of the container can look into one of these, or follow it to its files, until the box is
+// whole (they aren't "dumpable"). One that is stopped only takes longer, and where one is ended no box is made.
+//
+// It says "box <its first process, as the container
 // numbers it>" and ends with 0; 3 if the folder has a box already; 2 for a wrong call; else 1, saying why.
 //
 // Why it is needed: a program may make a /proc of its own only where it sees a whole one, and a container's isn't. A
@@ -52,26 +61,22 @@ struct open_rule { unsigned long long flags, mode, resolve; };
 #define RESOLVE_BENEATH 0x08
 #define RESOLVE_IN_ROOT 0x10
 struct mount_rule { unsigned long long set, clear, propagation, users; };
+enum { FS_SET_STRING_ = 1, FS_CREATE_ = 6, FS_CLOEXEC = 1, F_EMPTY = 0x04, T_EMPTY = 0x40 };
 #undef MOUNT_ATTR_RDONLY
 #undef MOUNT_ATTR_NOSUID
 #undef MOUNT_ATTR_NODEV
 #undef OPEN_TREE_CLONE
 #undef OPEN_TREE_CLOEXEC
-#undef MOVE_MOUNT_F_EMPTY_PATH
 #define MOUNT_ATTR_RDONLY 0x1
 #define MOUNT_ATTR_NOSUID 0x2
 #define MOUNT_ATTR_NODEV 0x4
 #define OPEN_TREE_CLONE 1
 #define OPEN_TREE_CLOEXEC O_CLOEXEC
-#define MOVE_MOUNT_F_EMPTY_PATH 0x4
 #undef MOUNT_ATTR_IDMAP
 #define MOUNT_ATTR_IDMAP 0x00100000
 #ifndef AT_RECURSIVE
 #define AT_RECURSIVE 0x8000
 #endif
-
-// Where the box's tree is built, in a mount namespace nothing else is in.
-#define TREE "/tmp"
 
 // A box's users and groups, as the container has them: its root is 501 (20) there, its 501 (20) the container's root.
 #define USERS "0 501 1\n1 1 500\n501 0 1\n502 502 4294966793\n"
@@ -79,6 +84,7 @@ struct mount_rule { unsigned long long set, clear, propagation, users; };
 
 static int procfd = -1;   // this VM's own /proc
 static int rootfd = -1;   // the container's root folder
+static int treefd = -1;   // the box's tree, which is this process's working folder too, while it's built
 static int lockfd = -1;   // the box's lock, which its first process keeps
 
 static void die(const char *what, ...) {
@@ -103,13 +109,35 @@ static void join(char *out, size_t size, const char *format, ...) {
 
 // MARK: Files and mounts
 
-// A path of the container's, no link followed anywhere on it.
-static int inside(const char *path, int flags) {
-    struct open_rule how = { .flags = (unsigned long long)flags | O_CLOEXEC, .resolve = RESOLVE_IN_ROOT | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS };
-    return (int)syscall(SYS_openat2, rootfd, path, &how, sizeof how);
+static int beneath(int folder, const char *path, int flags) {
+    struct open_rule how = { .flags = (unsigned long long)flags | O_CLOEXEC, .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS };
+    return (int)syscall(SYS_openat2, folder, path, &how, sizeof how);
 }
 
-static void folders(const char *path);
+// A folder of the container's, opened once: no link followed anywhere on its path.
+static int inside(const char *path) {
+    struct open_rule how = { .flags = O_PATH | O_DIRECTORY | O_CLOEXEC, .resolve = RESOLVE_IN_ROOT | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS };
+    return must((int)syscall(SYS_openat2, rootfd, path, &how, sizeof how), "%s (a link, or not there)", path);
+}
+
+// A folder of the tree, made with those on the way to it where they aren't there, one step at a time by descriptor: part
+// of the way may be a folder of the container's that is in the tree already, so no link is followed here either.
+static int place(const char *path) {
+    int at = must(fcntl(treefd, F_DUPFD_CLOEXEC, 3), "the tree");
+    char part[256];
+    while (*path) {
+        size_t length = strcspn(path, "/");
+        join(part, sizeof part, "%.*s", (int)length, path);
+        if (mkdirat(at, part, 0755) && errno != EEXIST && errno != EROFS) die("making %s", part);
+        int next = must(beneath(at, part, O_PATH | O_DIRECTORY), "%s in the box", part);
+        close(at);
+        at = next;
+        path += length;
+        while (*path == '/') path++;
+    }
+    return at;
+}
+
 static void write_text(int folder, const char *path, const char *text);
 
 // A user namespace with the box's users, for folders shown with the box's owners. Not the box's own, which isn't made yet.
@@ -142,42 +170,48 @@ static int owners(void) {
     return users;
 }
 
-// A folder of the container's at `to` in the tree, with what is mounted under it; or, where `users` are given, without
-// that, and with its files' owners as those have them: what is root's in the container is the box's root's in the box.
-static void graft(const char *from, const char *to, int readonly, int users) {
-    int folder = must(inside(from, O_PATH), "%s (a link, or not there)", from);
-    struct stat about;
-    must(fstat(folder, &about), "%s", from);
-    if (!S_ISDIR(about.st_mode)) { errno = ENOTDIR; die("%s", from); }
-    int tree = must((int)syscall(SYS_open_tree, folder, "", AT_EMPTY_PATH | OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC | (users < 0 ? AT_RECURSIVE : 0)), "a copy of %s", from);
+// A folder of the container's, open as `folder`, at `to` in the tree, with what is mounted under it; or, where `users` are
+// given, without that, and with its files' owners as those have them: what is root's in the container is the box's root's.
+static void graft(int folder, const char *to, int readonly, int users) {
+    int tree = must((int)syscall(SYS_open_tree, folder, "", AT_EMPTY_PATH | OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC | (users < 0 ? AT_RECURSIVE : 0)), "a copy of /%s", to);
     struct mount_rule attributes = { .set = (readonly ? MOUNT_ATTR_RDONLY : 0) | MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV, .propagation = MS_PRIVATE };
     if (users >= 0) {
         attributes.set |= MOUNT_ATTR_IDMAP;
         attributes.users = (unsigned long long)users;
     }
-    must(syscall(SYS_mount_setattr, tree, "", AT_EMPTY_PATH | AT_RECURSIVE, &attributes, sizeof attributes), "%s's settings", from);
-    must(syscall(SYS_move_mount, tree, "", AT_FDCWD, to, MOVE_MOUNT_F_EMPTY_PATH), "%s at %s", from, to);
+    must(syscall(SYS_mount_setattr, tree, "", AT_EMPTY_PATH | AT_RECURSIVE, &attributes, sizeof attributes), "/%s's settings", to);
+    int at = place(to);
+    must(syscall(SYS_move_mount, tree, "", at, "", F_EMPTY | T_EMPTY), "/%s in the box", to);
+    close(at);
     close(tree);
+}
+
+static void graft_path(const char *path, int readonly, int users) {
+    int folder = inside(path);
+    graft(folder, path + 1, readonly, users);
     close(folder);
 }
 
-static void folders(const char *path) {
-    char part[512];
-    join(part, sizeof part, "%s", path);
-    for (char *at = part + 1; *at; at++) {
-        if (*at != '/') continue;
-        *at = 0;
-        if (mkdir(part, 0755) && errno != EEXIST) die("making %s", part);
-        *at = '/';
-    }
-    if (mkdir(part, 0755) && errno != EEXIST) die("making %s", path);
+static void empty(const char *path, mode_t mode) { close(must(open(path, O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY | O_CLOEXEC, mode), "making %s", path)); }
+
+// The paths given to mount() are relative, and of the box's own file systems all the way.
+static void fresh(const char *kind, const char *at, unsigned long flags, const char *options) {
+    close(place(at));
+    must(mount(kind, at, kind, flags, options), "a %s at %s", kind, at);
 }
 
-static void empty(const char *path, mode_t mode) { close(must(open(path, O_CREAT | O_WRONLY | O_CLOEXEC, mode), "making %s", path)); }
-
-static void fresh(const char *kind, const char *at, unsigned long flags, const char *options) {
-    folders(at);
-    must(mount(kind, at, kind, flags, options), "a %s at %s", kind, at);
+// The tree: a file system made by itself, then put over the root, which no one can rename. This process's root stays the
+// container's, under it.
+static void make_tree(void) {
+    int kind = must((int)syscall(SYS_fsopen, "tmpfs", FS_CLOEXEC), "the box's tree");
+    static const char *const settings[][2] = { { "source", "tree" }, { "mode", "755" }, { "size", "1m" } };
+    for (size_t i = 0; i < sizeof settings / sizeof *settings; i++)
+        must(syscall(SYS_fsconfig, kind, FS_SET_STRING_, settings[i][0], settings[i][1], 0), "the box's tree");
+    must(syscall(SYS_fsconfig, kind, FS_CREATE_, NULL, NULL, 0), "the box's tree");
+    treefd = must((int)syscall(SYS_fsmount, kind, FS_CLOEXEC, MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV), "the box's tree");
+    close(kind);
+    must(syscall(SYS_move_mount, treefd, "", rootfd, "", F_EMPTY | T_EMPTY), "the box's tree over the root");
+    must(fchdir(treefd), "the tree");
 }
 
 static void write_text(int folder, const char *path, const char *text) {
@@ -204,7 +238,7 @@ static void covered_proc(const char *at) {
         if (lstat(path, &about)) { if (errno == ENOENT) continue; die("%s", path); }
         // A link can't be covered, only what it leads to.
         if (S_ISLNK(about.st_mode)) { errno = ELOOP; die("%s", path); }
-        must(mount(S_ISDIR(about.st_mode) ? TREE "/run/nothing/folder" : TREE "/run/nothing/file", path, NULL, MS_BIND, NULL), "covering %s", path);
+        must(mount(S_ISDIR(about.st_mode) ? "run/nothing/folder" : "run/nothing/file", path, NULL, MS_BIND, NULL), "covering %s", path);
     }
     join(path, sizeof path, "%s/sys", at);
     must(mount(path, path, NULL, MS_BIND | MS_REC, NULL), "%s", path);
@@ -353,16 +387,14 @@ static void first(int own, int inner, const char *name) {
 // MARK: The box's files
 
 static void build_tree(const char *boxes, const char *name, char *const *shown) {
-    char from[512], to[600];
-    must(mount("tree", TREE, "tmpfs", MS_NOSUID | MS_NODEV, "mode=755,size=1m"), "the box's tree");
+    make_tree();
     // Its folder first, refused where it or anything on the way to it is a link; at the same path in the box.
+    char from[600];
     join(from, sizeof from, "%s/%s", boxes, name);
-    join(to, sizeof to, TREE "%s", from);
-    folders(to);
-    graft(from, to, 0, -1);
+    int folder = inside(from);
+    graft(folder, from + 1, 0, -1);
     // One box at a time for a folder. A file is locked, not the folder: from a descriptor of a folder that is outside the
     // box, ".." would lead out of it.
-    int folder = must(inside(from, O_PATH | O_DIRECTORY), "%s", from);
     struct open_rule how = { .flags = O_RDONLY | O_CREAT | O_NONBLOCK | O_CLOEXEC, .mode = 0600, .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV };
     lockfd = must((int)syscall(SYS_openat2, folder, "box.lock", &how, sizeof how), "%s/box.lock", from);
     struct stat about;
@@ -374,15 +406,13 @@ static void build_tree(const char *boxes, const char *name, char *const *shown) 
         exit(3);
     }
     static const struct { const char *own, *at; mode_t mode; } parts[] = {
-        { "tmp", "/tmp", 01777 }, { "vartmp", "/var/tmp", 01777 }, { "varlib", "/var/lib", 0755 }, { "work", "/work", 0777 },
+        { "tmp", "tmp", 01777 }, { "vartmp", "var/tmp", 01777 }, { "varlib", "var/lib", 0755 }, { "work", "work", 0777 },
     };
     for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
         if (mkdirat(folder, parts[i].own, parts[i].mode) && errno != EEXIST) die("%s/%s", from, parts[i].own);
-        char part[600];
-        join(part, sizeof part, "%s/%s", from, parts[i].own);
-        join(to, sizeof to, TREE "%s", parts[i].at);
-        folders(to);
-        graft(part, to, 0, -1);
+        int part = must(beneath(folder, parts[i].own, O_PATH | O_DIRECTORY), "%s/%s", from, parts[i].own);
+        graft(part, parts[i].at, 0, -1);
+        close(part);
     }
     close(folder);
 
@@ -391,39 +421,36 @@ static void build_tree(const char *boxes, const char *name, char *const *shown) 
     for (int i = 0; shown[i]; i++) {
         int owned = shown[i][0] == '+';
         if (owned && users < 0) users = owners();
-        join(to, sizeof to, TREE "%s", shown[i] + owned);
-        folders(to);
-        graft(shown[i] + owned, to, 1, owned ? users : -1);
+        graft_path(shown[i] + owned, 1, owned ? users : -1);
     }
     if (users >= 0) close(users);
-    folders(TREE "/sys");
-    graft("/sys", TREE "/sys", 1, -1);
-    static const char *const links[][2] = { { "usr/bin", TREE "/bin" }, { "usr/sbin", TREE "/sbin" }, { "usr/lib", TREE "/lib" } };
+    graft_path("/sys", 1, -1);
+    static const char *const links[][2] = { { "usr/bin", "bin" }, { "usr/sbin", "sbin" }, { "usr/lib", "lib" } };
     for (size_t i = 0; i < sizeof links / sizeof *links; i++) must(symlink(links[i][0], links[i][1]), "%s", links[i][1]);
 
-    fresh("tmpfs", TREE "/run", MS_NOSUID | MS_NODEV, "mode=755,size=64m");
-    fresh("tmpfs", TREE "/run/nothing", MS_NOSUID | MS_NODEV, "mode=755,size=4k");
-    folders(TREE "/run/nothing/folder");
-    empty(TREE "/run/nothing/file", 0444);
-    must(mount(NULL, TREE "/run/nothing", NULL, MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV, NULL), "the covers");
-    folders(TREE "/run/box/second/proc");
-    must(mkfifo(TREE "/run/box/start", 0600), "/run/box/start");
+    fresh("tmpfs", "run", MS_NOSUID | MS_NODEV, "mode=755,size=64m");
+    fresh("tmpfs", "run/nothing", MS_NOSUID | MS_NODEV, "mode=755,size=4k");
+    close(place("run/nothing/folder"));
+    empty("run/nothing/file", 0444);
+    must(mount(NULL, "run/nothing", NULL, MS_REMOUNT | MS_RDONLY | MS_NOSUID | MS_NODEV, NULL), "the covers");
+    close(place("run/box/second/proc"));
+    must(mkfifo("run/box/start", 0600), "/run/box/start");
 
     // Six devices, made here: the box can make none, and binding the container's would be a mount for each.
-    fresh("tmpfs", TREE "/dev", MS_NOSUID, "mode=755,size=1m");
+    fresh("tmpfs", "dev", MS_NOSUID, "mode=755,size=1m");
     static const struct { const char *at; unsigned major, minor; } devices[] = {
-        { TREE "/dev/null", 1, 3 }, { TREE "/dev/zero", 1, 5 }, { TREE "/dev/full", 1, 7 },
-        { TREE "/dev/random", 1, 8 }, { TREE "/dev/urandom", 1, 9 }, { TREE "/dev/tty", 5, 0 },
+        { "dev/null", 1, 3 }, { "dev/zero", 1, 5 }, { "dev/full", 1, 7 },
+        { "dev/random", 1, 8 }, { "dev/urandom", 1, 9 }, { "dev/tty", 5, 0 },
     };
     for (size_t i = 0; i < sizeof devices / sizeof *devices; i++)
         must(mknod(devices[i].at, S_IFCHR | 0666, makedev(devices[i].major, devices[i].minor)), "%s", devices[i].at);
-    fresh("devpts", TREE "/dev/pts", MS_NOSUID | MS_NOEXEC, "newinstance,ptmxmode=0666,mode=620");
-    fresh("tmpfs", TREE "/dev/shm", MS_NOSUID | MS_NODEV, "mode=1777");
-    folders(TREE "/dev/mqueue");
-    static const char *const names[][2] = { { "pts/ptmx", TREE "/dev/ptmx" }, { "/proc/self/fd", TREE "/dev/fd" }, { "/proc/self/fd/0", TREE "/dev/stdin" },
-                                            { "/proc/self/fd/1", TREE "/dev/stdout" }, { "/proc/self/fd/2", TREE "/dev/stderr" } };
+    fresh("devpts", "dev/pts", MS_NOSUID | MS_NOEXEC, "newinstance,ptmxmode=0666,mode=620");
+    fresh("tmpfs", "dev/shm", MS_NOSUID | MS_NODEV, "mode=1777");
+    close(place("dev/mqueue"));
+    static const char *const names[][2] = { { "pts/ptmx", "dev/ptmx" }, { "/proc/self/fd", "dev/fd" }, { "/proc/self/fd/0", "dev/stdin" },
+                                            { "/proc/self/fd/1", "dev/stdout" }, { "/proc/self/fd/2", "dev/stderr" } };
     for (size_t i = 0; i < sizeof names / sizeof *names; i++) must(symlink(names[i][0], names[i][1]), "%s", names[i][1]);
-    folders(TREE "/proc");
+    close(place("proc"));
 }
 
 // MARK: The container
@@ -482,7 +509,12 @@ static int control_group(const char *container, const char *group) {
     if (!strcmp(group, "-")) return -1;
     char path[400];
     join(path, sizeof path, "/sys/fs/cgroup/container/%s/%s/cgroup.procs", container, group);
-    return must(open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW), "the session's group");
+    int procs = open(path, O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (procs < 0 && errno == ENOENT) {
+        fprintf(stderr, "box-start: this session has no control group of its own, which its box would count in\n");
+        exit(1);
+    }
+    return must(procs, "the session's group");
 }
 
 static int plain(const char *text, size_t most) {
@@ -491,8 +523,14 @@ static int plain(const char *text, size_t most) {
 }
 
 // Whole, and with no step that is empty, "." or "..".
+// Nor in what a box has of its own, or over it: what is mounted there is named by a path, which must stay the box's.
 static int plain_path(const char *path) {
     if (path[0] != '/' || strlen(path) > 150) return 0;
+    static const char *const own[] = { "/run", "/dev", "/proc", "/sys", "/tmp", "/work", "/var/tmp", "/var/lib", "/bin", "/sbin", "/lib" };
+    for (size_t i = 0; i < sizeof own / sizeof *own; i++) {
+        size_t shorter = strlen(path) < strlen(own[i]) ? strlen(path) : strlen(own[i]);
+        if (!strncmp(path, own[i], shorter) && (path[shorter] == '/' || !path[shorter]) && (own[i][shorter] == '/' || !own[i][shorter])) return 0;
+    }
     for (const char *step = path; *step;) {
         size_t length = strcspn(++step, "/");
         if (!length || (length == 1 && step[0] == '.') || (length == 2 && step[0] == '.' && step[1] == '.')) return 0;
@@ -507,6 +545,9 @@ int main(int argc, char **argv) {
     for (int i = 5; right && i < argc; i++) right = plain_path(argv[i] + (argv[i][0] == '+'));
     if (!right) { fprintf(stderr, "Usage: box-start <container> <group> <boxes> <name> <shown folder>...\n"); return 2; }
     const char *name = argv[4];
+
+    // No process of the container may look into this one, or into those it makes, until a box is whole.
+    must(prctl(PR_SET_DUMPABLE, 0), "its own privacy");
 
     // What is read outside the container, before its files are this process's.
     procfd = must(open("/proc", O_PATH | O_DIRECTORY | O_CLOEXEC), "/proc");
@@ -531,6 +572,9 @@ int main(int argc, char **argv) {
     pid_t made = must(fork(), "fork");
     if (!made) {
         if (group >= 0) { must(write(group, "0", 1), "the session's group"); close(group); }
+        // The container's root again, where it waits for the box's files: it keeps nothing of the tree.
+        must(chdir("/"), "/");
+        close(treefd);
         close(rootfd);
         close(procfd);
         close(container);
@@ -539,7 +583,6 @@ int main(int argc, char **argv) {
         close(inner[0]);
         // Mounts of its own again: none of what is made below ever shows where the box's owner could look.
         must(unshare(CLONE_NEWNS), "the box's mounts");
-        must(chdir("/"), "/");
         must(unshare(CLONE_NEWUSER | CLONE_NEWIPC | CLONE_NEWUTS | CLONE_NEWNET | CLONE_NEWPID), "the box");
         must(say(outer[1], -1), "the box's users");
         char byte;
@@ -562,12 +605,13 @@ int main(int argc, char **argv) {
     // What is forked from here is outside the container again.
     int own = must(openat(procfd, "self/ns/pid", O_RDONLY | O_CLOEXEC), "its own process numbers");
     must(setns(own, CLONE_NEWPID), "its own process numbers");
-    proc_of(one, TREE "/proc");
-    proc_of(two, TREE "/run/box/second/proc");
-    must(umount2(TREE "/run/nothing", MNT_DETACH), "the covers");   // they keep it; one mount less in the box
-    must(mount(NULL, TREE, NULL, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | MS_NODEV, NULL), "the tree read-only");
-    must(mount(NULL, TREE "/dev", NULL, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID, NULL), "/dev read-only");
-    must(chdir(TREE), "the tree");
+    proc_of(one, "proc");
+    proc_of(two, "run/box/second/proc");
+    must(umount2("run/nothing", MNT_DETACH), "the covers");   // they keep it; one mount less in the box
+    must(mount(NULL, ".", NULL, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | MS_NODEV, NULL), "the tree read-only");
+    must(mount(NULL, "dev", NULL, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID, NULL), "/dev read-only");
+    close(treefd);
+    close(rootfd);
     must(syscall(SYS_pivot_root, ".", "."), "the tree as the root");
     must(umount2(".", MNT_DETACH), "the container's files");
     must(chdir("/"), "the tree");

@@ -340,6 +340,7 @@ the tool `make_box`, naming it and nothing else, and Visor makes it.
   `SETGID`, `MKNOD`, `SETFCAP`), and gone once the box stands. It runs no
   program of the container's and follows no link in it. The copy in the
   container's `/opt/visor/bin` has no more rights than the agent running it.
+  It builds the box's files where the container can't reach them.
 - **A box** has its own `/tmp`, `/var/tmp`, `/var/lib` and `/work`, in
   `/var/boxes/<session>-<name>` on the container's disk; Sessions and Sources
   aren't in it unless the setting names them. Its network is its loopback
@@ -360,7 +361,9 @@ the tool `make_box`, naming it and nothing else, and Visor makes it.
 - A container that may have boxes starts with 8192 for
   `fs.inotify.max_user_instances` (Linux's default, 128, is one whole
   system's worth or less). Turned on while it runs, that comes at its next
-  start; the boxes at once.
+  start; the boxes at once. Turned off, no other box is made; one that runs
+  goes on, and counts as work, until it ends.
+- A session whose agent has no control group of its own can't have a box.
 
 ### Another image
 

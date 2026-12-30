@@ -1500,13 +1500,21 @@ extension ServerTests {
         #expect(server.stillWorking(in: .admin).isEmpty)
         #expect(server.backgroundAtRisk == [record.displayName])
 
+        // Turned off while it runs: no other is made, and this one counts on.
+        #expect(record.info.boxBytes == nil)
+        #expect(server.apply(.boxes(false)) == nil)
+        #expect(!(await ask("more", agent: agent).ok))
+        server.lookAtBoxes()
+        await server.refreshBoxes()
+        #expect(server.stillWorking(in: .sessions).map(\.what) == ["a box runs: apps"])
+        #expect(await eventually { record.info.boxBytes == 3e9 ? true : nil } == true, "measured, so its files are known of once it has ended")
+
         container.boxed.withLock { $0[0].running = false }
         await server.refreshBoxes()
         #expect(server.stillWorking(in: .sessions).isEmpty && server.backgroundAtRisk.isEmpty)
-        #expect(record.info.boxBytes == nil)
 
         server.archive(record)
-        #expect(await eventually { record.info.boxBytes == 3e9 ? true : nil } == true, "measured, for the question before it's deleted")
+        #expect(await eventually { record.info.boxBytes == 3e9 ? true : nil } == true, "for the question before it's deleted")
         #expect(SessionInfo(json: record.info.json)?.boxBytes == 3e9)
         #expect(await eventually { container.leftBoxes.withLock { $0 } == ["ended bx1"] ? true : nil } == true)
         #expect(server.boxFolders(session: "bx1", agent: agent) == nil)

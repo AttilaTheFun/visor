@@ -34,8 +34,8 @@ public struct ContainerBoxes: Codable, Equatable, Sendable {
         // The home has the agents' sign-ins; a folder in it can be named.
         if shown.contains("/root") { return "A box can't be shown /root, which has the agents' sign-ins." }
         // What a box has of its own, over anything put there.
-        for own in ["/tmp", "/var/tmp", "/var/lib", "/work", "/run", "/dev", "/proc", "/sys"] {
-            for path in [folder] + shown where path == own || path.hasPrefix(own + "/") || own.hasPrefix(path + "/") && path == folder {
+        for own in ["/tmp", "/var/tmp", "/var/lib", "/work", "/run", "/dev", "/proc", "/sys", "/bin", "/sbin", "/lib"] {
+            for path in [folder] + shown where path == own || path.hasPrefix(own + "/") || own.hasPrefix(path + "/") {
                 return "“\(path)” can't be used: a box has \(own) of its own."
             }
         }

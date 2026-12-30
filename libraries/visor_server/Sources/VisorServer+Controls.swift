@@ -120,7 +120,11 @@ extension VisorServer {
             if let containerEnabled = change.containerEnabled { container.enabled = containerEnabled }
             if let problem = applyContainerResources(change, to: &container) { return problem }
             if let rosetta = change.containerRosetta { container.rosetta = rosetta }
-            if let boxes = change.containerBoxes { container.boxes = boxes ? container.boxes ?? ContainerBoxes() : nil }
+            if let boxes = change.containerBoxes {
+                // What there is, known of once they're off: a session's files too.
+                if !boxes, container.boxes != nil { Task { await refreshBoxes(measured: true) } }
+                container.boxes = boxes ? container.boxes ?? ContainerBoxes() : nil
+            }
             if let shown = change.containerBoxesShown {
                 guard var boxes = container.boxes else { return "Boxes are off in this container's settings." }
                 boxes.shown = shown

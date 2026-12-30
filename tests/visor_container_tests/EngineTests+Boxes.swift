@@ -170,7 +170,7 @@ extension EngineTests {
         #expect(ContainerBoxes().refusal == nil)
         #expect(ContainerBoxes(shown: ["/usr", "/etc", "/opt/tool"]).refusal == nil)
         #expect(ContainerBoxes(shown: ["/usr", "+/opt/tool", "/root/.tool", "/opt/..two"]).refusal == nil, "hidden folders, and with the box's owners")
-        for shown in ["usr", "/", "/opt/../root", "/opt/..", "/opt/./x", "/opt//x", "/tmp", "/var/lib/x", "/proc", "/opt/", "/root", "+/root", "+", "++/opt", "+/tmp"] {
+        for shown in ["usr", "/", "/opt/../root", "/opt/..", "/opt/./x", "/opt//x", "/tmp", "/var/lib/x", "/proc", "/opt/", "/root", "+/root", "+", "++/opt", "+/tmp", "/var", "/lib", "/work"] {
             #expect(ContainerBoxes(shown: [shown]).refusal != nil, "\(shown)")
         }
         #expect(ContainerBoxes(shown: ["/opt/tool", "+/opt/tool"]).refusal != nil, "twice")

@@ -43,17 +43,18 @@ extension VisorServer {
         """
         The box "\(name)" runs. Its first process is \(made.process); its files are in \(made.folder).
         Run something in it: nsenter -t \(made.process) -U -m -p -n -i -u <program> <arguments>
-        Start the program that is to be its first, once: write its path and arguments, each ended by a zero byte, to         /proc/\(made.process)/root/run/box/start. What it says is in /proc/\(made.process)/root/run/box/second/log.
+        Start the program that is to be its first, once: write its path and arguments, each ended by a zero byte, to /proc/\(made.process)/root/run/box/start. What it says is in /proc/\(made.process)/root/run/box/second/log.
         End the box: kill -9 \(made.process)
         """
     }
 
+    /// Whether there may be boxes: turned off, those that run do so until
+    /// they end, and count for as long.
+    private var mayHaveBoxes: Bool { settings.container?.boxes != nil || !runningBoxes.isEmpty }
+
     /// Asked again after a while, not at each look at the settings.
     func lookAtBoxes() {
-        guard settings.container?.boxes != nil else {
-            runningBoxes = []
-            return
-        }
+        guard mayHaveBoxes else { return }
         guard boxesLookedAt.map({ ContinuousClock.now - $0 > .seconds(5) }) ?? true else { return }
         boxesLookedAt = .now
         Task { await refreshBoxes() }
@@ -83,7 +84,7 @@ extension VisorServer {
 
     /// Their sizes, every ten minutes while boxes are on.
     func measureBoxesWhenDue() {
-        guard settings.container?.boxes != nil, boxesMeasuredAt.map({ ContinuousClock.now - $0 > .seconds(600) }) ?? true else { return }
+        guard mayHaveBoxes, boxesMeasuredAt.map({ ContinuousClock.now - $0 > .seconds(600) }) ?? true else { return }
         boxesMeasuredAt = .now
         Task { await refreshBoxes(measured: true) }
     }
@@ -97,7 +98,7 @@ extension VisorServer {
 
     /// The boxes of an archived session ended, or a deleted one's deleted.
     func leaveBoxes(of record: SessionRecord, delete: Bool) {
-        guard settings.container?.boxes != nil || record.info.boxBytes != nil, let engine = sessionsContainer else { return }
+        guard mayHaveBoxes || record.info.boxBytes != nil, let engine = sessionsContainer else { return }
         let id = record.info.id
         Task {
             if delete { await engine.deleteBoxes(of: id) } else { await engine.endBoxes(of: id) }
