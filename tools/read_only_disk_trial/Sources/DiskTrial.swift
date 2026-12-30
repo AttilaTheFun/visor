@@ -137,9 +137,9 @@ struct DiskTrial {
         if fm.fileExists(atPath: work.path, isDirectory: &isDir) {
             guard isDir.boolValue else { throw TrialError("--work \(work.path) is a file, not a folder") }
             if !fm.fileExists(atPath: marker.path) {
-                let entries = (try? fm.contentsOfDirectory(atPath: work.path)) ?? []
-                let notHidden = entries.filter { !$0.hasPrefix(".") }
-                guard notHidden.isEmpty else {
+                // Hidden files count, and a folder that can't be listed isn't
+                // taken for an empty one.
+                guard try fm.contentsOfDirectory(atPath: work.path).isEmpty else {
                     throw TrialError("--work \(work.path) is not empty and has no \(Self.markerName) marker; "
                                      + "point --work at a new or this tool's own folder (it deletes files inside --work)")
                 }
@@ -335,7 +335,15 @@ struct DiskTrial {
             let partitions = (await Self.exec(engine, "part", ["/bin/sh", "-c", "awk '{print $4}' /proc/partitions | sort"])).output
             let mounts = (await Self.exec(engine, "mnt", ["/bin/sh", "-c", "awk '{print $2}' /proc/mounts | sort"])).output
             checks.record("the running guest's partitions match a start with no disks", partitions == baselinePartitions)
-            checks.record("no read-only disk is mounted in the running guest", mounts == baselineMounts && !mounts.contains("/opt/"))
+            // Two questions, each its own check. Not "nothing under /opt":
+            // every container has Visor's own programs at /opt/visor/bin.
+            let places = Set(mounts.split(separator: "\n").map(String.init))
+            let onDisks = ["/opt/a", "/opt/bad"].filter(places.contains)
+            checks.record("neither read-only disk is mounted in the running guest (\(onDisks.isEmpty ? "none" : onDisks.joined(separator: ", ")))",
+                          !mounts.isEmpty && onDisks.isEmpty)
+            let differences = Self.differences(baselineMounts, mounts)
+            checks.record("the running guest's mounts match a start with no disks (\(differences.isEmpty ? "no difference" : differences))",
+                          !mounts.isEmpty && differences.isEmpty)
         }
         // The first VM was gone before the second started: the engine logs the
         // start-again line, which it writes only once the failed VM is gone.
@@ -445,6 +453,16 @@ struct DiskTrial {
     }
 
     // MARK: helpers
+
+    /// The lines only one of two lists has: `-` only `before`, `+` only `after`.
+    static func differences(_ before: String, _ after: String) -> String {
+        after.split(separator: "\n").difference(from: before.split(separator: "\n")).map { change in
+            switch change {
+            case .insert(_, let line, _): "+\(line)"
+            case .remove(_, let line, _): "-\(line)"
+            }
+        }.joined(separator: " ")
+    }
 
     private func disk(_ url: URL, _ place: String, _ read: (sha256: String, identity: ContainerReadOnlyDiskIdentity)) -> ContainerReadOnlyDisk {
         ContainerReadOnlyDisk(path: url.path, place: place, sha256: read.sha256,

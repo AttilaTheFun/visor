@@ -23,6 +23,9 @@ swift_binary(
     name = "read_only_disk_trial",
     srcs = glob(["Sources/*.swift"]),
     copts = STRICT_SWIFT,
+    # The binary is handed over and run by itself, outside Bazel: it needs
+    # @rpath/libswiftCompatibilitySpan.dylib, which macOS has here.
+    linkopts = ["-Wl,-rpath,/usr/lib/swift"],
     module_name = "ReadOnlyDiskTrial",
     # MemorySecrets and RelayPortChoice are the server's; package access.
     package_name = "visor",

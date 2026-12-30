@@ -33,15 +33,27 @@ enum DiskImages {
     }
 
     /// Writes a sound, unjournalled ext4 image of `sizeBytes` at `url` holding
-    /// `entries`.
+    /// `entries`, then reads each back out of it: a file that didn't arrive
+    /// whole is this tool's fault, and says so here rather than in the guest.
     static func format(at url: URL, sizeBytes: UInt64, _ entries: [Entry]) throws {
         try? FileManager.default.removeItem(at: url)
         let formatter = try EXT4.Formatter(FilePath(url.path), minDiskSize: sizeBytes, journal: nil)
         for entry in entries {
-            try formatter.create(path: FilePath(entry.path), mode: entry.mode,
-                                 buf: InputStream(data: entry.content), uid: entry.uid, gid: entry.gid)
+            // The formatter reads the stream but doesn't open it: unopened, it
+            // gives nothing, and the file is written empty without an error.
+            let stream = InputStream(data: entry.content)
+            stream.open()
+            defer { stream.close() }
+            try formatter.create(path: FilePath(entry.path), mode: entry.mode, buf: stream, uid: entry.uid, gid: entry.gid)
         }
         try formatter.close()
+        let reader = try EXT4.EXT4Reader(blockDevice: FilePath(url.path))
+        for entry in entries {
+            let written = try reader.readFile(at: FilePath(entry.path))
+            guard written == entry.content else {
+                throw TrialError("\(entry.path) in \(url.lastPathComponent) has \(written.count) bytes that aren't the \(entry.content.count) it was given")
+            }
+        }
     }
 
     /// A sound image, then its group-descriptor table (the block after the
