@@ -1,7 +1,7 @@
 #!/bin/bash
 # Visor's own Linux programs (tools/linux_programs.sh: visor-server, also
 # the agents' host as visor-agent-host and relay-client, links to it, and
-# agent_protocol's agent-wrapper, linked fully static for arm64 with Swift's
+# agent_protocol's agent-wrapper, and box-start, linked fully static for arm64 with Swift's
 # Static Linux SDK), built in CI's own job
 # (linux-programs: GitHub's arm64 Ubuntu runner, in a container of Visor's
 # agent image, which has the Swift the SDK is for, and checks that each
@@ -24,7 +24,7 @@ trap 'rm -rf "$work"' EXIT
 git -c safe.directory="$ROOT" -C "$ROOT" archive --format=tar HEAD | tar -x -C "$work"
 mkdir -p "$work/out"
 (cd "$work" && tools/linux_programs.sh "$work/out")
-tar -c -f "$OUT" -C "$work/out" visor-server visor-agent-host relay-client agent-wrapper
+tar -c -f "$OUT" -C "$work/out" visor-server visor-agent-host relay-client agent-wrapper box-start
 # Each program an executable regular file, or a link to one in the tar
 # (visor-agent-host and relay-client are links to visor-server):
 # agent-wrapper above all, which every native session's agent runs under.
@@ -33,7 +33,7 @@ check="$work/check"
 mkdir -p "$check"
 tar -x -f "$OUT" -C "$check"
 check="$(cd "$check" && pwd -P)"
-for program in visor-server visor-agent-host relay-client agent-wrapper; do
+for program in visor-server visor-agent-host relay-client agent-wrapper box-start; do
     target="$(realpath -e "$check/$program" 2>/dev/null || true)"
     case "$target" in "$check"/*) ;; *) target="" ;; esac
     [ -n "$target" ] && [ -f "$target" ] && [ -x "$target" ] \

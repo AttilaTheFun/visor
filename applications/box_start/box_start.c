@@ -24,8 +24,6 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
-#include <linux/mount.h>
-#include <linux/openat2.h>
 #include <net/if.h>
 #include <sched.h>
 #include <signal.h>
@@ -35,6 +33,7 @@
 #include <string.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
+#include <sys/mount.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -43,20 +42,29 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-// sys/mount.h and linux/mount.h don't go together.
-int mount(const char *, const char *, const char *, unsigned long, const void *);
-int umount2(const char *, int);
-#ifndef MS_RDONLY
-#define MS_RDONLY 1
-#define MS_NOSUID 2
-#define MS_NODEV 4
-#define MS_NOEXEC 8
-#define MS_REMOUNT 32
-#define MS_BIND 4096
-#define MS_REC 16384
-#define MS_PRIVATE (1 << 18)
+// Linux's own headers (linux/mount.h, linux/openat2.h) aren't in the static SDK this is built with: what is used of them.
+struct open_rule { unsigned long long flags, mode, resolve; };
+#define RESOLVE_NO_XDEV 0x01
+#define RESOLVE_NO_MAGICLINKS 0x02
+#define RESOLVE_NO_SYMLINKS 0x04
+#define RESOLVE_BENEATH 0x08
+#define RESOLVE_IN_ROOT 0x10
+struct mount_rule { unsigned long long set, clear, propagation, users; };
+#undef MOUNT_ATTR_RDONLY
+#undef MOUNT_ATTR_NOSUID
+#undef MOUNT_ATTR_NODEV
+#undef OPEN_TREE_CLONE
+#undef OPEN_TREE_CLOEXEC
+#undef MOVE_MOUNT_F_EMPTY_PATH
+#define MOUNT_ATTR_RDONLY 0x1
+#define MOUNT_ATTR_NOSUID 0x2
+#define MOUNT_ATTR_NODEV 0x4
+#define OPEN_TREE_CLONE 1
+#define OPEN_TREE_CLOEXEC O_CLOEXEC
+#define MOVE_MOUNT_F_EMPTY_PATH 0x4
+#ifndef AT_RECURSIVE
+#define AT_RECURSIVE 0x8000
 #endif
-#define MNT_DETACH 2
 
 // Where the box's tree is built, in a mount namespace nothing else is in.
 #define TREE "/tmp"
@@ -89,7 +97,7 @@ static void join(char *out, size_t size, const char *format, ...) {
 
 // A path of the container's, no link followed anywhere on it.
 static int inside(const char *path, int flags) {
-    struct open_how how = { .flags = (unsigned long long)flags | O_CLOEXEC, .resolve = RESOLVE_IN_ROOT | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS };
+    struct open_rule how = { .flags = (unsigned long long)flags | O_CLOEXEC, .resolve = RESOLVE_IN_ROOT | RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS };
     return (int)syscall(SYS_openat2, rootfd, path, &how, sizeof how);
 }
 
@@ -100,7 +108,7 @@ static void graft(const char *from, const char *to, int readonly) {
     must(fstat(folder, &about), "%s", from);
     if (!S_ISDIR(about.st_mode)) { errno = ENOTDIR; die("%s", from); }
     int tree = must((int)syscall(SYS_open_tree, folder, "", AT_EMPTY_PATH | OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC | AT_RECURSIVE), "a copy of %s", from);
-    struct mount_attr attributes = { .attr_set = (readonly ? MOUNT_ATTR_RDONLY : 0) | MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV, .propagation = MS_PRIVATE };
+    struct mount_rule attributes = { .set = (readonly ? MOUNT_ATTR_RDONLY : 0) | MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV, .propagation = MS_PRIVATE };
     must(syscall(SYS_mount_setattr, tree, "", AT_EMPTY_PATH | AT_RECURSIVE, &attributes, sizeof attributes), "%s's settings", from);
     must(syscall(SYS_move_mount, tree, "", AT_FDCWD, to, MOVE_MOUNT_F_EMPTY_PATH), "%s at %s", from, to);
     close(tree);
@@ -198,6 +206,8 @@ static int say(int socket, int descriptor) {
 }
 
 // The next word's control part of `type`; whether there was one.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsign-compare"   // in musl's CMSG_NXTHDR
 static int hear(int socket, int type, void *out, size_t size) {
     char byte;
     union { char bytes[CMSG_SPACE(sizeof(struct ucred))]; struct cmsghdr header; } control;
@@ -211,6 +221,7 @@ static int hear(int socket, int type, void *out, size_t size) {
     }
     return 0;
 }
+#pragma GCC diagnostic pop
 
 // Who spoke, by this process's own numbers.
 static pid_t speaker(int socket) {
@@ -306,7 +317,7 @@ static void build_tree(const char *boxes, const char *name, char *const *shown) 
     // One box at a time for a folder. A file is locked, not the folder: from a descriptor of a folder that is outside the
     // box, ".." would lead out of it.
     int folder = must(inside(from, O_PATH | O_DIRECTORY), "%s", from);
-    struct open_how how = { .flags = O_RDONLY | O_CREAT | O_NONBLOCK | O_CLOEXEC, .mode = 0600, .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV };
+    struct open_rule how = { .flags = O_RDONLY | O_CREAT | O_NONBLOCK | O_CLOEXEC, .mode = 0600, .resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV };
     lockfd = must((int)syscall(SYS_openat2, folder, "box.lock", &how, sizeof how), "%s/box.lock", from);
     struct stat about;
     must(fstat(lockfd, &about), "box.lock");

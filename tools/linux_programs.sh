@@ -19,6 +19,10 @@
 # dependencies' build. Once agent_protocol exports its wrapper's main, it
 # can be a link too.
 #
+# And box-start (applications/box_start), which the engine runs in the
+# containers' VM: a small static C program. Here it only says its usage:
+# what it does is for that VM's own root.
+#
 #   tools/linux_programs.sh <folder>
 #
 # On Linux with Swift 6.4.0 (Visor's agent image, a CI container): the SDK
@@ -89,10 +93,15 @@ bin="$(swift build -c release --swift-sdk aarch64-swift-linux-musl \
     -Xcxx -stdlib=libc++ -Xcxx -nostdinc++ -Xcxx -isystem -Xcxx "$headers" -Xlinker -L"$shim" \
     --scratch-path "$scratch" --show-bin-path)"
 
+# C, with nothing of Swift's: SwiftPM would link it with the system's libraries.
+sysroot="${libcxx%/usr/lib/libc++.a}"
+clang --target=aarch64-swift-linux-musl --sysroot="$sysroot" -resource-dir "$sysroot/usr/lib/swift/clang" -static -fuse-ld=lld \
+    -Os -Wall -Wextra -Werror applications/box_start/box_start.c -o "$bin/box-start"
+
 readelf="$(command -v readelf || command -v llvm-readelf)" || { echo "$me: no readelf or llvm-readelf" >&2; exit 1; }
 mkdir -p "$OUT"
-rm -f "$OUT/visor-server" "$OUT/visor-agent-host" "$OUT/relay-client" "$OUT/agent-wrapper"
-for program in visor-server agent-wrapper; do
+rm -f "$OUT/visor-server" "$OUT/visor-agent-host" "$OUT/relay-client" "$OUT/agent-wrapper" "$OUT/box-start"
+for program in visor-server agent-wrapper box-start; do
     cp "$bin/$program" "$OUT/$program"
     if command -v llvm-strip > /dev/null; then llvm-strip "$OUT/$program"; else strip "$OUT/$program"; fi
     chmod 755 "$OUT/$program"
@@ -128,4 +137,7 @@ status=0
 wrapper="$("$OUT/agent-wrapper" --help 2>&1)" || status=$?
 [ "$status" -eq 2 ] && grep -q "^Usage: agent-wrapper" <<< "$wrapper" \
     || { echo "$me: agent-wrapper does not run (status $status): $wrapper" >&2; exit 1; }
+status=0
+box="$("$OUT/box-start" 2>&1)" || status=$?
+[ "$status" -eq 2 ] && grep -q "^Usage: box-start" <<< "$box" || { echo "$me: box-start does not run (status $status): $box" >&2; exit 1; }
 ls -l "$OUT"
