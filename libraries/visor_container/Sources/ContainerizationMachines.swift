@@ -24,22 +24,25 @@ public struct ContainerizationMachines: ContainerBackend {
     }
 
     public func boot(_ spec: ContainerBootSpec) async throws -> any ContainerMachine {
-        let vmm = VZVirtualMachineManager(kernel: Kernel(path: spec.kernel, platform: .linuxArm),
-                                          initialFilesystem: .block(format: "ext4", source: spec.initfs.path, destination: "/", options: ["ro"]),
-                                          rosetta: spec.rosetta)
+        let vmm = KeptVirtualMachine(VZVirtualMachineManager(
+            kernel: Kernel(path: spec.kernel, platform: .linuxArm),
+            initialFilesystem: .block(format: "ext4", source: spec.initfs.path, destination: "/", options: ["ro"]),
+            rosetta: spec.rosetta))
         let image = try await images.imageConfig(spec.image, store: spec.store).map { LinuxProcessConfiguration(from: $0) }
         let (config, base) = try Self.configuration(spec, image: image)
         let container = try LinuxContainer(spec.name, rootfs: Self.disk(spec), vmm: vmm,
                                            vm: VMResources(cpus: spec.cpus, memoryInBytes: spec.memoryBytes + VMResources.guestMemoryOverhead),
                                            configuration: config)
-        try await container.create()
         do {
+            try await container.create()
             try await container.start()
+            guard let vm = vmm.vm else { throw ContainerEngineError.notRunning }
+            return ContainerizationMachine(container: container, vm: vm, base: base)
         } catch {
-            try? await container.stop()
-            throw error
+            // Without a VM there's nothing that could have the disk.
+            guard let vm = vmm.vm else { throw error }
+            throw ContainerBootFailure(error, machine: ContainerizationMachine(container: container, vm: vm, base: base))
         }
-        return ContainerizationMachine(container: container, base: base)
     }
 
     /// The container's own disk, which holds no devices.

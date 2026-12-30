@@ -25,17 +25,30 @@ actor FakeMachines: ContainerBackend {
     /// What each machine booted after lists as its boxes.
     func setBoxes(_ listing: String) { boxes = listing }
 
+    /// A boot fails once its VM is made; whether that VM stays.
+    private var failsHalfway: Bool?
+    func setFailsHalfway(_ stays: Bool?) { failsHalfway = stays }
+
     func setFailBoot(_ fail: Bool) { failBoot = fail }
 
     func boot(_ spec: ContainerBootSpec) async throws -> any ContainerMachine {
         if failBoot { throw FakeBootError() }
+        for other in boots where other.spec.rootfs == spec.rootfs {
+            if await !other.stopped { bootsOnAMountedDisk += 1 }
+        }
         let machine = FakeMachine(spec: spec, checkStatus: checkStatus, onDrop: onDrop)
         await machine.setBoxes(boxes)
         boots.append(machine)
+        if let failsHalfway {
+            await machine.setStaysThere(failsHalfway)
+            throw ContainerBootFailure(FakeBootError(), machine: machine)
+        }
         return machine
     }
 
     var last: FakeMachine? { boots.last }
+    /// Boots on a disk another still had mounted.
+    private(set) var bootsOnAMountedDisk = 0
 }
 
 struct FakeBootError: Error, CustomStringConvertible {
@@ -135,10 +148,56 @@ actor FakeMachine: ContainerMachine {
         return await withCheckedContinuation { mainWaiters.append($0) }
     }
 
-    func stop() async {
+    /// How it was ended, in order.
+    private(set) var ending: [String] = []
+    private var writeOutFails = false
+    private var stopFails = false
+    private var stopHangs = false
+    /// How many of its write-outs never end, from the first.
+    private var hangingWriteOuts = 0
+    func setHangingWriteOuts(_ count: Int) { hangingWriteOuts = count }
+    /// Its VM stays, whatever its stop did.
+    private var staysThere = false
+    func setStaysThere(_ stays: Bool) { staysThere = stays }
+    /// How long after its stop it's gone.
+    private var goneAfter: Duration?
+    func setGoneAfter(_ time: Duration) { goneAfter = time }
+    private var stoppedAt: ContinuousClock.Instant?
+    func isGone() async -> Bool {
+        guard stopped, !staysThere, let stoppedAt else { return false }
+        return goneAfter.map { ContinuousClock.now >= stoppedAt + $0 } ?? true
+    }
+    func setWriteOutFails(_ fails: Bool) { writeOutFails = fails }
+    func setStopFails(_ fails: Bool) { stopFails = fails }
+    private var stopTakes: Duration?
+    func setStopTakes(_ time: Duration) { stopTakes = time }
+    func setStopHangs(_ hangs: Bool) { stopHangs = hangs }
+
+    func writeOut() async throws {
+        ending.append("written out")
+        if writeOutFails { throw FakeBootError() }
+        if hangingWriteOuts > 0 {
+            hangingWriteOuts -= 1
+            // Never answers, cancelled or not.
+            await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+        }
+    }
+
+    func endProcesses() async throws {
+        ending.append("processes ended")
+        for process in processes { await process.end(137) }
+    }
+
+    func stop() async throws {
+        ending.append("stopped")
+        // Never answers, cancelled or not.
+        if stopHangs { await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in } }
+        if let stopTakes { try? await Task.sleep(for: stopTakes) }
         stopped = true
+        stoppedAt = .now
         for process in processes { await process.end(137) }
         endMain(0)
+        if stopFails { throw FakeBootError() }
     }
 
     /// Its main process dies under it.

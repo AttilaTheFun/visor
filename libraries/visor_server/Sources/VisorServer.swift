@@ -346,6 +346,8 @@ public final class VisorServer {
     /// The containers' Claude accounts watched
     /// (VisorServer+ContainerAccountChange).
     var accountWatch: Task<Void, Never>?
+    /// Each container's disk, as last looked at (VisorServer+ContainerDisk).
+    var containerDisks: [PlacedContainer: ContainerDisk] = [:]
 
     public init(port: UInt16 = Envelope.defaultPort) {
         self.port = port
@@ -627,4 +629,6 @@ public final class VisorServer {
 
     /// The agents have been ended for a quit: nothing is left to wait for.
     public internal(set) var agentsEnded = false
+    /// This process is ending, and its containers are being stopped for it.
+    var leavingContainers = false
 }

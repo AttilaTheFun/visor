@@ -207,6 +207,22 @@ final class LocalServer {
             server.start()
         } else {
             MacServer.run(server)
+            stopsAtTERM(server)
+        }
+    }
+
+    /// Sent TERM (launchd: Open at Login turned off, its agent out of
+    /// launchd for a rollback, the Mac going down; an update's watch): the
+    /// server makes way first, its containers stopped with their disks
+    /// whole. It ends with 1, as a TERM would end it: launchd starts it
+    /// again, unless launchd is ending it.
+    private static func stopsAtTERM(_ server: VisorServer) {
+        POSIXStopSignals.onStop {
+            Task { @MainActor in
+                ServerPlatform.current.log("Visor was sent TERM: its server steps aside, and Visor ends")
+                await server.stepAside()
+                exit(1)
+            }
         }
     }
 

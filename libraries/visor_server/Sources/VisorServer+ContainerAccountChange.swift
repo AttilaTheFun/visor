@@ -88,6 +88,7 @@ extension VisorServer {
         accountWatch = Task { [weak self] in
             while !Task.isCancelled {
                 for placed in PlacedContainer.allCases {
+                    await self?.lookAtContainerDisk(in: placed)
                     await self?.askAfterNewClaudeCredentials(in: placed)
                     self?.moveAgentsOntoContainerAccount(in: placed)
                     self?.deliverHeldForSignIn(in: placed)

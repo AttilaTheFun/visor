@@ -1,0 +1,51 @@
+// The disk of a container that runs, looked after (docs/containers.md, "Its
+// disk, whole"): written out every half a minute, so that a crash of Visor
+// or the Mac loses little, and its header read before each start and every
+// few minutes, for the errors its kernel has counted. Said in the status and
+// the log; never repaired.
+
+import Foundation
+import VisorProtocol
+
+extension ContainerEngine {
+    /// After a write-out that failed, the next is this much later: one that
+    /// hangs isn't joined by another each half a minute.
+    static let writeOutPause: TimeInterval = 300
+    /// A write-out that took this long is logged.
+    static let slowWriteOut: Duration = .seconds(10)
+
+    /// What the guest hasn't written yet, written.
+    public func writeOutDisk() async {
+        guard let machine, starting == nil, stopping == nil else { return }
+        if let failed = writeOutFailed, context.now().timeIntervalSince(failed) < Self.writeOutPause { return }
+        let running = generation, began = ContinuousClock.now
+        do {
+            try await Self.within(EndLimits.stopping.write) { try await machine.writeOut() }
+            writeOutFailed = nil
+            let took = ContinuousClock.now - began
+            if took >= Self.slowWriteOut { context.log("container: its disk took \(took.components.seconds) s to be written out") }
+        } catch {
+            // Its stop says its own.
+            guard running == generation else { return }
+            if writeOutFailed == nil { note("its disk couldn't be written out while it runs: \(Self.describe(error))") }
+            writeOutFailed = context.now()
+        }
+    }
+
+    /// The disk's header read. Not `mounted`: before a start and after a
+    /// stop, it says how it was left too; while it's mounted, only its
+    /// errors tell anything.
+    public func lookAtDisk(mounted: Bool = true) {
+        guard !mounted || machine != nil, let layout, let header = DiskHeader.read(layout.rootfs) else { return }
+        let next = ContainerDisk(journal: header.hasJournal, errors: header.errors, firstError: header.firstError?.timeIntervalSince1970,
+                                 foundMounted: mounted ? disk?.foundMounted ?? false : !header.clean)
+        guard next != disk else { return }
+        disk = next
+        if let warning = next.warning {
+            context.log("container: warning: \(warning) Files on it may be wrong. Copy what matters to a shared folder first: another "
+                        + "disk size, in Settings, deletes this disk and makes a new, empty one")
+        } else if next.foundMounted {
+            context.log("container: its disk wasn't unmounted when its VM last ended: its journal puts it in order")
+        }
+    }
+}

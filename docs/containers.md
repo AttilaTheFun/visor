@@ -326,7 +326,14 @@ the tool `make_box`, naming it and nothing else, and Visor makes it.
 - **Off unless a person turns it on** (Settings, "Let agents make boxes";
   `containerBoxes`), for the Sessions container alone. While it's off no
   agent has the tool. The setting has the folders a box sees too
-  (`containerBoxesShown`; `/usr` and `/etc` unless set), read-only.
+  (`containerBoxesShown`; `/usr` and `/etc` unless set), read-only. A `+`
+  before one (`+/opt/tool`) shows what root owns in it as the box's own
+  root's, for a program that checks; what is mounted inside such a folder isn't
+  shown, and a folder shared from the Mac can't be shown that way.
+  `/root` can't be shown.
+- **The one folder a box can write in is its own.** No setting gives it
+  another. Everything in it can be changed from inside the box, also what the
+  container's root owns there, so don't trust or run it as the container's.
 - **box-start** makes it (applications/box_start, one of Visor's Linux
   programs), run by the engine in the container's VM, outside the container,
   with seven rights (`CAP_SYS_ADMIN`, `SYS_CHROOT`, `SYS_PTRACE`, `SETUID`,
@@ -540,6 +547,44 @@ helper process of its own.
   to signal and wait on. `startWrapper(session:)` runs a session's
   agent-wrapper so (below).
 
+### Its disk, whole
+
+A disk still mounted when its VM ends is as after a power cut. The VM ends
+with Visor's process, so:
+- **Every stop** (Stop, Restart, Restart When Idle, the idle stop) writes the
+  disk out, ends the processes, writes out what they left, and then unmounts
+  it and ends the VM. A step that fails is an error in Settings and the log,
+  and the next is taken all the same.
+- **A start waits for a stop under way,** so no two VMs have the disk mounted
+  at once: a Restart's ended agents ask for the container again right away.
+- **Each step has a limit,** and the log says how long the write-outs and the
+  unmount took. A VM that hasn't ended after them (two minutes for its last
+  step) may still have the disk: nothing is started on it, and Settings says
+  so, until it's gone (it ends with Visor: Restart Server). The same for the
+  VM of a start that failed halfway.
+- **An update, a relaunch and a quit** stop both containers so first, side by
+  side, within about 50 seconds: an update's watch asks the app to end after 60. **A
+  TERM** (launchd's, or that watch's) has them stopped within about 25, as launchd's
+  KILL comes after 30, and a watch's after 35. They aren't held: their sessions
+  carry on at the next start. Before 0.114 the VM just ended, its disk mounted.
+- **A new disk has a journal** (ext4's, ordered) from 0.114 on, for what no code can put in
+  order: a crash of Visor or the Mac. The image's copies with one are in
+  `templates/journaled/`; one in `templates/` itself is from before, and is
+  never cloned again. A disk made before 0.114 stays as it is, without one,
+  until it's replaced (another size, another image).
+- **After each stop the log says how the disk was left** ("its disk is clean,
+  with a journal"), read from the file's own header (DiskHeader). Visor never
+  repairs one.
+- **While it runs** the disk is written out every half a minute, so a crash of
+  Visor or the Mac loses little. One that fails is said, and tried again after
+  five minutes.
+- **A disk that may be damaged is said, and started all the same:** Linux has
+  counted errors on it, or it has no journal and was still mounted when its VM
+  last ended. The header is read before each start, after each stop and every
+  five minutes; the warning is in Settings, the log and `GET /api/container`
+  (`disk`), with what replaces the disk: another size, which deletes it. Each
+  session in it is told once, with the next words its agent is given.
+
 ### Its devices
 
 A container gets only the devices it needs: null, zero, full, random, the
@@ -674,7 +719,9 @@ its own. The container runner, below, is what starts it for a session.
 (`off`, `starting`, `running`, `no-egress`, `stopped`), whether it's on and
 whether this server can run it, its CPUs, memory and idle minutes, the
 image's digest, the processes in it, the relay port, what the egress check
-said, the latest errors, and, when it was stopped on purpose (Stop, or
+said, what its start is `preparing` while its image is fetched or unpacked
+(minutes, with no limit), how its `disk` stands (its journal, the errors
+Linux has counted), the latest errors, and, when it was stopped on purpose (Stop, or
 turned off), why it's `held` stopped. `POST /api/container/start`, `/stop`
 and `/restart` (stopped and started again, taking a new image if one is
 pinned: what an image's update needs while sessions are in it) answer the

@@ -62,7 +62,7 @@ extension VisorServer {
         Self.log("stepping aside: the agents under agent-wrapper are left running")
         // A super compact stops where it stands, and carries on next time.
         haltSuperCompaction()
-        await leaveAgents()
+        await leaveAgents(soon: true)
     }
 
     /// Lets the native sessions' wrappers go on without this server, which
@@ -71,14 +71,26 @@ extension VisorServer {
     /// every session moved to a container ended). What is running is
     /// written down; anything else is ended. What a relaunch does in place
     /// of `endAll`.
-    func leaveAgents() async {
+    /// `soon`: launchd kills it in half a minute.
+    func leaveAgents(soon: Bool = false) async {
         nativeWrappers.stopWatching()
         for record in sessions where record.info.busy { record.interrupted = true }
         saveArchiveNow()
         for record in sessions { record.stopListening() }
+        let containers = leaveContainers(soon: soon)
         let ending = sessions.filter { !$0.driven }.map { record in Task { await record.process.end(within: .seconds(4)) } }
         for task in ending { await task.value }
+        for container in containers { await container.value }
         agentsEnded = true
+    }
+
+    /// The containers stopped, each on its own: their VMs end with this
+    /// process, and one still running then has its disk mounted. What their
+    /// agents' ends say isn't heard any more (containerAgentEnded): as
+    /// written down before, their sessions carry on at the next start.
+    private func leaveContainers(soon: Bool) -> [Task<Void, Never>] {
+        leavingContainers = true
+        return [sessionsContainer, adminContainer].compactMap { $0 }.map { container in Task { await container.leave(soon: soon) } }
     }
 
     /// A new limit for every session's agent and what it runs: each native
@@ -104,12 +116,14 @@ extension VisorServer {
         // Waited for, not merely asked: an agent that outlives the app
         // runs on with nobody at the other end of its pipes. All at once:
         // each has its own few seconds to go.
+        let containers = leaveContainers(soon: false)
         let ending = sessions.filter { !$0.driven }.map { record in Task { await record.process.end(within: .seconds(4)) } }
         // The native sessions' wrappers end too: told to stop, then TERM
         // and KILL (VisorServer+NativeDialIn).
         for record in sessions where isDialIn(record) { record.process.stop() }
         await nativeWrappers.endAll(within: .seconds(4))
         for task in ending { await task.value }
+        for container in containers { await container.value }
         agentsEnded = true
     }
 

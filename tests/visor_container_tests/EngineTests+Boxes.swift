@@ -169,9 +169,29 @@ extension EngineTests {
     @Test func aSettingABoxCantHaveIsRefused() {
         #expect(ContainerBoxes().refusal == nil)
         #expect(ContainerBoxes(shown: ["/usr", "/etc", "/opt/tool"]).refusal == nil)
-        for shown in ["usr", "/", "/opt/../root", "/opt/.hidden", "/tmp", "/var/lib/x", "/proc", "/opt/"] {
+        #expect(ContainerBoxes(shown: ["/usr", "+/opt/tool", "/root/.tool", "/opt/..two"]).refusal == nil, "hidden folders, and with the box's owners")
+        for shown in ["usr", "/", "/opt/../root", "/opt/..", "/opt/./x", "/opt//x", "/tmp", "/var/lib/x", "/proc", "/opt/", "/root", "+/root", "+", "++/opt", "+/tmp"] {
             #expect(ContainerBoxes(shown: [shown]).refusal != nil, "\(shown)")
         }
-        for folder in ["/tmp/boxes", "/var", "/usr/boxes", "boxes"] { #expect(ContainerBoxes(folder: folder).refusal != nil, "\(folder)") }
+        #expect(ContainerBoxes(shown: ["/opt/tool", "+/opt/tool"]).refusal != nil, "twice")
+    }
+
+    /// The one folder a box can write in is never one of the container's own.
+    @Test(arguments: ["/usr", "/usr/boxes", "/etc", "/bin", "/lib/x", "/opt/boxes", "/root", "/root/boxes", "/home/boxes", "/Volumes/Sessions",
+                      "/tmp/boxes", "/var", "/var/lib/boxes", "/run/boxes", "/var/boxes/../../root", "+/var/boxes", "/", "boxes"])
+    func aBoxNeverWritesInTheContainersOwnFolders(_ folder: String) {
+        #expect(ContainerBoxes(folder: folder, shown: []).refusal != nil)
+    }
+
+    /// A setting written by hand is refused as the box is asked for too.
+    @Test func noBoxIsMadeWhereItCouldWriteInTheHome() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        rig.change { $0.boxes = ContainerBoxes(folder: "/root/boxes") }
+        let engine = rig.engine()
+        _ = await engine.start()
+        await #expect(throws: ContainerEngineError.self) { try await engine.makeBox("apps", session: Self.session) }
+        #expect(await rig.machines.last?.beside.isEmpty == true)
+        _ = await engine.stop()
     }
 }

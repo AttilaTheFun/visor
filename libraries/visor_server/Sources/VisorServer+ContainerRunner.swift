@@ -352,6 +352,9 @@ extension VisorServer {
             _ = containerRunner.ended(agent)
             let why = (error as? AgentJobRefusal)?.reason ?? (error as? LocalizedError)?.errorDescription ?? "\(error)"
             Self.log("container: \(agent) for \(record.info.title) (\(id)) didn't start: \(why)")
+            // This process is ending: as written down, it carries on at the
+            // next start.
+            guard !leavingContainers else { return .failure(AgentJobRefusal(why)) }
             // Moving back meanwhile: it ends now, without it.
             if isHandingBack(id) { handBackFailed(id, agent: agent, why: "its agent couldn't start in \(placed.named): \(why)") }
             guard record.move?.agent.lowercased() == agent, container(of: record) == placed else { return .failure(AgentJobRefusal(why)) }
@@ -360,7 +363,8 @@ extension VisorServer {
             } else {
                 // The container off, or without its way out: it carries on
                 // when the container takes sessions again.
-                let byContainer = await box.status().takesSessions == false
+                let standing = await box.status()
+                let byContainer = !standing.takesSessions || standing.held != nil
                 guard record.move?.agent.lowercased() == agent, container(of: record) == placed else { return .failure(AgentJobRefusal(why)) }
                 // A refusal is an answer; anything else may pass (the
                 // container's own start failed, say).
@@ -387,7 +391,7 @@ extension VisorServer {
     func containerAgentEnded(_ agent: String, status: Int32) async {
         guard let placed = containerRunner.ended(agent) else { return }
         Self.log("container: \(agent) of \(placed.session) ended with \(status)\(placed.released ? " (let go)" : "")")
-        guard !placed.released, let record = session(placed.session), wantsContainerAgent(record, agent) else { return }
+        guard !leavingContainers, !placed.released, let record = session(placed.session), wantsContainerAgent(record, agent) else { return }
         await hearOut(record)
         // What went with it.
         let end = AgentEnd(of: record)

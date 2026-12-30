@@ -93,6 +93,12 @@ public struct AppRelaunchCommands: Sendable {
         """
     }
 
+    static let stopWithin = 35
+
+    /// Shell: succeeds while process `$q` runs; one that ended and wasn't
+    /// reaped (on Linux, as AppRelaunchWatch has it) doesn't.
+    private static let runs = "kill -0 $q 2>/dev/null && ! { [ -r /proc/$q/status ] && grep -q '^State:.*Z' /proc/$q/status; }"
+
     /// Shell: the app stopped: its agent out of launchd first (so KeepAlive
     /// starts nothing while the bundle is put back; what launchctl said is
     /// logged; the bootout ends launchd's process, the lock's or not), then
@@ -100,12 +106,14 @@ public struct AppRelaunchCommands: Sendable {
     /// anything else running from the bundle as the app (the fallback's
     /// open, by its full path). One that can't be stopped is said to run
     /// still, never passed over.
+    /// The KILL comes `stopWithin` seconds after: the app stops its
+    /// containers at a TERM first, in 20 at most.
     public var stop: String {
         let others = "for q in $(\(appProcesses)); do kill $q 2>/dev/null; done"
-        guard let agent else { return "\(others); sleep 2; for q in $(\(appProcesses)); do kill -9 $q 2>/dev/null; done" }
+        guard let agent else { return "\(others); n=0; while [ -n \"$(\(appProcesses))\" ] && [ $n -lt \(Self.stopWithin * 5) ]; do sleep 0.2; n=$((n+1)); done; for q in $(\(appProcesses)); do kill -9 $q 2>/dev/null; done" }
         return """
         out=$(\(launchctl) bootout gui/$(id -u)/\(agent.label) 2>&1); st=$?; echo "$(date): launchctl bootout \(agent.label): status $st${out:+: $out}"
-        q=$(\(holder)); if [ -n "$q" ]; then kill $q 2>/dev/null; n=0; while kill -0 $q 2>/dev/null && [ $n -lt 50 ]; do sleep 0.2; n=$((n+1)); done; kill -0 $q 2>/dev/null && kill -9 $q 2>/dev/null; sleep 0.5; kill -0 $q 2>/dev/null && echo "$(date): the app (process $q) couldn't be stopped: it still runs"; fi
+        q=$(\(holder)); if [ -n "$q" ]; then kill $q 2>/dev/null; n=0; while \(Self.runs) && [ $n -lt \(Self.stopWithin * 5) ]; do sleep 0.2; n=$((n+1)); done; \(Self.runs) && kill -9 $q 2>/dev/null; sleep 0.5; \(Self.runs) && echo "$(date): the app (process $q) couldn't be stopped: it still runs"; fi
         \(others)
         """
     }

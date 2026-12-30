@@ -59,6 +59,8 @@ public actor ContainerEngine {
     /// What the main process runs under relay-client: a process that waits,
     /// so everything else is exec'd.
     public static let waits = ["/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 86400 & wait $!; done"]
+    /// Why it's held while its last VM hasn't ended.
+    static let stuckHeld = "its last VM hasn't let go of its disk"
     /// How a refused restart's error begins.
     static let notRestarted = "not restarted, and still running as it was: "
     /// The room asked for a second disk to be worked on, and for an image
@@ -105,9 +107,23 @@ public actor ContainerEngine {
     var errors: [String] = []
     var idleLoop: Task<Void, Never>?
     var openFilesLoop: Task<Void, Never>?
+    var diskLoops: [Task<Void, Never>] = []
+    /// Its disk, as its header had it last.
+    var disk: ContainerDisk?
+    /// When it last couldn't be written out while it ran; nil once it could.
+    var writeOutFailed: Date?
     /// Why it's held stopped (Stop, or turned off): its sessions' agents
     /// wait for Start Agent then. Nil once it starts again.
     var held: String?
+    /// What its start waits for, while its image is fetched or unpacked.
+    var preparing: String?
+    /// Visor's process is about to end (leave): not started again.
+    var leaving = false
+    /// A stop under way: its VM still has the disk mounted, so nothing
+    /// starts until it's done.
+    var stopping: Task<Void, Never>?
+    /// The last VM, when it didn't end: it may still have the disk.
+    var stuck: (any ContainerMachine)?
 
     public init(context: Context) {
         self.context = context
@@ -123,8 +139,11 @@ public actor ContainerEngine {
                                cpus: booted?.cpus ?? configuration.cpus, memoryGiB: booted?.memoryGiB ?? configuration.memoryGiB,
                                idleMinutes: configuration.idleMinutes, image: (booted?.image ?? configuration.image)?.value,
                                since: since.timeIntervalSince1970, processes: executions.count, relayPort: configuration.relayPort,
-                               egress: egress, errors: errors, held: machine == nil && starting == nil ? held : nil)
+                               egress: egress, errors: errors,
+                               held: machine == nil && starting == nil ? stuck.map { _ in Self.stuckHeld } ?? held : nil)
         status.rosetta = booted?.rosetta
+        status.preparing = preparing
+        status.disk = disk
         status.diskGiB = booted?.diskGiB ?? configuration.diskGiB
         return status
     }
@@ -178,8 +197,9 @@ public actor ContainerEngine {
     }
 
     /// The server has started: the container started again if a session is
-    /// placed in it, and the idle stop and the Mac's open files watched.
-    public func serverStarted(idleCheckEvery interval: Duration = .seconds(30), openFilesEvery look: Duration = .seconds(5)) async {
+    /// placed in it, and the idle stop, the Mac's open files and its disk watched.
+    public func serverStarted(idleCheckEvery interval: Duration = .seconds(30), openFilesEvery look: Duration = .seconds(5),
+                              writeOutEvery: Duration = .seconds(30), diskLookEvery: Duration = .seconds(300)) async {
         if idleLoop == nil {
             idleLoop = Task { [weak self] in
                 while !Task.isCancelled {
@@ -195,6 +215,19 @@ public actor ContainerEngine {
                     await self?.giveBackOpenFiles()
                 }
             }
+        }
+        if diskLoops.isEmpty {
+            diskLoops = [Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: writeOutEvery)
+                    await self?.writeOutDisk()
+                }
+            }, Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: diskLookEvery)
+                    await self?.lookAtDisk()
+                }
+            }]
         }
         let configuration = context.configuration()
         guard configuration.enabled, context.host.canRunContainer else { return }
@@ -221,8 +254,10 @@ public actor ContainerEngine {
     }
 
     /// Stopped, whatever it was doing; a start under way finished first.
-    func stop(reason: String) async {
+    func stop(reason: String, limits: EndLimits = .stopping) async {
         if let starting { _ = try? await starting.value }
+        // One stop at a time, a second caller waiting for the first's.
+        if let stopping { return await stopping.value }
         guard let machine else {
             stopLinks()
             if state != .starting { set(context.configuration().enabled && context.host.canRunContainer ? .stopped : .off) }
@@ -231,7 +266,13 @@ public actor ContainerEngine {
         context.log("container: stopping (\(reason))")
         self.machine = nil
         generation += 1
-        await machine.stop()
+        let task = Task { await self.finishStopping(machine, reason: reason, limits: limits) }
+        stopping = task
+        await task.value
+    }
+
+    private func finishStopping(_ machine: any ContainerMachine, reason: String, limits: EndLimits) async {
+        await end(machine, limits)
         stopLinks()
         booted = nil
         sharesAgents = false
@@ -241,6 +282,7 @@ public actor ContainerEngine {
         let configuration = context.configuration()
         set(configuration.enabled && context.host.canRunContainer ? .stopped : .off)
         context.log("container: stopped (\(reason))")
+        stopping = nil
     }
 
     /// The relay and the driver link stopped, their sockets gone.

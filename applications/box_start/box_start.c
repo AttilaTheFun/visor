@@ -3,6 +3,8 @@
 //
 //   box-start <container> <group> <boxes> <name> <shown folder>...
 //
+// A + before a shown folder: with the box's owners, root's files being the box's root's in it.
+//
 // Run by Visor's engine in the container's VM, outside every container, with the rights the container's agents don't
 // have; it ends once the box stands. An agent chooses the name alone. The rest is the engine's: the container's name, the
 // control group the box counts in ("-": the container's own), the folder of the boxes, and what a box sees read-only.
@@ -62,12 +64,18 @@ struct mount_rule { unsigned long long set, clear, propagation, users; };
 #define OPEN_TREE_CLONE 1
 #define OPEN_TREE_CLOEXEC O_CLOEXEC
 #define MOVE_MOUNT_F_EMPTY_PATH 0x4
+#undef MOUNT_ATTR_IDMAP
+#define MOUNT_ATTR_IDMAP 0x00100000
 #ifndef AT_RECURSIVE
 #define AT_RECURSIVE 0x8000
 #endif
 
 // Where the box's tree is built, in a mount namespace nothing else is in.
 #define TREE "/tmp"
+
+// A box's users and groups, as the container has them: its root is 501 (20) there, its 501 (20) the container's root.
+#define USERS "0 501 1\n1 1 500\n501 0 1\n502 502 4294966793\n"
+#define GROUPS "0 20 1\n1 1 19\n20 0 1\n21 21 4294967274\n"
 
 static int procfd = -1;   // this VM's own /proc
 static int rootfd = -1;   // the container's root folder
@@ -101,14 +109,52 @@ static int inside(const char *path, int flags) {
     return (int)syscall(SYS_openat2, rootfd, path, &how, sizeof how);
 }
 
-// A folder of the container's, with what is mounted under it, at `to` in the tree.
-static void graft(const char *from, const char *to, int readonly) {
+static void folders(const char *path);
+static void write_text(int folder, const char *path, const char *text);
+
+// A user namespace with the box's users, for folders shown with the box's owners. Not the box's own, which isn't made yet.
+static int owners(void) {
+    int ready[2], done[2];
+    must(pipe2(ready, O_CLOEXEC), "a pipe");
+    must(pipe2(done, O_CLOEXEC), "a pipe");
+    pid_t keeper = must(fork(), "fork");
+    char byte, path[64];
+    if (!keeper) {
+        close(ready[0]);
+        close(done[1]);
+        must(unshare(CLONE_NEWUSER), "the owners");
+        must(write(ready[1], "", 1), "ready");
+        if (read(done[0], &byte, 1) < 0) _exit(1);
+        _exit(0);
+    }
+    close(ready[1]);
+    close(done[0]);
+    if (read(ready[0], &byte, 1) != 1) { errno = ECHILD; die("the owners"); }
+    join(path, sizeof path, "%d/uid_map", keeper);
+    write_text(procfd, path, USERS);
+    join(path, sizeof path, "%d/gid_map", keeper);
+    write_text(procfd, path, GROUPS);
+    join(path, sizeof path, "%d/ns/user", keeper);
+    int users = must(openat(procfd, path, O_RDONLY | O_CLOEXEC), "the owners");
+    close(done[1]);
+    close(ready[0]);
+    waitpid(keeper, NULL, 0);
+    return users;
+}
+
+// A folder of the container's at `to` in the tree, with what is mounted under it; or, where `users` are given, without
+// that, and with its files' owners as those have them: what is root's in the container is the box's root's in the box.
+static void graft(const char *from, const char *to, int readonly, int users) {
     int folder = must(inside(from, O_PATH), "%s (a link, or not there)", from);
     struct stat about;
     must(fstat(folder, &about), "%s", from);
     if (!S_ISDIR(about.st_mode)) { errno = ENOTDIR; die("%s", from); }
-    int tree = must((int)syscall(SYS_open_tree, folder, "", AT_EMPTY_PATH | OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC | AT_RECURSIVE), "a copy of %s", from);
+    int tree = must((int)syscall(SYS_open_tree, folder, "", AT_EMPTY_PATH | OPEN_TREE_CLONE | OPEN_TREE_CLOEXEC | (users < 0 ? AT_RECURSIVE : 0)), "a copy of %s", from);
     struct mount_rule attributes = { .set = (readonly ? MOUNT_ATTR_RDONLY : 0) | MOUNT_ATTR_NOSUID | MOUNT_ATTR_NODEV, .propagation = MS_PRIVATE };
+    if (users >= 0) {
+        attributes.set |= MOUNT_ATTR_IDMAP;
+        attributes.users = (unsigned long long)users;
+    }
     must(syscall(SYS_mount_setattr, tree, "", AT_EMPTY_PATH | AT_RECURSIVE, &attributes, sizeof attributes), "%s's settings", from);
     must(syscall(SYS_move_mount, tree, "", AT_FDCWD, to, MOVE_MOUNT_F_EMPTY_PATH), "%s at %s", from, to);
     close(tree);
@@ -313,7 +359,7 @@ static void build_tree(const char *boxes, const char *name, char *const *shown) 
     join(from, sizeof from, "%s/%s", boxes, name);
     join(to, sizeof to, TREE "%s", from);
     folders(to);
-    graft(from, to, 0);
+    graft(from, to, 0, -1);
     // One box at a time for a folder. A file is locked, not the folder: from a descriptor of a folder that is outside the
     // box, ".." would lead out of it.
     int folder = must(inside(from, O_PATH | O_DIRECTORY), "%s", from);
@@ -336,18 +382,22 @@ static void build_tree(const char *boxes, const char *name, char *const *shown) 
         join(part, sizeof part, "%s/%s", from, parts[i].own);
         join(to, sizeof to, TREE "%s", parts[i].at);
         folders(to);
-        graft(part, to, 0);
+        graft(part, to, 0, -1);
     }
     close(folder);
 
     // What of the container's system it sees.
+    int users = -1;
     for (int i = 0; shown[i]; i++) {
-        join(to, sizeof to, TREE "%s", shown[i]);
+        int owned = shown[i][0] == '+';
+        if (owned && users < 0) users = owners();
+        join(to, sizeof to, TREE "%s", shown[i] + owned);
         folders(to);
-        graft(shown[i], to, 1);
+        graft(shown[i] + owned, to, 1, owned ? users : -1);
     }
+    if (users >= 0) close(users);
     folders(TREE "/sys");
-    graft("/sys", TREE "/sys", 1);
+    graft("/sys", TREE "/sys", 1, -1);
     static const char *const links[][2] = { { "usr/bin", TREE "/bin" }, { "usr/sbin", TREE "/sbin" }, { "usr/lib", TREE "/lib" } };
     for (size_t i = 0; i < sizeof links / sizeof *links; i++) must(symlink(links[i][0], links[i][1]), "%s", links[i][1]);
 
@@ -440,12 +490,21 @@ static int plain(const char *text, size_t most) {
     return length > 0 && length <= most && strspn(text, "abcdefghijklmnopqrstuvwxyz0123456789-") == length;
 }
 
-static int plain_path(const char *path) { return path[0] == '/' && path[1] && !strstr(path, "/.") && !strstr(path, "//") && strlen(path) <= 150; }
+// Whole, and with no step that is empty, "." or "..".
+static int plain_path(const char *path) {
+    if (path[0] != '/' || strlen(path) > 150) return 0;
+    for (const char *step = path; *step;) {
+        size_t length = strcspn(++step, "/");
+        if (!length || (length == 1 && step[0] == '.') || (length == 2 && step[0] == '.' && step[1] == '.')) return 0;
+        step += length;
+    }
+    return 1;
+}
 
 int main(int argc, char **argv) {
     dup2(1, 2);   // the engine reads one
     int right = argc >= 5 && plain(argv[1], 60) && (!strcmp(argv[2], "-") || plain(argv[2], 80)) && plain_path(argv[3]) && plain(argv[4], 80);
-    for (int i = 5; right && i < argc; i++) right = plain_path(argv[i]);
+    for (int i = 5; right && i < argc; i++) right = plain_path(argv[i] + (argv[i][0] == '+'));
     if (!right) { fprintf(stderr, "Usage: box-start <container> <group> <boxes> <name> <shown folder>...\n"); return 2; }
     const char *name = argv[4];
 
@@ -494,9 +553,9 @@ int main(int argc, char **argv) {
     char path[128];
     speaker(outer[0]);
     join(path, sizeof path, "%d/uid_map", made);
-    write_text(procfd, path, "0 501 1\n1 1 500\n501 0 1\n502 502 4294966793\n");
+    write_text(procfd, path, USERS);
     join(path, sizeof path, "%d/gid_map", made);
-    write_text(procfd, path, "0 20 1\n1 1 19\n20 0 1\n21 21 4294967274\n");
+    write_text(procfd, path, GROUPS);
     must(say(outer[0], -1), "the box");
     pid_t one = speaker(outer[0]), two = speaker(inner[0]);
 

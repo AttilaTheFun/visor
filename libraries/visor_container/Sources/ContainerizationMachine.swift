@@ -7,10 +7,13 @@ import ContainerizationOCI
 import ContainerizationOS
 import Foundation
 import Synchronization
+import Virtualization
 import VisorContainerCore
 
 struct ContainerizationMachine: ContainerMachine {
     let container: LinuxContainer
+    /// Its VM, asked how it stands once the container won't say.
+    let vm: any VirtualMachineInstance
     let base: LinuxProcessConfiguration
 
     func exec(_ process: ContainerProcessSpec) async throws -> any ContainerMachineProcess {
@@ -125,8 +128,51 @@ struct ContainerizationMachine: ContainerMachine {
         (try? await container.wait())?.exitCode ?? -1
     }
 
-    func stop() async {
-        try? await container.stop()
+    func writeOut() async throws {
+        try await withAgent { try await $0.sync() }
+    }
+
+    func endProcesses() async throws {
+        // As container.stop() does it: all but the VM's own init.
+        try await withAgent { _ = try await $0.kill(pid: -1, signal: SIGKILL) }
+    }
+
+    func stop() async throws {
+        do {
+            try await container.stop()
+        } catch {
+            // It gives up on the VM where one of its own steps failed.
+            if vm.state == .running { try? await vm.stop() }
+            throw error
+        }
+    }
+
+    func isGone() async -> Bool {
+        // Virtualization's own state: Containerization has one word,
+        // `unknown`, for a VM that failed and for one that is pausing,
+        // paused, resuming, saving or restoring, which still has its disk.
+        guard let vm = vm as? VZVirtualMachineInstance else { return vm.state == .stopped }
+        return vm.vmQueue.sync {
+            switch vm.vzVirtualMachine.state {
+            // `error`: it ended with one, and can't be used again.
+            case .stopped, .error: true
+            default: false
+            }
+        }
+    }
+
+    /// `body` with a connection of its own to the VM's init.
+    private func withAgent(_ body: @escaping @Sendable (any VirtualMachineAgent) async throws -> Void) async throws {
+        try await container.withVirtualMachineInstance { vm in
+            let agent = try await vm.dialAgent()
+            do {
+                try await body(agent)
+            } catch {
+                try? await agent.close()
+                throw error
+            }
+            try await agent.close()
+        }
     }
 }
 
