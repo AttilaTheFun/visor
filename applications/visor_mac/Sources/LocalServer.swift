@@ -328,6 +328,22 @@ final class LocalServer {
         }
     }
 
+    /// This Mac's server as the window has it; nil if it was forgotten there.
+    private var heldInWindow: AgentServerConnection? {
+        store.flatMap { OwnServer.held(id: controls?.id ?? "", in: $0) }
+    }
+
+    /// Whether the window can show a session of this Mac's server.
+    var canOpenSessions: Bool { heldInWindow != nil }
+
+    /// `id`, a session of this Mac's server, on screen in Visor's window,
+    /// as a notification about it opens it.
+    func openSession(_ id: String) {
+        guard let store, let held = heldInWindow else { return }
+        AppDelegate.showMainWindow()
+        store.opening = NotificationTarget(computer: held.record.address, session: id)
+    }
+
     /// This Mac's server in the store, once it answers with a password set.
     private func join() {
         guard let store, !VisorFixture.active, let controls, controls.hasPassword else { return }

@@ -372,6 +372,17 @@ extension ServerTests {
         let trial = try #require(server.sessions.first { $0.info.title == "Trying Claude Code 2.1.400" }, "left to be looked at")
         #expect(trial.notice?.hasPrefix("Visor tried Claude Code 2.1.400 in this session, and it didn't finish a turn: \(why)") == true, "\(trial.notice ?? "")")
         #expect(idle.notice == nil)
+        // Settings can open it, as long as it's there and until it's tried again.
+        #expect(try await claude().trial == trial.info.id)
+        trial.info.archived = true
+        #expect(try await claude().trial == nil)
+        trial.info.archived = false
+        self.answers = .wholeTurn
+        server.programTrial.turn = .seconds(5)
+        _ = await ask("POST", "/claude/restart")
+        #expect(await restarted())
+        let after = try await claude()
+        #expect(after.problem == nil && after.trial == nil && starts(idle) == 2, "\(after)")
     }
 
     @Test func theFirstThatDoesNotComeBackStopsTheRest() async throws {
@@ -392,7 +403,7 @@ extension ServerTests {
         program.newest = "0.183.0"
         program.installing = "0.183.0"
         program.restarting = true
-        (program.idle, program.working, program.problem) = (2, 1, "no")
+        (program.idle, program.working, program.problem, program.trial) = (2, 1, "no", "A")
         #expect(ContainerAgentProgram(json: program.json) == program)
     }
 }
