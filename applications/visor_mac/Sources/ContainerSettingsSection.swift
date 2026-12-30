@@ -106,6 +106,7 @@ struct ContainerSettingsSection: View {
             ForEach(keptDisks) { disk in
                 KeptDiskRow(disk: disk, admin: admin) { keptDisks = KeptDiskRow.disks(admin: admin) }
             }
+            if !admin { OldTemplatesRow(settings: settings) }
             statusRow
         } header: {
             Text(admin ? "Admin Container" : "Sessions Container")
