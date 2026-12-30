@@ -175,6 +175,7 @@ extension ContainerEngine {
                 try await Self.stopOrCutOff(failure.machine, log: log)
             }
             let gone = await checkGone(failure.machine)
+            if gone { expectDiskOfFailedBoot(layout) }
             // A disk that fails to mount is one step of the start, so it
             // stops the whole start. Start once more without the read-only
             // disks, and say which weren't attached — but only once this VM

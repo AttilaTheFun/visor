@@ -36,6 +36,9 @@ actor FakeMachines: ContainerBackend {
     /// after it's stopped, so the engine must not retry (never two on a disk).
     private var failsWithDisks = false
     private var disksVMStays = false
+    /// The root filesystem as such a boot leaves it; nil: as it was.
+    private var rootfsLeft: Data?
+    func setRootfsLeft(_ data: Data?) { rootfsLeft = data }
     func setFailsWithDisks(_ fail: Bool, vmStays: Bool = false) { failsWithDisks = fail; disksVMStays = vmStays }
 
     func boot(_ spec: ContainerBootSpec) async throws -> any ContainerMachine {
@@ -45,6 +48,7 @@ actor FakeMachines: ContainerBackend {
         }
         let machine = FakeMachine(spec: spec, checkStatus: checkStatus, onDrop: onDrop)
         if failsWithDisks, !spec.disks.isEmpty {
+            try rootfsLeft?.write(to: spec.rootfs)
             if disksVMStays { await machine.setStaysThere(true) }
             boots.append(machine)
             throw ContainerBootFailure(FakeBootError(), machine: machine)

@@ -24,16 +24,12 @@ extension ContainerEngine {
         } else if disk.unreadable {
             trouble = "unreadable"
         } else if starting, disk.foundMounted {
-            trouble = "not unmounted, \(written ?? 0)"
+            trouble = Self.notUnmounted(written)
         } else { return }
         var record = RootfsRecord.read(layout.rootfsRecord)
         let said = record?.troubleSaid ?? (troubleSaid?.disk == record?.id ? troubleSaid?.words : nil)
         guard said != trouble, said != Self.errorsSaid else { return }
-        troubleSaid = (record?.id, trouble)
-        record?.troubleSaid = trouble
-        do { try record?.write(layout.rootfsRecord) } catch {
-            context.log("container: what was said of its disk couldn't be kept, so it may be said again: \(Self.describe(error))")
-        }
+        keepSaid(trouble, &record, layout)
         context.tellOwner(Self.words(of: disk, container: context.name))
         let time = ISO8601DateFormatter().string(from: context.now())
         let what = disk.warning ?? "Its disk wasn't unmounted when its VM last ended. Its journal puts it in order."
@@ -41,6 +37,27 @@ extension ContainerEngine {
             try Self.addLine("\(time) \(context.name): \(what)\n", to: context.sessionsOnHost + "/" + Self.diskLogName)
         } catch {
             context.log("container: \(Self.diskLogName) in its shared folder wasn't written: \(Self.describe(error))")
+        }
+    }
+
+    /// The disk as a boot that failed left it, its VM gone: not unmounted
+    /// then is Visor's own doing, and the next start (at once, where it's
+    /// tried again without its read-only disks) doesn't announce it. Without
+    /// a journal it is announced: files on it may be wrong all the same.
+    func expectDiskOfFailedBoot(_ layout: ContainerLayout) {
+        guard let header = DiskHeader.read(layout.rootfs), !header.clean, header.hasJournal, header.errors == 0 else { return }
+        var record = RootfsRecord.read(layout.rootfsRecord)
+        guard record?.troubleSaid != Self.errorsSaid else { return }
+        keepSaid(Self.notUnmounted(header.written), &record, layout)
+    }
+
+    private static func notUnmounted(_ written: UInt32?) -> String { "not unmounted, \(written ?? 0)" }
+
+    private func keepSaid(_ trouble: String, _ record: inout RootfsRecord?, _ layout: ContainerLayout) {
+        troubleSaid = (record?.id, trouble)
+        record?.troubleSaid = trouble
+        do { try record?.write(layout.rootfsRecord) } catch {
+            context.log("container: what was said of its disk couldn't be kept, so it may be said again: \(Self.describe(error))")
         }
     }
 
