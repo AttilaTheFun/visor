@@ -781,7 +781,7 @@
     "@@isomer+//tools/android:extensions.bzl%android_tools": {
       "os:linux,arch:aarch64": {
         "bzlTransitiveDigest": "fQQ4tcvpXIll2SShkelhgy80kaCU2XOZbujRrEXigtI=",
-        "usagesDigest": "tcErKz1fPu8mcaUh4VDLhbUImU+afUs2SY7SqLbH19k=",
+        "usagesDigest": "RmHfV51ZLrzHWZmwqpf/au4TA1tD/33K6R2K52NFpiw=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,bazel_tools bazel_tools"
         ],
@@ -1030,7 +1030,7 @@
     "@@rules_android+//rules/android_sdk_repository:rule.bzl%android_sdk_repository_extension": {
       "general": {
         "bzlTransitiveDigest": "qHbR00gVzVzkxX+PRtv4UGcUFMtBz7TK9CNYUWH8nIE=",
-        "usagesDigest": "hecPpyoCYSr49xxp2XI5+V/krS2Qp9AsxVFb2PIu/J0=",
+        "usagesDigest": "2PDuLFEAF//zCtbCc6LllWvo2kWcBXo+jjrLESCmabE=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "androidsdk": {
@@ -1043,7 +1043,7 @@
     "@@rules_applecross+//toolchain:extensions.bzl%apple_cross_toolchain": {
       "general": {
         "bzlTransitiveDigest": "/daMBJZTqoDXE/Zb8tx3OHo8jqb4Ko4ggSiVKNKapow=",
-        "usagesDigest": "CJgjvZbXCeb8lEzi7yXQqCqU7uMO6XnDb17HazuVTAw=",
+        "usagesDigest": "CQZwSXIzkO2/TxIvLc83N2m7hkGy3bii8K0mHG6nPS0=",
         "recordedInputs": [
           "REPO_MAPPING:rules_applecross+,bazel_tools bazel_tools",
           "REPO_MAPPING:rules_applecross+,rules_swift rules_swift+",
