@@ -438,8 +438,11 @@ public struct VisorRootView: View {
         // A notification the user opened: its session, on its computer. Also
         // one opened before there was a window (the Mac's, closed).
         .onChange(of: store.opening, initial: true) { _, target in
-            guard let target, let host = store.server(named: target.computer) else { return }
+            guard let target else { return }
+            // Asked once: one for a computer not held here isn't opened by a
+            // later window.
             store.opening = nil
+            guard let host = store.server(named: target.computer) else { return }
             selection = .session(SessionSelection(serverID: host.id, sessionID: target.session))
         }
         // A sign-in link: its computer's page in Settings, where it is
