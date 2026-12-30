@@ -135,6 +135,22 @@ extension EngineTests {
         _ = await engine.stop()
     }
 
+    @Test func aDiskWithNoReadableHeaderButRealSizeIsSetAsideOnASizeChange() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        _ = await engine.stop()
+        // A real-sized file with no ext4 superblock: the worst damage there is.
+        try Data(count: 2 << 20).write(to: rig.layout.rootfs)
+
+        let size = rig.configuration.withLock { $0.diskGiB }
+        rig.change { $0.diskGiB = size * 2 }
+        #expect(await engine.start().state == .running)
+        #expect(rig.layout.keptDisks().contains { $0.recovery }, "set aside to recover from, not deleted")
+        _ = await engine.stop()
+    }
+
     @Test func aSoundDiskIsStillDeletedOnASizeChange() async throws {
         let rig = try await rig()
         defer { rig.remove() }
