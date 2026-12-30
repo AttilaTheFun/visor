@@ -387,9 +387,10 @@ empty list) until a person adds one.
   file's place is refused), its descriptor `fstat`ed to take it only if it's a
   plain file, hashed through that descriptor a few MiB at a time (each chunk
   freed, so a 75 GB file doesn't stay in memory), and the path's `stat`
-  checked after to be sure it still names the same file. The server and the
-  container engine share this one reader (`VisorSystem.ReadOnlyDiskFile`), so
-  they never disagree on a file's identity or its hash.
+  checked after to be sure it still names the same file. The same reader also
+  reads the ext4 superblock cheaply (see below). The server and the container
+  engine share this one reader (`VisorContainerCore.ReadOnlyDiskFile`), so they
+  never disagree on a file's identity, its hash, or whether it's a sound image.
 - **What's kept**: the path, place, SHA-256, and the file's identity (size,
   inode and ctime in nanoseconds) as they were at the read. ctime moves when
   the inode changes and can't be set back the way the modification time can.
@@ -411,17 +412,30 @@ empty list) until a person adds one.
   identity is kept anew so it attaches next start). A container that didn't
   start would stop every session; a program that misses its files says so by
   itself.
+- **A bad image is refused up front** (at adding and at each start), so it
+  never reaches a boot. The ext4 superblock (1024 bytes at offset 1024) is
+  read and three things checked, each with its own reason: the ext4 magic
+  (`0xEF53`), else "not an ext4 disk image"; the needs-recovery feature bit is
+  **not** set, else "the disk image wasn't closed cleanly; make it again or
+  unmount it properly" — a disk that wasn't unmounted cleanly has a journal to
+  replay, which Linux can't do on a device it can't write to, so it would
+  refuse the mount; and the block count times the block size is no larger than
+  the file, else "the disk image is cut short". Adding returns the reason and
+  the disk isn't added; at a start the disk is left off with the reason and
+  Check Again is offered. These are a few bytes from the descriptor the
+  identity check already holds, so each bad disk is caught by itself — one
+  dirty or truncated image no longer costs the others.
 - **Attached read-only by the Mac.** The attachment itself is read-only
   (`VZDiskImageStorageDeviceAttachment`, `readOnly: true`, from the `ro`
   mount option), and the disk is mounted ext4 with `ro`, `nosuid` and
-  `nodev`: no right inside the container or the VM can write to the file. The
-  file has to have been unmounted cleanly — Linux can't replay a journal on a
-  disk it can't write to, and refuses the mount otherwise; whoever makes the
-  file checks that (`e2fsck -fn`).
-- **A mount that fails doesn't stop the container.** The framework mounts
-  everything as one step of the start, so a disk that fails there stops the
-  start; the engine then starts once more without the read-only disks, and
-  says which weren't attached.
+  `nodev`: no right inside the container or the VM can write to the file.
+- **A mount that fails is the last resort, and drops them all.** The three
+  checks above catch the common bad images up front; a disk that passes them
+  yet still fails to mount (a damaged group descriptor or root inode, say)
+  isn't caught until the boot. The framework mounts everything as one step of
+  the start, so such a disk stops the start as a whole; the engine then starts
+  once more *without every read-only disk* (not only the bad one, which it
+  can't tell apart at that point) and says which weren't attached.
 - **At most four**, one place each. Refused as a place: a path that isn't
   whole, or that is in or over the VM's and the container's own folders (`/`,
   `/usr`, `/etc`, `/proc`, `/sys`, `/dev`, `/run`, `/tmp`, `/root`, `/var`,

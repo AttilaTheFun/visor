@@ -18,4 +18,11 @@ public protocol ReadOnlyDiskReading: Sendable {
     /// it was read.
     func read(path: String, progress: @Sendable (UInt64) -> Void,
               isCancelled: @Sendable () -> Bool) throws -> (sha256: String, identity: ContainerReadOnlyDiskIdentity)
+
+    /// Why the file isn't an ext4 image to attach read-only — not an ext4
+    /// image, not closed cleanly (its journal can't be replayed on a read-only
+    /// device), or cut short — or nil. A few bytes of the superblock, run at
+    /// adding and at each start so a bad image is refused up front; it does not
+    /// prove the whole filesystem mountable.
+    func ext4Problem(path: String) -> String?
 }

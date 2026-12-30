@@ -14,7 +14,7 @@ extension EngineTests {
     /// A disk file in the rig, with the identity a kept disk would carry.
     /// Kept outside the container's own folders (Visor's Containers/) and the
     /// shared ones, so it isn't left off as a file the container could rewrite.
-    private func aDisk(_ rig: Rig, at place: String, content: Data = Data(count: 4096)) throws -> ContainerReadOnlyDisk {
+    private func aDisk(_ rig: Rig, at place: String, content: Data = ExtFourImage.sound()) throws -> ContainerReadOnlyDisk {
         let folder = rig.root.appendingPathComponent("external-disks", isDirectory: true)
         let file = folder.appendingPathComponent("ro-\(UUID().uuidString.prefix(8)).ext4")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -130,6 +130,57 @@ extension EngineTests {
         #expect(status.state != .running, "it doesn't start a second VM on the held disk")
         #expect(await rig.machines.boots.count == 1, "no second boot")
         #expect(await rig.machines.bootsOnAMountedDisk == 0)
+    }
+
+    @Test func aFileThatIsntAnExt4ImageIsLeftOffNotTheContainer() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        let disk = try aDisk(rig, at: "/opt/data", content: Data(count: 4096))  // zeros: no ext4 magic
+        rig.change { $0.readOnlyDisks = [disk] }
+
+        #expect(await engine.start().state == .running, "the container still starts")
+        #expect(try #require(await rig.machines.last).spec.disks.isEmpty, "a non-ext4 image isn't attached")
+        let status = await engine.status().readOnlyDisks
+        #expect(status == [ContainerReadOnlyDiskStatus(place: "/opt/data", attached: false, off: "not an ext4 disk image")])
+        _ = await engine.stop()
+    }
+
+    @Test func aFileThatWasntClosedCleanlyIsLeftOff() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        // Sound but for the needs-recovery feature bit: it would need its
+        // journal replayed, which a read-only device can't do.
+        let disk = try aDisk(rig, at: "/opt/data", content: ExtFourImage.data(fileBytes: 4096, blocks: 4, incompat: 0x0004))
+        rig.change { $0.readOnlyDisks = [disk] }
+
+        #expect(await engine.start().state == .running)
+        #expect(try #require(await rig.machines.last).spec.disks.isEmpty)
+        let status = await engine.status().readOnlyDisks
+        #expect(status.count == 1 && !status[0].attached
+                && status[0].off == "the disk image wasn't closed cleanly; make it again or unmount it properly")
+        _ = await engine.stop()
+    }
+
+    @Test func oneBadImageDoesNotCostASoundOne() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        let good = try aDisk(rig, at: "/opt/good")
+        let bad = try aDisk(rig, at: "/opt/bad", content: ExtFourImage.data(fileBytes: 4096, blocks: 999))  // cut short
+        rig.change { $0.readOnlyDisks = [good, bad] }
+
+        #expect(await engine.start().state == .running)
+        // No failed boot and retry: the bad one never reaches a mount, so the
+        // sound one is attached on the first and only boot.
+        #expect(await rig.machines.boots.count == 1)
+        let spec = try #require(await rig.machines.last).spec
+        #expect(spec.disks == [ContainerBootSpec.Disk(source: good.path, destination: "/opt/good")])
+        let status = await engine.status().readOnlyDisks
+        #expect(status.contains(ContainerReadOnlyDiskStatus(place: "/opt/good", attached: true)))
+        #expect(status.contains(ContainerReadOnlyDiskStatus(place: "/opt/bad", attached: false, off: "the disk image is cut short")))
+        _ = await engine.stop()
     }
 
     @Test func noReadOnlyDisksMeansNoneSaid() async throws {

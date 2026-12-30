@@ -55,6 +55,7 @@ extension VisorServer {
         if let under = underWritableShare(disk.path) { return under }
         let identity: ContainerReadOnlyDiskIdentity
         do { identity = try reader.identity(path: disk.path) } catch { return "\(error)" }
+        if let bad = reader.ext4Problem(path: disk.path) { return bad }
         startReadingDisk(disk, kind: .add, reader: reader, totalBytes: identity.size)
         return nil
     }
@@ -87,6 +88,7 @@ extension VisorServer {
         if let under = underWritableShare(disk.path) { return under }
         let identity: ContainerReadOnlyDiskIdentity
         do { identity = try reader.identity(path: disk.path) } catch { return "\(error)" }
+        if let bad = reader.ext4Problem(path: disk.path) { return bad }
         startReadingDisk(disk, kind: .check, reader: reader, totalBytes: identity.size)
         return nil
     }

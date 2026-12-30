@@ -1,9 +1,12 @@
 // The read-only disks a person added, at a boot: each verified cheaply (its
-// file still a plain file, same size, inode and ctime as when it was added),
+// file still a plain file, same size, inode and ctime as when it was added;
+// its ext4 superblock sound — an ext4 image, closed cleanly, not cut short),
 // its file not somewhere the container could write to it (under a shared
 // folder), attached read-only, and reported in the status. A disk that
 // doesn't pass is left off, with a reason, and Settings offers "Check Again".
-// If the boot fails with the disks, the engine starts once more without them.
+// A bad image is caught here and at adding, so it never reaches a boot; only a
+// disk that passes every check yet still fails to mount makes the boot fail,
+// and then the engine starts once more without the read-only disks.
 
 import Foundation
 import VisorProtocol
@@ -30,6 +33,8 @@ extension ContainerEngine {
                 status.append(ContainerReadOnlyDiskStatus(place: disk.place, attached: false,
                                                           off: "its file is in a folder the container can write to, or that Visor rewrites, so it can't be trusted read-only"))
             } else if let reason = reader.changed(disk) {
+                status.append(ContainerReadOnlyDiskStatus(place: disk.place, attached: false, off: reason))
+            } else if let reason = reader.ext4Problem(path: disk.path) {
                 status.append(ContainerReadOnlyDiskStatus(place: disk.place, attached: false, off: reason))
             } else {
                 attach.append(ContainerBootSpec.Disk(source: disk.path, destination: disk.place))

@@ -9,8 +9,11 @@
 // SHA-256 a few MiB at a time — freeing each chunk (an autorelease pool on
 // Apple's platforms), so a 75 GB file doesn't stay in memory, and stopping at
 // once when cancelled. After the hash it checks the path still points at the
-// same file. Nothing here writes. It lives here, not in visor_system, because
-// it needs this Mac's `stat` fields and pool, which differ by platform.
+// same file. It also reads the ext4 superblock cheaply (`ext4Problem`) so an
+// image that isn't ext4, wasn't closed cleanly, or is cut short is refused at
+// adding and at each start, never failing a boot. Nothing here writes. It
+// lives here, not in visor_system, because it needs this Mac's `stat` fields
+// and pool, which differ by platform.
 
 import Crypto
 import Foundation
@@ -103,6 +106,50 @@ public struct ReadOnlyDiskFile: ReadOnlyDiskReading {
         if now.size != disk.size || now.inode != disk.inode || now.ctimeNanos != disk.ctimeNanos {
             return "its file changed since it was added"
         }
+        return nil
+    }
+
+    /// Why the file isn't an ext4 image this Mac can safely attach read-only —
+    /// it has no ext4 superblock (not an ext4 image), it was not unmounted
+    /// cleanly (its journal would need replaying, which a read-only device
+    /// can't do, so Linux would refuse the mount), or it says it holds more
+    /// blocks than the file has (cut short) — or nil when the superblock is
+    /// sound. A few bytes read from the superblock (1024 bytes at offset 1024);
+    /// cheap enough to run at adding and at every start, so a bad image is
+    /// refused up front and never fails a boot. It does NOT prove the whole
+    /// filesystem mounts: a damaged group descriptor or root inode passes this
+    /// and still fails at the boot, which the start-again-without-them path
+    /// catches.
+    public func ext4Problem(path: String) -> String? {
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return "not an ext4 disk image" }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { return "not an ext4 disk image" }
+        let fileSize = UInt64(info.st_size)
+        var sb = [UInt8](repeating: 0, count: 1024)
+        let read = sb.withUnsafeMutableBytes { pread(fd, $0.baseAddress, 1024, 1024) }
+        guard read == 1024 else { return "not an ext4 disk image" }
+        func le16(_ offset: Int) -> UInt16 { UInt16(sb[offset]) | (UInt16(sb[offset + 1]) << 8) }
+        func le32(_ offset: Int) -> UInt32 {
+            UInt32(sb[offset]) | (UInt32(sb[offset + 1]) << 8) | (UInt32(sb[offset + 2]) << 16) | (UInt32(sb[offset + 3]) << 24)
+        }
+        // s_magic (offset 0x38) is 0xEF53 on every ext2/3/4 filesystem.
+        guard le16(0x38) == 0xEF53 else { return "not an ext4 disk image" }
+        // s_feature_incompat (offset 0x60): the needs-recovery bit (0x4) is set
+        // when the journal was not replayed at the last unmount.
+        let incompat = le32(0x60)
+        if incompat & 0x0004 != 0 { return "the disk image wasn't closed cleanly; make it again or unmount it properly" }
+        // Block count (s_blocks_count_lo at 0x4, high half at 0x150 when the
+        // 64bit feature, 0x80, is set) times block size (1024 << s_log_block_size
+        // at 0x18) must fit in the file.
+        let logBlockSize = le32(0x18)
+        guard logBlockSize <= 6 else { return "not an ext4 disk image" }  // ext4 blocks are 1 KiB … 64 KiB
+        let blockSize = UInt64(1024) << logBlockSize
+        var blocks = UInt64(le32(0x4))
+        if incompat & 0x0080 != 0 { blocks |= UInt64(le32(0x150)) << 32 }
+        let (bytes, overflow) = blocks.multipliedReportingOverflow(by: blockSize)
+        if overflow || bytes > fileSize { return "the disk image is cut short" }
         return nil
     }
 }

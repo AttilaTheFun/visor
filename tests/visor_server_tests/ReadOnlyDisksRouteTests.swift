@@ -33,8 +33,23 @@ extension ServerTests {
         server.password = "pw"
         server.readOnlyDiskReader = ReadOnlyDiskFile()
         file = root.appendingPathComponent("data.ext4")
-        try Data("a read-only disk's contents".utf8).write(to: file)
+        try Self.ext4Image().write(to: file)   // a sound image: the Add route checks the superblock
         sha = try ReadOnlyDiskFile().read(path: file.path).sha256
+    }
+
+    /// A made-up ext4 image: a file whose superblock (1024 bytes at offset
+    /// 1024) carries the few fields the reader checks. A sound one has
+    /// `blocks * 1024 == fileBytes`.
+    static func ext4Image(fileBytes: Int = 4096, magic: UInt16 = 0xEF53, blocks: UInt64 = 4, incompat: UInt32 = 0) -> Data {
+        var data = Data(count: fileBytes)
+        func put16(_ v: UInt16, at o: Int) { data[o] = UInt8(v & 0xff); data[o + 1] = UInt8((v >> 8) & 0xff) }
+        func put32(_ v: UInt32, at o: Int) { for i in 0..<4 { data[o + i] = UInt8((v >> (8 * i)) & 0xff) } }
+        if data.count >= 2048 {
+            put32(UInt32(truncatingIfNeeded: blocks), at: 1024 + 0x4)
+            put16(magic, at: 1024 + 0x38)
+            put32(incompat, at: 1024 + 0x60)
+        }
+        return data
     }
 
     isolated deinit {
@@ -105,6 +120,23 @@ extension ServerTests {
         #expect(server.readOnlyDiskJob == nil)
     }
 
+    @Test func aBadImageIsRefusedAtOnceWithItsReason() async throws {
+        let cases: [(Data, String)] = [
+            (Data(count: 4096), "not an ext4 disk image"),                                    // zeros
+            (Self.ext4Image(blocks: 4, incompat: 0x0004), "wasn't closed cleanly"),            // needs-recovery
+            (Self.ext4Image(blocks: 999), "cut short"),                                        // says more than it holds
+        ]
+        for (index, (data, reason)) in cases.enumerated() {
+            let bad = root.appendingPathComponent("bad-\(index).ext4")
+            try data.write(to: bad)
+            let response = await add(path: bad.path, place: "/opt/bad-\(index)")
+            #expect(response.status == 400)
+            #expect(response.body.contains(reason), "\(reason) in \(response.body)")
+            #expect(server.readOnlyDiskJob == nil, "no reading started for a bad image")
+            #expect(server.settings.container?.disks.isEmpty ?? true)
+        }
+    }
+
     @Test func withoutAReaderAddAndCheckRefuseClearly() async {
         server.readOnlyDiskReader = nil   // a server with no engine (Linux)
         let added = await add()
@@ -170,8 +202,9 @@ extension ServerTests {
         #expect(await check().status == 200)
         try await waitForRead()
         #expect(server.readOnlyDiskJob == nil, "a match clears the job")
-        // Change the file: its checksum no longer matches.
-        try Data("something else entirely, and longer".utf8).write(to: file)
+        // Change the file to a different sound image: its checksum no longer
+        // matches (still ext4, so Check Again reads it rather than refusing it).
+        try Self.ext4Image(fileBytes: 6144, blocks: 6).write(to: file)
         #expect(await check().status == 200)
         try await waitForRead()
         #expect(server.readOnlyDiskJob?.work.phase == .failed)
