@@ -3,12 +3,17 @@
 // containers on the real engine and the Containerization backend, sharing the
 // fetched assets in --work between them. Mirrors //tools/e2e/container's boot.
 //
+// Nothing the real Sessions or Sources volumes is shared or written: the only
+// read-write share is <work>/sessions, and the only read-only share is the
+// --linux programs folder. describeShares() lists them so it can be seen.
+//
 // VERIFY ON THE LEASE: the relay lease/token names (AgentProxySettings) and
 // that two engines can run at once through one process are the two spots most
-// likely to need a touch when this first compiles and runs; check 5 uses two
-// rigs (two relays) so each container keeps its own sessions-lease token.
+// likely to need a touch when this first compiles; check 5 uses two rigs (two
+// relays) so each container keeps its own sessions-lease token.
 
 import Foundation
+import Synchronization
 import VisorAgentProxy
 import VisorAgentProxyHost
 import VisorContainer
@@ -18,33 +23,48 @@ import VisorServer
 
 final class TrialRig {
     let options: Options
-    /// The Containers layout root (the shared assets live here).
+    /// The Containers layout root (the shared assets live here), in --work.
     let containersRoot: URL
+    /// The one read-write share, in --work (never the real Sessions volume).
+    let sessionsHost: URL
     /// Short folder for the unix sockets and agent-proxy's data.
     let run: URL
-    let sessions: String
     let images = ContainerizationBackend()
 
+    /// Where <work>/sessions is mounted in the guest.
+    static let sessionsInGuest = "/Volumes/Sessions"
+
     private let secrets = MemorySecrets()
+    private let log = Mutex<[String]>([])
     private var proxy: AgentProxyHost.Running?
     private var relayPort = 0
     private var token: String?
 
-    init(options: Options, work: URL, run: URL, sessions: String) {
+    init(options: Options, work: URL, run: URL) {
         self.options = options
         containersRoot = work.appendingPathComponent("Visor/Containers", isDirectory: true)
+        sessionsHost = work.appendingPathComponent("sessions", isDirectory: true)
         self.run = run
-        self.sessions = sessions
+    }
+
+    /// The folders shared into every container of this rig, for printing
+    /// before the first boot: nothing writable outside --work.
+    func describeShares() -> [String] {
+        ["sessions (read-write) = \(sessionsHost.path)",
+         "tools (read-only) = \(options.linux.path)",
+         "checkouts = none (not configured)",
+         "trust/authorities = none"]
     }
 
     func startProxy() throws {
+        try FileManager.default.createDirectory(at: sessionsHost, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: run.appendingPathComponent("data"), withIntermediateDirectories: true)
         guard let port = RelayPortChoice.choose(isFree: { LoopbackPort.isFree($0) }) else {
             throw TrialError("no loopback port is free for the relay")
         }
-        try FileManager.default.createDirectory(at: run.appendingPathComponent("data"), withIntermediateDirectories: true)
         let places = AgentProxyHost.Places(dataDirectory: run.appendingPathComponent("data"))
         guard let running = AgentProxyHost.start(AgentProxySettings(relayPort: port), places: places, secrets: secrets,
-                                                 version: "disk-trial", log: { DiskTrial.say("agent-proxy: \($0)") }),
+                                                 version: "read-only-disk-trial", log: { DiskTrial.say("agent-proxy: \($0)") }),
               running.relay != nil else {
             throw TrialError("agent-proxy's relay listener didn't start on port \(port)")
         }
@@ -55,13 +75,12 @@ final class TrialRig {
 
     func stopProxy() { proxy?.stop() }
 
-    /// Boots a container (the sessions relay lease) whose layout folder is
-    /// `layoutName`, with `disks` attached, runs `body` while it's up, and
-    /// stops it. `layoutName` differs per concurrent container so their
-    /// root-filesystem clones don't clash; the relay lease stays the sessions
-    /// one, so the same disk file can be shared by two rigs.
-    func withContainer(name layoutName: String, disks: [ContainerReadOnlyDisk],
-                       body: (ContainerEngine) async throws -> Void) async throws {
+    /// The log lines of the last boot (reset at each start), in order — so a
+    /// check can see the engine's own sequence (the failed boot and the
+    /// starting-again-without-the-disks line).
+    func logLines() -> [String] { log.withLock { $0 } }
+
+    private func makeEngine(name layoutName: String, disks: [ContainerReadOnlyDisk]) throws -> ContainerEngine {
         let layout = ContainerLayout(root: containersRoot, container: layoutName)
         let relaySocket = run.appendingPathComponent("\(layoutName).sock")
         guard let driverPort = (47_500..<47_900).first(where: { LoopbackPort.isFree($0) }) else {
@@ -71,16 +90,24 @@ final class TrialRig {
         var configuration = ContainerEngineConfiguration(enabled: true, cpus: options.cpus, memoryGiB: options.memoryGiB,
                                                          idleMinutes: 30, image: options.image, relayPort: relayPort)
         configuration.readOnlyDisks = disks
-        let engine = ContainerEngine(context: ContainerEngine.Context(
-            host: .current, locate: { layout }, linuxPrograms: options.linux, version: "disk-trial-\(layoutName)",
-            sessions: options.sessions, relaySocket: relaySocket, relayToken: { token }, driverPort: driverPort,
-            assets: images, backend: ContainerizationMachines(images: images),
-            configuration: { configuration }, log: { DiskTrial.say($0) }))
+        log.withLock { $0 = [] }
+        let sink = log
+        return ContainerEngine(context: ContainerEngine.Context(
+            host: .current, locate: { layout }, linuxPrograms: options.linux, version: "read-only-disk-trial-\(layoutName)",
+            sessions: Self.sessionsInGuest, sessionsOnHost: sessionsHost.path, relaySocket: relaySocket,
+            relayToken: { token }, driverPort: driverPort, assets: images, backend: ContainerizationMachines(images: images),
+            configuration: { configuration }, log: { line in sink.withLock { $0.append(line) }; DiskTrial.say(line) }))
+    }
 
+    /// Boots a container (the sessions relay lease) whose layout folder is
+    /// `layoutName`, with `disks` attached, runs `body` while it's up, and
+    /// stops it.
+    func withContainer(name layoutName: String, disks: [ContainerReadOnlyDisk],
+                       body: (ContainerEngine) async throws -> Void) async throws {
+        let engine = try makeEngine(name: layoutName, disks: disks)
         let status = await engine.start()
         guard status.state == .running else {
-            DiskTrial.say("boot log: \(Self.tail(layout.bootLog))")
-            DiskTrial.say("relay-client: \(Self.tail(layout.log(process: "relay-client")))")
+            if let layout = try? engine.context.locate() { DiskTrial.say("boot log: \(Self.tail(layout.bootLog))") }
             _ = await engine.stop()
             throw TrialError("the container didn't start: \(status.state.rawValue); \(status.errors.joined(separator: "; "))")
         }
@@ -91,6 +118,18 @@ final class TrialRig {
             throw error
         }
         _ = await engine.stop()
+    }
+
+    /// Times engine.start() alone (not the stop), then stops. For the cost
+    /// check: a warm-up start first, then alternate with and without.
+    func timedStart(name layoutName: String, disks: [ContainerReadOnlyDisk]) async throws -> Double {
+        let engine = try makeEngine(name: layoutName, disks: disks)
+        let began = Date()
+        let status = await engine.start()
+        let seconds = Date().timeIntervalSince(began)
+        _ = await engine.stop()
+        guard status.state == .running else { throw TrialError("a timed start didn't reach running: \(status.state.rawValue)") }
+        return seconds
     }
 
     static func tail(_ url: URL) -> String {

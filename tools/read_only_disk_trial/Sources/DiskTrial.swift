@@ -1,68 +1,69 @@
-// //tools/read_only_disk_trial: the Sessions container's read-only disks, tried for
-// real on bare metal (a Mac with Apple silicon and macOS 26+, never a VM
-// lease, which can't nest). It makes ext4 images in a throwaway --work folder,
-// boots real throwaway containers with the real engine and the Containerization
-// backend (so the drop/retry/check paths are the shipping ones), and reports a
-// PASS or FAIL line for each of the checks below, then tears everything down.
+// //tools/read_only_disk_trial: the Sessions container's read-only disks,
+// tried for real on bare metal (a Mac with Apple silicon and macOS 26+, never
+// a VM lease, which can't nest). It makes ext4 images in a throwaway --work
+// folder, boots real throwaway containers with the real engine and the
+// Containerization backend (so the drop/retry/check paths are the shipping
+// ones), and reports a PASS or FAIL line for each check, then tears everything
+// down. Nothing outside --work and /tmp/vrodt-* is written: the only
+// read-write share is <work>/sessions.
 //
-// 1. Two read-only disks attached and mounted at their places; each device
-//    read back with the right SHA-256; in the guest a write, a remount rw and a
-//    write to the block device all fail; afterwards the file's SHA-256 and
-//    ctime on the Mac are unchanged.
-// 2. The mounts are nosuid and nodev; a setuid-root file on the disk carries
-//    its bit but the mount neutralises it.
+// 1. Two read-only disks attached and mounted at their places; a large file on
+//    each read back with the right SHA-256; in the guest a write and a remount
+//    rw fail with the right error; afterwards the files' SHA-256 and ctime on
+//    the Mac are unchanged.
+// 2. The mounts are nosuid and nodev; a real setuid-root program on the disk
+//    does not raise the effective user, while a control copy on a writable
+//    filesystem does (else no-new-privileges is noted, and only the mount
+//    option is proven).
 // 3. An image that passes the cheap superblock check but still fails to mount
 //    (a damaged group-descriptor table): the start fails with the disks, the
-//    first VM is gone before the second starts, the container runs without the
-//    disks, and the status says why. The images refused up front (not ext4,
-//    not closed cleanly, cut short) are shown refused with their reasons.
+//    engine's log shows it start again without them, the running guest's
+//    partitions and mounts match a start with no disks, and the status says
+//    why. The images refused up front (not ext4, cut short, --dirty) are shown
+//    refused with their reasons.
 // 4. A file replaced between two starts is left off, then attached again after
 //    its identity is taken afresh (Check Again); a sound disk beside it stays
 //    attached on the first boot.
 // 5. Two VMs with the same read-only disk at once, both reading it.
-// 6. What a start costs with and without the disks, three starts each.
-// 7. Teardown: the container's own files are gone and nothing is left behind.
+// 6. What a start costs with and without the disks (start alone, a warm-up
+//    first, then alternating), three each.
+// 7. Teardown: the run's own files are gone and nothing is left behind.
 //
-// The dirty-journal answer: an ext4 that wasn't unmounted cleanly is refused at
-// adding with its reason and never read or booted (we don't mount with noload,
-// which would serve stale data); check 3 shows that with --dirty.
+// The dirty-journal answer: an ext4 that wasn't unmounted cleanly is refused
+// up front with its reason and never read or booted (we don't mount with
+// noload, which would serve stale data); --dirty shows it.
 
+import DiskVolumes
 import Foundation
-import Synchronization
-import VisorAgentProxy
-import VisorAgentProxyHost
 import VisorContainer
 import VisorContainerCore
 import VisorProtocol
-import VisorServer
 
 struct DiskTrial {
     let options: Options
     let id = String(UUID().uuidString.prefix(8)).lowercased()
-    /// Short paths for the unix sockets (a socket path must be < 104 bytes).
+    /// Short folder for the unix sockets and agent-proxy data.
     let run: URL
-    /// The Sessions scratch the containers share, deleted at the end.
-    let sessions: URL
 
     init(options: Options) {
         self.options = options
         run = URL(fileURLWithPath: "/tmp/vrodt-\(id)", isDirectory: true)
-        sessions = URL(fileURLWithPath: options.sessions, isDirectory: true).appendingPathComponent(".visor-read-only-disk-trial-\(id)", isDirectory: true)
     }
 
-    static let saidLock = Mutex(())
+    static let saidLock = NSLock()
     static func say(_ line: String) {
-        saidLock.withLock { _ in
-            print("\(Date().formatted(.iso8601)) \(line)")
-            fflush(stdout)
-        }
+        saidLock.lock(); defer { saidLock.unlock() }
+        print("\(Date().formatted(.iso8601)) \(line)")
+        fflush(stdout)
     }
 
     func start() async -> Int32 {
         let work = options.work.resolvingSymlinksInPath()
         Self.say("read-only-disk-trial: --work is \(work.path)")
-        if let under = Self.forbidden(work) {
-            Self.say("FAIL: --work must be outside Visor's containers folder and the shared folders; \(work.path) is under \(under)")
+        let (under, compared) = Self.forbidden(work)
+        Self.say("--work is checked against: \(compared.joined(separator: ", "))")
+        if let under {
+            Self.say("FAIL: --work must be outside Visor's containers folder and every shared folder; \(work.path) is under \(under)")
             return 1
         }
         let host = ContainerHost.current
@@ -71,18 +72,14 @@ struct DiskTrial {
             Self.say("FAIL: this Mac can't run the container (Apple silicon, macOS 26 or later only)")
             return 1
         }
-        guard FileManager.default.fileExists(atPath: options.sessions) else {
-            Self.say("FAIL: no Sessions volume at \(options.sessions)")
-            return 1
-        }
 
         var checks = Checks()
-        let rig = TrialRig(options: options, work: work, run: run, sessions: sessions.path)
+        let rig = TrialRig(options: options, work: work, run: run)
         do {
             try FileManager.default.createDirectory(at: run, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
-            try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
             try rig.startProxy()
+            Self.say("shares into every container: \(rig.describeShares().joined(separator: "; "))")
             try await runChecks(rig, &checks)
         } catch {
             checks.fail("the run", "\(error)")
@@ -94,42 +91,46 @@ struct DiskTrial {
     }
 
     /// Visor's own containers folder, the Sessions volume, and the checkouts'
-    /// folder: a --work under any of them is refused. Returns the one it's
-    /// under, or nil.
-    static func forbidden(_ work: URL) -> String? {
-        var folders = ["/Volumes/Sources"]
-        if let sessions = try? DiskVolumes.locate(dataDirectory: VisorFolders.locate().data) {
-            folders.append(sessions.sessions.path)
-            if let containers = try? ContainerLayout.locate(sessions).root.path { folders.append(containers) }
+    /// folders (both the /Volumes/Sources and the Studio's /Volumes/Visor/Sources
+    /// spellings): a --work under any of them is refused. Returns the one it's
+    /// under (or nil) and the list it compared with (so a skipped locate is
+    /// seen, not silent).
+    static func forbidden(_ work: URL) -> (under: String?, compared: [String]) {
+        var folders = ["/Volumes/Sources", "/Volumes/Visor/Sources"]
+        if let volumes = try? DiskVolumes.locate(dataDirectory: VisorFolders.locate().data) {
+            folders.append(volumes.sessions.path)
+            if let containers = try? ContainerLayout.locate(volumes).root.path { folders.append(containers) }
+        } else {
+            folders.append("(could not locate the Visor volume; its Sessions and Containers folders were not added)")
         }
-        return folders.first { ContainerReadOnlyDisk.isUnderSharedFolder(work.path, folders: [$0]) }
+        let real = folders.filter { !$0.hasPrefix("(") }
+        let under = real.first { ContainerReadOnlyDisk.isUnderSharedFolder(work.path, folders: [$0]) }
+        return (under, folders)
     }
 
-    // MARK: the images
+    // MARK: images
 
-    /// The images the trial makes in --work, and the handoff ones it was given.
     struct Images {
         let dir: URL
-        let a: URL            // sound, with a payload file and a setuid-root file
-        let b: URL            // sound, with a payload file
-        let damaged: URL      // passes the superblock check, fails to mount
-        let notExt4: URL      // not an ext4 image
-        let cutShort: URL     // says more blocks than it holds
-        let journaled: URL?   // --journaled, from Linux
-        let dirty: URL?       // --dirty, from Linux
+        let a: URL, b: URL, damaged: URL, notExt4: URL, cutShort: URL
+        let aBigSha: String        // SHA-256 of /big on disk a
+        let bPayloadSha: String    // SHA-256 of /payload on disk b
+        let hasIDProgram: Bool     // whether /usr/bin/id was baked into a as setuid-root
     }
 
-    func makeImages() throws -> Images {
+    private func makeImages(idProgram: Data?) throws -> Images {
         let dir = options.work.appendingPathComponent("images", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let size = UInt64(options.sizeMiB) * 1024 * 1024
+        let big = DiskImages.largeBytes(100 * 1024 * 1024)   // ~100 MiB, hashed in the guest
+        let bPayload = Data("beta payload \(id)".utf8)
+        var aEntries = [DiskImages.Entry("/payload", Data("alpha payload \(id)".utf8)),
+                        DiskImages.Entry("/big", big)]
+        if let idProgram { aEntries.append(DiskImages.Entry("/id", idProgram, mode: DiskImages.setuidProgram, uid: 0, gid: 0)) }
         let a = dir.appendingPathComponent("a.ext4")
         let b = dir.appendingPathComponent("b.ext4")
-        try DiskImages.format(at: a, sizeBytes: size, [
-            DiskImages.Entry("/payload", Data("alpha payload \(id)".utf8)),
-            DiskImages.Entry("/suid-root", Data("setuid \(id)".utf8), mode: DiskImages.setuidProgram, uid: 0, gid: 0),
-        ])
-        try DiskImages.format(at: b, sizeBytes: size, [DiskImages.Entry("/payload", Data("beta payload \(id)".utf8))])
+        try DiskImages.format(at: a, sizeBytes: size, aEntries)
+        try DiskImages.format(at: b, sizeBytes: size, [DiskImages.Entry("/payload", bPayload)])
         let damaged = dir.appendingPathComponent("damaged.ext4")
         try DiskImages.damagedGroupDescriptors(at: damaged, sizeBytes: size)
         let notExt4 = dir.appendingPathComponent("not-ext4.ext4")
@@ -137,86 +138,132 @@ struct DiskTrial {
         let cutShort = dir.appendingPathComponent("cut-short.ext4")
         try DiskImages.cutShort(at: cutShort, sizeBytes: size)
         return Images(dir: dir, a: a, b: b, damaged: damaged, notExt4: notExt4, cutShort: cutShort,
-                      journaled: options.journaled, dirty: options.dirty)
+                      aBigSha: Hashing.sha256(big), bPayloadSha: Hashing.sha256(bPayload), hasIDProgram: idProgram != nil)
     }
 
-    // MARK: the checks
+    // MARK: checks
 
     private func runChecks(_ rig: TrialRig, _ checks: inout Checks) async throws {
-        let images = try makeImages()
-        Self.say("images in \(images.dir.path); size \(options.sizeMiB) MiB each")
-        if let journaled = images.journaled {
+        // A first boot with no disks: take /usr/bin/id out through the share
+        // (for the setuid check) and record the partitions and mounts a
+        // no-disk container has (for check 3).
+        var idProgram: Data?
+        var baselinePartitions = "", baselineMounts = ""
+        try await rig.withContainer(name: "prep", disks: []) { engine in
+            _ = await Self.exec(engine, "extract-id", ["/bin/sh", "-c", "cp \"$(command -v id)\" \(TrialRig.sessionsInGuest)/id-bin"])
+            idProgram = try? Data(contentsOf: rig.sessionsHost.appendingPathComponent("id-bin"))
+            baselinePartitions = (await Self.exec(engine, "base-part", ["/bin/sh", "-c", "awk '{print $4}' /proc/partitions | sort"])).output
+            baselineMounts = (await Self.exec(engine, "base-mnt", ["/bin/sh", "-c", "awk '{print $2}' /proc/mounts | sort"])).output
+        }
+        checks.record("a program was taken out of the container for the setuid check", idProgram != nil)
+
+        let images = try makeImages(idProgram: idProgram)
+        Self.say("images in \(images.dir.path); size \(options.sizeMiB) MiB each; /big SHA-256 \(images.aBigSha)")
+        if let journaled = options.journaled {
             Self.say("--journaled \(journaled.path): SHA-256 \((try? ReadOnlyDiskFile().read(path: journaled.path).sha256) ?? "?")")
         }
 
-        // The superblock check refuses the three bad images up front, with
-        // their reasons (what the Add route returns; here read straight from
-        // the reader), and the dirty one from --dirty too.
+        // The superblock check refuses the bad images up front, with reasons.
         let reader = ReadOnlyDiskFile()
-        for (url, what, want) in [
+        var refusals: [(URL, String, String)] = [
             (images.notExt4, "not an ext4 image", "not an ext4 disk image"),
             (images.cutShort, "cut short", "the disk image is cut short"),
-        ] + (images.dirty.map { [($0, "not closed cleanly", "the disk image wasn't closed cleanly; make it again or unmount it properly")] } ?? []) {
+        ]
+        if let dirty = options.dirty {
+            refusals.append((dirty, "not closed cleanly", "the disk image wasn't closed cleanly; make it again or unmount it properly"))
+        }
+        for (url, what, want) in refusals {
             let got = reader.ext4Problem(path: url.path) ?? "(accepted)"
             checks.record("a disk that is \(what) is refused with its reason (\(got))", got == want)
         }
 
-        try await checkAttachReadAndImmutable(rig, images, &checks)        // 1 and 2
-        try await checkDamagedReachesTheBootAndRetry(rig, images, &checks)  // 3
-        try await checkReplacedThenCheckedAgain(rig, images, &checks)       // 4
-        try await checkTwoVMsShareOneDisk(rig, images, &checks)             // 5
-        try await checkStartCost(rig, images, &checks)                      // 6
+        try await checkAttachReadImmutableAndSetuid(rig, images, &checks)
+        try await checkDamagedReachesTheBootAndRetry(rig, images, baselinePartitions: baselinePartitions, baselineMounts: baselineMounts, &checks)
+        try await checkReplacedThenCheckedAgain(rig, images, &checks)
+        try await checkTwoVMsShareOneDisk(rig, images, &checks)
+        try await checkJournaledAttaches(rig, &checks)
+        try await checkStartCost(rig, images, &checks)
     }
 
-    /// Checks 1 and 2: two sound disks attached read-only, read back by hash,
-    /// unwritable from the guest, nosuid/nodev, and unchanged on the Mac after.
-    private func checkAttachReadAndImmutable(_ rig: TrialRig, _ images: Images, _ checks: inout Checks) async throws {
+    /// Checks 1 and 2.
+    private func checkAttachReadImmutableAndSetuid(_ rig: TrialRig, _ images: Images, _ checks: inout Checks) async throws {
         let reader = ReadOnlyDiskFile()
-        let before = [try reader.read(path: images.a.path), try reader.read(path: images.b.path)]
-        let disks = [disk(images.a, "/opt/a", before[0]), disk(images.b, "/opt/b", before[1])]
+        let beforeA = try reader.read(path: images.a.path), beforeB = try reader.read(path: images.b.path)
+        let disks = [disk(images.a, "/opt/a", beforeA), disk(images.b, "/opt/b", beforeB)]
         try await rig.withContainer(name: "sessions", disks: disks) { engine in
-            let status = await engine.status()
-            let attached = Set(status.readOnlyDisks.filter(\.attached).map(\.place))
-            checks.record("both disks attached at their places (\(status.readOnlyDisks.map { "\($0.place):\($0.attached)" }))",
-                          attached == ["/opt/a", "/opt/b"])
+            let attached = Set((await engine.status()).readOnlyDisks.filter(\.attached).map(\.place))
+            checks.record("both disks attached at their places (\(attached.sorted()))", attached == ["/opt/a", "/opt/b"])
 
-            // Read each device back by hash.
-            for (place, read) in [("/opt/a", before[0]), ("/opt/b", before[1])] {
-                let device = await Self.deviceAt(engine, place)
-                let hashed = await Self.exec(engine, "sha-\(place)", ["/bin/sh", "-c", "sha256sum \(device) | cut -d' ' -f1"])
-                checks.record("\(place) (\(device)) reads back with the right SHA-256",
-                              hashed.status == 0 && hashed.output == read.sha256)
+            // Read a file on each back by SHA-256.
+            let bigHash = await Self.exec(engine, "sha-a-big", ["/bin/sh", "-c", "sha256sum /opt/a/big | cut -d' ' -f1"])
+            checks.record("/opt/a/big reads back with the right SHA-256", bigHash.ran && bigHash.output == images.aBigSha)
+            let bHash = await Self.exec(engine, "sha-b", ["/bin/sh", "-c", "sha256sum /opt/b/payload | cut -d' ' -f1"])
+            checks.record("/opt/b/payload reads back with the right SHA-256", bHash.ran && bHash.output == images.bPayloadSha)
+
+            // A write and a remount read-write fail — with the right error.
+            let write = await Self.exec(engine, "write", ["/bin/sh", "-c", "echo x > /opt/a/intruder"])
+            checks.record("a write to the mount fails with a read-only error (\(write.output))",
+                          write.ran && write.status != 0 && write.output.contains("Read-only file system"))
+            let remount = await Self.exec(engine, "remount", ["/bin/sh", "-c", "mount -o remount,rw /opt/a 2>&1"])
+            checks.record("a remount read-write is refused (\(remount.output))", remount.ran && remount.status != 0)
+
+            // The block device: its node may not exist (fewer devices since
+            // 0.113.1). When it does, a write to it must fail; when it doesn't,
+            // record that (the Mac-unchanged check below is the real proof).
+            let device = await Self.deviceAt(engine, "/opt/a")
+            let isBlock = await Self.exec(engine, "is-block", ["/bin/sh", "-c", "[ -b \(device) ] && echo block || echo none"])
+            if isBlock.output == "block" {
+                let toDevice = await Self.exec(engine, "write-device", ["/bin/sh", "-c", "dd if=/dev/zero of=\(device) bs=512 count=1 2>&1"])
+                checks.record("a write to the block device \(device) fails (\(toDevice.output))", toDevice.ran && toDevice.status != 0)
+            } else {
+                checks.record("no read-only block-device node in the guest (\(device)); the unchanged-on-the-Mac check is the proof", true)
             }
 
-            // Writes fail, remount rw fails, writing the block device fails.
-            let write = await Self.exec(engine, "write", ["/bin/sh", "-c", "echo x > /opt/a/intruder"])
-            checks.record("a write to the read-only mount fails", write.status != 0)
-            let remount = await Self.exec(engine, "remount", ["/bin/sh", "-c", "mount -o remount,rw /opt/a"])
-            checks.record("a remount read-write fails", remount.status != 0)
-            let device = await Self.deviceAt(engine, "/opt/a")
-            let toDevice = await Self.exec(engine, "write-device", ["/bin/sh", "-c", "dd if=/dev/zero of=\(device) bs=512 count=1"])
-            checks.record("a write to the block device fails", toDevice.status != 0)
-
-            // Check 2: nosuid, nodev, and the setuid bit present but neutralised.
-            let mounts = await Self.exec(engine, "mounts", ["/bin/sh", "-c", "cat /proc/mounts | grep ' /opt/a '"])
-            let opts = mounts.output
-            checks.record("the mount is nosuid and nodev (\(opts))", opts.contains("nosuid") && opts.contains("nodev"))
-            let ls = await Self.exec(engine, "suid-bit", ["/bin/sh", "-c", "ls -l /opt/a/suid-root"])
-            checks.record("the setuid-root file carries its bit on the disk (\(ls.output)), under a nosuid mount",
-                          ls.output.hasPrefix("-rws") || ls.output.contains("rws"))
+            // Check 2: nosuid and nodev, and a real setuid program neutralised.
+            let mounts = await Self.exec(engine, "mounts", ["/bin/sh", "-c", "grep ' /opt/a ' /proc/mounts"])
+            checks.record("the mount is nosuid and nodev (\(mounts.output))", mounts.output.contains("nosuid") && mounts.output.contains("nodev"))
+            if images.hasIDProgram { await Self.setuidCheck(engine, &checks) }
         }
-        // Unchanged on the Mac afterwards.
-        let after = [try reader.read(path: images.a.path), try reader.read(path: images.b.path)]
+        let afterA = try reader.read(path: images.a.path), afterB = try reader.read(path: images.b.path)
         checks.record("the images' SHA-256 and ctime are unchanged on the Mac",
-                      after[0].sha256 == before[0].sha256 && after[0].identity == before[0].identity
-                      && after[1].sha256 == before[1].sha256 && after[1].identity == before[1].identity)
+                      afterA.sha256 == beforeA.sha256 && afterA.identity == beforeA.identity
+                      && afterB.sha256 == beforeB.sha256 && afterB.identity == beforeB.identity)
     }
 
-    /// Check 3: a disk that passes the superblock check but can't be mounted
-    /// makes the boot fail, and the engine starts again without the disks.
-    private func checkDamagedReachesTheBootAndRetry(_ rig: TrialRig, _ images: Images, _ checks: inout Checks) async throws {
+    /// A real setuid-root program on the read-only (nosuid) disk, and a control
+    /// copy on the writable root filesystem, each run as an ordinary user.
+    private static func setuidCheck(_ engine: ContainerEngine, _ checks: inout Checks) async {
+        let script = """
+            cp /opt/a/id /root/id-control 2>/dev/null && chown 0:0 /root/id-control && chmod 4755 /root/id-control || echo "control-setup-failed"
+            if command -v setpriv >/dev/null 2>&1; then
+              echo "disk=$(setpriv --reuid 65534 --regid 65534 --clear-groups /opt/a/id -u 2>&1)"
+              echo "control=$(setpriv --reuid 65534 --regid 65534 --clear-groups /root/id-control -u 2>&1)"
+            else
+              echo "no-setpriv"
+            fi
+            """
+        let out = await exec(engine, "setuid", ["/bin/sh", "-c", script])
+        let lines = Dictionary(uniqueKeysWithValues: out.output.split(separator: "\n").compactMap { line -> (String, String)? in
+            let parts = line.split(separator: "=", maxSplits: 1); return parts.count == 2 ? (String(parts[0]), String(parts[1])) : nil
+        })
+        if out.output.contains("no-setpriv") {
+            checks.record("the setuid file is on a nosuid mount; couldn't drop privileges here (no setpriv), so only the mount option is proven", true)
+            return
+        }
+        let disk = lines["disk"] ?? "?", control = lines["control"] ?? "?"
+        if control == "0" {
+            checks.record("a setuid-root program gains root on a writable filesystem (control \(control)) but not on the read-only disk (\(disk))",
+                          disk == "65534")
+        } else {
+            checks.record("the mount is nosuid, but the control also didn't gain root (\(control)) — no-new-privileges here, so only the mount option is proven", true)
+        }
+    }
+
+    /// Check 3.
+    private func checkDamagedReachesTheBootAndRetry(_ rig: TrialRig, _ images: Images, baselinePartitions: String,
+                                                    baselineMounts: String, _ checks: inout Checks) async throws {
         let reader = ReadOnlyDiskFile()
-        checks.record("the damaged image passes the cheap superblock check (it must reach the boot)",
+        checks.record("the damaged image passes the cheap superblock check (so it must reach the boot)",
                       reader.ext4Problem(path: images.damaged.path) == nil)
         let sound = disk(images.a, "/opt/a", try reader.read(path: images.a.path))
         let damaged = disk(images.damaged, "/opt/bad", try reader.read(path: images.damaged.path))
@@ -226,24 +273,28 @@ struct DiskTrial {
             let offs = status.readOnlyDisks.filter { !$0.attached }
             checks.record("both disks are off, with reasons (\(status.readOnlyDisks.map { "\($0.place):\($0.off ?? "on")" }))",
                           offs.count == 2 && offs.allSatisfy { $0.off != nil })
-            let onlyLoopback = await Self.exec(engine, "disks-in-guest", ["/bin/sh", "-c", "ls /dev/vd* 2>/dev/null | wc -l"])
-            checks.record("no read-only block device is in the running guest (\(onlyLoopback.output))", onlyLoopback.output.trimmingCharacters(in: .whitespaces) == "1")
+            // The partitions and mounts match a start with no disks.
+            let partitions = (await Self.exec(engine, "part", ["/bin/sh", "-c", "awk '{print $4}' /proc/partitions | sort"])).output
+            let mounts = (await Self.exec(engine, "mnt", ["/bin/sh", "-c", "awk '{print $2}' /proc/mounts | sort"])).output
+            checks.record("the running guest's partitions match a start with no disks", partitions == baselinePartitions)
+            checks.record("no read-only disk is mounted in the running guest", mounts == baselineMounts && !mounts.contains("/opt/"))
         }
+        // The first VM was gone before the second started: the engine logs the
+        // start-again line, which it writes only once the failed VM is gone.
+        let logged = rig.logLines().contains { $0.contains("starting again without them") || $0.contains("without the read-only disks") }
+        checks.record("the engine's log shows it started again without the disks (so the first VM was gone first)", logged)
     }
 
-    /// Check 4: a sound disk and one whose file was replaced while Visor was
-    /// stopped: the replaced one is left off at the next start (the sound one
-    /// still attached), then attached again once its identity is taken afresh.
+    /// Check 4.
     private func checkReplacedThenCheckedAgain(_ rig: TrialRig, _ images: Images, _ checks: inout Checks) async throws {
         let reader = ReadOnlyDiskFile()
         let good = disk(images.a, "/opt/a", try reader.read(path: images.a.path))
         var changing = disk(images.b, "/opt/b", try reader.read(path: images.b.path))
-
         try await rig.withContainer(name: "sessions", disks: [good, changing]) { engine in
-            let attached = await engine.status().readOnlyDisks.filter(\.attached).map(\.place)
-            checks.record("both attached before the change", Set(attached) == ["/opt/a", "/opt/b"])
+            let attached = Set((await engine.status()).readOnlyDisks.filter(\.attached).map(\.place))
+            checks.record("both attached before the change", attached == ["/opt/a", "/opt/b"])
         }
-        // Replace b's file (while "Visor is stopped"): different bytes, so a
+        // Replace b's file while "Visor is stopped": different bytes, so a
         // different identity.
         try DiskImages.format(at: images.b, sizeBytes: UInt64(options.sizeMiB) * 1024 * 1024,
                               [DiskImages.Entry("/payload", Data("beta replaced \(id)".utf8))])
@@ -251,19 +302,18 @@ struct DiskTrial {
             let status = await engine.status()
             let a = status.readOnlyDisks.first { $0.place == "/opt/a" }
             let b = status.readOnlyDisks.first { $0.place == "/opt/b" }
-            checks.record("the sound disk is still attached on the first boot (no retry)", a?.attached == true)
+            checks.record("the sound disk beside it is still attached on the first boot (no retry)", a?.attached == true)
             checks.record("the replaced disk is left off with its reason (\(b?.off ?? "on"))", b?.attached == false && b?.off != nil)
         }
-        // Check Again: take b's identity afresh and boot once more.
+        // Check Again: take b's identity afresh, then it attaches once more.
         changing = disk(images.b, "/opt/b", try reader.read(path: images.b.path))
         try await rig.withContainer(name: "sessions", disks: [good, changing]) { engine in
-            let b = await engine.status().readOnlyDisks.first { $0.place == "/opt/b" }
+            let b = (await engine.status()).readOnlyDisks.first { $0.place == "/opt/b" }
             checks.record("after Check Again the disk attaches again", b?.attached == true)
         }
     }
 
-    /// Check 5: two VMs attach the same read-only disk at once, both read it.
-    /// A second rig (its own relay) so each container keeps its own
+    /// Check 5: a second rig (its own relay) so each container keeps its own
     /// sessions-lease token; both share --work's assets and the one disk file.
     private func checkTwoVMsShareOneDisk(_ rig: TrialRig, _ images: Images, _ checks: inout Checks) async throws {
         let read = try ReadOnlyDiskFile().read(path: images.a.path)
@@ -271,34 +321,60 @@ struct DiskTrial {
         let run2 = URL(fileURLWithPath: "/tmp/vrodt-\(id)-2", isDirectory: true)
         try FileManager.default.createDirectory(at: run2, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: run2) }
-        let rig2 = TrialRig(options: options, work: options.work.resolvingSymlinksInPath(), run: run2, sessions: options.sessions)
+        let rig2 = TrialRig(options: options, work: options.work.resolvingSymlinksInPath(), run: run2)
         try rig2.startProxy()
         defer { rig2.stopProxy() }
         try await rig.withContainer(name: "sessions", disks: [one]) { first in
             try await rig2.withContainer(name: "share-two", disks: [one]) { second in
-                let a = await Self.exec(first, "share-1", ["/bin/sh", "-c", "sha256sum \(await Self.deviceAt(first, "/opt/a")) | cut -d' ' -f1"])
-                let b = await Self.exec(second, "share-2", ["/bin/sh", "-c", "sha256sum \(await Self.deviceAt(second, "/opt/a")) | cut -d' ' -f1"])
-                checks.record("two VMs read the same disk at once (\(a.output == read.sha256 && b.output == read.sha256 ? "both match" : "a=\(a.output) b=\(b.output)"))",
-                              a.output == read.sha256 && b.output == read.sha256)
+                let a = await Self.exec(first, "share-1", ["/bin/sh", "-c", "sha256sum /opt/a/big | cut -d' ' -f1"])
+                let b = await Self.exec(second, "share-2", ["/bin/sh", "-c", "sha256sum /opt/a/big | cut -d' ' -f1"])
+                checks.record("two VMs read the same disk at once (\(a.output == images.aBigSha && b.output == images.aBigSha ? "both match" : "a=\(a.output) b=\(b.output)"))",
+                              a.ran && b.ran && a.output == images.aBigSha && b.output == images.aBigSha)
             }
         }
     }
 
-    /// Check 6: the cost of a start with the disks and without, three each.
-    private func checkStartCost(_ rig: TrialRig, _ images: Images, _ checks: inout Checks) async throws {
-        let read = try ReadOnlyDiskFile().read(path: images.a.path)
-        let with = disk(images.a, "/opt/a", read)
-        func time(_ disks: [ContainerReadOnlyDisk]) async throws -> Double {
-            let began = Date()
-            try await rig.withContainer(name: "sessions", disks: disks) { _ in }
-            return Date().timeIntervalSince(began)
+    /// --journaled: attach the real-mke2fs journalled image, read its whole
+    /// device back by hash, and the Mac's file unchanged.
+    private func checkJournaledAttaches(_ rig: TrialRig, _ checks: inout Checks) async throws {
+        guard let journaled = options.journaled else { return }
+        let reader = ReadOnlyDiskFile()
+        let before = try reader.read(path: journaled.path)
+        try await rig.withContainer(name: "sessions", disks: [disk(journaled, "/opt/j", before)]) { engine in
+            let attached = (await engine.status()).readOnlyDisks.first { $0.place == "/opt/j" }?.attached == true
+            checks.record("the journalled image attaches", attached)
+            let mounts = await Self.exec(engine, "j-mounts", ["/bin/sh", "-c", "grep ' /opt/j ' /proc/mounts"])
+            checks.record("the journalled mount is read-only, nosuid, nodev (\(mounts.output))",
+                          mounts.output.contains("ro,") && mounts.output.contains("nosuid") && mounts.output.contains("nodev"))
+            let device = await Self.deviceAt(engine, "/opt/j")
+            let isBlock = await Self.exec(engine, "j-is-block", ["/bin/sh", "-c", "[ -b \(device) ] && echo block || echo none"])
+            if isBlock.output == "block" {
+                let hash = await Self.exec(engine, "j-sha", ["/bin/sh", "-c", "sha256sum \(device) | cut -d' ' -f1"])
+                checks.record("the journalled device reads back as the file on the Mac", hash.ran && hash.output == before.sha256)
+            } else {
+                let read = await Self.exec(engine, "j-read", ["/bin/sh", "-c", "ls -R /opt/j >/dev/null 2>&1 && echo readable || echo unreadable"])
+                checks.record("the journalled filesystem is readable (no block-device node to hash)", read.output == "readable")
+            }
         }
+        let after = try reader.read(path: journaled.path)
+        checks.record("the journalled image's SHA-256 and ctime are unchanged on the Mac",
+                      after.sha256 == before.sha256 && after.identity == before.identity)
+    }
+
+    /// Check 6: the cost of a start alone (not the stop), a warm-up first, then
+    /// alternating with and without the disk so neither profits from the
+    /// other's warm caches.
+    private func checkStartCost(_ rig: TrialRig, _ images: Images, _ checks: inout Checks) async throws {
+        let with = disk(images.a, "/opt/a", try ReadOnlyDiskFile().read(path: images.a.path))
+        _ = try await rig.timedStart(name: "sessions", disks: [])   // warm-up, unmeasured
         var withCosts: [Double] = [], withoutCosts: [Double] = []
-        for _ in 0..<3 { withCosts.append(try await time([with])) }
-        for _ in 0..<3 { withoutCosts.append(try await time([])) }
-        let ms: ([Double]) -> String = { $0.map { String(format: "%.1f s", $0) }.joined(separator: ", ") }
-        Self.say("start cost with the disk: \(ms(withCosts)); without: \(ms(withoutCosts))")
-        checks.record("three starts with the disk and three without all succeed", withCosts.count == 3 && withoutCosts.count == 3)
+        for _ in 0..<3 {
+            withCosts.append(try await rig.timedStart(name: "sessions", disks: [with]))
+            withoutCosts.append(try await rig.timedStart(name: "sessions", disks: []))
+        }
+        let show: ([Double]) -> String = { $0.map { String(format: "%.1f s", $0) }.joined(separator: ", ") }
+        Self.say("start cost (start alone) with the disk: \(show(withCosts)); without: \(show(withoutCosts))")
+        checks.record("three starts with the disk and three without all reached running", withCosts.count == 3 && withoutCosts.count == 3)
     }
 
     // MARK: helpers
@@ -308,37 +384,36 @@ struct DiskTrial {
                               size: read.identity.size, inode: read.identity.inode, ctimeNanos: read.identity.ctimeNanos)
     }
 
-    /// The guest's block device mounted at `place` (from /proc/mounts).
     static func deviceAt(_ engine: ContainerEngine, _ place: String) async -> String {
         let line = await exec(engine, "device-at", ["/bin/sh", "-c", "awk '$2==\"\(place)\"{print $1}' /proc/mounts"])
         return line.output.isEmpty ? "/dev/none" : line.output
     }
 
-    static func exec(_ engine: ContainerEngine, _ execID: String, _ arguments: [String]) async -> (status: Int32, output: String) {
+    /// A process run in the guest: its exit status, what it wrote (stdout and
+    /// stderr, in the log), and whether it ran at all (false when the exec
+    /// itself couldn't start — so a check never passes on a -1 that never ran).
+    static func exec(_ engine: ContainerEngine, _ execID: String, _ arguments: [String]) async -> (status: Int32, output: String, ran: Bool) {
         do {
             let execution = try await engine.exec(ContainerExec(id: "\(execID)-\(UUID().uuidString.prefix(4))", arguments: arguments))
             let status = await execution.wait()
             let output = ((try? String(contentsOf: execution.log, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            return (status, output)
+            return (status, output, true)
         } catch {
-            return (-1, "\(error)")
+            return (-1, "\(error)", false)
         }
     }
 
     private func teardown(_ checks: inout Checks) {
-        try? FileManager.default.removeItem(at: sessions)
         try? FileManager.default.removeItem(at: run)
         if !options.keep {
-            // The run's own files under the layout (clones, logs) and the
-            // images; the fetched assets stay for a rerun unless the whole
-            // --work is the caller's to delete.
             try? FileManager.default.removeItem(at: options.work.appendingPathComponent("images", isDirectory: true))
+            try? FileManager.default.removeItem(at: options.work.appendingPathComponent("sessions", isDirectory: true))
             try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/sessions", isDirectory: true))
+            try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/prep", isDirectory: true))
             try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/share-two", isDirectory: true))
         }
-        let sessionsGone = !FileManager.default.fileExists(atPath: sessions.path)
         let runGone = !FileManager.default.fileExists(atPath: run.path)
-        checks.record("teardown: the Sessions scratch and the run's sockets are gone", sessionsGone && runGone)
+        checks.record("teardown: the run's sockets and data are gone", runGone)
         Self.say(options.keep ? "kept \(options.work.path)" : "removed the run's own files; kept the fetched assets in \(options.work.path) for a rerun")
     }
 }

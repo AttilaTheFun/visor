@@ -38,5 +38,6 @@ swift_binary(
         "//libraries/visor_server_apple",
         "@swiftpkg_containerization//:ContainerizationArchive",
         "@swiftpkg_containerization//:ContainerizationEXT4",
+        "@swiftpkg_swift_crypto//:Crypto",
     ],
 )

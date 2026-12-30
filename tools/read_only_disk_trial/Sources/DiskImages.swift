@@ -74,4 +74,21 @@ enum DiskImages {
         try? FileManager.default.removeItem(at: url)
         try Data(count: Int(sizeBytes)).write(to: url)
     }
+
+    /// `count` incompressible bytes (a cheap xorshift fill — not for secrets,
+    /// just a large file whose SHA-256 is meaningful).
+    static func largeBytes(_ count: Int) -> Data {
+        var data = Data(count: count)
+        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+        data.withUnsafeMutableBytes { raw in
+            let words = raw.bindMemory(to: UInt64.self)
+            for i in 0..<words.count {
+                state ^= state << 13
+                state ^= state >> 7
+                state ^= state << 17
+                words[i] = state
+            }
+        }
+        return data
+    }
 }
