@@ -48,13 +48,16 @@ enum BoxScripts {
     static let ownMounts = "awk '{ print $5, $4, $6 }' /proc/self/mountinfo | sort"
 
     /// A box as it was made, $1 its first process: a line for each mount (its place, what of its file system it shows,
-    /// its settings, its kind), and the names in its root. $2 "end": it's ended then, and has to be gone.
+    /// its settings, its kind), the names in its root, and whether it was still there after that: one that wasn't ended
+    /// before it was looked at, or meanwhile. $2 "end": it's ended then, and has to be gone.
     static let look = """
         p="$1"
         awk '{ for (i = 7; $i != "-"; i++); print $5, $4, $6, $(i + 1) }' "/proc/$p/mountinfo" | sort
         echo "names: $(ls -A "/proc/$p/root" | sort | tr '\\n' ' ')"
+        # Ended, and not yet waited for, it's there without its files.
+        if [ "$(cat "/proc/$p/comm" 2>/dev/null)" = box ] && [ -n "$(readlink "/proc/$p/ns/mnt" 2>/dev/null)" ]; then echo "there: yes"; else echo "there: no"; fi
         [ "$2" = end ] || exit 0
-        kill -9 "$p"
+        kill -9 "$p" 2>/dev/null
         i=0; while [ -e "/proc/$p" ] && [ $i -lt 500 ]; do sleep 0.01; i=$((i + 1)); done
         [ ! -e "/proc/$p" ] || echo "it didn't end"
         """

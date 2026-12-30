@@ -219,9 +219,11 @@ extension DiskTrial {
         var different: [String] = []
         /// Boxes of which nothing can be said: they couldn't be looked at, or what was said isn't one look's.
         var unclear: [String] = []
+        /// Boxes that were made and had ended when they were looked at, which only one whose processes are ended may.
+        var ended: [String] = []
         var whys: [String: Int] = [:]
         var seconds = 0.0
-        var said: String { "in \(DiskTrial.seconds(seconds)): \(made) made, \(refused) refused, \(different.count) not as in peace, \(unclear.count) unclear" }
+        var said: String { "in \(DiskTrial.seconds(seconds)): \(made) made, \(refused) refused, \(different.count) not as in peace, \(ended.count) ended before they were looked at, \(unclear.count) unclear" }
     }
 
     /// Boxes made one after another for `seconds`, each compared and ended.
@@ -234,10 +236,14 @@ extension DiskTrial {
                 let made = try await engine.makeBox("trial", session: Self.session)
                 tally.made += 1
                 let said = await Self.exec(engine, "look", Self.sh(BoxScripts.look, "\(made.process)", "end"))
+                let mounts = Self.mounts(said.output)
                 if let why = Self.unclear(said) {
-                    tally.unclear.append("\(why): \(said.output)")
+                    tally.unclear.append("process \(made.process), \(why): \(said.output)")
+                } else if said.output.contains("there: no"), mounts.isEmpty || mounts == Self.mounts(peace) {
+                    // One that has ended has none of its mounts: with a part of them it would be a box that wasn't whole.
+                    tally.ended.append("process \(made.process), \(mounts.count) mounts to be seen")
                 } else if said.output != peace {
-                    tally.different.append(Self.differences(peace, said.output))
+                    tally.different.append("process \(made.process): " + Self.differences(peace, said.output))
                 }
             } catch {
                 tally.refused += 1
@@ -263,6 +269,7 @@ extension DiskTrial {
         for (why, count) in tally.whys.sorted(by: { $0.key < $1.key }) { Self.say("  refused \(count) times: \(why)") }
         for different in tally.different.prefix(2) { Self.say("  not as in peace: \(different.prefix(1500))") }
         for unclear in tally.unclear.prefix(2) { Self.say("  unclear: \(unclear.prefix(1500))") }
+        for ended in tally.ended.prefix(5) { Self.say("  ended before it was looked at: \(ended)") }
         return tally
     }
 
@@ -271,7 +278,7 @@ extension DiskTrial {
         for one in try await bringDisturbing(engine, &checks) {
             let tally = try await disturb(engine, one, peace, &checks)
             checks.record("\(one): every box is as in peace (\(tally.said))", tally.different.isEmpty)
-            checks.record("\(one): each was looked at, once", tally.unclear.isEmpty)
+            checks.record("\(one): each was looked at, once, while it was there", tally.unclear.isEmpty && tally.ended.isEmpty)
             checks.record("\(one): enough were made to say so (\(tally.made))", tally.made >= 20)
             await checkNothingLeft(engine, one, mountsBefore: mountsBefore, &checks)
         }
@@ -389,11 +396,16 @@ extension DiskTrial {
         Self.say("ended in the middle of making: \(tally.said); \(ended) processes ended")
         for (why, count) in tally.whys.sorted(by: { $0.key < $1.key }) { Self.say("  refused \(count) times: \(why)") }
         checks.record("boxes were ended in the middle of their making (\(tally.refused), of \(tally.refused + tally.made))", tally.refused >= 5 && (Int(ended) ?? 0) >= 5)
-        checks.record("and those that were made are whole", tally.different.isEmpty && tally.unclear.isEmpty)
-        for wrong in (tally.different + tally.unclear).prefix(2) { Self.say("  not whole, or unclear: \(wrong.prefix(1500))") }
+        // One can be ended the moment it's whole, before it's looked at: it's no box any more, and none that isn't whole.
+        for ended in tally.ended { Self.say("  made, and ended before it was looked at: \(ended)") }
+        for different in tally.different { Self.say("  made, but NOT WHOLE: \(different.prefix(1500))") }
+        for unclear in tally.unclear { Self.say("  unclear: \(unclear.prefix(1500))") }
+        let whole = tally.made - tally.ended.count - tally.different.count - tally.unclear.count
+        checks.record("and those that were made are whole (\(whole)), or were ended before they were looked at (\(tally.ended.count))",
+                      whole >= 20 && tally.different.isEmpty && tally.unclear.isEmpty)
         await checkNothingLeft(engine, "after those", mountsBefore: mountsBefore, &checks)
         let last = await makeMany(engine, peace, seconds: 1)
-        checks.record("then boxes are made as before (\(last.said))", last.made > 0 && last.refused == 0 && last.different.isEmpty && last.unclear.isEmpty)
+        checks.record("then boxes are made as before (\(last.said))", last.made > 0 && last.refused == 0 && last.different.isEmpty && last.unclear.isEmpty && last.ended.isEmpty)
     }
 
     // MARK: 7. The end
@@ -480,10 +492,13 @@ extension DiskTrial {
         return looks == 1 ? nil : "what was said is of \(looks) looks"
     }
 
-    /// What `BoxScripts.look` says of a box; nil when it can't be compared.
+    /// The mounts in what `BoxScripts.look` said.
+    private static func mounts(_ said: String) -> [Substring] { said.split(separator: "\n").filter { $0.hasPrefix("/") } }
+
+    /// What `BoxScripts.look` says of a box that is there; nil when it can't be compared.
     private static func look(_ engine: ContainerEngine, _ process: Int, end: Bool = false) async -> String? {
         let looked = await exec(engine, "look", sh(BoxScripts.look, "\(process)", end ? "end" : ""))
-        return unclear(looked) == nil ? looked.output : nil
+        return unclear(looked) == nil && looked.output.contains("there: yes") ? looked.output : nil
     }
 
     /// A line for each thing a script of BoxScripts' looked at.
