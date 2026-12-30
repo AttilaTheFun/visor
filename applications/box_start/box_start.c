@@ -200,8 +200,8 @@ static void fresh(const char *kind, const char *at, unsigned long flags, const c
     must(mount(kind, at, kind, flags, options), "a %s at %s", kind, at);
 }
 
-// The tree: a file system made by itself, then put over the root, which no one can rename. This process's root stays the
-// container's, under it.
+// The tree: a file system made by itself, then put over the root, which no one can rename, and this process's root too:
+// the kernel lets none make users of its own whose root isn't the top one. The container's is reached by `rootfd` alone.
 static void make_tree(void) {
     int kind = must((int)syscall(SYS_fsopen, "tmpfs", FS_CLOEXEC), "the box's tree");
     static const char *const settings[][2] = { { "source", "tree" }, { "mode", "755" }, { "size", "1m" } };
@@ -212,6 +212,7 @@ static void make_tree(void) {
     close(kind);
     must(syscall(SYS_move_mount, treefd, "", rootfd, "", F_EMPTY | T_EMPTY), "the box's tree over the root");
     must(fchdir(treefd), "the tree");
+    must(chroot("."), "the tree as the root");
 }
 
 static void write_text(int folder, const char *path, const char *text) {
@@ -572,8 +573,6 @@ int main(int argc, char **argv) {
     pid_t made = must(fork(), "fork");
     if (!made) {
         if (group >= 0) { must(write(group, "0", 1), "the session's group"); close(group); }
-        // The container's root again, where it waits for the box's files: it keeps nothing of the tree.
-        must(chdir("/"), "/");
         close(treefd);
         close(rootfd);
         close(procfd);
@@ -610,6 +609,10 @@ int main(int argc, char **argv) {
     must(umount2("run/nothing", MNT_DETACH), "the covers");   // they keep it; one mount less in the box
     must(mount(NULL, ".", NULL, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | MS_NODEV, NULL), "the tree read-only");
     must(mount(NULL, "dev", NULL, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID, NULL), "/dev read-only");
+    // The container's root again for a moment, as pivot_root replaces the root it's called with.
+    must(fchdir(rootfd), "the container's root");
+    must(chroot("."), "the container's root");
+    must(fchdir(treefd), "the tree");
     close(treefd);
     close(rootfd);
     must(syscall(SYS_pivot_root, ".", "."), "the tree as the root");
