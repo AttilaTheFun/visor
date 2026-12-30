@@ -11,6 +11,11 @@ public struct DiskHeader: Equatable, Sendable {
     public var errors: Int
     /// When the first was.
     public var firstError: Date?
+    /// When the last was.
+    public var lastError: Date?
+    /// When its superblock was last written, in seconds since 1970: the same
+    /// at two looks where it wasn't mounted between them.
+    public var written: UInt32
 
     /// Nil when `file` can't be read, or holds no ext4.
     public static func read(_ file: URL) -> DiskHeader? {
@@ -31,8 +36,13 @@ public struct DiskHeader: Equatable, Sendable {
         // with one it marks it as having something to replay instead.
         clean = state & 0x1 != 0 && number(0x60, 4) & 0x4 == 0
         errors = Int(number(0x194, 4))
-        let first = number(0x198, 4)
-        firstError = first == 0 ? nil : Date(timeIntervalSince1970: TimeInterval(first))
+        func time(_ at: Int) -> Date? {
+            let seconds = number(at, 4)
+            return seconds == 0 ? nil : Date(timeIntervalSince1970: TimeInterval(seconds))
+        }
+        firstError = time(0x198)
+        lastError = time(0x1CC)
+        written = number(0x30, 4)
     }
 
     /// As the log has it.

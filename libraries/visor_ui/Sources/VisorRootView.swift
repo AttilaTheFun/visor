@@ -223,6 +223,10 @@ public struct VisorRootView: View {
             // Settings › Appearance; screenshots: one look, whatever the
             // device's.
             .preferredColorScheme(colorScheme)
+            // Screenshots: the working spinner (and any other never-ending
+            // animation) holds one fixed frame, so a proof catches the same
+            // picture every run instead of the spinner at a random phase.
+            .environment(\.holdAnimationsStill, VisorFixture.active)
             .sheet(isPresented: addingServer(fromSettings: false)) { addComputer }
             // The sheets' least widths in a narrow Mac window (MacSheetWidth).
             .environment(\.narrowWindow, narrowWindow)

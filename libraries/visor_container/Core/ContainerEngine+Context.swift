@@ -72,6 +72,8 @@ extension ContainerEngine {
         public var openFiles: @Sendable () -> HostOpenFiles?
         public var now: @Sendable () -> Date
         public var log: @Sendable (String) -> Void
+        /// Says something to the owner, on their devices (the server's push).
+        public var tellOwner: @Sendable (String) -> Void = { _ in }
         /// How long the egress check may take, each try.
         public var checkTimeout: Duration
         /// The pause between the egress check's tries.

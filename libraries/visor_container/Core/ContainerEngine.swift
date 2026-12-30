@@ -115,6 +115,9 @@ public actor ContainerEngine {
     var readOnlyDiskStatus: [ContainerReadOnlyDiskStatus] = []
     /// When it last couldn't be written out while it ran; nil once it could.
     var writeOutFailed: Date?
+    /// What was last said to the owner of its disk, where the disk's record
+    /// can't keep it, and that disk's id (ContainerEngine+DiskNotice).
+    var troubleSaid: (disk: String?, words: String)?
     /// Why it's held stopped (Stop, or turned off): its sessions' agents
     /// wait for Start Agent then. Nil once it starts again.
     var held: String?

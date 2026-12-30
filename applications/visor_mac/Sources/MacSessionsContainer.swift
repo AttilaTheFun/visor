@@ -40,9 +40,10 @@ final class MacSessionsContainer: SessionsContainer {
     private let settings: KeptSettings
 
     /// `placed`: how many sessions are placed in it now, whose agents
-    /// should run (the server's).
+    /// should run (the server's). `tellOwner`: the server's push to its owner.
     @MainActor
-    init(settings: ServerSettings, admin: Bool = false, placed: @escaping @Sendable () async -> Int) {
+    init(settings: ServerSettings, admin: Bool = false, tellOwner: @escaping @Sendable (String) -> Void,
+         placed: @escaping @Sendable () async -> Int) {
         self.admin = admin
         let kept = KeptSettings(settings)
         self.settings = kept
@@ -99,6 +100,7 @@ final class MacSessionsContainer: SessionsContainer {
             openFiles: { HostOpenFiles.current },
             log: { ServerPlatform.current.log($0) })
         context.rosetta = { .current }
+        context.tellOwner = tellOwner
         // The admin container keeps to its image's.
         if !admin { context.agentPackages = { AgentPackageStore(root: $0, source: AgentPackageDownloads()) } }
         context.imageAccess = {

@@ -43,8 +43,10 @@ extension ContainerEngine {
     public func lookAtDisk(mounted: Bool = true) {
         guard !mounted || machine != nil, let layout else { return }
         var next: ContainerDisk
-        if let header = DiskHeader.read(layout.rootfs) {
+        let header = DiskHeader.read(layout.rootfs)
+        if let header {
             next = ContainerDisk(journal: header.hasJournal, errors: header.errors, firstError: header.firstError?.timeIntervalSince1970,
+                                 lastError: header.lastError?.timeIntervalSince1970,
                                  foundMounted: mounted ? disk?.foundMounted ?? false : !header.clean)
         } else {
             // No readable header: damaged if it's a real-sized disk; a tiny
@@ -56,6 +58,9 @@ extension ContainerEngine {
         // Set aside to recover from, rather than deleted, when it's replaced:
         // so where it's damaged, or a box was ever made on it.
         next.keptOnReplace = next.isSuspect || RootfsRecord.read(layout.rootfsRecord)?.hadBoxes == true
+        // How it was left is its next start's to say: after a stop, the
+        // stop's own error has been.
+        noticeDisk(next, written: header?.written, starting: !mounted && starting != nil, layout)
         guard next != disk else { return }
         disk = next
         if let warning = next.warning {
