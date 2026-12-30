@@ -628,7 +628,7 @@ import VisorProtocol
         try Data("installed".utf8).write(to: rig.layout.rootfs)
         log.withLock { $0 = [] }
         #expect(await engine.restart().state == .running)
-        #expect(log.withLock { $0.first } == "container: stopping (restarted)", "stopped first, with nothing looked for before")
+        #expect(log.withLock { $0.first } == "container visor-sessions: stopping (restarted)", "stopped first, with nothing looked for before")
         #expect(await rig.assets.pulls == once + once)
         #expect(try String(contentsOf: rig.layout.rootfs, encoding: .utf8) == "installed")
         _ = await engine.stop()

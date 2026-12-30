@@ -57,7 +57,7 @@ extension ContainerEngine {
         do {
             try await Self.within(all + context.goneWithin + .seconds(1)) { await self.stop(reason: "Visor is ending", limits: limits) }
         } catch {
-            context.log("container: warning: \(context.name) not stopped within \(all), and Visor ends now: its disk may not be unmounted")
+            context.log("container: warning: not stopped within \(all), and Visor ends now: its disk may not be unmounted")
         }
     }
 
@@ -76,14 +76,14 @@ extension ContainerEngine {
             try await Self.stopOrCutOff(machine, log: log)
         }
         guard await checkGone(machine) else {
-            context.log("container: warning: how \(context.name)'s disk was left isn't known: its VM is still there")
+            context.log("container: warning: how its disk was left isn't known: its VM is still there")
             return
         }
         guard let layout else { return }
         if let header = DiskHeader.read(layout.rootfs) {
-            context.log("container: \(header.clean && header.errors == 0 ? "" : "warning: ")\(context.name)'s disk is \(header.said)")
+            context.log("container: \(header.clean && header.errors == 0 ? "" : "warning: ")its disk is \(header.said)")
         } else {
-            context.log("container: warning: how \(context.name)'s disk was left isn't known: its header can't be read")
+            context.log("container: warning: how its disk was left isn't known: its header can't be read")
         }
         lookAtDisk(mounted: false)
     }

@@ -72,7 +72,8 @@ extension ContainerEngine {
         /// This Mac's open files; nil where they aren't known (not a Mac).
         public var openFiles: @Sendable () -> HostOpenFiles?
         public var now: @Sendable () -> Date
-        public var log: @Sendable (String) -> Void
+        /// Each line says which container it's about: two log side by side.
+        public let log: @Sendable (String) -> Void
         /// Says something to the owner, on their devices (the server's push).
         public var tellOwner: @Sendable (String) -> Void = { _ in }
         /// How long the egress check may take, each try.
@@ -115,7 +116,10 @@ extension ContainerEngine {
             self.placedSessions = placedSessions
             self.openFiles = openFiles
             self.now = now
-            self.log = log
+            self.log = { line in
+                let ours = "container: "
+                log(line.hasPrefix(ours) ? "container \(name): " + line.dropFirst(ours.count) : line)
+            }
             self.checkTimeout = checkTimeout
             self.checkRetryPause = checkRetryPause
         }

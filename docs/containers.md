@@ -605,8 +605,9 @@ with Visor's process, so:
   `templates/journaled/`; one in `templates/` itself is from before, and is
   never cloned again. A disk made before 0.114 stays as it is, without one,
   until it's replaced (another size, another image).
-- **After each stop the log says how the disk was left** ("visor-sessions's
-  disk is clean, with a journal"), read from the file's own header
+- **After each stop the log says how the disk was left** ("container
+  visor-sessions: its disk is clean, with a journal": every line of the engine's
+  names its container, as both stop side by side), read from the file's own header
   (DiskHeader), or that it isn't known: its header can't be read, or its VM is
   still there. Visor never repairs one.
 - **While it runs** the disk is written out every half a minute, so a crash of

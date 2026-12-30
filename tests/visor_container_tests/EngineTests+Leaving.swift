@@ -131,18 +131,35 @@ extension EngineTests {
             said.withLock { $0 = [] }
             try disk.write(to: rig.layout.rootfs)
             _ = await engine.stop()
-            return said.withLock { $0 }.filter { $0.contains("visor-sessions's disk") }
+            return said.withLock { $0 }.filter { $0.contains("its disk is") || $0.contains("its disk was left") }
         }
-        #expect(try await left(Self.disk(state: 1, compat: 4)) == ["container: visor-sessions's disk is clean, with a journal"])
+        #expect(try await left(Self.disk(state: 1, compat: 4)) == ["container visor-sessions: its disk is clean, with a journal"])
         #expect(try await left(Self.disk(state: 1, compat: 4, incompat: 4))
-            == ["container: warning: visor-sessions's disk is not unmounted cleanly, with a journal"])
+            == ["container visor-sessions: warning: its disk is not unmounted cleanly, with a journal"])
         #expect(try await left(Data(count: 2 << 20))
-            == ["container: warning: how visor-sessions's disk was left isn't known: its header can't be read"])
+            == ["container visor-sessions: warning: how its disk was left isn't known: its header can't be read"])
         _ = await engine.start()
         await rig.machines.last?.setStaysThere(true)
         said.withLock { $0 = [] }
         _ = await engine.stop()
-        #expect(said.withLock { $0 }.contains("container: warning: how visor-sessions's disk was left isn't known: its VM is still there"))
+        #expect(said.withLock { $0 }.contains("container visor-sessions: warning: how its disk was left isn't known: its VM is still there"))
+    }
+
+    /// Two containers stop side by side as Visor ends: each line says whose
+    /// it is.
+    @Test func everyLineOfAStopNamesItsContainer() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        for (name, folder) in [(ContainerEngine.name, ContainerLayout.sessions), (ContainerEngine.adminName, ContainerLayout.admin)] {
+            let said = Mutex<[String]>([])
+            let engine = rig.engine(name: name, container: folder, log: { line in said.withLock { $0.append(line) } })
+            _ = await engine.start()
+            said.withLock { $0 = [] }
+            try Self.disk(state: 1, compat: 4).write(to: rig.layout(folder).rootfs)
+            await engine.leave(soon: false)
+            let lines = said.withLock { $0 }
+            #expect(lines.count >= 5 && lines.allSatisfy { $0.hasPrefix("container \(name): ") }, "\(lines)")
+        }
     }
 
     /// The app waits longer for its server (VisorServer.quitLimit, 240
