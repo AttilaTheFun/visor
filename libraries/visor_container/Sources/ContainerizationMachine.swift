@@ -70,6 +70,22 @@ struct ContainerizationMachine: ContainerMachine {
         }
     }
 
+    /// Virtualization's own stop. Containerization's throws before it gets
+    /// there where closing its clock's connection fails, each time it's asked.
+    func cutOff() async throws {
+        guard let vm = vm as? VZVirtualMachineInstance else { return try await vm.stop() }
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
+            vm.vmQueue.async {
+                let machine = vm.vzVirtualMachine
+                // Ending or ended already.
+                guard machine.canStop else { return done.resume() }
+                machine.stop { error in
+                    if let error { done.resume(throwing: error) } else { done.resume() }
+                }
+            }
+        }
+    }
+
     func isGone() async -> Bool {
         // Virtualization's own state: Containerization has one word,
         // `unknown`, for a VM that failed and for one that is pausing,

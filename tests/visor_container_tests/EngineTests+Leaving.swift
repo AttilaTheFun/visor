@@ -129,6 +129,58 @@ extension EngineTests {
         _ = await engine.stop()
     }
 
+    /// Its own stop fails without ending its VM, and would each time.
+    @Test func aVMWhoseStopFailsIsCutOffAndTheDiskFree() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        await machine.setStaysThere(true)
+        await machine.setStopFails(true)
+        let status = await engine.stop()
+        #expect(await machine.cutOffs == 1)
+        #expect(await machine.ending.last == "stopped", "only after its own stop")
+        #expect(status.errors.contains { $0.hasPrefix("its disk wasn't unmounted") }, "said all the same: \(status.errors)")
+        #expect(await engine.start().state == .running)
+        #expect(await rig.machines.bootsOnAMountedDisk == 0)
+        _ = await engine.stop()
+        #expect(await rig.machines.last?.cutOffs == 0, "never one that stops by itself")
+    }
+
+    @Test func aVMThatCantBeCutOffKeepsTheDiskToItself() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        await machine.setStaysThere(true)
+        await machine.setStopFails(true)
+        await machine.setCutOffFails(true)
+        _ = await engine.stop()
+        #expect(await engine.start().held == "its last VM hasn't let go of its disk")
+        #expect(await rig.machines.boots.count == 1)
+    }
+
+    /// Given up on, its stop throws too: it may be writing yet, and isn't cut off.
+    @Test func aStopGivenUpOnIsNotCutOff() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        await machine.setStaysThere(true)
+        await machine.setStopFails(true)
+        await machine.setStopTakes(.seconds(60))
+        let short = Duration.milliseconds(100)
+        await engine.leave(limits: .init(write: short, processes: short, writeAgain: short, stop: short))
+        // Its stop ends once it's cancelled.
+        for _ in 0..<100 where await !machine.stopped { try await Task.sleep(for: .milliseconds(20)) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await machine.stopped)
+        #expect(await machine.cutOffs == 0)
+    }
+
     /// A Restart ends its agents, whose sessions ask for it again at once.
     @Test func aStartWaitsForTheStopUnderWay() async throws {
         let rig = try await rig()
