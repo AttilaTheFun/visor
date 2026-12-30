@@ -59,6 +59,8 @@ struct StoredSession: Codable {
     /// or couldn't take it (SessionRecord.heldByContainer): started again
     /// with the container. Nil for any other.
     var heldByContainer: Bool?
+    /// The container (a PlacedContainer) whose suspect disk its agent was told of.
+    var toldOfDisk: String?
     /// Whether the conversation has rows before the first of `entries`, and
     /// the row that one follows, where it's known: what a client that has
     /// those joins these onto. Nil in a file from before 0.108.1.
@@ -73,7 +75,7 @@ struct StoredSession: Codable {
          queuedImages: [[String]]? = nil, queuedOrigins: [TurnOrigin]? = nil, reportedUsage: SessionUsage? = nil, host: HostPathAgent? = nil,
          head: String? = nil, leaf: String? = nil, otherBranch: String? = nil, branchKept: Bool? = nil,
          fork: PendingFork? = nil, watchedSubagents: [String]? = nil, closedSubagents: [String]? = nil, mcpSwitched: [String: Bool]? = nil,
-         mailbox: Mailbox? = nil, driven: Bool? = nil, move: AgentJobMove? = nil, heldByContainer: Bool? = nil,
+         mailbox: Mailbox? = nil, driven: Bool? = nil, move: AgentJobMove? = nil, heldByContainer: Bool? = nil, toldOfDisk: String? = nil,
          moreBefore: Bool? = nil, follows: String? = nil, wakeUps: [WakeUp]? = nil) {
         self.info = info
         self.entries = entries
@@ -99,6 +101,7 @@ struct StoredSession: Codable {
         self.driven = driven
         self.move = move
         self.heldByContainer = heldByContainer
+        self.toldOfDisk = toldOfDisk
         self.moreBefore = moreBefore
         self.follows = follows
         self.wakeUps = wakeUps
@@ -135,6 +138,7 @@ struct StoredSession: Codable {
         driven = try c.decodeIfPresent(Bool.self, forKey: .driven)
         move = try c.decodeIfPresent(AgentJobMove.self, forKey: .move)
         heldByContainer = try c.decodeIfPresent(Bool.self, forKey: .heldByContainer)
+        toldOfDisk = try c.decodeIfPresent(String.self, forKey: .toldOfDisk)
         moreBefore = try c.decodeIfPresent(Bool.self, forKey: .moreBefore)
         follows = try c.decodeIfPresent(String.self, forKey: .follows)
         wakeUps = try? c.decodeIfPresent([WakeUp].self, forKey: .wakeUps)

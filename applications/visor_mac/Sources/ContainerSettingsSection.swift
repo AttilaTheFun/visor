@@ -252,6 +252,10 @@ struct ContainerSettingsSection: View {
                     Text(status.state.label)
                     Text(Self.detail(status)).font(.caption).foregroundColor(.secondary).textSelection(.enabled)
                     if let preparing = status.preparing { Text(preparing).font(.caption).foregroundColor(.secondary) }
+                    if let warning = status.disk?.warning {
+                        Text(warning + " Files on it may be wrong. Another disk size gives it a new, empty one at its next start.")
+                            .font(.caption).foregroundColor(.red).textSelection(.enabled)
+                    }
                     if let egress = status.egress { Text(egress).font(.caption).foregroundColor(.secondary).textSelection(.enabled) }
                     ForEach(Array(status.errors.enumerated()), id: \.offset) { _, error in
                         Text(error).font(.caption).foregroundColor(.red).textSelection(.enabled)

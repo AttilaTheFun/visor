@@ -88,6 +88,7 @@ extension VisorServer {
             record.refreshResume()
             record.interrupted = item.interrupted ?? false
             record.heldByContainer = item.heldByContainer ?? false
+            record.toldOfDisk = item.toldOfDisk.flatMap(PlacedContainer.init(rawValue:))
             record.wakeUps = info.archived ? [] : item.wakeUps ?? []
             record.lostBackground = lost
             record.reportedUsage = item.reportedUsage

@@ -40,8 +40,10 @@ extension ContainerEngine {
     func leave(limits: EndLimits) async {
         leaving = true
         guard machine != nil || starting != nil || stopping != nil else { return }
+        // Past its steps' limits, the moment its VM has to be gone: one that
+        // stays is logged before Visor ends.
         do {
-            try await Self.within(limits.all) { await self.stop(reason: "Visor is ending", limits: limits) }
+            try await Self.within(limits.all + context.goneWithin + .seconds(1)) { await self.stop(reason: "Visor is ending", limits: limits) }
         } catch {
             context.log("container: warning: not stopped within \(limits.all), and Visor ends now: its disk may not be unmounted")
         }
@@ -60,6 +62,7 @@ extension ContainerEngine {
         guard await checkGone(machine) else { return }
         guard let layout, let header = DiskHeader.read(layout.rootfs) else { return }
         context.log("container: \(header.clean && header.errors == 0 ? "" : "warning: ")its disk is \(header.said)")
+        lookAtDisk(mounted: false)
     }
 
     /// Whether `machine`'s VM has ended, asked for a few seconds: one that

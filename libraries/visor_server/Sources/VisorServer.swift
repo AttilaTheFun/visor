@@ -342,6 +342,8 @@ public final class VisorServer {
     /// The containers' Claude accounts watched
     /// (VisorServer+ContainerAccountChange).
     var accountWatch: Task<Void, Never>?
+    /// Each container's disk, as last looked at (VisorServer+ContainerDisk).
+    var containerDisks: [PlacedContainer: ContainerDisk] = [:]
 
     public init(port: UInt16 = Envelope.defaultPort) {
         self.port = port

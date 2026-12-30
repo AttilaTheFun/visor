@@ -114,6 +114,9 @@ extension ContainerEngine {
         guard let port = configuration.relayPort else { throw noEgress(ContainerEngineError.noRelayPort.description) }
 
         let rootfs = try prepareRootfs(layout, template: assets.template, image: image, chosen: configuration.imageChosen)
+        writeOutFailed = nil
+        disk = nil
+        lookAtDisk(mounted: false)
         let trusted = stageAuthorities(layout)
         configuration.claudeMCP?.write(log: context.log)
         configuration.claudeInstructions?.write(log: context.log)
@@ -160,7 +163,8 @@ extension ContainerEngine {
             driverLink.stop()
             guard let failure = error as? ContainerBootFailure else { throw error }
             // Said by checkGone, where its VM stays; else why it failed is all.
-            try? await Self.within(EndLimits.stopping.stop) { try await failure.machine.stop() }
+            // Not for long where Visor is about to end: leave() waits for this.
+            try? await Self.within((leaving ? EndLimits.leavingSoon : .stopping).stop) { try await failure.machine.stop() }
             await checkGone(failure.machine)
             throw failure.cause
         }

@@ -427,6 +427,7 @@ extension VisorServer {
         // agents dial in (VisorServer+NativeDialIn): what follows goes to
         // its process, which holds it until the wrapper dials.
         _ = startsNativeAgent(record)
+        let text = withWordOfDisk(text, for: record)
         record.appendUser(text, images: images, origin: origin)
         // A command the agent's process takes itself is no turn of its own:
         // the session works only once the agent says a turn began. A Codex

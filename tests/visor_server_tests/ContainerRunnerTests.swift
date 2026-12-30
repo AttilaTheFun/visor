@@ -770,6 +770,31 @@ extension ServerTests {
         #expect(record.info.queued.count == 1, "what waits is the new agent's")
     }
 
+    /// Told with the next words it's given, once, and no turn started for it.
+    @Test func aSessionIsToldOnceOfADamagedDisk() async throws {
+        let (_, wrapper, record) = try await placed("disk")
+        container.standing.withLock { $0.disk = ContainerDisk(journal: false, errors: 87) }
+        await server.lookAtContainerDisk(in: .sessions)
+        #expect(!record.info.busy && record.info.queued.isEmpty, "nothing by itself")
+        server.deliver("/compact", to: record)
+        server.deliver("Go on", to: record)
+        _ = record.apply(.busy(false))
+        server.deliverQueued(record)
+        let told = await eventually { wrapper.sent.first { $0.hasPrefix("Go on") } }
+        #expect(told?.hasPrefix("Go on" + SessionRecord.joinedSeparator + "[Visor: About the container you run in: Its disk is damaged: ") == true, "\(told ?? "")")
+        #expect(wrapper.sent.first { $0.hasPrefix("/compact") } ?? "/compact" == "/compact", "a command goes as it is")
+        #expect(record.stored.toldOfDisk == PlacedContainer.sessions.rawValue, "kept across a restart")
+        #expect(server.withWordOfDisk("And then", for: record) == "And then")
+
+        // Another disk, damaged too later: told again.
+        container.standing.withLock { $0.disk = ContainerDisk(journal: true) }
+        await server.lookAtContainerDisk(in: .sessions)
+        #expect(server.withWordOfDisk("And then", for: record) == "And then")
+        container.standing.withLock { $0.disk = ContainerDisk(journal: true, errors: 1) }
+        await server.lookAtContainerDisk(in: .sessions)
+        #expect(server.withWordOfDisk("And then", for: record) != "And then")
+    }
+
     /// What an agent runs in the background would end with it: it starts
     /// again once that has ended.
     @Test func anAgentWithSomethingInTheBackgroundWaitsForIt() async throws {

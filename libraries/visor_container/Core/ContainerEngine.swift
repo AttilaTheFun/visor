@@ -104,6 +104,11 @@ public actor ContainerEngine {
     var errors: [String] = []
     var idleLoop: Task<Void, Never>?
     var openFilesLoop: Task<Void, Never>?
+    var diskLoops: [Task<Void, Never>] = []
+    /// Its disk, as its header had it last.
+    var disk: ContainerDisk?
+    /// When it last couldn't be written out while it ran; nil once it could.
+    var writeOutFailed: Date?
     /// Why it's held stopped (Stop, or turned off): its sessions' agents
     /// wait for Start Agent then. Nil once it starts again.
     var held: String?
@@ -135,6 +140,7 @@ public actor ContainerEngine {
                                held: machine == nil && starting == nil ? stuck.map { _ in Self.stuckHeld } ?? held : nil)
         status.rosetta = booted?.rosetta
         status.preparing = preparing
+        status.disk = disk
         status.diskGiB = booted?.diskGiB ?? configuration.diskGiB
         return status
     }
@@ -188,8 +194,9 @@ public actor ContainerEngine {
     }
 
     /// The server has started: the container started again if a session is
-    /// placed in it, and the idle stop and the Mac's open files watched.
-    public func serverStarted(idleCheckEvery interval: Duration = .seconds(30), openFilesEvery look: Duration = .seconds(5)) async {
+    /// placed in it, and the idle stop, the Mac's open files and its disk watched.
+    public func serverStarted(idleCheckEvery interval: Duration = .seconds(30), openFilesEvery look: Duration = .seconds(5),
+                              writeOutEvery: Duration = .seconds(30), diskLookEvery: Duration = .seconds(300)) async {
         if idleLoop == nil {
             idleLoop = Task { [weak self] in
                 while !Task.isCancelled {
@@ -205,6 +212,19 @@ public actor ContainerEngine {
                     await self?.giveBackOpenFiles()
                 }
             }
+        }
+        if diskLoops.isEmpty {
+            diskLoops = [Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: writeOutEvery)
+                    await self?.writeOutDisk()
+                }
+            }, Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: diskLookEvery)
+                    await self?.lookAtDisk()
+                }
+            }]
         }
         let configuration = context.configuration()
         guard configuration.enabled, context.host.canRunContainer else { return }
