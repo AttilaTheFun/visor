@@ -1,4 +1,4 @@
-// The containers' image, in Settings: the release's, or another by its
+// A container's image, in Settings: the release's, or another by its
 // address, with its registry's user name, key and authority where it isn't a
 // public one.
 
@@ -8,6 +8,9 @@ import VisorProtocol
 @MainActor
 struct ContainerImageRow: View {
     var image: ContainerImageSetting
+    /// The other container's, which may need the same registry's key.
+    var other: ContainerImageSetting
+    var admin: Bool
     var send: (ServerControlsChange) -> Void
     @State private var typed = ContainerImageSetting()
     @State private var key = ""
@@ -19,15 +22,15 @@ struct ContainerImageRow: View {
     var body: some View {
         DisclosureGroup("Another image", isExpanded: $open) {
             TextField("Address", text: $typed.address, prompt: Text(verbatim: "registry.example/team/image@sha256:…"))
-                .accessibilityIdentifier("container-image-address")
+                .accessibilityIdentifier(name("address"))
             TextField("User name", text: $typed.user, prompt: Text("None, for a public image"))
-                .accessibilityIdentifier("container-image-user")
+                .accessibilityIdentifier(name("user"))
             SecureField("Key", text: $key, prompt: Text(keyPrompt))
-                .accessibilityIdentifier("container-image-key")
+                .accessibilityIdentifier(name("key"))
             TextField("Certificate authority", text: $typed.authority, prompt: Text("The ones this Mac trusts, or a certificate (PEM)"), axis: .vertical)
                 .lineLimit(1...4)
-                .accessibilityIdentifier("container-image-authority")
-            Text("Both containers start from it, in place of the release's image. It must be Linux for arm64, with a shell, git, and the agents you use. "
+                .accessibilityIdentifier(name("authority"))
+            Text("\(admin ? "The admin container" : "The Sessions container") starts from it, in place of the release's image; the other container keeps its own. It must be Linux for arm64, with a shell, git, and the agents you use. "
                  + "Restart takes it at once: it's downloaded and checked first, and if that fails the container runs on as it was. "
                  + "The key is kept in this Mac's keychain and goes only to the image's registry: no agent sees it.")
                 .font(.caption).foregroundColor(.secondary)
@@ -36,7 +39,7 @@ struct ContainerImageRow: View {
                 Spacer()
                 Button("Use This Image") { use() }
                     .disabled(typed.trimmed.address.isEmpty || (typed.trimmed == image && key.isEmpty))
-                    .accessibilityIdentifier("container-image-use")
+                    .accessibilityIdentifier(name("use"))
                 if !image.address.isEmpty {
                     Button("Use the Release's Image") {
                         typed = ContainerImageSetting()
@@ -44,7 +47,7 @@ struct ContainerImageRow: View {
                         problem = nil
                         asking = true
                     }
-                    .accessibilityIdentifier("container-image-release")
+                    .accessibilityIdentifier(name("release"))
                 }
             }
         }
@@ -58,12 +61,14 @@ struct ContainerImageRow: View {
             Button(typed.address.isEmpty ? "Use the Release's Image" : "Use This Image") { save() }
             Button("Cancel", role: .cancel) { typed = image }
         } message: {
-            Text("At its next start each container runs from a disk of that image: a new, empty one, or the one it had if it ran on that image before.\n\n"
+            Text("At its next start the container runs from a disk of that image: a new, empty one, or the one it had if it ran on that image before.\n\n"
                  + "Not on a new disk: programs and packages agents installed, caches, builds' output, shell history, and other files in the home folder.\n\n"
                  + "Stays: sessions and their threads, checkouts, and the sign-ins of Claude, Codex and Antigravity.\n\n"
                  + "The disk it runs on now is set aside whole. It comes back if you go back to its image, and stays until you delete it here.")
         }
     }
+
+    private func name(_ part: String) -> String { (admin ? "admin-container-image-" : "container-image-") + part }
 
     private var keyPrompt: String {
         guard ContainerImageAddress(typed.trimmed.address) != nil else { return "None, for a public image" }
@@ -95,9 +100,11 @@ struct ContainerImageRow: View {
             guard problem == nil else { return }
         }
         // A key nothing uses any more isn't kept.
-        if let before, before != after || new.user.isEmpty { ContainerImageKeys.forget(before) }
+        if let before, before != after || new.user.isEmpty, other.user.isEmpty || ContainerImageAddress(other.address)?.registry != before {
+            ContainerImageKeys.forget(before)
+        }
         key = ""
-        send(.image(new))
+        send(.image(new, admin: admin))
         look()
     }
 }

@@ -21,6 +21,8 @@ extension ServerControls.Settings {
         o["containerSessionMemoryGiB"] = containerSessionMemoryGiB.map { JSONValue.number(Double($0)) } ?? .null
         o["adminContainerSessionMemoryGiB"] = adminContainerSessionMemoryGiB.map { JSONValue.number(Double($0)) } ?? .null
         o["containerImage"] = containerImage.address.isEmpty ? .null : containerImage.json
+        o["adminContainerImage"] = adminContainerImage.address.isEmpty ? .null : adminContainerImage.json
+        o["adminContainerImageDigest"] = .string(adminContainerImageDigest)
         return .object(o)
     }
 
@@ -46,6 +48,8 @@ extension ServerControls.Settings {
         containerSessionMemoryGiB = json["containerSessionMemoryGiB"].int
         adminContainerSessionMemoryGiB = json["adminContainerSessionMemoryGiB"].int
         containerImage = ContainerImageSetting(json: json["containerImage"]) ?? ContainerImageSetting()
+        adminContainerImage = ContainerImageSetting(json: json["adminContainerImage"]) ?? ContainerImageSetting()
+        adminContainerImageDigest = json["adminContainerImageDigest"].string ?? ""
     }
 }
 

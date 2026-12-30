@@ -68,6 +68,8 @@ extension VisorServer {
         controls.settings.adminContainerCPUs = admin.cpus
         controls.settings.adminContainerMemoryGiB = admin.memoryGiB
         controls.settings.containerImage = settings.container?.image ?? ContainerImageSetting()
+        controls.settings.adminContainerImage = admin.image ?? ContainerImageSetting()
+        controls.settings.adminContainerImageDigest = admin.imageDigest ?? ""
         controls.settings.containerRosetta = settings.container?.rosetta ?? false
         controls.settings.adminContainerRosetta = admin.rosetta
         controls.settings.containerSessionMemoryGiB = settings.container?.sessionMemoryGiB
@@ -115,19 +117,17 @@ extension VisorServer {
             if let containerEnabled = change.containerEnabled { container.enabled = containerEnabled }
             if let problem = applyContainerResources(change, to: &container) { return problem }
             if let rosetta = change.containerRosetta { container.rosetta = rosetta }
-            if let image = change.containerImage?.trimmed {
-                if let problem = image.refusal { return problem }
-                container.image = image.address.isEmpty ? nil : image
-            }
+            if let image = change.containerImage, let problem = container.set(image: image) { return problem }
             next.container = container
         }
         if change.adminContainerEnabled != nil || change.adminContainerCPUs != nil || change.adminContainerMemoryGiB != nil
             || change.adminContainerDiskGiB != nil || change.adminContainerIdleMinutes != nil || change.adminContainerGitEmail != nil
-            || change.adminContainerRosetta != nil || change.adminContainerSessionMemoryGiB != nil {
+            || change.adminContainerRosetta != nil || change.adminContainerSessionMemoryGiB != nil || change.adminContainerImage != nil {
             var admin = next.adminContainer ?? ContainerSettings()
             if let enabled = change.adminContainerEnabled { admin.enabled = enabled }
             if let problem = applyAdminContainerResources(change, to: &admin) { return problem }
             if let rosetta = change.adminContainerRosetta { admin.rosetta = rosetta }
+            if let image = change.adminContainerImage, let problem = admin.set(image: image) { return problem }
             if let email = change.adminContainerGitEmail?.trimmingCharacters(in: .whitespacesAndNewlines) {
                 if !email.isEmpty, let problem = ContainerSettings.refusal(gitEmail: email) { return problem }
                 admin.gitEmail = email.isEmpty ? nil : email

@@ -95,34 +95,35 @@ extension ServerTests {
         #expect(rest("PUT", "/api/settings", body: "not json").status == 400)
     }
 
-    /// The containers' image: taken only by digest and with its registry,
+    /// A container's image: taken only by digest and with its registry,
     /// told back without a key anywhere, and `null` back to the release's.
-    @Test func theContainersImageIsSetByItsAddress() throws {
+    @Test func aContainersImageIsSetByItsAddress() throws {
         let address = "registry.example:5000/team/image@sha256:" + String(repeating: "ab", count: 32)
         let authority = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----"
         let image = ContainerImageSetting(address: " \(address)\n", user: "reader", authority: authority + "\n")
-        let set = try #require(controls(rest("PUT", "/api/settings", body: ServerControlsChange.image(image).json.encoded())))
+        let set = try #require(controls(rest("PUT", "/api/settings", body: ServerControlsChange.image(image, admin: false).json.encoded())))
         #expect(set.settings.containerImage == ContainerImageSetting(address: address, user: "reader", authority: authority))
         #expect(ServerSettings.kept(at: VisorServer.settingsURL).container?.image == set.settings.containerImage)
         for (bad, why) in [("team/image@sha256:" + String(repeating: "ab", count: 32), "registry"), ("registry.example/image:latest", "digest"),
                            ("https://" + address, "https"), (address.uppercased(), "digest"), ("registry.example/image:1" + address.suffix(72), "no tag")] {
-            let refused = rest("PUT", "/api/settings", body: ServerControlsChange.image(ContainerImageSetting(address: bad)).json.encoded())
+            let refused = rest("PUT", "/api/settings", body: ServerControlsChange.image(ContainerImageSetting(address: bad), admin: false).json.encoded())
             #expect(refused.status == 400 && refused.body.contains(why), "\(bad): \(refused.body)")
         }
         let key = authority.replacingOccurrences(of: "CERTIFICATE", with: "PRIVATE KEY")
-        #expect(rest("PUT", "/api/settings", body: ServerControlsChange.image(ContainerImageSetting(address: address, authority: key)).json.encoded()).status == 400)
+        #expect(rest("PUT", "/api/settings", body: ServerControlsChange.image(ContainerImageSetting(address: address, authority: key), admin: false).json.encoded()).status == 400)
         #expect(rest("PUT", "/api/settings", body: #"{"containerImage":7}"#).status == 400)
         #expect(server.settings.container?.image?.address == address, "left as it was")
-        // The admin container's where it names none.
-        var admin = ContainerSettings()
-        admin.fallBack(toImageOf: server.settings.container)
-        #expect(admin.image?.address == address)
-        admin = ContainerSettings()
-        admin.imageDigest = "sha256:" + String(repeating: "cd", count: 32)
-        admin.fallBack(toImageOf: server.settings.container)
-        #expect(admin.image == nil)
+        // The admin container has its own, and neither changes the other's.
+        #expect(set.settings.adminContainerImage.address.isEmpty && server.settings.adminContainer?.image == nil)
+        let own = ContainerImageSetting(address: "other.example/image@sha256:" + String(repeating: "cd", count: 32))
+        let both = try #require(controls(rest("PUT", "/api/settings", body: ServerControlsChange.image(own, admin: true).json.encoded())))
+        #expect(both.settings.adminContainerImage == own && both.settings.containerImage.address == address)
+        #expect(ServerSettings.kept(at: VisorServer.settingsURL).adminContainer?.image == own)
+        let refused = rest("PUT", "/api/settings", body: #"{"adminContainerImage":{"address":"image:latest"}}"#)
+        #expect(refused.status == 400 && server.settings.adminContainer?.image == own)
         let back = try #require(controls(rest("PUT", "/api/settings", body: #"{"containerImage":null}"#)))
         #expect(back.settings.containerImage.address.isEmpty && server.settings.container?.image == nil)
+        #expect(back.settings.adminContainerImage == own)
     }
 
     @Test func theSessionTableIsTheMenus() {

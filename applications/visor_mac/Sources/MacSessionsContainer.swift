@@ -20,8 +20,7 @@
 // (`visor-admin`, the lease its relay's header names), its own folder
 // (Containers/admin), relay and driver sockets and relay token
 // (agent-proxy/relay-token/visor-admin), and its own settings
-// (ServerSettings.adminContainer, its image and checkouts the Sessions
-// container's unless it names its own); the same relay port and driver.
+// (ServerSettings.adminContainer); the same relay port and driver.
 
 import DiskVolumes
 import Foundation
@@ -167,12 +166,11 @@ final class MacSessionsContainer: SessionsContainer {
         return configuration
     }
 
-    /// The admin container's settings: its own, its image the
-    /// Sessions container's where it names none (never a checkouts'
-    /// folder: it shares only the Admin volume).
+    /// The admin container's settings: its own, the Sessions container's
+    /// image never among them (never a checkouts' folder either: it shares
+    /// only the Admin volume).
     static func adminSettings(_ settings: ServerSettings) -> ContainerSettings {
         var admin = settings.adminContainer ?? ContainerSettings()
-        admin.fallBack(toImageOf: settings.container)
         admin.checkouts = nil
         return admin
     }
