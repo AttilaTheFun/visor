@@ -171,7 +171,7 @@ extension EngineTests {
             _ = await engine.stop()
         }
         #expect(told() == ["The Sessions container's disk wasn't closed cleanly, and its journal puts it in order. "
-                               + "If its files seem wrong, choose New Disk in Visor's Settings."])
+                               + "If its files seem wrong, copy what matters on it to a shared folder first, then choose New Disk in Visor's Settings."])
         try Self.disk(state: 0, written: 2).write(to: rig.layout.rootfs)
         _ = await engine.start()
         #expect(told().count == 2 && told().last?.contains("may be damaged") == true, "another time, without a journal")

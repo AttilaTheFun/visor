@@ -48,7 +48,8 @@ extension ContainerEngine {
     static func words(of disk: ContainerDisk, container name: String) -> String {
         let container = name == adminName ? "The Admin container" : "The Sessions container"
         guard disk.isSuspect else {
-            return "\(container)'s disk wasn't closed cleanly, and its journal puts it in order. If its files seem wrong, choose New Disk in Visor's Settings."
+            return "\(container)'s disk wasn't closed cleanly, and its journal puts it in order. "
+                + "If its files seem wrong, copy what matters on it to a shared folder first, then choose New Disk in Visor's Settings."
         }
         return "\(container)'s disk \(disk.unreadable || disk.errors > 0 ? "is" : "may be") damaged. "
             + "Copy what matters on it to a shared folder, then choose New Disk in Visor's Settings."
