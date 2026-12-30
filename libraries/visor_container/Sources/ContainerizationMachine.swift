@@ -4,6 +4,7 @@
 
 import Containerization
 import Foundation
+import Virtualization
 import VisorContainerCore
 
 struct ContainerizationMachine: ContainerMachine {
@@ -70,12 +71,16 @@ struct ContainerizationMachine: ContainerMachine {
     }
 
     func isGone() async -> Bool {
-        switch vm.state {
-        // `unknown` is what Containerization makes of a VM that ended with an
-        // error (Virtualization starts one again as it does a stopped one),
-        // or is paused or saved, which Visor never does.
-        case .stopped, .unknown: true
-        case .starting, .running, .stopping: false
+        // Virtualization's own state: Containerization has one word,
+        // `unknown`, for a VM that failed and for one that is pausing,
+        // paused, resuming, saving or restoring, which still has its disk.
+        guard let vm = vm as? VZVirtualMachineInstance else { return vm.state == .stopped }
+        return vm.vmQueue.sync {
+            switch vm.vzVirtualMachine.state {
+            // `error`: it ended with one, and can't be used again.
+            case .stopped, .error: true
+            default: false
+            }
         }
     }
 
