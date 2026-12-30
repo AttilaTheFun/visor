@@ -39,7 +39,7 @@ extension VisorServer {
         let action = rest.count == 2 ? rest[1] : nil
         switch (request.method, rest.count, action) {
         case ("GET", 1, nil), ("POST", 2, "start"), ("POST", 2, "stop"), ("POST", 2, "restart"),
-             ("POST", 2, "restart-idle"), ("POST", 2, "cancel-restart"): break
+             ("POST", 2, "restart-idle"), ("POST", 2, "cancel-restart"), ("POST", 2, "new-disk"): break
         default: return respond(HTTPResponse(404, "{\"error\":\"not found\"}"))
         }
         let placed: PlacedContainer = admin ? .admin : .sessions
@@ -51,6 +51,7 @@ extension VisorServer {
             case "start": { await $0.start() }
             case "stop": { await $0.stop() }
             case "restart": { engine in await self.restartNow(placed) { await engine.restart() } }
+            case "new-disk": { await $0.newDisk() }
             default: { await $0.status() }
             }
             let status = admin ? await adminContainerStatus(act) : await containerStatus(act)

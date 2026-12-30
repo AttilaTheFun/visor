@@ -61,6 +61,7 @@ struct ContainerSettingsSection: View {
     /// The disk size picked, until the person says yes to an empty disk.
     @State private var newDisk: Int?
     @State private var askingDisk = false
+    @State private var askingNewDisk = false
     @State private var keptDisks: [KeptDisk] = []
 
     var body: some View {
@@ -172,12 +173,48 @@ struct ContainerSettingsSection: View {
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("At its next start the container gets a new disk, and what's on its disk now is gone: what agents installed there, "
-                     + "and builds' output. Unlike with another image, it isn't set aside\(hasBoxes ? ", unless an agent ever made a box on it" : ""). "
+                     + "and builds' output. " + (keptOnReplace
+                        ? "The disk there now is set aside to recover from, below — not deleted."
+                        : "Unlike with another image, it isn't set aside\(hasBoxes ? ", unless an agent ever made a box on it" : "").") + " "
                      + "Sessions, sign-ins and checkouts are on this Mac's volumes, and stay.")
             }
             Text(diskNote(limits)).font(.caption).foregroundColor(.secondary)
+            newDiskRow
         }
     }
+
+    /// New Disk: a fresh, empty disk at the container's next start, the disk
+    /// there set aside to recover from. Its own, apart from a size change,
+    /// for when the disk now is damaged or to be started over at the same
+    /// size and image.
+    @ViewBuilder private var newDiskRow: some View {
+        let wanted = status?.newDiskWanted == true
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading) {
+                Text(wanted ? "A New Disk starts at its next start" : "Start over on a new disk")
+                Text(wanted
+                     ? "The disk there now is set aside to recover from, below, and the container starts on a fresh, empty one. Stop and Start, or Restart, to do it now."
+                     : "Replaces the disk the container runs on with a fresh, empty one at its next start, at the same size and image. The disk there is set aside to recover from, below — not deleted. Sessions, sign-ins and checkouts stay.")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            Spacer()
+            Button(wanted ? "Cancel New Disk" : "New Disk…") {
+                if wanted { newDiskAct() } else { askingNewDisk = true }
+            }
+            .disabled(busy)
+            .accessibilityIdentifier(admin ? "admin-container-new-disk" : "container-new-disk")
+        }
+        .confirmationDialog("Start over on a new, empty disk?", isPresented: $askingNewDisk) {
+            Button("Start Over on a New Disk", role: .destructive) { newDiskAct() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("At its next start the container gets a fresh, empty disk: what agents installed there and builds' output won't be on it. "
+                 + "The disk there now is set aside, whole, to recover from (below) — not deleted — and doesn't come back by itself. "
+                 + "Sessions, sign-ins and checkouts are on this Mac's volumes, and stay.")
+        }
+    }
+
+    private func newDiskAct() { act { try await client.newDiskContainer(admin: admin) } }
 
     /// This section's container's switch, CPUs and memory as set.
     private var enabled: Bool { admin ? settings.adminContainerEnabled : settings.containerEnabled }
@@ -210,6 +247,11 @@ struct ContainerSettingsSection: View {
     private var runningDiskGiB: Int? { status?.state == .running || status?.state == .noEgress ? status?.diskGiB : nil }
 
     private var hasBoxes: Bool { !admin && settings.containerBoxes != nil }
+
+    /// Whether the disk the container runs on now is set aside to recover
+    /// from when it's replaced, rather than deleted: so where it's damaged
+    /// or ever had a box.
+    private var keptOnReplace: Bool { status?.disk?.keptOnReplace == true }
 
     /// What a new size does, and what the running container has until then.
     private func diskNote(_ limits: ServerControls.ContainerLimits) -> String {
@@ -257,9 +299,11 @@ struct ContainerSettingsSection: View {
                     Text(status.state.label)
                     Text(Self.detail(status)).font(.caption).foregroundColor(.secondary).textSelection(.enabled)
                     if let preparing = status.preparing { Text(preparing).font(.caption).foregroundColor(.secondary) }
-                    if let warning = status.disk?.warning {
-                        Text(warning + " Files on it may be wrong. Copy what matters to a shared folder (Sessions, say) first: another disk size "
-                             + "deletes this disk and makes a new, empty one at its next start.")
+                    if let disk = status.disk, let warning = disk.warning {
+                        Text(warning + " Files on it may be wrong. Copy what matters to a shared folder (Sessions, say)."
+                             + (disk.keptOnReplace
+                                ? " New Disk, or another size or image, starts a fresh, empty disk at its next start and sets this one aside to recover from — it isn't deleted."
+                                : " New Disk, or another size, starts a fresh, empty disk at its next start in its place."))
                             .font(.caption).foregroundColor(.red).textSelection(.enabled)
                     }
                     if let egress = status.egress { Text(egress).font(.caption).foregroundColor(.secondary).textSelection(.enabled) }

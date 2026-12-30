@@ -22,6 +22,10 @@ struct RootfsRecord: Codable, Equatable, Sendable {
     /// The sessions deleted while it didn't run, whose boxes' files go at its
     /// next start.
     var boxesToDelete: [String]?
+    /// Set on the record of a disk set aside to recover from (damaged, or a
+    /// New Disk): it's never brought back by itself, only recovered from and
+    /// deleted by hand (KeptDisk, `recovery`).
+    var suspect: Bool?
 
     /// Its size; the default where the template's name has none.
     var gib: Int { ContainerLayout.gib(ofTemplate: template) }

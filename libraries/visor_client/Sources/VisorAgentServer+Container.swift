@@ -40,6 +40,13 @@ extension VisorAgentServer {
         try Self.containerStatus(from: try await callText("POST", Self.containerPath(admin: admin) + "/cancel-restart", body: ""))
     }
 
+    /// A New Disk asked for, or that called off: at its next start the
+    /// container gets a fresh, empty disk, and the disk there is set aside
+    /// to recover from. How it stands after (`newDiskWanted`).
+    public func newDiskContainer(admin: Bool = false) async throws -> ContainerStatus {
+        try Self.containerStatus(from: try await callText("POST", Self.containerPath(admin: admin) + "/new-disk", body: ""))
+    }
+
     /// Antigravity in the Sessions container: `install`ed there by Google's
     /// installer, its program `uninstall`ed, or its sign-in and files there
     /// removed (`forget`): how the container stands after.

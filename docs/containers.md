@@ -473,7 +473,16 @@ the default of each on this Mac, and `note`, when a change is taken.
 - **A new disk size at the container's next start,** on a new, empty disk
   (Settings asks first, and `GET /api/container`'s `diskGiB` is the running
   one's). The size goes by what the settings say alone: a release that
-  brings another image starts an empty disk too, of the size set.
+  brings another image starts an empty disk too, of the size set. A sound
+  disk is deleted when a new size replaces it; one that's damaged, or ever
+  had a box, is set aside instead (above, "Its disk, whole").
+- **New Disk** (`POST /api/container/new-disk`, Settings' New Disk…): the
+  disk the container runs on is deliberately replaced with a fresh, empty
+  one at its next start, at the same size and image, and the one there is
+  set aside to recover from (`<container>/kept/…-recovery-….ext4`), never
+  deleted and never brought back by itself. A person asks for it and can
+  call it off (`newDiskWanted`); it's for starting over on a disk that's
+  gone wrong without losing the chance to recover from it.
 - **The idle minutes at once:** the idle stop reads them each time it looks
   (every 30 seconds).
 - **The switch at once:** turned off, the container is stopped.
@@ -592,8 +601,13 @@ with Visor's process, so:
   counted errors on it, or it has no journal and was still mounted when its VM
   last ended. The header is read before each start, after each stop and every
   five minutes; the warning is in Settings, the log and `GET /api/container`
-  (`disk`), with what replaces the disk: another size, which deletes it. Each
-  session in it is told once, with the next words its agent is given.
+  (`disk`, with `keptOnReplace` where replacing it sets it aside rather than
+  deleting it). **A damaged disk is set aside to recover from, not deleted,
+  when it's replaced** (New Disk, or another size or image): it goes to
+  `<container>/kept/<digest>-<GiB>-recovery-….ext4` with its record beside it,
+  and never comes back by itself — Settings lists it, to recover what matters
+  from and then Delete…. Each session in it is told once, with the next words
+  its agent is given.
 
 ### Its devices
 

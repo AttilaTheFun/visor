@@ -106,14 +106,31 @@ public struct ContainerLayout: Equatable, Sendable {
         KeptDisk(file: keptFolder.appendingPathComponent("\(image.hex)-\(gib).ext4"), image: image, gib: gib)
     }
 
+    /// A unique name for a disk set aside to recover from (damaged, or a New
+    /// Disk): `<hex>-<gib>-recovery-…`, so the auto-return (which looks for
+    /// `keptDisk`'s exact `<hex>-<gib>.ext4`) never brings it back.
+    func keptRecoveryDisk(image: ImageDigest, gib: Int) -> KeptDisk {
+        let stamp = "\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8))"
+        return KeptDisk(file: keptFolder.appendingPathComponent("\(image.hex)-\(gib)-recovery-\(stamp).ext4"), image: image, gib: gib, recovery: true)
+    }
+
+    /// A New Disk wanted: at its next start the container gets a fresh,
+    /// empty disk, and the one there is set aside to recover from.
+    public var newDiskMarker: URL { ownFolder.appendingPathComponent("new-disk.want") }
+
     static func record(ofKept file: URL) -> URL { file.deletingPathExtension().appendingPathExtension("json") }
 
     /// The disks set aside now.
     public func keptDisks() -> [KeptDisk] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: keptFolder.path)) ?? []
         return names.sorted().compactMap { name in
-            guard name.hasSuffix(".ext4"), let hex = name.split(separator: "-").first, let image = ImageDigest("sha256:" + hex) else { return nil }
-            return keptDisk(image: image, gib: Self.gib(ofTemplate: name))
+            guard name.hasSuffix(".ext4") else { return nil }
+            // `<hex>-<gib>.ext4`, or `<hex>-<gib>-recovery-…ext4` for one set
+            // aside to recover from.
+            let parts = name.dropLast(".ext4".count).split(separator: "-")
+            guard parts.count >= 2, let image = ImageDigest("sha256:" + String(parts[0])), let gib = Int(parts[1]), gib > 0 else { return nil }
+            let recovery = parts.count >= 3 && parts[2] == "recovery"[...]
+            return KeptDisk(file: keptFolder.appendingPathComponent(name), image: image, gib: gib, recovery: recovery)
         }
     }
 

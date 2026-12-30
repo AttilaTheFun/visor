@@ -145,7 +145,29 @@ public actor ContainerEngine {
         status.preparing = preparing
         status.disk = disk
         status.diskGiB = booted?.diskGiB ?? configuration.diskGiB
+        status.newDiskWanted = (try? context.locate()).map { FileManager.default.fileExists(atPath: $0.newDiskMarker.path) } ?? false
         return status
+    }
+
+    /// A New Disk asked for, or that called off: at its next start the
+    /// container gets a fresh, empty disk, and the one there is set aside to
+    /// recover from (never brought back by itself). A person's, in Settings.
+    /// How it stands after.
+    public func newDisk() async -> ContainerStatus {
+        do {
+            let layout = try context.locate()
+            try FileManager.default.createDirectory(at: layout.ownFolder, withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: layout.newDiskMarker.path) {
+                try? FileManager.default.removeItem(at: layout.newDiskMarker)
+                context.log("container: a New Disk is called off")
+            } else {
+                try Data().write(to: layout.newDiskMarker)
+                context.log("container: a New Disk is wanted at its next start; the disk there is set aside to recover from")
+            }
+        } catch {
+            note(error)
+        }
+        return status()
     }
 
     /// Started if it isn't running (Settings' Start, `POST /api/container/start`);

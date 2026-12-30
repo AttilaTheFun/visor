@@ -1,6 +1,7 @@
 // One of a container's earlier disks, set aside whole when its image was
-// changed, or its size on one that had boxes (KeptDisk), in Settings: its image and size, and its Delete…,
-// the only thing that removes one.
+// changed, or its size on one that had boxes, or set aside to recover from
+// when it was damaged or replaced by a New Disk (KeptDisk), in Settings: its
+// image and size, and its Delete…, the only thing that removes one.
 
 import DiskVolumes
 import Foundation
@@ -20,8 +21,10 @@ struct KeptDiskRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading) {
-                Text("Earlier disk, of image \(disk.image.short)")
-                Text((freed.map { "Takes up to \($0). " } ?? "") + "It's back when the container starts on that image, at \(disk.gib) GiB, again.")
+                Text(disk.recovery ? "Disk set aside to recover from, of image \(disk.image.short)" : "Earlier disk, of image \(disk.image.short)")
+                Text((freed.map { "Takes up to \($0). " } ?? "") + (disk.recovery
+                     ? "It was damaged, or replaced by a New Disk, at \(disk.gib) GiB. It doesn't come back by itself: recover what you need from it, then delete it."
+                     : "It's back when the container starts on that image, at \(disk.gib) GiB, again."))
                     .font(.caption).foregroundColor(.secondary)
                 if let problem { Text(problem).font(.caption).foregroundColor(.red) }
             }
@@ -32,8 +35,9 @@ struct KeptDiskRow: View {
             Button("Delete", role: .destructive) { delete() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text((freed.map { "Frees up to \($0). " } ?? "") + "What agents installed on it, its caches, builds' output and shell history are gone for good, "
-                 + "and going back to that image starts on an empty disk. Sessions, sign-ins and checkouts aren't on it.")
+            Text((freed.map { "Frees up to \($0). " } ?? "") + "What agents installed on it, its caches, builds' output and shell history are gone for good"
+                 + (disk.recovery ? ". " : ", and going back to that image starts on an empty disk. ")
+                 + "Sessions, sign-ins and checkouts aren't on it.")
         }
     }
 

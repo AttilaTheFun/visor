@@ -39,6 +39,10 @@ public struct ContainerStatus: Equatable, Sendable {
     /// How its disk stands, as its last start and the looks since had it.
     /// Nil before its first start, and from a server that doesn't say.
     public var disk: ContainerDisk?
+    /// Whether a New Disk is wanted: at its next start it gets a fresh,
+    /// empty disk and the one there is set aside to recover from. A person
+    /// asks for it, and can call it off, in Settings.
+    public var newDiskWanted = false
     /// What went wrong lately, the latest last (at most a few).
     public var errors: [String]
     /// Why it's held stopped, when it was stopped on purpose (Stop, or
