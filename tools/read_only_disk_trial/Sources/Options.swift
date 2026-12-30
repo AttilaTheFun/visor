@@ -10,6 +10,7 @@ struct Options {
                           [--sessions <folder>] [--cpus <n>] [--memory <GiB>] [--size-mib <n>]
                           [--journaled <file>] [--dirty <file>] [--keep]
                           [--quit [--unwritten-mib <n>]]
+                          [--box [--disturb <folder>] [--disturb-seconds <n>]]
 
           --work      A throwaway folder for the trial: the container's layout (the kernel, the image store, the
                       unpacked template, each run's root-filesystem clone and logs) and the ext4 images the trial
@@ -36,6 +37,10 @@ struct Options {
           --quit      Try the end of Visor instead of the read-only disks (QuitTrial): a quit, a slow one, one
                       during a Stop, TERM during one and TERM alone, each with the disk's header before and after.
           --unwritten-mib  How much the slow ones write to the container's disk just before (default 1500).
+          --box       Try boxes instead (BoxTrial), with the helper of --linux's folder.
+          --disturb   A folder with what disturbs a box being made (BoxTrial says which files); without one that
+                      part isn't run.
+          --disturb-seconds  How long each of its cases goes on (default 60).
           --keep      Keep the --work folder (its logs, the clones) instead of deleting the run's own parts.
         """
 
@@ -51,6 +56,9 @@ struct Options {
     var keep = false
     var quit = false
     var unwrittenMiB = 1500
+    var box = false
+    var disturb: URL?
+    var disturbSeconds = 60
 
     static func parse(_ arguments: [String]) -> Options {
         var work: URL?
@@ -62,6 +70,7 @@ struct Options {
         while let argument = rest.popFirst() {
             if argument == "--keep" { options.keep = true; continue }
             if argument == "--quit" { options.quit = true; continue }
+            if argument == "--box" { options.box = true; continue }
             guard let value = rest.popFirst() else { fail("\(argument) takes a value") }
             switch argument {
             case "--work":
@@ -84,6 +93,10 @@ struct Options {
             case "--unwritten-mib":
                 guard let n = Int(value), n > 0 else { fail("--unwritten-mib takes a count") }
                 options.unwrittenMiB = n
+            case "--disturb": options.disturb = URL(fileURLWithPath: value, isDirectory: true)
+            case "--disturb-seconds":
+                guard let n = Int(value), n > 0 else { fail("--disturb-seconds takes a count") }
+                options.disturbSeconds = n
             case "--journaled": options.journaled = URL(fileURLWithPath: value)
             case "--dirty": options.dirty = URL(fileURLWithPath: value)
             default: fail("unknown argument \(argument)")
@@ -91,6 +104,7 @@ struct Options {
         }
         guard let work else { fail("--work is needed") }
         guard let linux else { fail("--linux is needed") }
+        if options.quit, options.box { fail("--quit and --box are two runs") }
         options.work = work
         options.linux = linux
         let installed = ContainerManifest.inResources(URL(fileURLWithPath: "/Applications/Visor.app/Contents/Resources", isDirectory: true))

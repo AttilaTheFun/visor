@@ -29,7 +29,8 @@
 //    first, then alternating), three each.
 // 7. Teardown: the run's own files are gone and nothing is left behind.
 //
-// With --quit the end of Visor is tried instead (QuitTrial).
+// With --quit the end of Visor is tried instead (QuitTrial), with --box a
+// container's boxes (BoxTrial).
 //
 // The dirty-journal answer: an ext4 that wasn't unmounted cleanly is refused
 // up front with its reason and never read or booted (we don't mount with
@@ -63,6 +64,8 @@ struct DiskTrial {
 
     func start() async -> Int32 {
         let work = options.work.resolvingSymlinksInPath()
+        let mode = options.quit ? "--quit" : options.box ? "--box" : "the read-only disks"
+        Self.say("read-only-disk-trial: built from commit \(BuiltFrom.commit); three modes are in it: the read-only disks, --quit and --box; this run: \(mode)")
         Self.say("read-only-disk-trial: --work is \(work.path)")
         let (under, compared) = Self.forbidden(work)
         Self.say("--work is checked against: \(compared.joined(separator: ", "))")
@@ -97,6 +100,8 @@ struct DiskTrial {
             Self.say("shares into every container: \(rig.describeShares().joined(separator: "; "))")
             if options.quit {
                 try await runQuitChecks(rig, &checks)
+            } else if options.box {
+                try await runBoxChecks(rig, &checks)
             } else {
                 try await runChecks(rig, &checks)
             }
@@ -461,14 +466,12 @@ struct DiskTrial {
 
     // MARK: helpers
 
-    /// The lines only one of two lists has: `-` only `before`, `+` only `after`.
+    /// The lines only one of two lists has: `-` only `before`, which come first, and `+` only `after`.
     static func differences(_ before: String, _ after: String) -> String {
-        after.split(separator: "\n").difference(from: before.split(separator: "\n")).map { change in
-            switch change {
-            case .insert(_, let line, _): "+\(line)"
-            case .remove(_, let line, _): "-\(line)"
-            }
-        }.joined(separator: " ")
+        let changes = after.split(separator: "\n").difference(from: before.split(separator: "\n"))
+        let gone = changes.removals.map { change in if case .remove(_, let line, _) = change { "-\(line)" } else { "" } }
+        let more = changes.insertions.map { change in if case .insert(_, let line, _) = change { "+\(line)" } else { "" } }
+        return (gone + more).joined(separator: " ")
     }
 
     private func disk(_ url: URL, _ place: String, _ read: (sha256: String, identity: ContainerReadOnlyDiskIdentity)) -> ContainerReadOnlyDisk {
@@ -484,9 +487,10 @@ struct DiskTrial {
     /// A process run in the guest: its exit status, what it wrote (stdout and
     /// stderr, in the log), and whether it ran at all (false when the exec
     /// itself couldn't start — so a check never passes on a -1 that never ran).
+    /// Its name is its own: a log that is there already is written on in.
     static func exec(_ engine: ContainerEngine, _ execID: String, _ arguments: [String]) async -> (status: Int32, output: String, ran: Bool) {
         do {
-            let execution = try await engine.exec(ContainerExec(id: "\(execID)-\(UUID().uuidString.prefix(4))", arguments: arguments))
+            let execution = try await engine.exec(ContainerExec(id: "\(execID)-\(UUID().uuidString)", arguments: arguments))
             let status = await execution.wait()
             let output = ((try? String(contentsOf: execution.log, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return (status, output, true)
@@ -504,6 +508,8 @@ struct DiskTrial {
             try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/prep", isDirectory: true))
             try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/share-two", isDirectory: true))
             try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/quit", isDirectory: true))
+            try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/box", isDirectory: true))
+            try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/box-control", isDirectory: true))
         }
         let runGone = !FileManager.default.fileExists(atPath: run.path)
         checks.record("teardown: the run's sockets and data are gone", runGone)
