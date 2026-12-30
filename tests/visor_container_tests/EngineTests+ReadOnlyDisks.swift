@@ -9,7 +9,6 @@ import Foundation
 import Testing
 @testable import VisorContainerCore
 import VisorProtocol
-import VisorSystem
 
 extension EngineTests {
     /// A disk file in the rig, with the identity a kept disk would carry.
@@ -17,7 +16,7 @@ extension EngineTests {
         let file = rig.layout.ownFolder.appendingPathComponent("ro-\(UUID().uuidString.prefix(8)).ext4")
         try FileManager.default.createDirectory(at: rig.layout.ownFolder, withIntermediateDirectories: true)
         try content.write(to: file)
-        let id = try ReadOnlyDiskFile.identity(path: file.path)
+        let id = try ReadOnlyDiskFile().identity(path: file.path)
         return ContainerReadOnlyDisk(path: file.path, place: place, sha256: String(repeating: "a", count: 64),
                                      size: id.size, inode: id.inode, ctimeNanos: id.ctimeNanos)
     }

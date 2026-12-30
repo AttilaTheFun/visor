@@ -19,7 +19,6 @@
 
 import Foundation
 import VisorProtocol
-import VisorSystem
 
 extension VisorServer {
     /// `/api/container/read-only-disks…`.
@@ -50,12 +49,13 @@ extension VisorServer {
             return "A read-only disk needs its file's path, its place in the container, and its SHA-256."
         }
         let disk = ContainerReadOnlyDisk(path: path, place: place, sha256: sha256, size: 0, inode: 0, ctimeNanos: 0).trimmed
+        guard let reader = readOnlyDiskReader else { return Self.noContainerEngine }
         if let refusal = ContainerSettings.refusal(adding: disk, to: settings.container?.disks ?? []) { return refusal }
         if let busy = readingBusy() { return busy }
         if let under = underWritableShare(disk.path) { return under }
-        let identity: ReadOnlyDiskFile.Identity
-        do { identity = try ReadOnlyDiskFile.identity(path: disk.path) } catch { return "\(error)" }
-        startReadingDisk(disk, kind: .add, totalBytes: identity.size)
+        let identity: ContainerReadOnlyDiskIdentity
+        do { identity = try reader.identity(path: disk.path) } catch { return "\(error)" }
+        startReadingDisk(disk, kind: .add, reader: reader, totalBytes: identity.size)
         return nil
     }
 
@@ -82,11 +82,12 @@ extension VisorServer {
         guard let container = settings.container, let disk = container.disks.first(where: { $0.place == place }) else {
             return "No read-only disk is mounted at \(place)."
         }
+        guard let reader = readOnlyDiskReader else { return Self.noContainerEngine }
         if let busy = readingBusy() { return busy }
         if let under = underWritableShare(disk.path) { return under }
-        let identity: ReadOnlyDiskFile.Identity
-        do { identity = try ReadOnlyDiskFile.identity(path: disk.path) } catch { return "\(error)" }
-        startReadingDisk(disk, kind: .check, totalBytes: identity.size)
+        let identity: ContainerReadOnlyDiskIdentity
+        do { identity = try reader.identity(path: disk.path) } catch { return "\(error)" }
+        startReadingDisk(disk, kind: .check, reader: reader, totalBytes: identity.size)
         return nil
     }
 
@@ -112,20 +113,21 @@ extension VisorServer {
     /// the checkouts' folder; without an engine there are none.
     private func underWritableShare(_ path: String) -> String? {
         let writable = sessionsContainer?.shares.map(\.host) ?? []
-        guard ReadOnlyDiskFile.isUnderSharedFolder(path, folders: writable) else { return nil }
+        guard ContainerReadOnlyDisk.isUnderSharedFolder(path, folders: writable) else { return nil }
         return "That file is in a folder the container can write to, so it can't be trusted read-only. "
             + "Keep it outside the shared folders (Sessions and the checkouts' folder)."
     }
 
     /// Keeps the job and reads its file on a detached task, off this actor,
     /// reporting progress and watching for Cancel.
-    private func startReadingDisk(_ disk: ContainerReadOnlyDisk, kind: ContainerReadOnlyDiskWork.Kind, totalBytes: UInt64) {
+    private func startReadingDisk(_ disk: ContainerReadOnlyDisk, kind: ContainerReadOnlyDiskWork.Kind,
+                                  reader: any ReadOnlyDiskReading, totalBytes: UInt64) {
         let job = ReadOnlyDiskJob(disk: disk, kind: kind, totalBytes: totalBytes)
         readOnlyDiskJob = job
         Self.log("the Sessions container: reading \(disk.path) for its SHA-256 (\(kind.rawValue))")
         Task.detached { [weak self] in
             do {
-                let read = try ReadOnlyDiskFile.read(path: disk.path, progress: { job.report(bytesRead: $0) }, isCancelled: { job.isCancelled })
+                let read = try reader.read(path: disk.path, progress: { job.report(bytesRead: $0) }, isCancelled: { job.isCancelled })
                 await self?.readOnlyDiskRead(job, sha256: read.sha256, identity: read.identity, failure: nil)
             } catch is CancellationError {
                 // Cancel already cleared the job; nothing to do.
@@ -138,7 +140,7 @@ extension VisorServer {
     /// The reading finished: unless it was cancelled or replaced, take the
     /// settings afresh (they may have changed over a long read), validate the
     /// disk again, and commit it — or mark the job failed with why.
-    func readOnlyDiskRead(_ job: ReadOnlyDiskJob, sha256: String?, identity: ReadOnlyDiskFile.Identity?, failure: String?) {
+    func readOnlyDiskRead(_ job: ReadOnlyDiskJob, sha256: String?, identity: ContainerReadOnlyDiskIdentity?, failure: String?) {
         guard readOnlyDiskJob === job else { return }
         if let failure { return job.fail(failure) }
         guard let sha256, let identity else { return job.fail("The file couldn't be read.") }

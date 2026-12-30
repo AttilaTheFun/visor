@@ -7,7 +7,6 @@
 
 import Foundation
 import VisorProtocol
-import VisorSystem
 
 extension ContainerEngine {
     /// The disks to attach at a boot, and the status of each. `without`
@@ -18,15 +17,16 @@ extension ContainerEngine {
         // checkouts' folder): a disk image in one of them an agent could
         // rewrite, so its read-only mount would no longer be what was added.
         let writable = sharedFolderPairs(configuration).map(\.host)
+        let reader = ReadOnlyDiskFile()
         var attach: [ContainerBootSpec.Disk] = []
         var status: [ContainerReadOnlyDiskStatus] = []
         for disk in configuration.readOnlyDisks {
             if without {
                 status.append(ContainerReadOnlyDiskStatus(place: disk.place, attached: false, off: "the container couldn't start with it"))
-            } else if ReadOnlyDiskFile.isUnderSharedFolder(disk.path, folders: writable) {
+            } else if ContainerReadOnlyDisk.isUnderSharedFolder(disk.path, folders: writable) {
                 status.append(ContainerReadOnlyDiskStatus(place: disk.place, attached: false,
                                                           off: "its file is in a folder the container can write to, so it can't be trusted read-only"))
-            } else if let reason = ReadOnlyDiskFile.changed(disk) {
+            } else if let reason = reader.changed(disk) {
                 status.append(ContainerReadOnlyDiskStatus(place: disk.place, attached: false, off: reason))
             } else {
                 attach.append(ContainerBootSpec.Disk(source: disk.path, destination: disk.place))

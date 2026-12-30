@@ -84,6 +84,18 @@ public struct ContainerReadOnlyDisk: Codable, Equatable, Sendable {
         text.count == 64 && text.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
     }
 
+    /// Whether `path`, with its symlinks resolved, is under (or is) one of
+    /// `folders`, each also resolved: a file an agent in the container could
+    /// write, through a shared folder, so not to be trusted read-only.
+    public static func isUnderSharedFolder(_ path: String, folders: [String]) -> Bool {
+        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        for folder in folders {
+            let base = URL(fileURLWithPath: folder).resolvingSymlinksInPath().path
+            if resolved == base || resolved.hasPrefix(base + "/") { return true }
+        }
+        return false
+    }
+
     /// `value` as a UInt64, or 0 when it isn't a whole number in range (never
     /// a trap on a negative, fractional, infinite or huge value).
     static func whole(_ value: Double?) -> UInt64 {

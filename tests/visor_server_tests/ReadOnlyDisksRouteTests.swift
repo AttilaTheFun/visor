@@ -5,9 +5,9 @@
 // this Mac and the list is a setting.
 
 import Foundation
+import VisorContainerCore
 import VisorProtocol
 @testable import VisorServer
-import VisorSystem
 import Testing
 
 extension ServerTests {
@@ -25,9 +25,10 @@ extension ServerTests {
         VisorServer.secrets = MemorySecrets()
         server = VisorServer(port: ServerTestCase.freePort())
         server.password = "pw"
+        server.readOnlyDiskReader = ReadOnlyDiskFile()
         file = root.appendingPathComponent("data.ext4")
         try Data("a read-only disk's contents".utf8).write(to: file)
-        sha = try ReadOnlyDiskFile.read(path: file.path).sha256
+        sha = try ReadOnlyDiskFile().read(path: file.path).sha256
     }
 
     isolated deinit {

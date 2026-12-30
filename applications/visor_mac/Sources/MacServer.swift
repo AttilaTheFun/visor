@@ -11,6 +11,7 @@ import Darwin
 import DiskVolumes
 import Foundation
 import MessageCache
+import VisorContainerCore
 import VisorDriver
 import VisorNativeRunner
 import VisorServer
@@ -114,6 +115,8 @@ enum MacServer {
         server.start()
         let container = MacSessionsContainer(settings: server.settings, placed: { await server.placedInContainer })
         server.sessionsContainer = container
+        // The engine's one reader, for the add and Check Again routes.
+        server.readOnlyDiskReader = ReadOnlyDiskFile()
         // The admin container beside it: its own VM, for approved sessions.
         let admin = MacSessionsContainer(settings: server.settings, admin: true, placed: { await server.placedInAdminContainer })
         server.adminContainer = admin
