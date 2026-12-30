@@ -8,6 +8,38 @@ import Testing
 import VisorContainerCore
 
 @Suite struct AssetsTests {
+    /// The copies no container starts from: neither's image and size as set,
+    /// nor one being unpacked.
+    @Test func onlyCopiesNoContainerStartsFromAreOld() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("old-templates-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let layout = ContainerLayout(root: root)
+        #expect(layout.oldTemplates(besides: []).isEmpty)
+        let other = try #require(ImageDigest("sha256:" + String(repeating: "5", count: 64)))
+        try FileManager.default.createDirectory(at: layout.journaledTemplates, withIntermediateDirectories: true)
+        let mine = layout.template(image: Self.image, gib: 256), size = layout.template(image: Self.image, gib: 64), earlier = layout.template(image: other, gib: 64)
+        let unpacking = layout.journaledTemplates.appendingPathComponent(".x.partial-1.ext4")
+        for file in [mine, size, earlier, unpacking] { try Data("x".utf8).write(to: file) }
+        let old = layout.oldTemplates(besides: [(Self.image, 256)])
+        #expect(Set(old.map(\.file.lastPathComponent)) == [size.lastPathComponent, earlier.lastPathComponent])
+        #expect(layout.oldTemplates(besides: [(Self.image, 256), (Self.image, 64), (other, 64)]).isEmpty)
+        // Without a journal, from before 0.114: never cloned again, of the image in use too.
+        let plain = layout.templates.appendingPathComponent(mine.lastPathComponent)
+        try Data("x".utf8).write(to: plain)
+        #expect(layout.oldTemplates(besides: [(Self.image, 256), (Self.image, 64), (other, 64)]).map(\.file.path) == [plain.path])
+        try FileManager.default.removeItem(at: plain)
+        // One that a disk set aside belongs to, the admin container's here, is its way back.
+        let admin = ContainerLayout(root: root, container: ContainerLayout.admin)
+        try FileManager.default.createDirectory(at: admin.keptFolder, withIntermediateDirectories: true)
+        let aside = admin.keptFolder.appendingPathComponent(earlier.lastPathComponent)
+        try Data("x".utf8).write(to: aside)
+        #expect(layout.oldTemplates(besides: [(Self.image, 256)]).map(\.file.lastPathComponent) == [size.lastPathComponent])
+        try FileManager.default.removeItem(at: aside)
+        try await OldTemplate.delete(old, in: layout)
+        #expect(FileManager.default.fileExists(atPath: mine.path) && FileManager.default.fileExists(atPath: unpacking.path))
+        #expect(layout.oldTemplates(besides: [(Self.image, 256)]).isEmpty)
+    }
+
     static let image = ImageDigest("sha256:" + String(repeating: "ab", count: 32))!
     static let archive = Data("kata archive".utf8)
 

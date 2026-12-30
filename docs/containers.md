@@ -346,6 +346,12 @@ for the release's), and Settings has a form for it in each container's section.
   and comes back when the container starts on that image, at that size,
   again: its image is still in the store, so its registry isn't asked. Settings
   lists such disks, and only a person's Delete… there removes one.
+- **An image's unpacked copy** (`templates/`) stays when no container starts
+  from it any more. Settings says how much room those take, both containers'
+  together, and only a person's Clear… there deletes them. The copy that a disk
+  set aside was made from isn't among them: it's needed for going back. Those
+  from before 0.114, without a journal, all are: none is cloned again. A
+  container's disk is whole without its copy. The packed downloads (`store/`) stay.
 - **Room:** a second disk needs 30 GiB free on the Visor volume, 10 once the
   image is here. With less, the change is refused before anything stops,
   saying what's needed.
