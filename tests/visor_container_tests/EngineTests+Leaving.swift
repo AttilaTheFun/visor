@@ -52,7 +52,7 @@ extension EngineTests {
         let engine = rig.engine()
         _ = await engine.start()
         let machine = try #require(await rig.machines.last)
-        await engine.leave()
+        await engine.leave(soon: false)
         #expect(await machine.ending == ["written out", "processes ended", "written out", "stopped"])
         #expect(await engine.status().held == nil, "its sessions carry on at the next start")
         // An agent's end, or a client, asks for it meanwhile.
@@ -69,10 +69,59 @@ extension EngineTests {
         let machine = try #require(await rig.machines.last)
         await machine.setStopHangs(true)
         let began = ContinuousClock.now
-        await engine.leave(within: .milliseconds(300))
+        let short = Duration.milliseconds(100)
+        await engine.leave(limits: .init(write: short, processes: short, writeAgain: short, stop: short))
         #expect(ContinuousClock.now - began < .seconds(5))
         #expect(await machine.ending.prefix(3) == ["written out", "processes ended", "written out"])
-        #expect(said.withLock { $0 }.contains { $0.hasPrefix("container: warning: not stopped within") })
+        #expect(said.withLock { $0 }.contains { $0.contains("its disk wasn't unmounted, though all was written to it") })
+    }
+
+    /// Gigabytes not written yet can outlast the first write-out: the steps
+    /// after it are taken all the same.
+    @Test func aWriteOutThatOutlastsItsLimitIsSaidAndTheRestIsDone() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let said = Mutex<[String]>([])
+        let engine = rig.engine(log: { line in said.withLock { $0.append(line) } })
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        await machine.setHangingWriteOuts(1)
+        await engine.leave(limits: .init(write: .milliseconds(100), processes: .seconds(5), writeAgain: .seconds(5), stop: .seconds(5)))
+        #expect(await machine.ending == ["written out", "processes ended", "written out", "stopped"])
+        #expect(await machine.stopped)
+        let lines = said.withLock { $0 }
+        #expect(lines.contains { $0.contains("its disk couldn't be written out: no answer within") }, "\(lines)")
+        #expect(lines.contains { $0.contains("what its processes left written out in ") }, "how long it took: \(lines)")
+        #expect(lines.contains { $0.contains("its disk unmounted in ") })
+    }
+
+    /// The times there are: an update's watch gives the app 60 seconds,
+    /// launchd 30 after a TERM.
+    @Test func leavingEndsBeforeAnyoneKillsVisor() {
+        #expect(ContainerEngine.EndLimits.leaving.all == .seconds(45))
+        #expect(ContainerEngine.EndLimits.leavingSoon.all == .seconds(20))
+    }
+
+    /// A VM that doesn't end may still write to the disk: no second one is
+    /// ever started on it, and that is said until it's gone.
+    @Test func aVMThatDoesntEndKeepsTheDiskToItself() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let engine = rig.engine()
+        _ = await engine.start()
+        let machine = try #require(await rig.machines.last)
+        await machine.setStaysThere(true)
+        _ = await engine.stop()
+        let status = await engine.start()
+        #expect(status.state == .stopped && status.held == "its last VM hasn't let go of its disk")
+        #expect(status.errors.last == ContainerEngineError.diskInUse.description)
+        await #expect(throws: ContainerEngineError.diskInUse) { _ = try await engine.exec(ContainerExec(id: "x", arguments: ["true"])) }
+        #expect(await rig.machines.boots.count == 1)
+        await machine.setStaysThere(false)
+        #expect(await engine.start().state == .running)
+        #expect(await rig.machines.boots.count == 2)
+        #expect(await rig.machines.bootsOnAMountedDisk == 0)
+        _ = await engine.stop()
     }
 
     /// A Restart ends its agents, whose sessions ask for it again at once.
@@ -103,7 +152,7 @@ extension EngineTests {
         await machine.setStopTakes(.milliseconds(300))
         async let stopped = engine.stop()
         while await machine.ending.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
-        await engine.leave()
+        await engine.leave(soon: false)
         #expect(await machine.stopped)
         _ = await stopped
     }
@@ -112,7 +161,7 @@ extension EngineTests {
         let rig = try await rig()
         defer { rig.remove() }
         let engine = rig.engine()
-        await engine.leave()
+        await engine.leave(soon: false)
         #expect(await rig.machines.boots.isEmpty)
     }
 

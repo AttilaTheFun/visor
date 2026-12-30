@@ -32,6 +32,7 @@ extension ContainerEngine {
     private func boot() async throws {
         let configuration = context.configuration()
         guard configuration.enabled else { throw ContainerEngineError.off }
+        try await checkLetGo()
         guard context.host.canRunContainer else {
             throw ContainerEngineError.cannotRun("it needs macOS 26 or later on Apple silicon, where Virtualization can make a VM "
                                                  + "(this is macOS \(context.host.systemVersion)).")

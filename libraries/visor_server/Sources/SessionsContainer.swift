@@ -19,8 +19,10 @@ public protocol SessionsContainer: AnyObject, Sendable {
     func stop() async -> ContainerStatus
     /// This server's process is about to end, and the container with it:
     /// stopped with its disk whole, not held (its sessions carry on at the
-    /// next start), and not started again.
-    func leave() async
+    /// next start), and not started again. `soon`: the process is killed in
+    /// less than half a minute (launchd's TERM), so within 20 seconds; else
+    /// within 45.
+    func leave(soon: Bool) async
     /// Stopped and started again, taking a new image if one is pinned;
     /// how it stands after.
     func restart() async -> ContainerStatus
@@ -69,7 +71,7 @@ extension SessionsContainer {
 
 extension SessionsContainer {
     /// One with nothing to put in order (a test's).
-    public func leave() async {}
+    public func leave(soon: Bool) async {}
 }
 
 extension SessionsContainer {

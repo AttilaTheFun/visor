@@ -119,6 +119,13 @@ actor FakeMachine: ContainerMachine {
     private var writeOutFails = false
     private var stopFails = false
     private var stopHangs = false
+    /// How many of its write-outs never end, from the first.
+    private var hangingWriteOuts = 0
+    func setHangingWriteOuts(_ count: Int) { hangingWriteOuts = count }
+    /// Its VM stays, whatever its stop did.
+    private var staysThere = false
+    func setStaysThere(_ stays: Bool) { staysThere = stays }
+    func isGone() async -> Bool { stopped && !staysThere }
     func setWriteOutFails(_ fails: Bool) { writeOutFails = fails }
     func setStopFails(_ fails: Bool) { stopFails = fails }
     private var stopTakes: Duration?
@@ -128,6 +135,11 @@ actor FakeMachine: ContainerMachine {
     func writeOut() async throws {
         ending.append("written out")
         if writeOutFails { throw FakeBootError() }
+        if hangingWriteOuts > 0 {
+            hangingWriteOuts -= 1
+            // Never answers, cancelled or not.
+            await withUnsafeContinuation { (_: UnsafeContinuation<Void, Never>) in }
+        }
     }
 
     func endProcesses() async throws {

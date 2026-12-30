@@ -508,10 +508,15 @@ with Visor's process, so:
   and the next is taken all the same.
 - **A start waits for a stop under way,** so no two VMs have the disk mounted
   at once: a Restart's ended agents ask for the container again right away.
-- **An update, a relaunch, a quit and launchd's TERM** stop both containers
-  so first, side by side, for at most 20 seconds each (launchd gives the
-  process 30). They aren't held: their sessions carry on at the next start.
-  Before 0.114 the VM just ended, its disk mounted.
+- **Each step has a limit,** and the log says how long the write-outs and the
+  unmount took. A VM that hasn't ended after them (two minutes for its last
+  step) may still have the disk: nothing is started on it, and Settings says
+  so, until it's gone (it ends with Visor: Restart Server).
+- **An update, a relaunch and a quit** stop both containers so first, side by
+  side, within 45 seconds: an update's watch asks the app to end after 60. **A
+  TERM** (launchd's, or that watch's) has them stopped within 20, as launchd's
+  KILL comes after 30, and a watch's after 35. They aren't held: their sessions
+  carry on at the next start. Before 0.114 the VM just ended, its disk mounted.
 - **A new disk has a journal** (ext4's, ordered) from 0.114 on, for what no code can put in
   order: a crash of Visor or the Mac. The image's copies with one are in
   `templates/journaled/`; one in `templates/` itself is from before, and is

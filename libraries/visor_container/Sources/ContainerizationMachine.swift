@@ -8,6 +8,8 @@ import VisorContainerCore
 
 struct ContainerizationMachine: ContainerMachine {
     let container: LinuxContainer
+    /// Its VM, asked how it stands once the container won't say.
+    let vm: any VirtualMachineInstance
     let base: LinuxProcessConfiguration
 
     func exec(_ process: ContainerProcessSpec) async throws -> any ContainerMachineProcess {
@@ -58,8 +60,16 @@ struct ContainerizationMachine: ContainerMachine {
     }
 
     func stop() async throws {
-        try await container.stop()
+        do {
+            try await container.stop()
+        } catch {
+            // It gives up on the VM where one of its own steps failed.
+            if vm.state == .running { try? await vm.stop() }
+            throw error
+        }
     }
+
+    func isGone() async -> Bool { vm.state == .stopped }
 
     /// `body` with a connection of its own to the VM's init.
     private func withAgent(_ body: @escaping @Sendable (any VirtualMachineAgent) async throws -> Void) async throws {

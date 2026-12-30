@@ -9,47 +9,82 @@
 import Foundation
 
 extension ContainerEngine {
-    /// The longest a step may take. Together, `leaveLimit` at most, which is
-    /// well within the 30 seconds launchd gives a process to end.
+    /// The longest each step of a stop may take.
     struct EndLimits {
         var write: Duration
-        /// Nil: as long as it takes.
-        var stop: Duration?
+        var processes: Duration
+        /// Written out once more, after its processes ended.
+        var writeAgain: Duration
+        /// The unmount, which writes out what's left too, and the VM's end.
+        var stop: Duration
 
-        static let stopping = EndLimits(write: .seconds(20), stop: nil)
-        static let leaving = EndLimits(write: .seconds(4), stop: .seconds(8))
+        var all: Duration { write + processes + writeAgain + stop }
+
+        /// While Visor runs on: nothing waits for it.
+        static let stopping = EndLimits(write: .seconds(60), processes: .seconds(10), writeAgain: .seconds(30), stop: .seconds(120))
+        /// An update, a relaunch or a quit: 45 seconds, less than the 60 an
+        /// update's watch gives the app to go (AppRelaunchWatch.endWithin).
+        static let leaving = EndLimits(write: .seconds(20), processes: .seconds(4), writeAgain: .seconds(6), stop: .seconds(15))
+        /// Asked by TERM: 20 seconds, less than the 30 launchd gives before
+        /// its KILL (ExitTimeOut).
+        static let leavingSoon = EndLimits(write: .seconds(8), processes: .seconds(2), writeAgain: .seconds(3), stop: .seconds(7))
     }
-
-    static let leaveLimit: Duration = .seconds(20)
 
     /// Visor's process is about to end: stopped, not held (its sessions
     /// carry on at the next start), and started no more. Returns once it's
-    /// stopped, or `within` has passed.
-    public func leave(within limit: Duration = ContainerEngine.leaveLimit) async {
+    /// stopped, or the time there is has passed; `soon`: a KILL follows.
+    public func leave(soon: Bool) async {
+        await leave(limits: soon ? .leavingSoon : .leaving)
+    }
+
+    func leave(limits: EndLimits) async {
         leaving = true
         guard machine != nil || starting != nil || stopping != nil else { return }
         do {
-            try await Self.within(limit) { await self.stop(reason: "Visor is ending", limits: .leaving) }
+            try await Self.within(limits.all) { await self.stop(reason: "Visor is ending", limits: limits) }
         } catch {
-            context.log("container: warning: not stopped within \(limit), and Visor ends now: its disk may not be unmounted")
+            context.log("container: warning: not stopped within \(limits.all), and Visor ends now: its disk may not be unmounted")
         }
     }
 
     /// `machine` ended, step by step: a step that fails is said, and the
     /// next is taken all the same.
     func end(_ machine: any ContainerMachine, _ limits: EndLimits) async {
-        await step("its disk couldn't be written out", limits.write) { try await machine.writeOut() }
-        await step("its processes couldn't be ended", limits.write) { try await machine.endProcesses() }
-        let written = await step("its disk couldn't be written out after its processes ended", limits.write) { try await machine.writeOut() }
-        let stopped = await step("its disk wasn't unmounted" + (written ? ", though all was written to it" : ""), limits.stop) { try await machine.stop() }
-        guard stopped, let layout, let header = DiskHeader.read(layout.rootfs) else { return }
+        await step("its disk couldn't be written out", limits.write, done: "its disk written out") { try await machine.writeOut() }
+        await step("its processes couldn't be ended", limits.processes) { try await machine.endProcesses() }
+        let written = await step("its disk couldn't be written out after its processes ended", limits.writeAgain,
+                                 done: "what its processes left written out") { try await machine.writeOut() }
+        await step("its disk wasn't unmounted" + (written ? ", though all was written to it" : ""), limits.stop, done: "its disk unmounted") {
+            try await machine.stop()
+        }
+        guard await machine.isGone() else {
+            stuck = machine
+            return note(ContainerEngineError.diskInUse.description)
+        }
+        guard let layout, let header = DiskHeader.read(layout.rootfs) else { return }
         context.log("container: \(header.clean && header.errors == 0 ? "" : "warning: ")its disk is \(header.said)")
     }
 
+    /// Throws while the last VM hasn't let go of the disk: never two on one.
+    func checkLetGo() async throws {
+        guard let last = stuck else { return }
+        guard await last.isGone() else { throw ContainerEngineError.diskInUse }
+        stuck = nil
+        context.log("container: its last VM is gone")
+    }
+
+    /// `body`, given up on after `limit`; `done`: how long it took is
+    /// logged as it.
     @discardableResult
-    private func step(_ failed: String, _ limit: Duration?, _ body: @escaping @Sendable () async throws -> Void) async -> Bool {
+    private func step(_ failed: String, _ limit: Duration, done: String? = nil, _ body: @escaping @Sendable () async throws -> Void) async -> Bool {
+        let began = ContinuousClock.now
         do {
-            if let limit { try await Self.within(limit, body) } else { try await body() }
+            try await Self.within(limit, body)
+            if let done {
+                let took = (ContinuousClock.now - began).components
+                let tenths = took.seconds * 10 + took.attoseconds / 100_000_000_000_000_000
+                context.log("container: \(done) in \(tenths / 10).\(tenths % 10) s")
+            }
             return true
         } catch {
             note("\(failed): \(Self.describe(error))")

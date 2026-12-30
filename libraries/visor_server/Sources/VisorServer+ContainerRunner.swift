@@ -363,7 +363,8 @@ extension VisorServer {
             } else {
                 // The container off, or without its way out: it carries on
                 // when the container takes sessions again.
-                let byContainer = await box.status().takesSessions == false
+                let standing = await box.status()
+                let byContainer = !standing.takesSessions || standing.held != nil
                 guard record.move?.agent.lowercased() == agent, container(of: record) == placed else { return .failure(AgentJobRefusal(why)) }
                 // A refusal is an answer; anything else may pass (the
                 // container's own start failed, say).

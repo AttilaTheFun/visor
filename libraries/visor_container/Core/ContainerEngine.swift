@@ -59,6 +59,8 @@ public actor ContainerEngine {
     /// What the main process runs under relay-client: a process that waits,
     /// so everything else is exec'd.
     public static let waits = ["/bin/sh", "-c", "trap 'exit 0' TERM INT; while :; do sleep 86400 & wait $!; done"]
+    /// Why it's held while its last VM hasn't ended.
+    static let stuckHeld = "its last VM hasn't let go of its disk"
     /// How a refused restart's error begins.
     static let notRestarted = "not restarted, and still running as it was: "
     /// The room asked for a second disk to be worked on, and for an image
@@ -112,6 +114,8 @@ public actor ContainerEngine {
     /// A stop under way: its VM still has the disk mounted, so nothing
     /// starts until it's done.
     var stopping: Task<Void, Never>?
+    /// The last VM, when it didn't end: it may still have the disk.
+    var stuck: (any ContainerMachine)?
 
     public init(context: Context) {
         self.context = context
@@ -127,7 +131,8 @@ public actor ContainerEngine {
                                cpus: booted?.cpus ?? configuration.cpus, memoryGiB: booted?.memoryGiB ?? configuration.memoryGiB,
                                idleMinutes: configuration.idleMinutes, image: (booted?.image ?? configuration.image)?.value,
                                since: since.timeIntervalSince1970, processes: executions.count, relayPort: configuration.relayPort,
-                               egress: egress, errors: errors, held: machine == nil && starting == nil ? held : nil)
+                               egress: egress, errors: errors,
+                               held: machine == nil && starting == nil ? stuck.map { _ in Self.stuckHeld } ?? held : nil)
         status.rosetta = booted?.rosetta
         status.preparing = preparing
         status.diskGiB = booted?.diskGiB ?? configuration.diskGiB

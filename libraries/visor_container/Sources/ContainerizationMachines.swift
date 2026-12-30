@@ -39,7 +39,7 @@ public struct ContainerizationMachines: ContainerBackend {
             try? await container.stop()
             throw error
         }
-        return ContainerizationMachine(container: container, base: base)
+        return ContainerizationMachine(container: container, vm: try await container.withVirtualMachineInstance { $0 }, base: base)
     }
 
     /// The container's own disk, which holds no devices.

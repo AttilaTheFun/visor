@@ -183,7 +183,7 @@ final class MacSessionsContainer: SessionsContainer {
 
     func stop() async -> ContainerStatus { await engine.stop() }
 
-    func leave() async { await engine.leave() }
+    func leave(soon: Bool) async { await engine.leave(soon: soon) }
 
     func restart() async -> ContainerStatus { await engine.restart() }
 
