@@ -18,6 +18,9 @@ import VisorProtocol
         let root: URL
         let socketFolder: URL
         let programs: URL
+        /// The shared folder on this computer: never its own /Volumes/Sessions,
+        /// which the tests may be running beside.
+        let shared: URL
         let assets: FakeBackend
         let machines = FakeMachines()
         let configuration: Mutex<ContainerEngineConfiguration>
@@ -31,11 +34,13 @@ import VisorProtocol
             // A socket's path must be short: not under the long temporary folder.
             socketFolder = URL(fileURLWithPath: "/tmp/vce-\(name)", isDirectory: true)
             programs = root.appendingPathComponent("Linux", isDirectory: true)
+            shared = root.appendingPathComponent("shared", isDirectory: true)
             self.assets = assets
             configuration = Mutex(ContainerEngineConfiguration(enabled: true, cpus: 4, memoryGiB: 8, idleMinutes: 30, image: AssetsTests.image,
                                                                relayPort: 7438))
             host = Mutex(ContainerHost(systemVersion: "26.1", isMacOS26OrLater: true, isAppleSilicon: true, virtualizationSupported: true))
             try FileManager.default.createDirectory(at: programs, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
             let server = programs.appendingPathComponent("visor-server")
             try Data("#!/bin/sh\n".utf8).write(to: server)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: server.path)
@@ -63,7 +68,7 @@ import VisorProtocol
             let suffix = name == ContainerEngine.name ? "" : "-a"
             var context = ContainerEngine.Context(
                 name: name, host: host.withLock { $0 }, locate: { layout }, linuxPrograms: programs, version: "0.64.7", sessions: sessions,
-                sessionsOnHost: sessionsOnHost, relaySocket: socketFolder.appendingPathComponent("relay\(suffix).sock"), relayToken: { "relay-secret" },
+                sessionsOnHost: sessionsOnHost ?? (sessions.hasPrefix("/Volumes/") ? shared.path : sessions), relaySocket: socketFolder.appendingPathComponent("relay\(suffix).sock"), relayToken: { "relay-secret" },
                 driverSocket: socketFolder.appendingPathComponent("driver\(suffix).sock"), driverPort: driverPort,
                 authorities: { authorities }, assets: assets,
                 pins: AssetsTests.pins(), backend: machines, configuration: { self.configuration.withLock { $0 } },
@@ -109,7 +114,7 @@ import VisorProtocol
         #expect(spec.rootfs == layout.rootfs)
         #expect(spec.image == AssetsTests.image.reference())
         #expect(spec.shares == [
-            ContainerBootSpec.Share(source: "/Volumes/Sessions", destination: "/Volumes/Sessions", readOnly: false),
+            ContainerBootSpec.Share(source: rig.shared.path, destination: "/Volumes/Sessions", readOnly: false),
             ContainerBootSpec.Share(source: layout.tools(version: "0.64.7")!.path, destination: "/opt/visor/bin", readOnly: true),
         ])
         // The relay, and the driver link beside it (the same folder).
