@@ -39,8 +39,8 @@ public struct ServerControlsChange: Equatable, Sendable {
     /// The most memory each session in it may use, in GiB, 0 for no limit
     /// (ContainerSettings.sessionMemoryGiB): taken at once.
     public var containerSessionMemoryGiB: Amount?
-    /// The containers' image (ContainerSettings.image), at their next
-    /// start, on a new, empty disk; one with no address for the release's.
+    /// Its image (ContainerSettings.image), at its next start, on a new,
+    /// empty disk; one with no address for the release's.
     public var containerImage: ContainerImageSetting?
     /// Minutes with nothing in it before it's stopped
     /// (ContainerSettings.idleMinutes): taken at once.
@@ -51,6 +51,7 @@ public struct ServerControlsChange: Equatable, Sendable {
     public var adminContainerMemoryGiB: Amount?
     public var adminContainerDiskGiB: Amount?
     public var adminContainerRosetta: Bool?
+    public var adminContainerImage: ContainerImageSetting?
     public var adminContainerSessionMemoryGiB: Amount?
     public var adminContainerIdleMinutes: Amount?
     /// The email its agents commit with; empty for the default.
@@ -115,10 +116,10 @@ public struct ServerControlsChange: Equatable, Sendable {
         return change
     }
 
-    /// A change of the containers' image alone.
-    public static func image(_ image: ContainerImageSetting) -> ServerControlsChange {
+    /// A change of a container's image alone.
+    public static func image(_ image: ContainerImageSetting, admin: Bool) -> ServerControlsChange {
         var change = ServerControlsChange()
-        change.containerImage = image
+        if admin { change.adminContainerImage = image } else { change.containerImage = image }
         return change
     }
 

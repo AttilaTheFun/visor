@@ -355,10 +355,11 @@ the tool `make_box`, naming it and nothing else, and Visor makes it.
 
 ### Another image
 
-`image` names an image of any registry, for both containers (the admin
-container's own `image` or `imageDigest` goes first). `PUT /api/settings`
-takes it as `containerImage` (`null` for the release's), and Settings has a
-form for it.
+`image` names an image of any registry. Each container has its own: a change
+of one never reaches the other (until 0.113 the admin container took the
+Sessions container's), and one that names none runs the release's. `PUT
+/api/settings` takes it as `containerImage` or `adminContainerImage` (`null`
+for the release's), and Settings has a form for it in each container's section.
 
 - **By digest, with its registry:** a tag can move, so it's refused, and so is
   an address with no registry. Always over https.
@@ -1367,8 +1368,7 @@ room for one VM at a time runs the admin one alone).
   its agents' `AGENT_RUNNER`), its root filesystem, boot log and logs in
   `Containers/admin/` on the Visor volume; the kernel, image store,
   templates and Linux programs are shared with the Sessions container's.
-  Its image and checkouts' folder are the Sessions container's unless it
-  names its own.
+  Its image is the release's unless it names its own ("Another image", above).
 - **Its own relay:** sockets `relay-a.sock` and `driver-a.sock` beside the
   Sessions container's; its HostRelay stamps `visor-admin` in each stream's
   PROXY v2 header, with its own relay token

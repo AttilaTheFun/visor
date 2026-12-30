@@ -65,7 +65,7 @@ struct ContainerSettingsSection: View {
 
     var body: some View {
         Section {
-            let readiness = readiness ?? Self.look(settings, diskGiB: diskGiB).readiness
+            let readiness = readiness ?? Self.look(chosenImage, digest: chosenDigest, diskGiB: diskGiB).readiness
             Toggle(admin ? "Run approved sessions in an admin container" : "Run sessions in a container",
                    isOn: Binding(get: { readiness.isEnabled(setting: enabled) },
                                  set: { send(admin ? .adminContainer(enabled: $0) : ServerControlsChange(containerEnabled: $0)) }))
@@ -103,7 +103,7 @@ struct ContainerSettingsSection: View {
             Text(imageLine)
                 .font(.caption).foregroundColor(.secondary)
                 .textSelection(.enabled)
-            if !admin { ContainerImageRow(image: settings.containerImage, send: send) }
+            ContainerImageRow(image: chosenImage, other: admin ? settings.containerImage : settings.adminContainerImage, admin: admin, send: send)
             ForEach(keptDisks) { disk in
                 KeptDiskRow(disk: disk, admin: admin) { keptDisks = KeptDiskRow.disks(admin: admin) }
             }
@@ -111,8 +111,8 @@ struct ContainerSettingsSection: View {
         } header: {
             Text(admin ? "Admin Container" : "Sessions Container")
         }
-        .task(id: "\(settings.containerImage.address) \(settings.containerImageDigest) \(diskGiB ?? 0)") {
-            let look = Self.look(settings, diskGiB: diskGiB)
+        .task(id: "\(chosenImage.address) \(chosenDigest) \(diskGiB ?? 0)") {
+            let look = Self.look(chosenImage, digest: chosenDigest, diskGiB: diskGiB)
             readiness = look.readiness
             image = look.image
         }
@@ -182,6 +182,8 @@ struct ContainerSettingsSection: View {
     private var enabled: Bool { admin ? settings.adminContainerEnabled : settings.containerEnabled }
     private var cpus: Int? { admin ? settings.adminContainerCPUs : settings.containerCPUs }
     private var diskGiB: Int? { admin ? settings.adminContainerDiskGiB : settings.containerDiskGiB }
+    private var chosenImage: ContainerImageSetting { admin ? settings.adminContainerImage : settings.containerImage }
+    private var chosenDigest: String { admin ? settings.adminContainerImageDigest : settings.containerImageDigest }
     private var memoryGiB: Int? { admin ? settings.adminContainerMemoryGiB : settings.containerMemoryGiB }
 
     /// What a picker offers: `least` to `most` (none where `most` is less),
@@ -330,17 +332,16 @@ struct ContainerSettingsSection: View {
     }
 
     private var imageLine: String {
-        if !settings.containerImage.address.isEmpty { return "Image \(settings.containerImage.address), from Settings." }
+        if !chosenImage.address.isEmpty { return "Image \(chosenImage.address), from Settings." }
         guard let image else { return "No agent image pinned: this build has no container.json, and the settings name no image digest." }
-        let from = settings.containerImageDigest.isEmpty ? "this release's" : "the settings' (containerImageDigest)"
+        let from = chosenDigest.isEmpty ? "this release's" : "the settings' (imageDigest)"
         return "Image \(image.reference()), \(from)."
     }
 
     /// This Mac's readiness, and the image it would run.
-    static func look(_ settings: ServerControls.Settings, diskGiB: Int?) -> (readiness: ContainerReadiness, image: ImageDigest?) {
+    static func look(_ chosen: ContainerImageSetting, digest override: String, diskGiB: Int?) -> (readiness: ContainerReadiness, image: ImageDigest?) {
         let volumes = DiskVolumes.locate(dataDirectory: MacPlaces.folders.data)
-        let override = settings.containerImageDigest
-        let image = ContainerImageAddress(settings.containerImage.address).flatMap { ImageDigest($0.digest) }
+        let image = ContainerImageAddress(chosen.address).flatMap { ImageDigest($0.digest) }
             ?? ContainerAssets.image(manifest: ContainerManifest.inResources(Bundle.main.resourceURL), override: override.isEmpty ? nil : override)
         let assets = (try? ContainerLayout.locate(volumes)).map {
             ContainerAssets(layout: $0, image: image, diskGiB: diskGiB ?? ContainerSettings.defaultDiskGiB, backend: ContainerizationBackend()).status()

@@ -30,6 +30,7 @@ extension ServerControlsChange {
         if let containerSessionMemoryGiB { o["containerSessionMemoryGiB"] = containerSessionMemoryGiB.json }
         if let adminContainerSessionMemoryGiB { o["adminContainerSessionMemoryGiB"] = adminContainerSessionMemoryGiB.json }
         if let containerImage { o["containerImage"] = containerImage.address.isEmpty ? .null : containerImage.json }
+        if let adminContainerImage { o["adminContainerImage"] = adminContainerImage.address.isEmpty ? .null : adminContainerImage.json }
         return .object(o)
     }
 
@@ -56,8 +57,13 @@ extension ServerControlsChange {
         containerBoxesShown = json["containerBoxesShown"].array?.map { $0.string ?? "" }
         containerSessionMemoryGiB = Amount(json: json, key: "containerSessionMemoryGiB")
         adminContainerSessionMemoryGiB = Amount(json: json, key: "adminContainerSessionMemoryGiB")
-        // What isn't one is kept as words that aren't an address, for the server to refuse.
-        containerImage = json.object?["containerImage"].map { ContainerImageSetting(json: $0) ?? ContainerImageSetting(address: $0.encoded()) }
+        containerImage = Self.image(json, "containerImage")
+        adminContainerImage = Self.image(json, "adminContainerImage")
+    }
+
+    /// What isn't one is kept as words that aren't an address, for the server to refuse.
+    private static func image(_ json: JSONValue, _ key: String) -> ContainerImageSetting? {
+        json.object?[key].map { ContainerImageSetting(json: $0) ?? ContainerImageSetting(address: $0.encoded()) }
     }
 }
 

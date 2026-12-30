@@ -43,8 +43,8 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// release's.
     public var imageDigest: String?
     /// Another image than the release's, from any registry: at the next
-    /// start, on a new, empty disk. The admin container's too, unless it
-    /// names its own. Its registry's key is with the server's secrets
+    /// start, on a new, empty disk. Each container's own: one that names
+    /// none has the release's. Its registry's key is with the server's secrets
     /// (`imageKeyName`), never here. Nil for the release's.
     public var image: ContainerImageSetting?
     /// A folder of this Mac's for the sessions' checkouts, mounted
@@ -191,12 +191,13 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         return hex.count == 64 && hex.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
     }
 
-    /// The admin container's image where it names none of its own: the
-    /// Sessions container's.
-    public mutating func fallBack(toImageOf sessions: ContainerSettings?) {
-        guard image == nil, imageDigest == nil else { return }
-        image = sessions?.image
-        imageDigest = sessions?.imageDigest
+    /// Its image set, or the release's where `new` has no address; else why
+    /// it can't be.
+    mutating func set(image new: ContainerImageSetting) -> String? {
+        let new = new.trimmed
+        if let refusal = new.refusal { return refusal }
+        image = new.address.isEmpty ? nil : new
+        return nil
     }
 
     /// What the key of `registry` is kept as with the server's secrets: by

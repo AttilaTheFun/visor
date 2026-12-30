@@ -26,8 +26,8 @@ public struct ServerControls: Equatable, Sendable {
         /// Its image digest in place of the release's (`sha256:…`); empty
         /// for the release's. Set in the server's settings file.
         public var containerImageDigest: String
-        /// The containers' image in place of the release's, with its
-        /// registry's user name and authority (never its key).
+        /// Its image in place of the release's, with the registry's user
+        /// name and authority (never its key).
         public var containerImage = ContainerImageSetting()
         /// Its CPUs and memory cap in GiB as set; nil for the defaults
         /// (`containerLimits` says what they are). Taken at its next start.
@@ -45,14 +45,16 @@ public struct ServerControls: Equatable, Sendable {
         public var containerSessionMemoryGiB: Int?
         /// Minutes with nothing in it before it's stopped.
         public var containerIdleMinutes: Int
-        /// The admin container's switch, CPUs, memory and idle minutes, as
-        /// the Sessions container's are (its image is the Sessions
-        /// container's). Off, and the defaults, from a server before 0.79.
+        /// The admin container's switch, CPUs, memory, idle minutes and
+        /// image, as the Sessions container's are. Off, and the defaults,
+        /// from a server before 0.79.
         public var adminContainerEnabled = false
         public var adminContainerCPUs: Int?
         public var adminContainerMemoryGiB: Int?
         public var adminContainerDiskGiB: Int?
         public var adminContainerRosetta = false
+        public var adminContainerImage = ContainerImageSetting()
+        public var adminContainerImageDigest = ""
         public var adminContainerSessionMemoryGiB: Int?
         public var adminContainerIdleMinutes = 30
         /// The email the admin container's agents commit with; empty for
