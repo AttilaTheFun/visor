@@ -364,6 +364,9 @@ the tool `make_box`, naming it and nothing else, and Visor makes it.
   start; the boxes at once. Turned off, no other box is made; one that runs
   goes on, and counts as work, until it ends.
 - A session whose agent has no control group of its own can't have a box.
+- **Tried for real** by `//tools/read_only_disk_trial --box`, on a Mac that can
+  make a VM, in a folder of its own: off, on, what of the helper's rights can be
+  had, several at once, and the container's end with boxes at work.
 
 ### Read-only disks (0.115)
 

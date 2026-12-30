@@ -33,6 +33,13 @@ final class TrialRig {
     private let book = Logbook()
     private var proxy: AgentProxyHost.Running?
     private var relayPort = 0
+    /// The boxes in the settings, which the engine reads at each of its
+    /// steps, as Visor's are read: nil, off.
+    private let boxesSet = BoxesSetting()
+    var boxes: ContainerBoxes? {
+        get { boxesSet.value.withLock { $0 } }
+        set { boxesSet.value.withLock { $0 = newValue } }
+    }
     private var token: String?
 
     init(options: Options, work: URL, run: URL) {
@@ -75,7 +82,7 @@ final class TrialRig {
     /// starting-again-without-the-disks line).
     func logLines() -> [String] { book.all() }
 
-    private func makeEngine(name layoutName: String, disks: [ContainerReadOnlyDisk]) throws -> ContainerEngine {
+    private func makeEngine(name layoutName: String, disks: [ContainerReadOnlyDisk], linux: URL? = nil) throws -> ContainerEngine {
         let layout = ContainerLayout(root: containersRoot, container: layoutName)
         let relaySocket = run.appendingPathComponent("\(layoutName).sock")
         guard let driverPort = (47_500..<47_900).first(where: { LoopbackPort.isFree($0) }) else {
@@ -86,18 +93,23 @@ final class TrialRig {
                                                          idleMinutes: 30, image: options.image, relayPort: relayPort)
         configuration.readOnlyDisks = disks
         let config = configuration   // a let, so the Sendable config closure doesn't capture a var
+        let boxesSet = self.boxesSet
         book.reset()
         let book = self.book   // a reference (Sendable); captured by the log closure
         return ContainerEngine(context: ContainerEngine.Context(
-            host: .current, locate: { layout }, linuxPrograms: options.linux, version: "read-only-disk-trial-\(layoutName)",
+            host: .current, locate: { layout }, linuxPrograms: linux ?? options.linux, version: "read-only-disk-trial-\(layoutName)",
             sessions: Self.sessionsInGuest, sessionsOnHost: sessionsHost.path, relaySocket: relaySocket,
             relayToken: { token }, driverPort: driverPort, assets: images, backend: ContainerizationMachines(images: images),
-            configuration: { config }, log: { line in book.append(line); DiskTrial.say(line) }))
+            configuration: {
+                var now = config
+                now.boxes = boxesSet.value.withLock { $0 }
+                return now
+            }, log: { line in book.append(line); DiskTrial.say(line) }))
     }
 
     /// A container booted and running, which the caller stops.
-    func startEngine(name layoutName: String, disks: [ContainerReadOnlyDisk] = []) async throws -> ContainerEngine {
-        let engine = try makeEngine(name: layoutName, disks: disks)
+    func startEngine(name layoutName: String, disks: [ContainerReadOnlyDisk] = [], linux: URL? = nil) async throws -> ContainerEngine {
+        let engine = try makeEngine(name: layoutName, disks: disks, linux: linux)
         let status = await engine.start()
         guard status.state == .running else {
             if let layout = try? engine.context.locate() { DiskTrial.say("boot log: \(Self.tail(layout.bootLog))") }
@@ -148,4 +160,9 @@ private final class Logbook: Sendable {
     func reset() { lines.withLock { $0 = [] } }
     func append(_ line: String) { lines.withLock { $0.append(line) } }
     func all() -> [String] { lines.withLock { $0 } }
+}
+
+/// The setting, in a reference for the same reason.
+private final class BoxesSetting: Sendable {
+    let value = Mutex<ContainerBoxes?>(nil)
 }

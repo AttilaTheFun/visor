@@ -21,7 +21,8 @@ load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 #       [--image <visor-agent@sha256:…>] [--journaled <file>] [--dirty <file>]
 #
 # With --quit it tries the end of Visor instead: a real container's disk, its
-# header read before and after each kind of quit (QuitTrial).
+# header read before and after each kind of quit (QuitTrial). With --box it
+# tries the container's boxes (docs/containers.md, "Boxes"; BoxTrial).
 swift_binary(
     name = "read_only_disk_trial",
     srcs = glob(["Sources/*.swift"]),

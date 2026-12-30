@@ -29,7 +29,8 @@
 //    first, then alternating), three each.
 // 7. Teardown: the run's own files are gone and nothing is left behind.
 //
-// With --quit the end of Visor is tried instead (QuitTrial).
+// With --quit the end of Visor is tried instead (QuitTrial), with --box a
+// container's boxes (BoxTrial).
 //
 // The dirty-journal answer: an ext4 that wasn't unmounted cleanly is refused
 // up front with its reason and never read or booted (we don't mount with
@@ -97,6 +98,8 @@ struct DiskTrial {
             Self.say("shares into every container: \(rig.describeShares().joined(separator: "; "))")
             if options.quit {
                 try await runQuitChecks(rig, &checks)
+            } else if options.box {
+                try await runBoxChecks(rig, &checks)
             } else {
                 try await runChecks(rig, &checks)
             }
@@ -504,6 +507,8 @@ struct DiskTrial {
             try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/prep", isDirectory: true))
             try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/share-two", isDirectory: true))
             try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/quit", isDirectory: true))
+            try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/box", isDirectory: true))
+            try? FileManager.default.removeItem(at: options.work.appendingPathComponent("Visor/Containers/box-control", isDirectory: true))
         }
         let runGone = !FileManager.default.fileExists(atPath: run.path)
         checks.record("teardown: the run's sockets and data are gone", runGone)
