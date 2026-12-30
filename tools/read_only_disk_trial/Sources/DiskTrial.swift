@@ -31,7 +31,9 @@
 //
 // The dirty-journal answer: an ext4 that wasn't unmounted cleanly is refused
 // up front with its reason and never read or booted (we don't mount with
-// noload, which would serve stale data); --dirty shows it.
+// noload, which would serve stale data); --dirty shows it. The --dirty image
+// may have its needs-recovery flag set by hand (debugfs) rather than left by a
+// real cut-off; that is enough here, since the check reads only the flag.
 
 import DiskVolumes
 import Foundation
@@ -108,11 +110,12 @@ struct DiskTrial {
     /// seen, not silent).
     static func forbidden(_ work: URL) -> (under: String?, compared: [String]) {
         var folders = ["/Volumes/Sources", "/Volumes/Visor/Sources"]
-        if let volumes = try? DiskVolumes.locate(dataDirectory: VisorFolders.locate().data) {
-            folders.append(volumes.sessions.path)
-            if let containers = try? ContainerLayout.locate(volumes).root.path { folders.append(containers) }
+        let volumes = DiskVolumes.locate(dataDirectory: VisorFolders.locate().data)
+        folders.append(volumes.sessions.path)
+        if let containers = try? ContainerLayout.locate(volumes).root.path {
+            folders.append(containers)
         } else {
-            folders.append("(could not locate the Visor volume; its Sessions and Containers folders were not added)")
+            folders.append("(could not locate the Visor containers folder; it was not added)")
         }
         let real = folders.filter { !$0.hasPrefix("(") }
         let under = real.first { ContainerReadOnlyDisk.isUnderSharedFolder(work.path, folders: [$0]) }

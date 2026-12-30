@@ -39,5 +39,6 @@ swift_binary(
         "@swiftpkg_containerization//:ContainerizationArchive",
         "@swiftpkg_containerization//:ContainerizationEXT4",
         "@swiftpkg_swift_crypto//:Crypto",
+        "@swiftpkg_swift_system//:SystemPackage",  # FilePath, which EXT4.Formatter takes
     ],
 )

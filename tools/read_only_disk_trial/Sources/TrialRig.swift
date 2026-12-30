@@ -90,13 +90,14 @@ final class TrialRig {
         var configuration = ContainerEngineConfiguration(enabled: true, cpus: options.cpus, memoryGiB: options.memoryGiB,
                                                          idleMinutes: 30, image: options.image, relayPort: relayPort)
         configuration.readOnlyDisks = disks
+        let config = configuration   // a let, so the Sendable config closure doesn't capture a var
         book.reset()
         let book = self.book   // a reference (Sendable); captured by the log closure
         return ContainerEngine(context: ContainerEngine.Context(
             host: .current, locate: { layout }, linuxPrograms: options.linux, version: "read-only-disk-trial-\(layoutName)",
             sessions: Self.sessionsInGuest, sessionsOnHost: sessionsHost.path, relaySocket: relaySocket,
             relayToken: { token }, driverPort: driverPort, assets: images, backend: ContainerizationMachines(images: images),
-            configuration: { configuration }, log: { line in book.append(line); DiskTrial.say(line) }))
+            configuration: { config }, log: { line in book.append(line); DiskTrial.say(line) }))
     }
 
     /// Boots a container (the sessions relay lease) whose layout folder is

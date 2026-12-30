@@ -8,7 +8,7 @@
 import ContainerizationArchive  // InputStream: ReadableStream
 import ContainerizationEXT4
 import Foundation
-import System
+import SystemPackage            // FilePath, which EXT4.Formatter takes
 
 enum DiskImages {
     static let regularFile: UInt16 = 0o100000             // S_IFREG

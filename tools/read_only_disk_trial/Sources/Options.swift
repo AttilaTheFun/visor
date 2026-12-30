@@ -28,15 +28,17 @@ struct Options {
                       a SHA256SUMS over a few files (one of them large) made on Linux: the trial runs
                       `sha256sum -c SHA256SUMS` in the guest, so every file is proven read back byte-for-byte. Its
                       hash is reported.
-          --dirty     An ext4 image that wasn't unmounted cleanly (needs-recovery set), made on Linux: the trial
-                      shows it is refused at adding, with its reason, and never read or booted.
+          --dirty     An ext4 image that wasn't unmounted cleanly (needs-recovery set), made on Linux — the flag
+                      may be set by hand (debugfs) rather than left by a real cut-off, which is enough here since
+                      the check reads only the flag: the trial shows it is refused at adding, with its reason, and
+                      never read or booted.
           --keep      Keep the --work folder (its logs, the clones) instead of deleting the run's own parts.
         """
 
     var work: URL
     var linux: URL
     var image: ImageDigest
-    var sessions = (try? DiskVolumes.locate(dataDirectory: VisorFolders.locate().data).sessions.path) ?? "/Volumes/Sessions"
+    var sessions = DiskVolumes.locate(dataDirectory: VisorFolders.locate().data).sessions.path
     var cpus = 2
     var memoryGiB = 4
     var sizeMiB = 200

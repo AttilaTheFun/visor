@@ -250,6 +250,10 @@ use_repo(
     "swiftpkg_swift_nio_ssh",
     "swiftpkg_shireworks_kit",
     "swiftpkg_swift_sql",
+    # SystemPackage's FilePath, which Containerization's EXT4.Formatter takes
+    # (//tools/read_only_disk_trial); a transitive dep of containerization,
+    # exposed here so the tool can name the type.
+    "swiftpkg_swift_system",
 )
 
 # whisper.cpp and ggml, for voice input (docs/voice-input.md), pinned by the
