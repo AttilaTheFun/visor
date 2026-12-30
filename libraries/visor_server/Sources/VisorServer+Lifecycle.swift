@@ -105,8 +105,27 @@ extension VisorServer {
     /// written down before, their sessions carry on at the next start.
     private func leaveContainers(soon: Bool) -> [Task<Void, Never>] {
         leavingContainers = true
-        return [sessionsContainer, adminContainer].compactMap { $0 }.map { container in Task { await container.leave(soon: soon) } }
+        let containers = [sessionsContainer, adminContainer].compactMap { $0 }
+        guard !containers.isEmpty else { return [] }
+        // Said for an update's watch, which gives it longer meanwhile. One
+        // that can't be written costs that alone.
+        let said = Self.stoppingContainersURL
+        try? Data((Self.stoppingContainersWord + "\n").utf8).write(to: said, options: .atomic)
+        let leaving = containers.map { container in Task { await container.leave(soon: soon) } }
+        return [Task {
+            for each in leaving { await each.value }
+            try? FileManager.default.removeItem(at: said)
+        }]
     }
+
+    /// This launch's own word for that file: its process id, for whoever
+    /// reads it, and a random one, as an id is reused: a file a crash left
+    /// is never taken for a later process's, whatever id that has.
+    public static let stoppingContainersWord = "\(ProcessInfo.processInfo.processIdentifier) \(UUID().uuidString)"
+
+    /// There while this process stops its containers as it ends, its first
+    /// line `stoppingContainersWord` (AppRelaunchWatch, `stopping`).
+    public static var stoppingContainersURL: URL { rollbackNoteURL.deletingLastPathComponent().appendingPathComponent("stopping-containers") }
 
     /// A new limit for every session's agent and what it runs: each native
     /// session's wrapper's guard.

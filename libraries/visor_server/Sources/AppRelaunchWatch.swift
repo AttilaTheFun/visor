@@ -92,10 +92,16 @@ public struct AppRelaunchWatch: Sendable {
     /// How long the app that goes has to end before it's sent TERM, and
     /// then KILL (a quit held up by a modal, or a terminate never
     /// answered, would leave no server and the watch's lock held). Longer
-    /// than the app needs to stop its containers, whose disks a KILL leaves
-    /// as a power cut does: 45 seconds as it goes, 20 at a TERM.
+    /// than the app needs for all but its containers.
     public var endWithin: Int
     public var killAfter: Int
+    /// While it says it's stopping its containers, whose disks a KILL leaves
+    /// as a power cut does, it has `stoppingWithin` instead before the TERM:
+    /// it says so by a file whose first line is this launch's own
+    /// (VisorServer.stoppingContainersURL and …Word). Any other line, or a
+    /// file that can't be read, says nothing; nil: never said.
+    public var stopping: Stopping?
+    public var stoppingWithin: Int
     /// How long it's given before the first look.
     public var settle: Int
     /// The lock that keeps one watch at a time (RelaunchWatchLock); nil:
@@ -107,10 +113,20 @@ public struct AppRelaunchWatch: Sendable {
     /// app went; nil: none, and the app keeps to the menu bar.
     public var present: String?
 
+    /// The file, and the line in it that is the app's.
+    public struct Stopping: Sendable {
+        public var file: String
+        public var word: String
+        public init(file: String, word: String) {
+            self.file = file
+            self.word = word
+        }
+    }
+
     public init(appPID: Int32, destination: String, backup: String?, install: String, accept: String = "", start: String, stop: String,
                 pid: String, quit: String = "false", answers: String, answersWhere: String, note: String, newVersion: String, oldVersion: String,
                 seconds: Int = 120, firstAnswer: Int = 120, appearWithin: Int = 600, endWithin: Int = 60, killAfter: Int = 35,
-                settle: Int = 3, lock: String? = nil, present: String? = nil) {
+                stopping: Stopping? = nil, stoppingWithin: Int = 240, settle: Int = 3, lock: String? = nil, present: String? = nil) {
         self.appPID = appPID
         self.destination = destination
         self.backup = backup
@@ -130,6 +146,8 @@ public struct AppRelaunchWatch: Sendable {
         self.appearWithin = appearWithin
         self.endWithin = endWithin
         self.killAfter = killAfter
+        self.stopping = stopping
+        self.stoppingWithin = stoppingWithin
         self.settle = settle
         self.lock = lock
         self.present = present
@@ -184,11 +202,14 @@ public struct AppRelaunchWatch: Sendable {
     /// (`appearWithin`, ten minutes: the system's first checks of a build).
     public func script() -> String {
         """
-        \(lock.map { RelaunchWatchLock.take($0) + "\n" } ?? "")w=0
+        \(lock.map { RelaunchWatchLock.take($0) + "\n" } ?? "")w=0; t=""; k=""
         while kill -0 \(appPID) 2>/dev/null && ! { [ -r /proc/\(appPID)/status ] && grep -q '^State:.*Z' /proc/\(appPID)/status; }; do
           w=$((w+1))
-          [ $w = \(endWithin * 5) ] && { echo "$(date): the app (process \(appPID)) didn't end within \(endWithin) s: sent TERM"; kill \(appPID) 2>/dev/null; }
-          [ $w = \((endWithin + killAfter) * 5) ] && { echo "$(date): the app (process \(appPID)) didn't end after TERM: sent KILL"; kill -9 \(appPID) 2>/dev/null; }
+          if [ -z "$t" ]; then
+            [ $w -ge \(endWithin * 5) ] && \(waitedOut(stoppingWithin)) && { t=$w; echo "$(date): the app (process \(appPID)) didn't end within $((w / 5)) s: sent TERM"; kill \(appPID) 2>/dev/null; }
+          elif [ -z "$k" ]; then
+            [ $w -ge $((t + \(killAfter * 5))) ] && \(waitedOut(stoppingWithin + killAfter)) && { k=1; echo "$(date): the app (process \(appPID)) didn't end after TERM: sent KILL"; kill -9 \(appPID) 2>/dev/null; }
+          fi
           sleep 0.2
         done
         sleep 0.5
@@ -233,6 +254,13 @@ public struct AppRelaunchWatch: Sendable {
         \(removeReplaced)
         fi
         """
+    }
+
+    /// Shell, in the wait for the app that goes: succeeds unless it's
+    /// stopping its containers still and `seconds` haven't passed.
+    private func waitedOut(_ seconds: Int) -> String {
+        guard let stopping else { return "true" }
+        return "{ [ $w -ge \(seconds * 5) ] || [ \"$(head -1 \(Self.quoted(stopping.file)) 2>/dev/null)\" != \(Self.quoted(stopping.word)) ]; }"
     }
 
     /// Shell, in the watch's loop: an app that was quit ends the watch,

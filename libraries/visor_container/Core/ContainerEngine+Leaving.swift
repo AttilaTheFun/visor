@@ -22,9 +22,11 @@ extension ContainerEngine {
 
         /// While Visor runs on: nothing waits for it.
         static let stopping = EndLimits(write: .seconds(60), processes: .seconds(10), writeAgain: .seconds(30), stop: .seconds(120))
-        /// An update, a relaunch or a quit: 45 seconds, less than the 60 an
-        /// update's watch gives the app to go (AppRelaunchWatch.endWithin).
-        static let leaving = EndLimits(write: .seconds(20), processes: .seconds(4), writeAgain: .seconds(6), stop: .seconds(15))
+        /// An update, a relaunch or a quit: 150 seconds, less than the 240 an
+        /// update's watch gives the app while it stops its containers
+        /// (AppRelaunchWatch.stoppingWithin). A write-out given up on goes on
+        /// in the guest, and the unmount, which waits for it, has the time.
+        static let leaving = EndLimits(write: .seconds(20), processes: .seconds(4), writeAgain: .seconds(6), stop: .seconds(120))
         /// Asked by TERM: 20 seconds, less than the 30 launchd gives before
         /// its KILL (ExitTimeOut).
         static let leavingSoon = EndLimits(write: .seconds(8), processes: .seconds(2), writeAgain: .seconds(3), stop: .seconds(7))

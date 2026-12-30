@@ -170,15 +170,15 @@ extension EngineTests {
         #expect(lines.contains { $0.contains("its disk unmounted in ") })
     }
 
-    /// The times there are: an update's watch gives the app 60 seconds,
-    /// launchd 30 after a TERM.
+    /// The times there are: an update's watch gives the app 240 seconds while
+    /// it stops its containers, launchd 30 after a TERM.
     @Test func leavingEndsBeforeAnyoneKillsVisor() {
-        #expect(ContainerEngine.EndLimits.leaving.all == .seconds(45))
+        #expect(ContainerEngine.EndLimits.leaving.all == .seconds(150))
         #expect(ContainerEngine.EndLimits.leavingSoon.all == .seconds(20))
         // The moment its VM has to be gone comes on top, and one second.
         let gone = ContainerEngine.Context.goneLimit + .seconds(1)
         #expect(ContainerEngine.EndLimits.leavingSoon.all + gone < .seconds(30))
-        #expect(ContainerEngine.EndLimits.leaving.all + gone < .seconds(60))
+        #expect(ContainerEngine.EndLimits.leaving.all + gone < .seconds(240))
     }
 
     /// A VM that doesn't end may still write to the disk: no second one is

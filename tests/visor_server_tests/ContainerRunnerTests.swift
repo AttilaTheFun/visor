@@ -1387,6 +1387,8 @@ extension ServerTests {
         container.leaveTakes.withLock { $0 = .milliseconds(600) }
         let begun = Task { if way == "quit" { await server.endAll() } else { await server.leaveAgents() } }
         #expect(await eventually { self.container.left.withLock { $0 } == 1 ? true : nil } == true)
+        let said = VisorServer.stoppingContainersURL
+        #expect((try? String(contentsOf: said, encoding: .utf8)) == VisorServer.stoppingContainersWord + "\n", "said for an update's watch")
         let term = Task {
             await server.stepAside()
             return container.unmounted.withLock { $0 }
@@ -1396,6 +1398,7 @@ extension ServerTests {
         #expect(await term.value, "TERM too")
         await begun.value
         #expect(container.left.withLock { $0 } == 1, "one stop, not two")
+        #expect(!FileManager.default.fileExists(atPath: said.path), "until they're stopped")
     }
 
     /// A container that hangs doesn't keep the app from ending.
