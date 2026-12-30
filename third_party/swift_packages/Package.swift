@@ -99,7 +99,7 @@ let package = Package(
         // since when (EphemeralState.compacting_since, agent_protocol#61).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            revision: "3ea74f1ef452986e2555bc9113ce95a5e5935073"
+            revision: "9083d74b44eb2bab80680ea8b9d56a0f4f65fe9d"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
