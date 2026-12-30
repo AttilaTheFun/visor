@@ -112,10 +112,11 @@ enum MacServer {
     static func run(_ server: VisorServer) {
         server.containerGitIdentityExpected = true
         server.start()
-        let container = MacSessionsContainer(settings: server.settings, placed: { await server.placedInContainer })
+        let tellOwner: @Sendable (String) -> Void = { [weak server] words in Task { @MainActor in server?.tellOwner(words) } }
+        let container = MacSessionsContainer(settings: server.settings, tellOwner: tellOwner, placed: { await server.placedInContainer })
         server.sessionsContainer = container
         // The admin container beside it: its own VM, for approved sessions.
-        let admin = MacSessionsContainer(settings: server.settings, admin: true, placed: { await server.placedInAdminContainer })
+        let admin = MacSessionsContainer(settings: server.settings, admin: true, tellOwner: tellOwner, placed: { await server.placedInAdminContainer })
         server.adminContainer = admin
         Task {
             await MacAgentProxy.foldIn(server)

@@ -10,6 +10,8 @@ public struct ContainerDisk: Equatable, Sendable {
     public var errors: Int
     /// When the first was, in seconds since 1970.
     public var firstError: Double?
+    /// When the last was; nil from a server before 0.115 too.
+    public var lastError: Double?
     /// Whether its last start found it not unmounted.
     public var foundMounted: Bool
     /// Whether its header can't be read at all (no ext4 superblock on a
@@ -20,11 +22,12 @@ public struct ContainerDisk: Equatable, Sendable {
     /// where a damaged one, or one that ever had a box. Set by the server.
     public var keptOnReplace: Bool
 
-    public init(journal: Bool, errors: Int = 0, firstError: Double? = nil, foundMounted: Bool = false, unreadable: Bool = false,
-                keptOnReplace: Bool = false) {
+    public init(journal: Bool, errors: Int = 0, firstError: Double? = nil, lastError: Double? = nil, foundMounted: Bool = false,
+                unreadable: Bool = false, keptOnReplace: Bool = false) {
         self.journal = journal
         self.errors = errors
         self.firstError = firstError
+        self.lastError = lastError
         self.foundMounted = foundMounted
         self.unreadable = unreadable
         self.keptOnReplace = keptOnReplace
@@ -33,6 +36,17 @@ public struct ContainerDisk: Equatable, Sendable {
     /// Whether files on it may be damaged. One with a journal that wasn't
     /// unmounted is put in order by it.
     public var isSuspect: Bool { unreadable || errors > 0 || foundMounted && !journal }
+
+    /// The errors counted on it and when, `time` putting a time (seconds since
+    /// 1970) in words; nil where its header can't be read.
+    public func errorsSaid(_ time: (Double) -> String) -> String? {
+        guard !unreadable else { return nil }
+        guard errors > 0 else { return "Disk errors: none" }
+        var said = "Disk errors: \(errors)"
+        if let firstError { said += ", first \(time(firstError))" }
+        if let lastError { said += ", last \(time(lastError))" }
+        return said
+    }
 
     /// Why files on it may be damaged; nil where nothing says so.
     public var warning: String? {

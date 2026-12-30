@@ -331,7 +331,8 @@ extension EngineTests {
     }
 
     @Test func aDisksHeaderSaysHowItWasLeft() throws {
-        func block(state: UInt8, compat: UInt8 = 0, incompat: UInt8 = 0, errors: UInt8 = 0, first: [UInt8] = [0, 0, 0, 0]) -> Data {
+        func block(state: UInt8, compat: UInt8 = 0, incompat: UInt8 = 0, errors: UInt8 = 0, first: [UInt8] = [0, 0, 0, 0],
+                   last: UInt8 = 0) -> Data {
             var bytes = [UInt8](repeating: 0, count: 1024)
             bytes[0x38] = 0x53
             bytes[0x39] = 0xEF
@@ -339,6 +340,7 @@ extension EngineTests {
             bytes[0x5C] = compat
             bytes[0x60] = incompat
             bytes[0x194] = errors
+            bytes[0x1CC] = last
             for (at, byte) in first.enumerated() { bytes[0x198 + at] = byte }
             return Data(bytes)
         }
@@ -348,8 +350,9 @@ extension EngineTests {
         #expect(!cut.clean)
         let replays = try #require(DiskHeader(superblock: block(state: 1, compat: 4, incompat: 4)))
         #expect(replays.hasJournal && !replays.clean, "its journal has something to replay")
-        let damaged = try #require(DiskHeader(superblock: block(state: 3, errors: 87, first: [1, 0, 0, 0])))
-        #expect(damaged.clean && damaged.errors == 87 && damaged.firstError == Date(timeIntervalSince1970: 1))
+        let damaged = try #require(DiskHeader(superblock: block(state: 3, errors: 87, first: [1, 0, 0, 0], last: 9)))
+        #expect(damaged.clean && damaged.errors == 87 && damaged.firstError == Date(timeIntervalSince1970: 1)
+            && damaged.lastError == Date(timeIntervalSince1970: 9))
         #expect(damaged.said == "clean, without a journal, 87 errors counted")
         #expect(DiskHeader(superblock: Data(count: 1024)) == nil, "no ext4")
     }
