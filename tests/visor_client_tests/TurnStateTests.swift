@@ -80,6 +80,21 @@ final class TurnStateTests: XCTestCase {
         XCTAssertEqual(t.turnState.words, "Waiting for approval", "an approval comes first")
     }
 
+    /// The line says so as soon as the buttons are there: the server tells
+    /// the state it held for the tool call a moment later.
+    func testAnApprovalIsWaitedOnBeforeTheServersStateSaysSo() {
+        let t = SessionTranscript()
+        let running = TurnState(.waiting, waits: [tool("t1", "Bash: ls")])
+        t.apply(.ephemeral(session: "s", turn: running, status: [], activity: nil, busy: true, approval: nil, queued: [], notice: nil))
+        var asked = Envelope(type: "approval")
+        asked.approval = ApprovalRequest(id: "p", tool: "Bash", summary: "ls")
+        t.apply(asked)
+        XCTAssertEqual(t.turnState.words, "Waiting for approval")
+        // Answered: the server's word again.
+        t.apply(Envelope(type: "approval"))
+        XCTAssertEqual(t.turnState, running)
+    }
+
     /// A message put in the thread for an idle agent is sending until the
     /// server says the turn has moved on.
     func testAMessageJustSentIsSendingUntilTheServerSaysMore() {

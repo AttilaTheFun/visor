@@ -384,9 +384,15 @@ public final class SessionTranscript {
     /// word (TurnState), or, from a server before turn states, what its
     /// busy, status lines, approval, sign-in and background say
     /// (TurnState+Precedence). A message this client just put in the
-    /// thread is `sending` until the server says more.
+    /// thread is `sending` until the server says more. An approval or a
+    /// question held here is what it waits on, whatever was told last: the
+    /// server holds a tool call's state a moment before it tells the next
+    /// (TurnPacer), and the buttons were there before the line's words.
     public var turnState: TurnState {
         _ = tick
+        if let approval = _pendingApproval {
+            return TurnState.of(approval: approval, signIn: _signIn != nil, busy: _busy, sending: false, responding: false, status: [], background: [])
+        }
         let told = _toldTurn ?? TurnState.of(approval: _pendingApproval, signIn: _signIn != nil, busy: _busy, sending: false,
                                               responding: false, status: _turnStatus, background: _info?.background ?? [])
         if told.isIdle, awaitingTurn { return TurnState(.sending) }
