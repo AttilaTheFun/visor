@@ -1429,8 +1429,8 @@ container agents.
 - agent_ui changes: commit+push there, put the revision in
   third_party/swift_packages/Package.swift, `swift package resolve` in that
   folder (updates Package.resolved), then build here.
-- CI is one job before a merge, one after it and one for a release (Logan,
-  2026-12-12), each doing every platform in one runner of Nimbus' (local/ci:
+- CI is one job before a merge and one for a release, and nothing after a
+  merge (2026-12-30), each doing every platform in one runner of Nimbus' (local/ci:
   Linux, with juicebox's macOS). No job runs on GitHub's runners (Logan, 20
   Dec 2026). The workflows' headers and comments have the details.
   - **A pull request** (pr.yml) runs `pr`, main's required check: the rules
@@ -1446,9 +1446,10 @@ container agents.
     (tools/ci/container_build.sh, which builds the platform's targets where
     it runs), then the Mac app with `--config=drive`, as the proof has it.
     Its failure fails the job. The Mac's tests are built there, not run.
-  - **Each commit on main** (main.yml) runs `main`: much the same, writing
-    main's part of Nimbus' Bazel cache, which the others read. Nothing is
-    published.
+  - **Main, by hand alone** (main.yml, `gh workflow run main.yml`): much the
+    same on main's head, writing main's part of Nimbus' Bazel cache, which
+    the others read. Nothing is published. A merge starts nothing: a release
+    run builds and tests its commit itself.
   - **By hand** (`gh workflow run release.yml --ref main -f run=…`): `verify`
     runs the tests on Linux and on a Mac, checks the web client in Chromium
     (tools/ci/container_blue_web.sh) and makes the proof below, compared
