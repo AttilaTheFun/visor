@@ -64,9 +64,9 @@ TEST=//tests/feature_map_tests:feature_map_proof_ios
 # The fixture's screens, as the probe pictured them (tests/ios_probe's
 # fixtureShots): their ids are the proof's, kept from release to release.
 SCREENS="sessions machines chat question goal inspector models search connect new-session commands"
-# Upright alone: an agent compacting its context, its line in a chat as wide
-# as the narrowest iPhone (375 points), and its row in the list.
-[ "$orientation" != portrait ] || SCREENS="$SCREENS turn-compacting-375 sessions-compacting"
+# Upright alone: an agent compacting its context, its line in the chat
+# (measured: it must fit the narrowest iPhone), and its row in the list.
+[ "$orientation" != portrait ] || SCREENS="$SCREENS turn-compacting sessions-compacting"
 SITE_SCREENS="sessions chat question models inspector"
 # Not there yet with PROOF_APPS_ARTIFACT: waited for once the simulator is up.
 [ -f "$apps/visor_ios.ipa" ] || [ -n "${PROOF_APPS_ARTIFACT:-}" ] || { echo "$me: no visor_ios.ipa in $apps" >&2; exit 1; }

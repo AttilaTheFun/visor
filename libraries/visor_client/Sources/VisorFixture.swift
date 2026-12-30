@@ -65,8 +65,7 @@ public enum VisorFixture {
         }
     }
     /// The Mac window's width for its pictures, in points (`-visor.fixture.width
-    /// 320`: the content at its narrowest), and the iPhone app's content's (375:
-    /// the narrowest iPhone's, on a wider one); nil for the default.
+    /// 320`: the content at its narrowest); nil for the window's default.
     @MainActor public static var windowWidth: Double? {
         guard active, let text = VisorHost.settings?.get(key: "fixture.width"), let width = Double(text), width > 0 else { return nil }
         return width

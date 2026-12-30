@@ -46,9 +46,6 @@ struct VisorApp: App {
     var body: some Scene {
         WindowGroup {
             VisorRootView()
-                // A picture's own width, the narrowest iPhone's (its
-                // fixture.width); nil, the screen's, otherwise.
-                .frame(width: VisorFixture.windowWidth.map { CGFloat($0) })
                 .environment(store)
                 // visor://connect?code=… — scanning a Mac's QR code with
                 // the camera opens this, and adds that computer;

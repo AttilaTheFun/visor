@@ -146,15 +146,9 @@ struct FeatureMapProof {
         }
         // A launch each for the rest, in the order asked.
         for screen in wanted where !taken.contains(screen) {
-            // `‹screen›-375`: the screen with its content that many points
-            // wide, as proof_mac.sh's.
-            let parts = screen.split(separator: "-")
-            let width = parts.last.flatMap { $0.count == 3 && Int($0) != nil ? String($0) : nil }
-            let shown = width == nil ? screen : parts.dropLast().joined(separator: "-")
-            let settings = width.map { Self.settings.merging(["fixture.width": $0]) { $1 } } ?? Self.settings
-            let app = try VisorLaunch.fixture(shown, settings: settings)
+            let app = try VisorLaunch.fixture(screen, settings: Self.settings)
             defer { app.quit() }
-            try arrive(app, at: shown, timeout: shown == "search" ? 30 : 15)
+            try arrive(app, at: screen, timeout: screen == "search" ? 30 : 15)
             try shoot(app, screen)
             taken.insert(screen)
         }
@@ -231,6 +225,7 @@ struct FeatureMapProof {
         if screen == "turn-compacting" {
             let shown = try app.screen(within: timeout) { Self.drawn(screen, on: $0) }
             #expect(Self.drawn(screen, on: shown), "\(screen): not its line yet: \(shown.summary)")
+            if Self.iPhone { try fitsTheNarrowest(app, Self.compactingLine) }
             return
         }
         guard let node = Self.node(screen) else {
@@ -328,6 +323,19 @@ struct FeatureMapProof {
             before = frames
         } while ContinuousClock.now < deadline
         Issue.record("\(screen): not drawn in \(timeout) s: \(why)")
+    }
+
+    /// The compacting line, whole.
+    static let compactingLine = "Compacting… 2 min 20 s (stopping starts it over)"
+
+    /// Whether a line that begins at the thread's left would be whole on the
+    /// narrowest iPhone too: it ends within 375 points, less the thread's
+    /// inset (16). Upright, where a frame is the screen's own.
+    private func fitsTheNarrowest(_ app: HeadlessApp, _ line: String) throws {
+        let text = try app.inspect(line).params["frame"]
+        let frame = try #require(Frame(text), "no frame of the line: \(text ?? "none")")
+        print("[proof] the line's frame: \(frame)")
+        #expect(frame.x + frame.width <= 375 - 16, "too long for the narrowest iPhone: \(frame)")
     }
 
     /// The picture, as the platform's device calls it (`phone`, or on its

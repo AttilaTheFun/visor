@@ -220,8 +220,9 @@ The graph is the same everywhere; what a node is differs with the width:
   the content makes Settings and Session details sheets (NarrowWindow);
   the proof pictures the chat, Session details and a compacting chat in a
   window 320 points wide (`chat-320`, `inspector-320`, `turn-compacting-320`: `-visor.fixture.width 320`, which
-  opens it with the sidebar hidden). On the iPhone the same setting narrows
-  the content: `turn-compacting-375`, the narrowest iPhone's width.
+  opens it with the sidebar hidden). On the iPhone the proof
+  measures `turn-compacting`'s line: it must fit the narrowest one's 375
+  points.
 - **The Mac only:** the menu bar's Visor menu and this Mac's server's
   Settings window (password, network paths, push, the Sessions
   Container with its Claude sign-in and its CPUs and memory,
