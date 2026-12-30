@@ -126,7 +126,7 @@ extension EngineTests {
         let size = rig.configuration.withLock { $0.diskGiB }
         rig.change { $0.diskGiB = size * 2 }
         #expect(await engine.start().state == .running)
-        let kept = rig.layout.keptDisk(image: AssetsTests.image, gib: size).file
+        let kept = try #require(rig.layout.keptDisks().first { $0.gib == size }).file
         #expect(try Data(contentsOf: kept) == Data("a box's files".utf8))
         _ = await engine.stop()
 
