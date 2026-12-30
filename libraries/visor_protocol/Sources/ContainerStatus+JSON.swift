@@ -24,6 +24,8 @@ extension ContainerStatus {
         if let codexSignInProblem { o["codexSignInProblem"] = .string(codexSignInProblem) }
         if let antigravity { o["antigravity"] = antigravity.json }
         if let idleRestart { o["idleRestart"] = idleRestart.json }
+        if !readOnlyDisks.isEmpty { o["readOnlyDisks"] = .array(readOnlyDisks.map(\.json)) }
+        if let readOnlyDiskWork { o["readOnlyDiskWork"] = readOnlyDiskWork.json }
         return .object(o)
     }
 
@@ -47,5 +49,7 @@ extension ContainerStatus {
         codexSignInProblem = json["codexSignInProblem"].string
         antigravity = ContainerAntigravity(json: json["antigravity"])
         idleRestart = ContainerIdleRestart(json: json["idleRestart"])
+        readOnlyDisks = json["readOnlyDisks"].array?.compactMap(ContainerReadOnlyDiskStatus.init(json:)) ?? []
+        readOnlyDiskWork = ContainerReadOnlyDiskWork(json: json["readOnlyDiskWork"])
     }
 }

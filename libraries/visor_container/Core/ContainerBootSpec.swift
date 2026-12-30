@@ -20,6 +20,19 @@ public struct ContainerBootSpec: Equatable, Sendable {
         }
     }
 
+    /// A disk image file on the host attached read-only, mounted ext4 in the
+    /// guest (ro, nosuid, nodev). The attachment itself is read-only, so
+    /// nothing in the guest can write to the file.
+    public struct Disk: Equatable, Sendable {
+        public var source: String
+        public var destination: String
+
+        public init(source: String, destination: String) {
+            self.source = source
+            self.destination = destination
+        }
+    }
+
     /// A Unix socket on the host carried into the guest (each connection
     /// in the guest one to the host's socket).
     public struct Socket: Equatable, Sendable {
@@ -46,6 +59,8 @@ public struct ContainerBootSpec: Equatable, Sendable {
     /// Rosetta shared in, and Linux told to run programs made for Intel with it.
     public var rosetta = false
     public var shares: [Share]
+    /// Read-only disk images attached and mounted at their places.
+    public var disks: [Disk] = []
     public var sockets: [Socket]
     /// The main process: relay-client, running a process that waits.
     public var arguments: [String]

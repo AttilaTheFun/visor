@@ -45,6 +45,11 @@ public struct ServerControls: Equatable, Sendable {
         public var containerSessionMemoryGiB: Int?
         /// Minutes with nothing in it before it's stopped.
         public var containerIdleMinutes: Int
+        /// The read-only disks a person added to the Sessions container
+        /// (ContainerReadOnlyDisk): each a disk image file on the Mac
+        /// mounted read-only at its place. Empty: none, and from a server
+        /// before 0.115.
+        public var containerReadOnlyDisks: [ContainerReadOnlyDisk] = []
         /// The admin container's switch, CPUs, memory, idle minutes and
         /// image, as the Sessions container's are. Off, and the defaults,
         /// from a server before 0.79.

@@ -179,6 +179,85 @@ extension EngineTests {
         _ = await engine.stop()
     }
 
+    /// A boot that failed with the read-only disks had the container's own
+    /// disk mounted: Visor's doing, and no news to its owner.
+    @Test func theOwnerIsntToldOfADiskAFailedBootLeft() async throws {
+        let (rig, shared, told, make) = try await noticeRig()
+        defer { rig.remove() }
+        let engine = make()
+        let disk = try aDisk(rig, at: "/opt/data")
+        rig.change { $0.readOnlyDisks = [disk] }
+        await rig.machines.setFailsWithDisks(true)
+        await rig.machines.setRootfsLeft(Self.disk(state: 1, compat: 4, incompat: 4, written: 1))
+        #expect(await engine.start().state == .running)
+        #expect(await engine.status().disk?.foundMounted == true, "the start again found it so")
+        #expect(told().isEmpty && lines(shared).isEmpty, "\(told())")
+        _ = await engine.stop()
+
+        // Cut off later, while it ran: that is news.
+        try Self.disk(state: 1, compat: 4, incompat: 4, written: 2).write(to: rig.layout.rootfs)
+        rig.change { $0.readOnlyDisks = [] }
+        _ = await engine.start()
+        #expect(told().count == 1 && lines(shared).count == 1)
+        _ = await engine.stop()
+
+        // Without a journal its files may be wrong, whoever left it so.
+        rig.change { $0.readOnlyDisks = [disk] }
+        await rig.machines.setRootfsLeft(Self.disk(state: 0, written: 3))
+        try Self.disk(state: 1).write(to: rig.layout.rootfs)
+        _ = await engine.start()
+        #expect(told().count == 2 && told().last?.contains("may be damaged") == true)
+        _ = await engine.stop()
+    }
+
+    /// Errors are news whoever mounted the disk: there before the boot that
+    /// fails, or found by it.
+    @Test(arguments: [true, false]) func aFailedBootDoesntHideTheDisksErrors(before: Bool) async throws {
+        let (rig, shared, told, make) = try await noticeRig()
+        defer { rig.remove() }
+        let engine = make()
+        _ = await engine.start()
+        _ = await engine.stop()
+        let disk = try aDisk(rig, at: "/opt/data")
+        rig.change { $0.readOnlyDisks = [disk] }
+        await rig.machines.setFailsWithDisks(true)
+        let damaged = Self.disk(state: 1, compat: 4, incompat: 4, errors: 3, written: 1)
+        try (before ? damaged : Self.disk(state: 1, compat: 4)).write(to: rig.layout.rootfs)
+        await rig.machines.setRootfsLeft(damaged)
+        #expect(await engine.start().state == .running)
+        #expect(told().count == 1 && told().first?.contains("disk is damaged") == true, "\(told())")
+        #expect(lines(shared).count == 1 && lines(shared).first?.contains("3 errors on it") == true)
+        _ = await engine.stop()
+    }
+
+    /// What a failed boot left is passed over for that one write of its
+    /// superblock, by this Visor and the next.
+    @Test func aRealCutOffAfterAFailedBootIsAnnounced() async throws {
+        let (rig, shared, told, make) = try await noticeRig()
+        defer { rig.remove() }
+        let engine = make()
+        let disk = try aDisk(rig, at: "/opt/data")
+        rig.change { $0.readOnlyDisks = [disk] }
+        await rig.machines.setFailsWithDisks(true)
+        await rig.machines.setRootfsLeft(Self.disk(state: 1, compat: 4, incompat: 4, written: 1))
+        _ = await engine.start()
+        _ = await engine.stop()
+        rig.change { $0.readOnlyDisks = [] }
+        // A good start and a clean stop.
+        try Self.disk(state: 1, compat: 4, written: 2).write(to: rig.layout.rootfs)
+        let next = make()
+        _ = await next.start()
+        _ = await next.stop()
+        #expect(told().isEmpty && lines(shared).isEmpty, "\(told())")
+        // Then cut off while it ran.
+        try Self.disk(state: 1, compat: 4, incompat: 4, written: 3).write(to: rig.layout.rootfs)
+        let last = make()
+        _ = await last.start()
+        #expect(told().count == 1 && told().first?.contains("wasn't closed cleanly") == true, "\(told())")
+        #expect(lines(shared).count == 1)
+        _ = await last.stop()
+    }
+
     /// The shared folder is the agents' to write in.
     @Test func theDisksLineNeverGoesThroughALink() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

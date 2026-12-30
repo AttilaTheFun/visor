@@ -31,12 +31,28 @@ actor FakeMachines: ContainerBackend {
 
     func setFailBoot(_ fail: Bool) { failBoot = fail }
 
+    /// A boot fails whenever the spec has read-only disks: for the retry that
+    /// starts again without them. `disksVMStays` makes that VM stay (not go)
+    /// after it's stopped, so the engine must not retry (never two on a disk).
+    private var failsWithDisks = false
+    private var disksVMStays = false
+    /// The root filesystem as such a boot leaves it; nil: as it was.
+    private var rootfsLeft: Data?
+    func setRootfsLeft(_ data: Data?) { rootfsLeft = data }
+    func setFailsWithDisks(_ fail: Bool, vmStays: Bool = false) { failsWithDisks = fail; disksVMStays = vmStays }
+
     func boot(_ spec: ContainerBootSpec) async throws -> any ContainerMachine {
         if failBoot { throw FakeBootError() }
         for other in boots where other.spec.rootfs == spec.rootfs {
             if await !other.stopped { bootsOnAMountedDisk += 1 }
         }
         let machine = FakeMachine(spec: spec, checkStatus: checkStatus, onDrop: onDrop)
+        if failsWithDisks, !spec.disks.isEmpty {
+            try rootfsLeft?.write(to: spec.rootfs)
+            if disksVMStays { await machine.setStaysThere(true) }
+            boots.append(machine)
+            throw ContainerBootFailure(FakeBootError(), machine: machine)
+        }
         await machine.setBoxes(boxes)
         boots.append(machine)
         if let failsHalfway {

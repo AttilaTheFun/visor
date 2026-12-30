@@ -165,6 +165,7 @@ final class MacSessionsContainer: SessionsContainer {
         configuration.rosetta = container.rosetta
         configuration.boxes = container.boxes
         configuration.bazelrc = container.bazelrc
+        configuration.readOnlyDisks = container.disks
         for package in AgentPackage.allCases { configuration.agentPrograms[package] = container.agentPrograms[package.rawValue] }
         return configuration
     }
@@ -193,6 +194,10 @@ final class MacSessionsContainer: SessionsContainer {
     var sharedFolders: [String] { engine.sharedFolders(engine.context.configuration()) }
 
     var shares: [SharedFolder] { engine.sharedFolderPairs(engine.context.configuration()) }
+
+    /// Visor's containers folder, where it keeps and rewrites the root disks
+    /// and templates: a read-only disk's file may not be in it.
+    var reservedDiskFolders: [String] { ((try? engine.context.locate())?.root.path).map { [$0] } ?? [] }
 
     func startAgent(_ agent: ContainerAgent) async throws -> any ContainerAgentRun { try await engine.startAgent(agent) }
 

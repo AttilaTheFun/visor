@@ -24,6 +24,7 @@ extension ServerControls.Settings {
         o["containerImage"] = containerImage.address.isEmpty ? .null : containerImage.json
         o["adminContainerImage"] = adminContainerImage.address.isEmpty ? .null : adminContainerImage.json
         o["adminContainerImageDigest"] = .string(adminContainerImageDigest)
+        if !containerReadOnlyDisks.isEmpty { o["containerReadOnlyDisks"] = .array(containerReadOnlyDisks.map(\.json)) }
         return .object(o)
     }
 
@@ -52,6 +53,7 @@ extension ServerControls.Settings {
         containerImage = ContainerImageSetting(json: json["containerImage"]) ?? ContainerImageSetting()
         adminContainerImage = ContainerImageSetting(json: json["adminContainerImage"]) ?? ContainerImageSetting()
         adminContainerImageDigest = json["adminContainerImageDigest"].string ?? ""
+        containerReadOnlyDisks = json["containerReadOnlyDisks"].array?.compactMap(ContainerReadOnlyDisk.init(json:)) ?? []
     }
 }
 
