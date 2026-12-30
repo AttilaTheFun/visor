@@ -695,6 +695,9 @@ with Visor's process, so:
   names its container, as both stop side by side), read from the file's own header
   (DiskHeader), or that it isn't known: its header can't be read, or its VM is
   still there. Visor never repairs one.
+- **Tried for real** by `//tools/read_only_disk_trial` on a Mac that can make
+  a VM, in a folder of its own: with `--quit` each way Visor ends, the disk's
+  header read before and after; without it the read-only disks.
 - **While it runs** the disk is written out every half a minute, so a crash of
   Visor or the Mac loses little. One that fails is said, and tried again after
   five minutes.
