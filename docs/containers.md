@@ -1493,7 +1493,8 @@ container keeps to its image's.
   in a session of its own, a whole turn (a message sent, an answer read, the
   turn's end seen), which uses a little of the account's limits. If that fails,
   no agent is restarted and the session stays to be looked at: it says why
-  itself, so a phone or another Mac shows it too. Otherwise the idle
+  itself, so a phone or another Mac shows it too, and Settings has a button that
+  opens it. Otherwise the idle
   agents start again one at a time, on the same conversation, each once the one
   before runs, and the rest are left alone if one doesn't come back. An agent at
   work, waiting for an answer, or with something in the background isn't

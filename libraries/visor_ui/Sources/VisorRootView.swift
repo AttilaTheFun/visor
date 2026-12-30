@@ -435,8 +435,9 @@ public struct VisorRootView: View {
                 store.noteInactive()
             }
         }
-        // A notification the user opened: its session, on its computer.
-        .onChange(of: store.opening) { _, target in
+        // A notification the user opened: its session, on its computer. Also
+        // one opened before there was a window (the Mac's, closed).
+        .onChange(of: store.opening, initial: true) { _, target in
             guard let target, let host = store.server(named: target.computer) else { return }
             store.opening = nil
             selection = .session(SessionSelection(serverID: host.id, sessionID: target.session))

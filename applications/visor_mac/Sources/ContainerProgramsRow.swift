@@ -77,6 +77,11 @@ struct ContainerProgramsRow: View {
             if let problem = program.problem {
                 Text(problem).font(.caption).foregroundColor(.red).textSelection(.enabled)
                     .accessibilityIdentifier("container-program-\(program.id)-problem")
+                if let trial = program.trial, LocalServer.shared.canOpenSessions {
+                    Button("Open Its Session") { LocalServer.shared.openSession(trial) }
+                        .help("Opens the session the version was tried in, in Visor's window.")
+                        .accessibilityIdentifier("container-program-\(program.id)-trial")
+                }
             }
         }
     }

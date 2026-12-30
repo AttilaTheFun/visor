@@ -27,6 +27,8 @@ extension VisorServer {
         var installing: String?
         var restarting = false
         var problem: String?
+        /// The session a version failed in, left to be looked at.
+        var trial: String?
     }
 
     /// The agents whose programs can be updated, and the version of each this
@@ -76,6 +78,7 @@ extension VisorServer {
             program.installing = look.installing
             program.restarting = look.restarting
             program.problem = look.problem
+            program.trial = look.trial.flatMap { session($0)?.info.archived == false ? $0 : nil }
             let others = sessionsOnAnother(agent, than: program.inUse)
             program.idle = others.filter(canMoveNow).count
             program.working = others.count - program.idle
@@ -116,6 +119,7 @@ extension VisorServer {
             guard let version, version == look.newest else { return AgentJobRefusal("Only \(agent.title)'s newest version can be installed.") }
             programLooks[agent, default: look].installing = version
             programLooks[agent]?.problem = nil
+            programLooks[agent]?.trial = nil
             Task { await installProgram(agent, version, in: container) }
         case .previous:
             guard let previous = choice.previous, programs.fetched.contains(previous), previous != programs.chosen else {
@@ -127,6 +131,7 @@ extension VisorServer {
         case .restart:
             programLooks[agent, default: look].restarting = true
             programLooks[agent]?.problem = nil
+            programLooks[agent]?.trial = nil
             Task {
                 let problem = await restartOnto(agent, in: container)
                 programLooks[agent]?.restarting = false
@@ -160,6 +165,7 @@ extension VisorServer {
         container.agentPrograms[agent.tool] = AgentProgramChoice(version: version, previous: programs.chosen == version ? before?.previous : programs.chosen, kept: back)
         settings.container = container
         programLooks[agent]?.problem = nil
+        programLooks[agent]?.trial = nil
         // Marked for another version than this.
         programMoves = programMoves.filter { session($0)?.info.agent != agent }
         Self.log("container: \(agent.title) \(version ?? "\(programs.image ?? "") of the image") is what agents started from now on run")
@@ -262,6 +268,7 @@ extension VisorServer {
         } giveUp: {
             self.session(id) == nil || record.error != nil || record.info.agentState == .stopped || record.heldForSignIn
         }
+        if answered != true { programLooks[agent]?.trial = id }
         if answered == true {
             let folder = containerPathOnHost(record.info.cwd)
             var end = Envelope(type: "end")
