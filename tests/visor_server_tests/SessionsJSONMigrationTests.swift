@@ -107,7 +107,7 @@ extension ServerTests {
           "skipPermissions":true,"archived":false,"created":1764000020.5,"queued":[],"delivered":[],"background":[],"side":[],
           "subagents":[],"mcp":[],"unreadMail":0,"notifications":true,"system":"linux","inContainer":true,"placement":"container","adminContainer":true,
           "adminPlacement":{"id":"p1","session":"container","title":"Container","movedBy":"a signed-in client","at":1764000022,"state":"inside"},
-          "contextUsed":4200,"contextLimit":1000000,
+          "contextUsed":4200,"contextLimit":1000000,"boxBytes":2500000000,
           "turnOrigin":"user"},
          "entries":[],"resumeID":"conv-k","shape":2,"heldByContainer":true,"toldOfDisk":"visor-sessions",
          "wakeUps":[{"id":"w-0a1b2c","text":"Look at CI","due":820000000,"every":600,"remaining":3}]}

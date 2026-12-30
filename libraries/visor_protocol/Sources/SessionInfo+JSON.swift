@@ -50,6 +50,7 @@ extension SessionInfo {
         if let placement { o["placement"] = .string(placement.rawValue) }
         if adminContainer == true { o["adminContainer"] = .bool(true) }
         if let adminPlacement { o["adminPlacement"] = adminPlacement.json }
+        if let boxBytes { o["boxBytes"] = .number(boxBytes) }
         if actsAsOwner == true { o["actsAsOwner"] = .bool(true) }
         if pinned { o["pinned"] = .bool(true) }
         if let preview { o["preview"] = .string(preview) }
@@ -105,6 +106,7 @@ extension SessionInfo {
         placement = json["placement"].string.flatMap(SessionPlacement.init(rawValue:))
         adminContainer = json["adminContainer"].bool == true ? true : nil
         adminPlacement = AdminPlacement(json: json["adminPlacement"])
+        boxBytes = json["boxBytes"].double
         actsAsOwner = json["actsAsOwner"].bool == true ? true : nil
         pinned = json["pinned"].bool ?? false
         preview = json["preview"].string

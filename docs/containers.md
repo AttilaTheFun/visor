@@ -247,7 +247,7 @@ to run here) has no image pinned unless Settings names one.
 ### Visor's Linux programs
 
 `Contents/Resources/Linux` (visor-server, with relay-client and
-visor-agent-host as links to it, and agent-wrapper) is copied to `tools/<visor version>/` on
+visor-agent-host as links to it, agent-wrapper and box-start) is copied to `tools/<visor version>/` on
 the Visor volume's `Containers/`, to be mounted read-only at `/opt/visor/bin`. A share
 of the app bundle itself would go stale when the app is updated in place.
 `ToolsFolder` copies it under **the link rule**, checked on the app's folder
@@ -257,7 +257,8 @@ and again on the copy:
   no `/` and is a regular executable in the same folder;
 - a dangling, absolute or escaping link, a link to a link, a file that
   isn't executable, or anything else, is refused, and so is a folder
-  missing visor-server, relay-client, visor-agent-host or agent-wrapper.
+  missing visor-server, relay-client, visor-agent-host or agent-wrapper
+  (without box-start, no box is made).
 
 **agent-wrapper** is agent_protocol's (the version Package.resolved pins,
 0.6.0), a static program of its own (about 70 MB stripped) beside
@@ -315,6 +316,55 @@ A program made for Intel still needs its own x86-64 libraries in the image.
   Settings has a button, and Apple's installer asks the person.
 - `GET /api/container`'s `rosetta` is whether the running container has it.
 
+### Boxes
+
+Some programs have to be a whole system of their own: with files, users,
+process numbers and a network no one else has. The container's agents have
+no right to make that, and get none. Instead an agent asks for a **box** by
+the tool `make_box`, naming it and nothing else, and Visor makes it.
+
+- **Off unless a person turns it on** (Settings, "Let agents make boxes";
+  `containerBoxes`), for the Sessions container alone. While it's off no
+  agent has the tool. The setting has the folders a box sees too
+  (`containerBoxesShown`; `/usr` and `/etc` unless set), read-only. A `+`
+  before one (`+/opt/tool`) shows what root owns in it as the box's own
+  root's, for a program that checks; what is mounted inside such a folder isn't
+  shown, and a folder shared from the Mac can't be shown that way.
+  `/root` can't be shown.
+- **The one folder a box can write in is its own.** No setting gives it
+  another. Everything in it can be changed from inside the box, also what the
+  container's root owns there, so don't trust or run it as the container's.
+- **box-start** makes it (applications/box_start, one of Visor's Linux
+  programs), run by the engine in the container's VM, outside the container,
+  with seven rights (`CAP_SYS_ADMIN`, `SYS_CHROOT`, `SYS_PTRACE`, `SETUID`,
+  `SETGID`, `MKNOD`, `SETFCAP`), and gone once the box stands. It runs no
+  program of the container's and follows no link in it. The copy in the
+  container's `/opt/visor/bin` has no more rights than the agent running it.
+  It builds the box's files where the container can't reach them.
+- **A box** has its own `/tmp`, `/var/tmp`, `/var/lib` and `/work`, in
+  `/var/boxes/<session>-<name>` on the container's disk; Sessions and Sources
+  aren't in it unless the setting names them. Its network is its loopback
+  alone. Its root is an ordinary user outside it, and the kernel's settings
+  are read-only in it.
+- **The agent goes in** with `nsenter`, by the process the tool's answer
+  names. The program that is to be the box's first is started once, by
+  writing its path and arguments to `/run/box/start` in it.
+- **It counts as its session's**: its memory in the session's limit, and
+  while it runs, its session as at work, so that updates and Restart When Idle wait
+  for it. It ends with the container, and when its session is archived; its
+  files stay until the session is deleted, and the question before that says
+  how much they take (measured every ten minutes, and at the archiving).
+  Deleted while the container is stopped, they go at its next start.
+- **A disk that ever had a box is set aside, never deleted**, when a new
+  release's image, another image or another size takes its place: Settings
+  lists it, with the room it takes and its Delete….
+- A container that may have boxes starts with 8192 for
+  `fs.inotify.max_user_instances` (Linux's default, 128, is one whole
+  system's worth or less). Turned on while it runs, that comes at its next
+  start; the boxes at once. Turned off, no other box is made; one that runs
+  goes on, and counts as work, until it ends.
+- A session whose agent has no control group of its own can't have a box.
+
 ### Another image
 
 `image` names an image of any registry. Each container has its own: a change
@@ -360,7 +410,8 @@ for the release's), and Settings has a form for it in each container's section.
   whatever else is under `/root` and `/tmp`. Sessions, threads, checkouts and
   the Claude, Codex and Antigravity sign-ins are on the shared folders, and stay.
 - **A release's new image after a release's** also starts an empty disk, at the
-  start that follows the update, and the old one is deleted, not set aside.
+  start that follows the update, and the old one is deleted, not set
+  aside, unless a box was ever made on it.
   Its release notes say so: packages and files under `/root` are lost;
   sign-ins, Sessions and Sources stay.
   While another image is set, a release changes neither image nor disk.

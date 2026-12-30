@@ -87,8 +87,9 @@ extension ContainerEngine {
     /// and the image's download and its unpacked copy where they aren't here.
     private func checkRoom(_ configuration: ContainerEngineConfiguration, _ layout: ContainerLayout, _ image: ImageDigest) throws {
         let files = FileManager.default
-        guard files.fileExists(atPath: layout.rootfs.path), let record = RootfsRecord.read(layout.rootfsRecord), record.image != image.value,
-              configuration.imageChosen || record.chosen == true,
+        guard files.fileExists(atPath: layout.rootfs.path), let record = RootfsRecord.read(layout.rootfsRecord),
+              record.hadBoxes == true ? record.image != image.value || record.gib != configuration.diskGiB
+                  : record.image != image.value && (configuration.imageChosen || record.chosen == true),
               !files.fileExists(atPath: layout.keptDisk(image: image, gib: configuration.diskGiB).file.path),
               let free = context.freeBytes(layout.root) else { return }
         let here = files.fileExists(atPath: layout.template(image: image, gib: UInt64(configuration.diskGiB)).path)
@@ -185,6 +186,8 @@ extension ContainerEngine {
         if trusted { await trustAuthorities(machine, layout) }
         if trusted || configuration.bazelrc != nil { await setUpBazel(machine, layout, lines: configuration.bazelrc) }
         try await checkEgressAgain()
+        await allowForBoxes(machine, configuration)
+        deleteOwedBoxes(layout)
         lookAtDevices(machine, layout)
     }
 
@@ -236,7 +239,11 @@ extension ContainerEngine {
         if files.fileExists(atPath: earlier.file.path) {
             try leaveRootfs(layout, kept, for: image, chosen: chosen)
             // The record first: a disk without one would be made again.
-            try record.write(layout.rootfsRecord)
+            var back = record
+            let before = RootfsRecord.read(ContainerLayout.record(ofKept: earlier.file))
+            back.hadBoxes = before?.hadBoxes
+            back.boxesToDelete = before?.boxesToDelete
+            try back.write(layout.rootfsRecord)
             try files.moveItem(at: earlier.file, to: layout.rootfs)
             try? files.removeItem(at: ContainerLayout.record(ofKept: earlier.file))
             context.log("container: its disk of image \(image.short) (\(gib) GiB) is back")
@@ -252,11 +259,12 @@ extension ContainerEngine {
         return layout.rootfs
     }
 
-    /// The disk there is, out of the way of another: set aside when it's of
-    /// another image and a person chose either, else deleted.
+    /// The disk there is, out of the way of another: set aside when a box was
+    /// ever made on it, or it's of another image and a person chose either;
+    /// else deleted.
     private func leaveRootfs(_ layout: ContainerLayout, _ record: RootfsRecord?, for next: ImageDigest, chosen: Bool) throws {
         let files = FileManager.default
-        if let record, let image = ImageDigest(record.image), image != next, chosen || record.chosen == true {
+        if let record, let image = ImageDigest(record.image), record.hadBoxes == true || (image != next && (chosen || record.chosen == true)) {
             let disk = layout.keptDisk(image: image, gib: record.gib)
             try files.createDirectory(at: layout.keptFolder, withIntermediateDirectories: true)
             try record.write(ContainerLayout.record(ofKept: disk.file))

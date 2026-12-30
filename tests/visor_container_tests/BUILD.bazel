@@ -28,6 +28,7 @@ swift_test(
         "ContainerDevicesTests.swift",
         "EngineTests.swift",
         "EngineTests+AgentPrograms.swift",
+        "EngineTests+Boxes.swift",
         "EngineTests+ClaudeInstructions.swift",
         "EngineTests+ClaudeMCP.swift",
         "EngineTests+Devices.swift",

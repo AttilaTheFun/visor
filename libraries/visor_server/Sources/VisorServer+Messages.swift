@@ -415,6 +415,7 @@ extension VisorServer {
         if isDialIn(record) { nativeWrappers.release(session: record.info.id) }
         record.markEnded()
         sessions.removeAll { $0 === record }
+        leaveBoxes(of: record, delete: true)
         mcpProxy.forget(session: record.info.id)
         dropWaiters(for: record.info.id)
         jobs?.forget(session: record.info.id)

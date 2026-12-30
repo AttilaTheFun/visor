@@ -82,6 +82,7 @@ struct ContainerSettingsSection: View {
                                           memoryGiB: status?.memoryGiB ?? memoryGiB ?? limits.defaultMemoryCapGiB, admin: admin, send: send)
             }
             ContainerRosettaRow(isOn: admin ? settings.adminContainerRosetta : settings.containerRosetta, running: status?.rosetta, admin: admin, send: send)
+            if !admin { ContainerBoxesRow(boxes: settings.containerBoxes, send: send) }
             if admin { AdminCommitEmailRow(email: settings.adminContainerGitEmail) { send(.adminContainer(gitEmail: $0)) } }
             if admin { AdminGitHubTokenRow() }
             ForEach(readiness.checks) { check in
@@ -171,7 +172,7 @@ struct ContainerSettingsSection: View {
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("At its next start the container gets a new disk, and what's on its disk now is gone: what agents installed there, "
-                     + "and builds' output. Unlike with another image, it isn't set aside. "
+                     + "and builds' output. Unlike with another image, it isn't set aside\(hasBoxes ? ", unless an agent ever made a box on it" : ""). "
                      + "Sessions, sign-ins and checkouts are on this Mac's volumes, and stay.")
             }
             Text(diskNote(limits)).font(.caption).foregroundColor(.secondary)
@@ -208,9 +209,12 @@ struct ContainerSettingsSection: View {
     /// The size of the disk the container runs on now; nil while it doesn't run.
     private var runningDiskGiB: Int? { status?.state == .running || status?.state == .noEgress ? status?.diskGiB : nil }
 
+    private var hasBoxes: Bool { !admin && settings.containerBoxes != nil }
+
     /// What a new size does, and what the running container has until then.
     private func diskNote(_ limits: ServerControls.ContainerLimits) -> String {
-        let note = "A new size starts an empty disk at the container's next start: what agents installed in it and builds' output are gone. "
+        let note = "A new size starts an empty disk at the container's next start: what agents installed in it and builds' output are gone"
+            + (hasBoxes ? ", but a disk that ever had a box is set aside, below. " : ". ")
             + "Sessions, sign-ins and checkouts stay. The disk takes this Mac's space only as it fills."
         guard let has = runningDiskGiB, has != diskGiB ?? limits.defaultDiskGiB else { return note }
         return note + " It runs on its \(has) GiB disk until then."

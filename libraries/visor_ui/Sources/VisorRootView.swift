@@ -861,6 +861,14 @@ public struct VisorRootView: View {
         let agent = session?.agentTitle ?? "The agent"
         var text = "\(title) disappears from Visor. \(agent) may still keep the conversation on the computer, and it can be resumed there."
         if let command = session?.resumeCommand { text += " Resume it with: \(command)" }
-        return text
+        return text + boxesExplanation(session)
+    }
+
+    /// What goes for good with a session: the files of the boxes its agent made.
+    static func boxesExplanation(_ session: SessionInfo?) -> String {
+        guard let bytes = session?.boxBytes else { return "" }
+        let gigabytes = bytes / 1_000_000_000
+        let size = gigabytes >= 1 ? "\((gigabytes * 10).rounded() / 10) GB" : "\(max(Int((bytes / 1_000_000).rounded()), 1)) MB"
+        return " The files of its boxes, about \(size), are deleted for good."
     }
 }

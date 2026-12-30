@@ -27,6 +27,9 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     /// Whether programs made for Intel run in it, under Apple's Rosetta: each
     /// container's own, off unless a person turns it on.
     public var rosetta = false
+    /// The boxes its agents may make (docs/containers.md, "Boxes"); nil,
+    /// unless a person turns them on: none. The Sessions container's alone.
+    public var boxes: ContainerBoxes?
     /// The most memory each session in it may use, in GiB, with everything
     /// its agent runs and its files in /dev/shm; nil for the default, 0 for
     /// no limit.
@@ -202,7 +205,7 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
     public static func imageKeyName(registry: String) -> String { "container-image-key/" + registry }
 
     enum CodingKeys: String, CodingKey {
-        case enabled, cpus, memoryGiB, diskGiB, rosetta, sessionMemoryGiB, idleMinutes, imageDigest, image, checkouts, gitEmail, bazelrc, agentPrograms
+        case enabled, cpus, memoryGiB, diskGiB, rosetta, boxes, sessionMemoryGiB, idleMinutes, imageDigest, image, checkouts, gitEmail, bazelrc, agentPrograms
     }
 
     // Field by field: one missing, or not what it should be, reads as its
@@ -215,6 +218,7 @@ public struct ContainerSettings: Codable, Equatable, Sendable {
         memoryGiB = ((try? c.decodeIfPresent(Int.self, forKey: .memoryGiB)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
         diskGiB = ((try? c.decodeIfPresent(Int.self, forKey: .diskGiB)) ?? nil).flatMap { $0 > 0 ? $0 : nil }
         rosetta = ((try? c.decodeIfPresent(Bool.self, forKey: .rosetta)) ?? nil) ?? false
+        boxes = ((try? c.decodeIfPresent(ContainerBoxes.self, forKey: .boxes)) ?? nil).flatMap { $0.refusal == nil ? $0 : nil }
         sessionMemoryGiB = ((try? c.decodeIfPresent(Int.self, forKey: .sessionMemoryGiB)) ?? nil).flatMap { Self.refusal(sessionMemoryGiB: $0) == nil ? $0 : nil }
         idleMinutes = ((try? c.decodeIfPresent(Int.self, forKey: .idleMinutes)) ?? nil).flatMap { $0 > 0 ? $0 : nil } ?? Self.defaultIdleMinutes
         let digest = ((try? c.decodeIfPresent(String.self, forKey: .imageDigest)) ?? nil)?.trimmingCharacters(in: .whitespaces)

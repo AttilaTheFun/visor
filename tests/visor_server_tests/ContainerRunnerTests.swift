@@ -140,6 +140,18 @@ private final class FakeContainer: SessionsContainer {
     func settingsChanged(_ settings: ServerSettings) {}
     func loopbackPortIsFree(_ port: Int) -> Bool { true }
 
+    /// Its boxes, and the sessions whose boxes were ended, or deleted.
+    let boxed = Mutex<[ContainerBox]>([])
+    let leftBoxes = Mutex<[String]>([])
+    func makeBox(_ name: String, session: String) async throws -> (folder: String, process: Int) {
+        if let why = refusing.withLock({ $0 }) { throw Refusal(why: why) }
+        boxed.withLock { $0.append(ContainerBox(session: session, name: name, running: true)) }
+        return ("/var/boxes/\(session)-\(name)", 4711)
+    }
+    func boxes(measured: Bool) async -> [ContainerBox]? { boxed.withLock { $0.map { ContainerBox(session: $0.session, name: $0.name, running: $0.running, bytes: measured ? 3e9 : nil) } } }
+    func endBoxes(of session: String) async { leftBoxes.withLock { $0.append("ended \(session)") } }
+    func deleteBoxes(of session: String) async { leftBoxes.withLock { $0.append("deleted \(session)") } }
+
     /// What `visor-agent-host codex-refresh` says in it.
     let refreshLine = Mutex(#"{"outcome":"fresh","expires":2000000000}"#)
 
@@ -1460,6 +1472,52 @@ extension ServerTests {
                                   parts: ["container", action]) { done.resume(returning: $0) }
         }
         return parseJSON(answer.body).flatMap(ContainerStatus.init(json:))
+    }
+
+    /// make_box: an agent in the Sessions container, where boxes are on, and
+    /// no other; its box counts as work, and ends when it's archived.
+    @Test func aBoxIsItsSessionsAndCountsAsItsWork() async throws {
+        let (started, _, record) = try await placed("bx1")
+        let agent = started.agent.agent
+        func ask(_ name: String?, agent: String?) async -> (ok: Bool, text: String) {
+            var fields: [String: JSONValue] = ["mode": .string("makeBox")]
+            fields["name"] = name.map(JSONValue.string)
+            return await server.answerDrivenAgent("bx1", agent: agent, fields: fields)
+        }
+        #expect(server.boxFolders(session: "bx1", agent: agent) == nil, "off: no tool")
+        #expect(!(await ask("apps", agent: agent).ok))
+        #expect(server.apply(.boxes(true)) == nil)
+        #expect(server.boxFolders(session: "bx1", agent: agent) == ["/usr", "/etc"])
+        #expect(server.boxFolders(session: "bx1", agent: "another") == nil)
+        for wrong in [nil, "", "another"] { #expect(!(await ask("apps", agent: wrong).ok)) }
+        #expect(!(await ask(nil, agent: agent).ok))
+        #expect(container.boxed.withLock { $0.isEmpty })
+
+        let made = await ask("apps", agent: agent)
+        #expect(made.ok && made.text.contains("nsenter -t 4711 ") && made.text.contains("/var/boxes/bx1-apps"), "\(made.text)")
+        #expect(container.boxed.withLock { $0.map(\.session) } == ["bx1"], "its own session's, whatever it says")
+        #expect(server.stillWorking(in: .sessions) == [.init(name: record.displayName, what: "a box runs: apps")])
+        #expect(server.stillWorking(in: .admin).isEmpty)
+        #expect(server.backgroundAtRisk == [record.displayName])
+
+        // Turned off while it runs: no other is made, and this one counts on.
+        #expect(record.info.boxBytes == nil)
+        #expect(server.apply(.boxes(false)) == nil)
+        #expect(!(await ask("more", agent: agent).ok))
+        server.lookAtBoxes()
+        await server.refreshBoxes()
+        #expect(server.stillWorking(in: .sessions).map(\.what) == ["a box runs: apps"])
+        #expect(await eventually { record.info.boxBytes == 3e9 ? true : nil } == true, "measured, so its files are known of once it has ended")
+
+        container.boxed.withLock { $0[0].running = false }
+        await server.refreshBoxes()
+        #expect(server.stillWorking(in: .sessions).isEmpty && server.backgroundAtRisk.isEmpty)
+
+        server.archive(record)
+        #expect(await eventually { record.info.boxBytes == 3e9 ? true : nil } == true, "for the question before it's deleted")
+        #expect(SessionInfo(json: record.info.json)?.boxBytes == 3e9)
+        #expect(await eventually { container.leftBoxes.withLock { $0 } == ["ended bx1"] ? true : nil } == true)
+        #expect(server.boxFolders(session: "bx1", agent: agent) == nil)
     }
 
     /// Restart when idle: a session at work goes on to its turn's end, one

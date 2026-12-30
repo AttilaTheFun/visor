@@ -101,6 +101,9 @@ public actor ContainerEngine {
     var dropping = false
     var saidDropFreedLittle = false
     var egress: String?
+    /// One look at the boxes, or one made, at a time.
+    var boxing: Task<Void, Never>?
+    var boxesMade = 0
     var errors: [String] = []
     var idleLoop: Task<Void, Never>?
     var openFilesLoop: Task<Void, Never>?

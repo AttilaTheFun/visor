@@ -1,5 +1,5 @@
-// One of a container's disks of other images, set aside whole when its image
-// was changed (KeptDisk), in Settings: its image and size, and its Delete…,
+// One of a container's earlier disks, set aside whole when its image was
+// changed, or its size on one that had boxes (KeptDisk), in Settings: its image and size, and its Delete…,
 // the only thing that removes one.
 
 import DiskVolumes

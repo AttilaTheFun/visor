@@ -20,6 +20,8 @@ public enum ToolsFolder {
     /// the agents' host, the server they're names of, and each session's
     /// agent-wrapper.
     public static let required = ["visor-server", "relay-client", "visor-agent-host", "agent-wrapper"]
+    /// Makes a box (ContainerEngine+Boxes); a build without it makes none.
+    public static let boxStart = "box-start"
 
     /// Throws unless every entry keeps the link rule and every required
     /// name is there.

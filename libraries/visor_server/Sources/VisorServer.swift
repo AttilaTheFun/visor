@@ -335,6 +335,10 @@ public final class VisorServer {
     /// (VisorServer+IdleRestart), and how long one waits at most and how
     /// often it looks.
     var idleRestarts: [PlacedContainer: IdleRestart] = [:]
+    /// The boxes that ran at the last look (VisorServer+Boxes), and when that was.
+    var runningBoxes: [ContainerBox] = []
+    var boxesLookedAt: ContinuousClock.Instant?
+    var boxesMeasuredAt: ContinuousClock.Instant?
     @ObservationIgnored var idleRestartTiming: (limit: TimeInterval, look: Duration) = (3600, .seconds(2))
     /// How long an agent may take to run on another version, and the turn
     /// that tries it.

@@ -45,8 +45,12 @@ with tarfile.open(programs) as tar:
     wrapper = members.get("agent-wrapper")
     if wrapper is None or not wrapper.isfile() or not wrapper.mode & 0o111:
         fail(f"{programs} has no agent-wrapper program")
+    box = members.get("box-start")
+    if box is None or not box.isfile() or not box.mode & 0o111:
+        fail(f"{programs} has no box-start program")
     server_bytes = tar.extractfile(server).read()
     wrapper_bytes = tar.extractfile(wrapper).read()
+    box_bytes = tar.extractfile(box).read()
 
 with zipfile.ZipFile(app_zip) as archive:
     names = archive.namelist()
@@ -81,13 +85,14 @@ with zipfile.ZipFile(app_zip, "a") as archive:
                      compress_type=zipfile.ZIP_DEFLATED)
     archive.writestr(entry(folder + "agent-wrapper", stat.S_IFREG | 0o755), wrapper_bytes,
                      compress_type=zipfile.ZIP_DEFLATED)
+    archive.writestr(entry(folder + "box-start", stat.S_IFREG | 0o755), box_bytes, compress_type=zipfile.ZIP_DEFLATED)
     # A link is stored as its target, uncompressed.
     for link in ("visor-agent-host", "relay-client"):
         archive.writestr(entry(folder + link, stat.S_IFLNK | 0o777), b"visor-server",
                          compress_type=zipfile.ZIP_STORED)
     if manifest_bytes is not None:
         archive.writestr(entry(manifest_name, stat.S_IFREG | 0o644), manifest_bytes, compress_type=zipfile.ZIP_DEFLATED)
-print(f"{folder}visor-server and agent-wrapper, and visor-agent-host and relay-client -> visor-server, into {app_zip}")
+print(f"{folder}visor-server, agent-wrapper and box-start, and visor-agent-host and relay-client -> visor-server, into {app_zip}")
 if manifest_bytes is not None:
     print(f"{manifest_name}, into {app_zip}")
 PY

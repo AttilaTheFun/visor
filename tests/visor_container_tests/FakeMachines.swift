@@ -21,6 +21,10 @@ actor FakeMachines: ContainerBackend {
     /// What dropping the guest's cached files does, in each machine booted after.
     func setOnDrop(_ body: @escaping @Sendable () -> Void) { onDrop = body }
 
+    private var boxes = ""
+    /// What each machine booted after lists as its boxes.
+    func setBoxes(_ listing: String) { boxes = listing }
+
     /// A boot fails once its VM is made; whether that VM stays.
     private var failsHalfway: Bool?
     func setFailsHalfway(_ stays: Bool?) { failsHalfway = stays }
@@ -33,6 +37,7 @@ actor FakeMachines: ContainerBackend {
             if await !other.stopped { bootsOnAMountedDisk += 1 }
         }
         let machine = FakeMachine(spec: spec, checkStatus: checkStatus, onDrop: onDrop)
+        await machine.setBoxes(boxes)
         boots.append(machine)
         if let failsHalfway {
             await machine.setStaysThere(failsHalfway)
@@ -59,6 +64,12 @@ actor FakeMachine: ContainerMachine {
     private var says = ["claude": "2.1.356 (Claude Code)", "codex": "codex-cli 0.180.0"]
     /// What the look at its devices lists; nil: it can't be run.
     private var devices: String?
+    /// What box-start was run with, and answers.
+    private(set) var beside: [(program: String, arguments: [String], rights: [String], id: String)] = []
+    private var besideAnswers: (status: Int32, said: String) = (0, "box 4711\n")
+    private(set) var kernel: [String: String] = [:]
+    /// What the look at its boxes lists.
+    private var boxes = ""
     private(set) var drops = 0
     private var dropFails = false
     private var dropHangs = false
@@ -77,6 +88,17 @@ actor FakeMachine: ContainerMachine {
 
     func setDevices(_ listing: String?) { devices = listing }
 
+    func setBeside(_ status: Int32, _ said: String) { besideAnswers = (status, said) }
+
+    func setBoxes(_ listing: String) { boxes = listing }
+
+    func runBeside(_ program: String, arguments: [String], rights: [String], id: String) async throws -> (status: Int32, said: String) {
+        beside.append((program, arguments, rights, id))
+        return besideAnswers
+    }
+
+    func setKernel(_ name: String, to value: String) async throws { kernel[name] = value }
+
     func setSays(_ program: String, _ words: String?) { says[program] = words }
 
     func exec(_ process: ContainerProcessSpec) async throws -> any ContainerMachineProcess {
@@ -89,6 +111,10 @@ actor FakeMachine: ContainerMachine {
         }
         // agent-proxy's authorities made the system's trust: done at once.
         if process.arguments.first == "/bin/sh", process.arguments.last?.contains("update-ca-certificates") == true {
+            return FakeProcess(ended: 0)
+        }
+        if process.id.hasPrefix("boxes-") {
+            if process.arguments.dropFirst(2).first?.contains("flock") == true { try Self.append(boxes, to: process.log) }
             return FakeProcess(ended: 0)
         }
         if process.id.hasPrefix("devices-") {

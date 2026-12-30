@@ -161,6 +161,7 @@ final class MacSessionsContainer: SessionsContainer {
         configuration.imageChosen = address != nil || container.imageDigest != nil
         configuration.diskGiB = container.resolvedDiskGiB
         configuration.rosetta = container.rosetta
+        configuration.boxes = container.boxes
         configuration.bazelrc = container.bazelrc
         for package in AgentPackage.allCases { configuration.agentPrograms[package] = container.agentPrograms[package.rawValue] }
         return configuration
@@ -194,6 +195,18 @@ final class MacSessionsContainer: SessionsContainer {
     /// The Sessions container's alone; one the keychain doesn't tell of now
     /// counts, and its request says why it can't go on.
     func hasOpenRouterKey() async -> Bool { !admin && OwnerOpenRouter.store.kept() != .none }
+
+    func makeBox(_ name: String, session: String) async throws -> (folder: String, process: Int) { try await engine.makeBox(name, session: session) }
+
+    func boxes(measured: Bool) async -> [ContainerBox]? { await engine.boxes(measured: measured) }
+
+    func endBoxes(of session: String) async {
+        do { try await engine.endBoxes(of: session) } catch { ServerPlatform.current.log("container: session \(session)'s boxes weren't ended: \(error)") }
+    }
+
+    func deleteBoxes(of session: String) async {
+        do { try await engine.deleteBoxes(of: session) } catch { ServerPlatform.current.log("container: session \(session)'s boxes weren't deleted: \(error)") }
+    }
 
     func programs() async -> [String: AgentPrograms] {
         Dictionary(uniqueKeysWithValues: await engine.programs().map { ($0.key.rawValue, $0.value) })

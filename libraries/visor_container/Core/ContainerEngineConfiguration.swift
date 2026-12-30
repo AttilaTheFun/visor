@@ -43,6 +43,8 @@ public struct ContainerEngineConfiguration: Equatable, Sendable {
     public var managedClaude: ContainerManagedClaude?
     /// This computer's own lines for Bazel in it (ContainerSettings.bazelrc).
     public var bazelrc: String?
+    /// The boxes its agents may make; nil: none.
+    public var boxes: ContainerBoxes?
     /// The agents' programs a person chose a version of; none, the image's.
     public var agentPrograms: [AgentPackage: AgentProgramChoice] = [:]
 

@@ -125,6 +125,18 @@ extension ServerTests {
         #expect(both.settings.containerRosetta && both.settings.adminContainerRosetta)
         #expect(await put(#"{"containerRosetta":false}"#).status == 200)
         #expect(server.settings.container?.rosetta == false && server.settings.adminContainer?.rosetta == true)
+        // Boxes: the Sessions container's, off unless they're turned on.
+        #expect(server.settings.container?.boxes == nil)
+        #expect(await put(#"{"containerBoxesShown":["/usr"]}"#).status == 400, "off: no folders to set")
+        let boxes = try #require(controls(await put(ServerControlsChange.boxes(true).json.encoded())))
+        #expect(boxes.settings.containerBoxes == ContainerBoxes())
+        #expect(await put(ServerControlsChange.boxes(shown: ["/usr", "/etc", "/opt/tool"]).json.encoded()).status == 200)
+        #expect(ServerSettings.kept(at: VisorServer.settingsURL).container?.boxes?.shown == ["/usr", "/etc", "/opt/tool"])
+        for body in [#"{"containerBoxesShown":["/opt/../root"]}"#, #"{"containerBoxesShown":[7]}"#] { #expect(await put(body).status == 400, "\(body)") }
+        #expect(await put(#"{"containerBoxes":true}"#).status == 200)
+        #expect(server.settings.container?.boxes?.shown.count == 3, "on again changes nothing")
+        #expect(await put(#"{"containerBoxes":false}"#).status == 200)
+        #expect(server.settings.container?.boxes == nil && server.settings.adminContainer?.boxes == nil)
         let changed = await put(#"{"containerCPUs":10,"containerMemoryGiB":24,"containerIdleMinutes":45}"#)
         #expect(changed.status == 200, "\(changed.body)")
         let now = try #require(controls(changed))

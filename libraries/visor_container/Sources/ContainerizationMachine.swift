@@ -3,7 +3,10 @@
 // image's environment, working folder and user).
 
 import Containerization
+import ContainerizationOCI
+import ContainerizationOS
 import Foundation
+import Synchronization
 import Virtualization
 import VisorContainerCore
 
@@ -28,6 +31,80 @@ struct ContainerizationMachine: ContainerMachine {
         let started = try await container.exec(process.id, configuration: config)
         try await started.start()
         return ContainerizationProcess(process: started)
+    }
+
+    /// A process of the VM's own init's, outside every container
+    /// (Containerization's, with no container named): its program is read
+    /// from the folder shared into the VM, not through the container.
+    func runBeside(_ program: String, arguments: [String], rights: [String], id: String) async throws -> (status: Int32, said: String) {
+        let capabilities = try rights.map { try CapabilityName(rawValue: $0) }
+        let container = container
+        return try await container.withVirtualMachineInstance { vm in
+            guard let share = vm.mounts[container.id]?.first(where: { $0.type == "virtiofs" && $0.destination == ContainerEngine.toolsInGuest }) else {
+                throw ContainerEngineError.notRunning
+            }
+            var process = ContainerizationOCI.Process(args: ["/run/virtiofs/\(share.source)/\(program)"] + arguments, env: [])
+            process.capabilities = Containerization.LinuxCapabilities(capabilities: capabilities).toOCI()
+            process.noNewPrivileges = true
+            let port = Self.nextPort.withLock { next in
+                next += 1
+                return next
+            }
+            let listener = try vm.listen(port)
+            defer { try? listener.finish() }
+            let agent = try await vm.dialAgent()
+            do {
+                // Both its outputs are one: it sees to that.
+                try await agent.createProcess(id: id, containerID: nil, stdinPort: nil, stdoutPort: port, stderrPort: nil, ociRuntimePath: nil,
+                                              configuration: ContainerizationOCI.Spec(process: process), options: nil)
+                _ = try await agent.startProcess(id: id, containerID: nil)
+                let status = try await agent.waitProcess(id: id, containerID: nil, timeoutInSeconds: 30)
+                try? await agent.deleteProcess(id: id, containerID: nil)
+                try? await agent.close()
+                try? listener.finish()
+                // It has ended, so what it said is here, or on its way.
+                let connection = await listener.first { _ in true }
+                defer { try? connection?.close() }
+                return (status.exitCode, connection.map(Self.words) ?? "")
+            } catch {
+                try? await agent.signalProcess(id: id, containerID: nil, signal: 9)
+                try? await agent.deleteProcess(id: id, containerID: nil)
+                try? await agent.close()
+                throw error
+            }
+        }
+    }
+
+    /// Above the framework's own ports, which count up from 0x1000_0000.
+    private static let nextPort = Mutex<UInt32>(0x3000_0000)
+
+    /// To its end: 16 KiB at most, and no more than a second for each part.
+    /// Its other end is in the VM, so it's not trusted to end.
+    private static func words(_ connection: FileHandle) -> String {
+        var said: [UInt8] = []
+        var part = [UInt8](repeating: 0, count: 4096)
+        while said.count < 16 << 10 {
+            var ready = pollfd(fd: connection.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            guard poll(&ready, 1, 1000) == 1 else { break }
+            let count = read(connection.fileDescriptor, &part, part.count)
+            guard count > 0 else { break }
+            said += part[..<count]
+        }
+        return String(decoding: said, as: UTF8.self)
+    }
+
+    func setKernel(_ name: String, to value: String) async throws {
+        try await container.withVirtualMachineInstance { vm in
+            let agent = try await vm.dialAgent()
+            do {
+                guard let vminit = agent as? Vminitd else { throw ContainerEngineError.notRunning }
+                try await vminit.sysctl(settings: [name: value])
+            } catch {
+                try? await agent.close()
+                throw error
+            }
+            try await agent.close()
+        }
     }
 
     func dropFileCache() async throws {
