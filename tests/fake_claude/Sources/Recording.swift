@@ -7,6 +7,8 @@ import Foundation
 ///   control request) are kept as they came and begin nothing;
 /// - `{"ms": 40, "out": {…}}`: a line claude wrote on stdout, `ms`
 ///   milliseconds after the line before it (0 when not given);
+/// - `{"until": "interrupt"}`: nothing more is said until claude is
+///   interrupted: a turn stopped where it stands, or one that never ends;
 /// - anything else (`{"comment": …}`): a note, skipped.
 ///
 /// Lines out before the first turn are said as it starts. A conversation's
@@ -22,6 +24,9 @@ struct Recording {
         /// path from the conversation's folder (its file without
         /// `.jsonl`), and the JSON objects appended to it, a line each.
         var file: (path: String, lines: [Any])?
+
+        /// Nothing is said until an interrupt comes (`{"until": "interrupt"}`).
+        var untilInterrupted = false
 
         /// A `stream_event`, which only `--include-partial-messages` says.
         var partial: Bool { out["type"] as? String == "stream_event" }
@@ -63,6 +68,8 @@ struct Recording {
             } else if let out = object["out"] as? [String: Any] {
                 let said = Line(delay: (object["ms"] as? Double ?? 0) / 1000, out: out)
                 if current != nil { current?.append(said) } else { opening.append(said) }
+            } else if object["until"] as? String == "interrupt" {
+                current?.append(Line(delay: 0, out: [:], untilInterrupted: true))
             } else if let file = object["file"] as? [String: Any], let path = file["path"] as? String {
                 let lines = file["lines"] as? [Any] ?? []
                 let written = Line(delay: (object["ms"] as? Double ?? 0) / 1000, out: [:], file: (path, lines))

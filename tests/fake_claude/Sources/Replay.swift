@@ -4,7 +4,8 @@ import Foundation
 /// in the conversation's file and answered with its turn's lines, each
 /// after its delay, its `stream_event`s only when partial messages were
 /// asked for. A control request is answered at once between turns (an
-/// interrupt has no turn to end: a turn is said whole); a `set_model` is
+/// interrupt has no turn to end: a turn is said whole, but for one
+/// recorded to wait for it); a `set_model` is
 /// taken as Claude Code takes it, each init after it saying that model,
 /// and each message the recorded one wrote
 /// (as `--model` does from the start), and `--permission-mode`'s mode
@@ -18,11 +19,12 @@ struct Replay {
     /// How the recorded delays are taken: 1 as recorded, 0 for none
     /// (FAKE_CLAUDE_PACE, for fake-claude's own tests).
     var pace = 1.0
+    private let inbox = Inbox()
 
     func run() throws(Conversation.Problem) {
         var model = options.model
         try say(recording.opening, prompt: "", model: model, turn: false)
-        while let line = readLine(strippingNewline: true) {
+        while let line = inbox.next() {
             guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { continue }
             switch object["type"] as? String {
             case "user":
@@ -67,10 +69,14 @@ struct Replay {
     /// The turn's last assistant message ends it (`end_turn` in the file);
     /// the opening's (`turn` false) ends none.
     private func say(_ lines: [Recording.Line], prompt: String, model: String?, turn: Bool = true) throws(Conversation.Problem) {
-        let last = turn ? lines.lastIndex(where: { $0.file == nil && $0.out["type"] as? String == "assistant" }) : nil
+        let last = turn ? lines.lastIndex(where: { $0.file == nil && !$0.untilInterrupted && $0.out["type"] as? String == "assistant" }) : nil
         var recorded: String?
         for (index, line) in lines.enumerated() where options.partialMessages || !line.partial {
             if line.delay * pace > 0 { Thread.sleep(forTimeInterval: line.delay * pace) }
+            if line.untilInterrupted {
+                untilInterrupted()
+                continue
+            }
             if let file = line.file {
                 write(file, prompt: prompt)
                 continue
@@ -90,6 +96,21 @@ struct Replay {
             }
             try conversation.addSaid(out, endsTurn: index == last)
             write(out)
+        }
+    }
+
+    /// Waits, in the middle of a turn, for an interrupt, and answers it;
+    /// what else comes meanwhile is taken after the turn, as it came. The
+    /// end of stdin ends the wait too.
+    private func untilInterrupted() {
+        inbox.wait { line in
+            guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+                  object["type"] as? String == "control_request",
+                  (object["request"] as? [String: Any])?["subtype"] as? String == "interrupt" else { return false }
+            log("interrupt asked, and taken")
+            write(["type": "control_response", "response": ["subtype": "success", "request_id": object["request_id"] as? String ?? "",
+                                                            "response": [:] as [String: Any]]])
+            return true
         }
     }
 

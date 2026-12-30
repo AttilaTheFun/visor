@@ -95,10 +95,11 @@ let package = Package(
         // it acts on its own, and Claude's model is the one that wrote its
         // last message (agent_protocol#57, #58); 0.26.0: an agent in a
         // memory and CPU group of its own (`AGENT_OWN_GROUP`,
-        // agent_protocol#59).
+        // agent_protocol#59); 0.27.0: an agent compacting its context says
+        // since when (EphemeralState.compacting_since, agent_protocol#61).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.26.0"
+            exact: "0.27.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),

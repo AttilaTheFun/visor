@@ -80,6 +80,8 @@ struct FeatureMapProof {
         case "chat": ["The weather app loses rows when the phone goes offline", "Rows now sync in the background, and the banner"]
         case "goal": ["Start on this."]
         case "earlier": ["Start on this.", "Earlier row"]
+        case "turn-compacting": ["Compacting… 2 min 20 s"]
+        case "sessions-compacting": ["Compacting…"]
         default: []
         }
         return rows.isEmpty || rows.contains { row in shown.shows(row) || shown.elements.contains { $0.label.contains(row) } }
@@ -114,7 +116,7 @@ struct FeatureMapProof {
     static func node(_ screen: String) -> FeatureMapNode? {
         switch screen {
         case "onboarding": .onboarding
-        case "sessions", "machines": .sessions
+        case "sessions", "machines", "sessions-compacting": .sessions
         case "chat", "goal", "earlier", "commands": .chat
         case "question": .question
         case "inspector": .details
@@ -219,6 +221,13 @@ struct FeatureMapProof {
     /// lists, then on the iPhone for it to be drawn (`hold`), recording an
     /// issue if it never is; its picture is taken all the same.
     private func arrive(_ app: HeadlessApp, at screen: String, timeout: Double = 15) throws {
+        // A chat whose agent works offers Stop, not Send: told by its line.
+        if screen == "turn-compacting" {
+            let shown = try app.screen(within: timeout) { Self.drawn(screen, on: $0) }
+            #expect(Self.drawn(screen, on: shown), "\(screen): not its line yet: \(shown.summary)")
+            if Self.iPhone { try noteRow(app, of: Self.compactingLine) }
+            return
+        }
         guard let node = Self.node(screen) else {
             Thread.sleep(forTimeInterval: 4)
             return
@@ -314,6 +323,20 @@ struct FeatureMapProof {
             before = frames
         } while ContinuousClock.now < deadline
         Issue.record("\(screen): not drawn in \(timeout) s: \(why)")
+    }
+
+    /// The compacting line, whole.
+    static let compactingLine = "Compacting… 2 min 20 s (stopping starts it over)"
+
+    /// Where the row of `line` is, beside the pictures (`line.txt`: its top
+    /// and height in points), for proof_ios.sh to measure its words in the
+    /// picture: the driver's frame is the thread's whole row, as wide as the
+    /// screen whatever it says.
+    private func noteRow(_ app: HeadlessApp, of line: String) throws {
+        let text = try app.inspect(line).params["frame"]
+        let frame = try #require(Frame(text), "no frame of the line's row: \(text ?? "none")")
+        print("[proof] the line's row: \(frame)")
+        try "\(frame.y) \(frame.height)\n".write(to: HeadlessApp.proofFolder.appendingPathComponent("line.txt"), atomically: true, encoding: .utf8)
     }
 
     /// The picture, as the platform's device calls it (`phone`, or on its

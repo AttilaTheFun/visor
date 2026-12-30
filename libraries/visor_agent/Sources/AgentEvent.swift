@@ -34,6 +34,10 @@ public enum AgentEvent: Sendable {
     /// `.context`): the last reading is gone, and the next request's is
     /// the context's size.
     case compacted(before: Int)
+    /// The agent has been compacting its context since then (seconds since
+    /// 1970), or no longer is: done, failed or interrupted. It says nothing
+    /// else meanwhile, for a minute or more.
+    case compacting(since: Double?)
     /// The agent's own session id, once it has one: where its transcript
     /// file is.
     case session(String)

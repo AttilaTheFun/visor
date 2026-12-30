@@ -78,7 +78,8 @@ extension EndToEndTests {
         let answered = await eventually(60) { client.replies(session, containing: "waiting 2").isEmpty ? nil : true }
         #expect(answered == true, "the message that waited is answered\n\(said)")
         #expect(client.replies(session, containing: "waiting 2").count == 1, "once")
-        let started = TestPlatform.lines.withLock { $0.filter { $0.contains("native: ") && $0.contains(" started for ") } }
+        // This session's: the log is the whole run's, an earlier test's agent in it too.
+        let started = TestPlatform.lines.withLock { $0.filter { $0.contains("native: ") && $0.contains(" started for ") && $0.contains(session) } }
         #expect(started.count == 3 && Set(agents).count == 3, "one start each: \(started)")
         server.stopAgent(record)
     }

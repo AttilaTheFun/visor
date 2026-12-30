@@ -272,12 +272,14 @@ extension FeatureMapTests {
         /// under the thread; on the iPhone's Sessions page only the mark
         /// at the end of the session's first line (`activity-‹id›`): a
         /// spinner while the agent runs a tool call of its own, a clock
-        /// while it waits on anything else (subagents, a monitor), and
+        /// while it waits on anything else (subagents, a monitor), the word
+        /// while it compacts its context, and
         /// its goal's flag (`goal-‹id›`). The words stay the chat's.
         @Test("Session chat: a waiting turn's line in the chat, its mark in the list", arguments: [
             ("turn-tool", "Running Bash: swift test --filter SyncTests", "Working"),
             ("turn-subagents", "Waiting for 2 subagents", "Waiting"),
             ("turn-background", "Waiting on CI checks on PR #92", "Waiting"),
+            ("turn-compacting", "Compacting… 2 min 20 s (stopping starts it over)", "Compacting…"),
         ])
         func turnWaiting(screen: String, words: String, mark: String) throws {
             let app = try VisorLaunch.fixture(screen)

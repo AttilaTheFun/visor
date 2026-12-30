@@ -1,9 +1,10 @@
 extension TurnState {
     /// `{"phase": "waiting", "waits": [...]}`; `waits` only when there are
-    /// some.
+    /// some, `compacting` only while it is.
     public var json: JSONValue {
         var o: [String: JSONValue] = ["phase": .string(phase.rawValue)]
         if !waits.isEmpty { o["waits"] = .array(waits.map(\.json)) }
+        if let compacting { o["compacting"] = .number(compacting) }
         return .object(o)
     }
 
@@ -11,6 +12,7 @@ extension TurnState {
     /// server has and this client hasn't heard of.
     public init?(json: JSONValue) {
         guard let phase = json["phase"].string.flatMap(Phase.init(rawValue:)) else { return nil }
-        self.init(phase, waits: json["waits"].array?.compactMap(TurnWait.init(json:)) ?? [])
+        self.init(phase, waits: json["waits"].array?.compactMap(TurnWait.init(json:)) ?? [],
+                  compacting: json["compacting"].double)
     }
 }

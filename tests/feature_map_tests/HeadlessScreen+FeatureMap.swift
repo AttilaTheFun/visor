@@ -22,7 +22,7 @@ extension HeadlessScreen {
     /// The labels of a row's marks (SessionCardRow): its pin, its loop,
     /// its goal, and what is happening.
     static func isMark(_ text: String) -> Bool {
-        ["Pinned", "Looping", "Working", "Waiting", "Waiting for your approval", "Asking you a question"].contains(text)
+        ["Pinned", "Looping", "Working", "Compacting…", "Waiting", "Waiting for your approval", "Asking you a question"].contains(text)
             || text.hasPrefix("Goal: ")
     }
 

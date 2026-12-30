@@ -27,10 +27,15 @@ public struct TurnState: Codable, Hashable, Sendable {
     /// For `waiting`: what it waits on, in the order the agent began them.
     /// Empty otherwise.
     public var waits: [TurnWait]
+    /// For `thinking`: the agent is compacting its context, and since when
+    /// (seconds since 1970). Not a phase of its own: a client that hasn't
+    /// heard of it still says the agent is thinking.
+    public var compacting: Double?
 
-    public init(_ phase: Phase, waits: [TurnWait] = []) {
+    public init(_ phase: Phase, waits: [TurnWait] = [], compacting: Double? = nil) {
         self.phase = phase
         self.waits = phase == .waiting ? waits : []
+        self.compacting = phase == .thinking ? compacting : nil
     }
 
     public static let idle = TurnState(.idle)
