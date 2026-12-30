@@ -218,13 +218,15 @@ extension DiskTrial {
         var made = 0, refused = 0
         var different: [String] = []
         var whys: [String: Int] = [:]
-        var said: String { "\(made) made, \(refused) refused, \(different.count) not as in peace" }
+        var seconds = 0.0
+        var said: String { "in \(DiskTrial.seconds(seconds)): \(made) made, \(refused) refused, \(different.count) not as in peace" }
     }
 
     /// Boxes made one after another for `seconds`, each compared and ended.
     private func makeMany(_ engine: ContainerEngine, _ peace: String, seconds: Double, untilDifferent: Bool = false) async -> Tally {
         var tally = Tally()
-        let until = Date().addingTimeInterval(seconds)
+        let began = Date()
+        let until = began.addingTimeInterval(seconds)
         while Date() < until, !(untilDifferent && !tally.different.isEmpty) {
             do {
                 let made = try await engine.makeBox("trial", session: Self.session)
@@ -236,6 +238,7 @@ extension DiskTrial {
                 tally.whys[String("\(error)".filter { !$0.isNumber }.prefix(160)), default: 0] += 1
             }
         }
+        tally.seconds = Date().timeIntervalSince(began)
         return tally
     }
 

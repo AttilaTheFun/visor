@@ -1,6 +1,18 @@
 load("@rules_swift//swift:swift.bzl", "swift_binary")
 load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 
+# The commit it's built from, which it says at its start, where the build is
+# given it: --workspace_status_command="echo STABLE_TRIAL_COMMIT <commit>".
+genrule(
+    name = "built_from",
+    outs = ["BuiltFrom.swift"],
+    cmd = """
+commit=$$(sed -n 's/^STABLE_TRIAL_COMMIT //p' bazel-out/stable-status.txt | tr -cd 'a-z0-9-')
+printf 'enum BuiltFrom { static let commit = "%s" }\\n' "$${commit:-unknown}" > $@
+""",
+    stamp = 1,
+)
+
 # The Sessions container's read-only disks, tried for real on bare metal
 # (docs/containers.md, "Read-only disks"): ext4 images made in a throwaway
 # --work folder with Containerization's own ext4 writer, real throwaway
@@ -25,7 +37,7 @@ load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 # tries the container's boxes (docs/containers.md, "Boxes"; BoxTrial).
 swift_binary(
     name = "read_only_disk_trial",
-    srcs = glob(["Sources/*.swift"]),
+    srcs = glob(["Sources/*.swift"]) + [":built_from"],
     copts = STRICT_SWIFT,
     # The binary is handed over and run by itself, outside Bazel: it needs
     # @rpath/libswiftCompatibilitySpan.dylib, which macOS has here.

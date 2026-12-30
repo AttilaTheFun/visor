@@ -64,6 +64,8 @@ struct DiskTrial {
 
     func start() async -> Int32 {
         let work = options.work.resolvingSymlinksInPath()
+        let mode = options.quit ? "--quit" : options.box ? "--box" : "the read-only disks"
+        Self.say("read-only-disk-trial: built from commit \(BuiltFrom.commit); three modes are in it: the read-only disks, --quit and --box; this run: \(mode)")
         Self.say("read-only-disk-trial: --work is \(work.path)")
         let (under, compared) = Self.forbidden(work)
         Self.say("--work is checked against: \(compared.joined(separator: ", "))")
