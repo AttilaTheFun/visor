@@ -16,6 +16,8 @@ let package = Package(
         .package(url: "https://github.com/AttilaTheFun/isomer.git", exact: "0.80.1"),
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
+            // 0.59.0, to come: rows far below the reader let go of and
+            // loaded again (agent_ui#131);
             // 0.58.0: a holdAnimationsStill environment switch holds the
             // working spinner (and other never-ending animations) on one
             // fixed frame, so a proof catches the same picture each run
@@ -47,7 +49,7 @@ let package = Package(
             // visor#560), the composer's suggestions in a 320 pt window
             // (agent_ui#106) and the composer centred in its pane on a Mac
             // (agent_ui#107).
-            exact: "0.58.0"
+            revision: "e4cc90d02ed68915884ac044efea9e21a9bdfdb3"
         ),
         // agent_protocol: its services' Swift (VisorDriver, the native
         // runner) and agent-wrapper (the Mac app's Helpers), by release.
