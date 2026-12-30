@@ -655,7 +655,8 @@ its own. The container runner, below, is what starts it for a session.
 (`off`, `starting`, `running`, `no-egress`, `stopped`), whether it's on and
 whether this server can run it, its CPUs, memory and idle minutes, the
 image's digest, the processes in it, the relay port, what the egress check
-said, the latest errors, and, when it was stopped on purpose (Stop, or
+said, what its start is `preparing` while its image is fetched or unpacked
+(minutes, with no limit), the latest errors, and, when it was stopped on purpose (Stop, or
 turned off), why it's `held` stopped. `POST /api/container/start`, `/stop`
 and `/restart` (stopped and started again, taking a new image if one is
 pinned: what an image's update needs while sessions are in it) answer the

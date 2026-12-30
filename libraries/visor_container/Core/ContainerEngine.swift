@@ -105,6 +105,8 @@ public actor ContainerEngine {
     /// Why it's held stopped (Stop, or turned off): its sessions' agents
     /// wait for Start Agent then. Nil once it starts again.
     var held: String?
+    /// What its start waits for, while its image is fetched or unpacked.
+    var preparing: String?
     /// Visor's process is about to end (leave): not started again.
     var leaving = false
     /// A stop under way: its VM still has the disk mounted, so nothing
@@ -127,6 +129,7 @@ public actor ContainerEngine {
                                since: since.timeIntervalSince1970, processes: executions.count, relayPort: configuration.relayPort,
                                egress: egress, errors: errors, held: machine == nil && starting == nil ? held : nil)
         status.rosetta = booted?.rosetta
+        status.preparing = preparing
         status.diskGiB = booted?.diskGiB ?? configuration.diskGiB
         return status
     }

@@ -352,6 +352,9 @@ extension VisorServer {
             _ = containerRunner.ended(agent)
             let why = (error as? AgentJobRefusal)?.reason ?? (error as? LocalizedError)?.errorDescription ?? "\(error)"
             Self.log("container: \(agent) for \(record.info.title) (\(id)) didn't start: \(why)")
+            // This process is ending: as written down, it carries on at the
+            // next start.
+            guard !leavingContainers else { return .failure(AgentJobRefusal(why)) }
             // Moving back meanwhile: it ends now, without it.
             if isHandingBack(id) { handBackFailed(id, agent: agent, why: "its agent couldn't start in \(placed.named): \(why)") }
             guard record.move?.agent.lowercased() == agent, container(of: record) == placed else { return .failure(AgentJobRefusal(why)) }

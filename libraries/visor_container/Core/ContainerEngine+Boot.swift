@@ -64,9 +64,21 @@ extension ContainerEngine {
     /// an image is fetched, where there'll be one.
     private func fetched(_ configuration: ContainerEngineConfiguration, _ layout: ContainerLayout, _ image: ImageDigest) async throws -> PreparedAssets {
         try checkRoom(configuration, layout, image)
-        let assets = try await assets(configuration, layout).prepare()
+        let assets = try await prepared(assets(configuration, layout))
         try checkRoom(configuration, layout, image)
         return assets
+    }
+
+    /// The assets, saying so in the status and the log where they aren't
+    /// here yet: that takes minutes, and there's no limit to it.
+    private func prepared(_ assets: ContainerAssets) async throws -> PreparedAssets {
+        guard !assets.status().isComplete else { return try await assets.prepare() }
+        preparing = "Preparing its image for a new disk: this can take several minutes."
+        context.log("container: preparing its image (fetched or unpacked first): this can take several minutes")
+        defer { preparing = nil }
+        let prepared = try await assets.prepare()
+        context.log("container: its image is ready")
+        return prepared
     }
 
     /// Room for a new disk while the one there is is set aside: none of the

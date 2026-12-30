@@ -33,6 +33,9 @@ public struct ContainerStatus: Equatable, Sendable {
     public var relayPort: Int?
     /// What the egress check (`relay-client check`) said last.
     public var egress: String?
+    /// What takes its start longer, while it does: its image fetched or
+    /// unpacked (minutes). Nil otherwise, and from a server that doesn't say.
+    public var preparing: String?
     /// What went wrong lately, the latest last (at most a few).
     public var errors: [String]
     /// Why it's held stopped, when it was stopped on purpose (Stop, or

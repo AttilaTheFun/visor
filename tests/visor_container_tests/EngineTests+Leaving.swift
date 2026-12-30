@@ -158,6 +158,30 @@ extension EngineTests {
         _ = await engine.stop()
     }
 
+    /// Unpacking an image takes minutes: the status and the log say so, and
+    /// nothing gives up on it.
+    @Test func aStartThatUnpacksItsImageSaysSo() async throws {
+        let rig = try await rig()
+        defer { rig.remove() }
+        let said = Mutex<[String]>([])
+        let engine = rig.engine(log: { line in said.withLock { $0.append(line) } })
+        let during = Mutex<ContainerStatus?>(nil)
+        await rig.assets.setWhileUnpacking {
+            let status = await engine.status()
+            during.withLock { $0 = status }
+        }
+        _ = await engine.start()
+        let status = try #require(during.withLock { $0 })
+        #expect(status.state == .starting && status.preparing?.hasPrefix("Preparing its image") == true)
+        #expect(ContainerStatus(json: status.json) == status)
+        #expect(await engine.status().preparing == nil)
+        _ = await engine.stop()
+        said.withLock { $0 = [] }
+        _ = await engine.start()
+        #expect(!said.withLock { $0 }.contains { $0.contains("preparing its image") }, "it's there now")
+        _ = await engine.stop()
+    }
+
     @Test func aDisksHeaderSaysHowItWasLeft() throws {
         func block(state: UInt8, compat: UInt8 = 0, incompat: UInt8 = 0, errors: UInt8 = 0, first: [UInt8] = [0, 0, 0, 0]) -> Data {
             var bytes = [UInt8](repeating: 0, count: 1024)
