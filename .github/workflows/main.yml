@@ -1,11 +1,10 @@
-# Visor's post-merge job (Logan, 2026-12-12: one pre-merge, one post-merge and one release job per repository): each
-# commit on main, built and tested as a pull request is (pr.yml), on Nimbus' `ci` runner, writing main's partition of
-# Nimbus' Bazel cache, which pull requests and releases read. It replaces populate, populate-nimbus and the nightly
+# By hand only: nothing runs after a merge (Logan, 2026-12-30); a release run builds and tests its commit itself.
+# Main, built and tested as a pull request is (pr.yml), on Nimbus' `ci` runner, writing main's partition of
+# Nimbus' Bazel cache, which pull requests and releases read. It replaced populate, populate-nimbus and the nightly
 # populate-apple. Nothing published (the site is site.yml's). The Apple step (juicebox) fails the job, as pr.yml's.
 name: main
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 concurrency:
   group: main
   cancel-in-progress: false
