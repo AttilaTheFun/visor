@@ -172,6 +172,11 @@ struct AgentScreen: View {
         // The time the agent has been compacting its context, in the line
         // under the thread: every ten seconds, and nothing otherwise.
         .task(id: transcript.turnState.compacting) {
+            // The same time in every picture.
+            if VisorFixture.active, let since = transcript.turnState.compacting {
+                now = Date(timeIntervalSince1970: since + VisorFixture.compactingFor)
+                return
+            }
             while transcript.turnState.compacting != nil, !Task.isCancelled {
                 now = Date()
                 try? await Task.sleep(nanoseconds: 10_000_000_000)

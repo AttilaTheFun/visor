@@ -80,6 +80,8 @@ struct FeatureMapProof {
         case "chat": ["The weather app loses rows when the phone goes offline", "Rows now sync in the background, and the banner"]
         case "goal": ["Start on this."]
         case "earlier": ["Start on this.", "Earlier row"]
+        case "turn-compacting": ["Compacting… 2 min 20 s"]
+        case "sessions-compacting": ["Compacting…"]
         default: []
         }
         return rows.isEmpty || rows.contains { row in shown.shows(row) || shown.elements.contains { $0.label.contains(row) } }
@@ -114,7 +116,7 @@ struct FeatureMapProof {
     static func node(_ screen: String) -> FeatureMapNode? {
         switch screen {
         case "onboarding": .onboarding
-        case "sessions", "machines": .sessions
+        case "sessions", "machines", "sessions-compacting": .sessions
         case "chat", "goal", "earlier", "commands": .chat
         case "question": .question
         case "inspector": .details
@@ -144,9 +146,15 @@ struct FeatureMapProof {
         }
         // A launch each for the rest, in the order asked.
         for screen in wanted where !taken.contains(screen) {
-            let app = try VisorLaunch.fixture(screen, settings: Self.settings)
+            // `‹screen›-375`: the screen with its content that many points
+            // wide, as proof_mac.sh's.
+            let parts = screen.split(separator: "-")
+            let width = parts.last.flatMap { $0.count == 3 && Int($0) != nil ? String($0) : nil }
+            let shown = width == nil ? screen : parts.dropLast().joined(separator: "-")
+            let settings = width.map { Self.settings.merging(["fixture.width": $0]) { $1 } } ?? Self.settings
+            let app = try VisorLaunch.fixture(shown, settings: settings)
             defer { app.quit() }
-            try arrive(app, at: screen, timeout: screen == "search" ? 30 : 15)
+            try arrive(app, at: shown, timeout: shown == "search" ? 30 : 15)
             try shoot(app, screen)
             taken.insert(screen)
         }
@@ -219,6 +227,12 @@ struct FeatureMapProof {
     /// lists, then on the iPhone for it to be drawn (`hold`), recording an
     /// issue if it never is; its picture is taken all the same.
     private func arrive(_ app: HeadlessApp, at screen: String, timeout: Double = 15) throws {
+        // A chat whose agent works offers Stop, not Send: told by its line.
+        if screen == "turn-compacting" {
+            let shown = try app.screen(within: timeout) { Self.drawn(screen, on: $0) }
+            #expect(Self.drawn(screen, on: shown), "\(screen): not its line yet: \(shown.summary)")
+            return
+        }
         guard let node = Self.node(screen) else {
             Thread.sleep(forTimeInterval: 4)
             return
