@@ -56,6 +56,7 @@ struct VisorMacApp: App {
         // Its log among Visor's, on the volume: none while the volume holding
         // Visor's data is missing (nothing goes in the home folder instead).
         if !missing { MacServer.logToFile() }
+        MacPlaces.emptyTemporary(log: ServerPlatform.current.log)
         // What's left in the home folder from before the volume, said
         // (Settings › General lists it, and moves it to the Trash when asked).
         let leftovers = MacPlaces.folders.homeLeftovers(bundleID: MacPlaces.own, measuring: false)
