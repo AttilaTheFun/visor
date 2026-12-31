@@ -251,7 +251,7 @@ extension VisorServer {
     }
 
     /// A tool's call in the trail, its refusal too.
-    private func auditTool(_ tool: String, _ answer: (ok: Bool, text: String), by asker: SessionRecord) {
+    func auditTool(_ tool: String, _ answer: (ok: Bool, text: String), by asker: SessionRecord) {
         adminPlacements.record(AdminAuditEntry(at: Date().timeIntervalSince1970, event: .visorTool,
                                                request: adminPlacements.active(for: asker.info.id)?.id ?? "", session: asker.info.id,
                                                title: asker.info.title, by: Self.adminMoverLabel(asker),

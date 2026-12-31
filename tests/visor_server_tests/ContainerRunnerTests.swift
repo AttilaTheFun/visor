@@ -3381,6 +3381,82 @@ extension ServerTests {
         for wrapper in [wrapper, secondWrapper, otherWrapper, nextWrapper].compactMap({ $0 }) { wrapper.finish() }
     }
 
+    /// tool_servers and visor_settings: they give agents less, or a server
+    /// for the admin container alone; never a token, a place, an address of
+    /// this computer's, or a secret said.
+    @Test func anAdministratorOnlyNarrowsToolServersAndSetsTwoSettings() async throws {
+        let admin = adminBeside(), before = server.settings, host = ServerPlatform.current.host
+        defer {
+            server.settings = before
+            ServerPlatform.current.host = host
+        }
+        typealias Entry = AgentProxySettings.Entry
+        let (wrapper, _, _, inAdmin) = try await movedIntoAdmin("ts1", admin)
+        ServerPlatform.current.host.resolve = { ["tools.example": "203.0.113.7", "here.example": "127.0.0.1", "bridge.example": "192.0.2.1"][$0] }
+        ServerPlatform.current.host.isOwnAddress = { ["127.0.0.1", "192.0.2.1"].contains($0) }
+        var proxy = server.settings.agentProxy ?? AgentProxySettings()
+        proxy.entries = [
+            Entry(name: "one", url: "http://user:hidden-pw@one.example/mcp?key=hidden-key", auth: .init(header: "K", token: "entries/hidden-name"),
+                  headers: ["X-Plain": "hidden-value"], mcp: true, containers: ["sessions", "admin"], withheldTools: ["a"], sessions: ["s1", "s2"]),
+            Entry(name: "plain", url: "http://plain.example"),
+        ]
+        server.settings.agentProxy = proxy
+        func ask(_ mode: String, _ fields: [String: JSONValue]) async -> (ok: Bool, text: String) {
+            await server.answerDrivenAgent("ts1", agent: inAdmin.agent.agent, fields: fields.merging(["mode": .string(mode)]) { a, _ in a })
+        }
+        func servers(_ action: String, _ name: String = "", _ more: [String: JSONValue] = [:]) async -> (ok: Bool, text: String) {
+            await ask("toolServers", more.merging(["action": .string(action), "name": .string(name)]) { a, _ in a })
+        }
+        func entry(_ name: String) -> Entry? { server.settings.agentProxy?.entries.first { $0.name == name } }
+        #expect(!(await servers("list").ok), "off: refused")
+        #expect(!(await ask("visorSettings", ["action": .string("show")]).ok))
+        _ = server.setMayAdminister(true, session: "ts1", by: "a signed-in client")
+
+        let list = await servers("list")
+        #expect(list.ok && list.text.contains("one: MCP server") && list.text.contains("X-Plain") && !list.text.contains("hidden"), "\(list.text)")
+        // Only ever less.
+        #expect(!(await servers("narrow", "one", ["containers": .array([.string("admin"), .string("mac")])]).ok))
+        #expect(!(await servers("narrow", "one", ["containers": .array([])]).ok))
+        #expect(!(await servers("narrow", "one", ["sessionsOff": .array([.string("s9")])]).ok))
+        #expect(!(await servers("narrow", "one").ok))
+        #expect(!(await servers("remove", "plain").ok))
+        #expect(!(await servers("open", "one").ok))
+        #expect(server.settings.agentProxy == proxy, "nothing changed")
+        #expect(await servers("narrow", "one", ["containers": .array([.string("admin")]), "sessionsOff": .array([.string("s1"), .string("s2")])]).ok)
+        #expect(entry("one")?.containers == ["admin"] && entry("one")?.sessions == [], "nobody's, never everyone's")
+        #expect(await servers("withhold", "one", ["withheldTools": .array([.string("b")])]).ok)
+        #expect(entry("one")?.withheldTools == ["a", "b"])
+        // A new one: the admin container's alone, with no token, and nowhere it shouldn't be.
+        for (name, url) in [("one", "https://tools.example/mcp"), ("nimbus", "https://tools.example/mcp"), ("gh", "https://tools.example/mcp"),
+                            ("new", "http://here.example:8000/mcp"), ("new", "http://bridge.example/mcp"), ("new", "http://nowhere.example/mcp"),
+                            ("new", "https://u:p@tools.example/mcp"), ("new", "ftp://tools.example"), ("New", "https://tools.example/mcp")] {
+            let refused = await servers("add", name, ["url": .string(url), "containers": .array([.string("sessions")])])
+            #expect(!refused.ok, "\(name) \(url)")
+            #expect(server.adminPlacements.recent(1).last?.detail == "tool_servers add: not done: " + refused.text)
+        }
+        #expect(entry("new") == nil && entry("nimbus") == nil)
+        let added = await servers("add", "new", ["url": .string("https://tools.example/mcp"), "containers": .array([.string("sessions")])])
+        #expect(added.ok && entry("new") == Entry(name: "new", url: "https://tools.example/mcp", mcp: true, containers: ["admin"]), "\(added.text)")
+        let removed = await servers("remove", "one")
+        #expect(removed.ok && entry("one") == nil && removed.text.contains("one.example") && !removed.text.contains("hidden"), "\(removed.text)")
+
+        // The settings: set or not, and two alone set.
+        server.settings.publicAddress = "https://hidden.example"
+        server.settings.tlsIdentityPath = "/hidden/key.p12"
+        let shown = await ask("visorSettings", ["action": .string("show")])
+        #expect(shown.ok && shown.text.contains("its address: set") && shown.text.contains("TLS certificate: set") && !shown.text.contains("hidden"), "\(shown.text)")
+        #expect(!(await ask("visorSettings", ["action": .string("set")]).ok))
+        #expect(!(await ask("visorSettings", ["action": .string("set"), "clientsKeepMessages": .bool(false),
+                                              "superCompact": .object(["chunk_tokens": .number(5)])]).ok))
+        #expect(server.settings.clientsKeepMessages, "one refused: nothing set")
+        #expect(!(await ask("visorSettings", ["action": .string("set"), "superCompact": .object(["map_model": .string("--print")])]).ok))
+        #expect(await ask("visorSettings", ["action": .string("set"), "clientsKeepMessages": .bool(false),
+                                            "superCompact": .object(["map_model": .string("sonnet"), "merge_group": .number(4)])]).ok)
+        #expect(!server.settings.clientsKeepMessages && server.settings.superCompact?.mapModel == "sonnet" && server.settings.superCompact?.mergeGroup == 4)
+        #expect(server.adminPlacements.recent(1).last?.detail.hasPrefix("visor_settings set: Set: ") == true)
+        wrapper.finish()
+    }
+
     /// restart_agent of an administrator: an idle agent with nothing behind,
     /// not twice within a minute, not one with work under way; all the idle
     /// ones one after another, ended when two in a row don't come back.

@@ -29,6 +29,8 @@ struct AgentProxySettingsSection: View {
     /// endpoints (their token and agent-proxy's), one line each.
     @State private var nativeProblems: [String] = []
     @State private var busy = false
+    /// The containers' sessions, by title.
+    @State private var sessions: [SessionInfo] = []
 
     var body: some View {
         Section {
@@ -37,6 +39,8 @@ struct AgentProxySettingsSection: View {
             }
             ForEach(entries) { entry in
                 AgentProxyEntryRow(entry: entry, busy: busy, check: checks[entry.name],
+                                   sessions: sessions,
+                                   nameSessions: { named in act { try await client.setAgentProxyEntry(entry.name, sessions: named) } },
                                    save: { url, places in
                                        act(checking: entry.name) {
                                            _ = try await client.setAgentProxyEntry(entry.name, url: url, mcp: entry.mcp, containers: places)
@@ -62,7 +66,8 @@ struct AgentProxySettingsSection: View {
             Text("Proxy & MCP Servers")
         } footer: {
             Text("Agents call these servers through Visor, which adds the token: it stays in this Mac's keychain, and agents never see it. "
-                 + "Every agent in a place that's switched on can use all that the token allows.")
+                 + "Every agent in a place that's switched on can use all that the token allows, unless it's for chosen sessions only. "
+                 + "Agents in one container run as the same user, so choosing guards against mistakes; it is no wall between them.")
                 .font(.caption).foregroundColor(.secondary)
         }
         .task { await load() }
@@ -109,6 +114,8 @@ struct AgentProxySettingsSection: View {
     private func load() async {
         do {
             entries = try await client.agentProxyEntries()
+            sessions = ((try? await client.sessions()) ?? []).filter { !$0.archived && ($0.placement == .container || $0.adminContainer == true) }
+                .sorted { $0.title < $1.title }
             nativeProblems = (try? await client.nativeMCPProblems()) ?? []
         } catch {
             problem = Self.words(error)

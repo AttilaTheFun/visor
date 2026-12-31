@@ -49,10 +49,13 @@ public final class NativeMCPProxy: Sendable {
         /// The host (and port) container agents reach this server's own URLs at, through a dial-in: sent as
         /// X-Forwarded-Host (and X-Forwarded-Proto `http`) on their calls alone. Nil: none sent.
         public var containerHost: String?
+        /// The sessions it's for, by id; nil: every one that reaches it.
+        public var sessions: [String]?
 
         public init(name: String, url: String, headers: [String: String] = [:], secretHeaders: [String] = [], withheldTools: [String] = [],
-                    containerHost: String? = nil) {
+                    containerHost: String? = nil, sessions: [String]? = nil) {
             self.name = name
+            self.sessions = sessions
             self.url = url
             self.headers = headers
             self.secretHeaders = secretHeaders
@@ -68,6 +71,7 @@ public final class NativeMCPProxy: Sendable {
             secretHeaders = try c.decodeIfPresent([String].self, forKey: .secretHeaders) ?? []
             withheldTools = try c.decodeIfPresent([String].self, forKey: .withheldTools) ?? []
             containerHost = try c.decodeIfPresent(String.self, forKey: .containerHost)
+            sessions = try c.decodeIfPresent([String].self, forKey: .sessions)
         }
     }
 
@@ -518,6 +522,11 @@ public final class NativeMCPProxy: Sendable {
             }
             let answer = Self.answered(request, by: server)
             return Self.send(client, listing ? Self.withoutTools(withheld, in: answer) : answer)
+        }
+        // For named sessions alone: the caller's is its token's, never its own word; a native call's isn't known here.
+        if let named = endpoint.sessions, !(session.map(named.contains) ?? false) {
+            return Self.reply(client, "403 Forbidden", "The MCP server \(name) is for the sessions its owner named, and this one isn't among them. "
+                + "The computer's owner can add it in Visor's Settings, Proxy & MCP Servers.")
         }
         guard let url = URLComponents(string: endpoint.url), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
               let host = url.host else {

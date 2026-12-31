@@ -244,6 +244,16 @@ package actor MCPBridge {
             for name in ["name", "model", "effort", "archived"] { fields[name] = given(name) }
             fields["dropWakeUps"] = given("drop_wake_ups")
         }
+        if mode == "toolServers" {
+            for name in ["action", "name", "url", "containers"] { fields[name] = given(name) }
+            fields["withheldTools"] = given("withheld_tools")
+            fields["sessionsOff"] = given("sessions_off")
+        }
+        if mode == "visorSettings" {
+            fields["action"] = given("action")
+            fields["clientsKeepMessages"] = given("clients_keep_messages")
+            fields["superCompact"] = given("super_compact")
+        }
         if mode == "macApp" { for name in ["app", "action"] { fields[name] = given(name) } }
         // read_inbox's read messages too: said to the server as `text`.
         if mode == "inbox", let unreadOnly = arguments["unread_only"], unreadOnly.bool == false || unreadOnly.string == "false" {

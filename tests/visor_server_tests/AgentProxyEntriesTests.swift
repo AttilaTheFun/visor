@@ -95,6 +95,33 @@ extension ServerTests {
         }
     }
 
+    /// An MCP entry's list of sessions: kept, the owner's alone to add to or
+    /// take away, shorter by the admin token too; none for `mac` or a plain address.
+    @Test func onlyTheOwnerNamesTheSessionsOfAnEntry() async throws {
+        let path = "/api/agent-proxy/entries/tools"
+        #expect(await call("PUT", path, body: #"{"url":"http://mac-a.example:7481/mcp","mcp":true,"sessions":["s1","s2"]}"#).status == 200)
+        #expect(kept.first?.sessions == ["s1", "s2"])
+        #expect(object(await call("GET", path))["sessions"] as? [String] == ["s1", "s2"])
+        let token = try #require(server.adminToken.reset())
+        func byAdmin(_ body: String) async -> HTTPResponse {
+            let request = HTTPRequest(method: "PUT", path: path, headers: ["authorization": "Bearer " + token], body: body, trusted: false)
+            return await withCheckedContinuation { done in server.route(request) { done.resume(returning: $0) } }
+        }
+        #expect(await byAdmin(#"{"sessions":["s1","s3"]}"#).status == 403)
+        #expect(await byAdmin(#"{"sessions":null}"#).status == 403)
+        #expect(await byAdmin(#"{"sessions":["s1"]}"#).status == 200)
+        #expect(await byAdmin(#"{"sessions":["s1","s2"]}"#).status == 403, "nor given back")
+        #expect(await byAdmin(#"{"sessions":[]}"#).status == 200)
+        #expect(kept.first?.sessions == [], "nobody's, never everyone's")
+        #expect(await call("PUT", path, body: #"{"containers":["sessions","mac"]}"#).body.contains("for the containers' alone"))
+        #expect(await call("PUT", path, body: #"{"mcp":false}"#).status == 400)
+        #expect(await call("PUT", path, body: #"{"sessions":null}"#).status == 200)
+        #expect(kept.first?.sessions == nil)
+        // An upstream of its name would be served with no list looked at.
+        let shadowed = AgentProxySettings(mcp: .init(upstreams: [.init(name: "two", url: "http://two.example/mcp")]))
+        #expect(shadowed.clash(Entry(name: "two", url: "http://two.example/mcp", mcp: true, sessions: ["s1"])) != nil)
+    }
+
     @Test func theUpstreamsOfBeforeAreMadeEntriesOnceKeepingTheirSecretsNames() {
         var settings = ServerSettings()
         settings.agentProxy = AgentProxySettings(mcp: .init(upstreams: [

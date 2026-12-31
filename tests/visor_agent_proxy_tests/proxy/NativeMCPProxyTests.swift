@@ -586,4 +586,27 @@ final class NativeMCPProxyTests: XCTestCase {
         XCTAssertEqual(try ask(running.port, "/mcp/shared", token: "one-token").status, "200")
         XCTAssertTrue(endpoint.requests.withLock { $0.first }?.contains("Bearer admin-key") == true)
     }
+
+    /// An entry for named sessions: any other's call is refused, saying who
+    /// can add it, a native one's too; an empty list is nobody's.
+    func testAnEntryForNamedSessionsRefusesTheRest() throws {
+        let endpoint = try XCTUnwrap(FakeEndpoint())
+        defer { endpoint.stop() }
+        let url = "http://127.0.0.1:\(endpoint.port)/mcp"
+        let entries = [NativeMCPProxy.Endpoint(name: "named", url: url, sessions: ["s-1"]), NativeMCPProxy.Endpoint(name: "nobodys", url: url, sessions: [])]
+        var proxy: NativeMCPProxy?
+        for _ in 0..<20 where proxy == nil {
+            proxy = NativeMCPProxy(port: UInt16.random(in: 20000...45000), endpoints: { [] }, admits: { $0 == "one-token" }, secret: { _, _ in nil },
+                                   agentSession: { ["first.agent.token": "s-1", "second.agent.token": "s-2"][$0] },
+                                   agentServers: { _ in ["named", "nobodys"] }, entryEndpoints: { _ in entries })
+        }
+        let running = try XCTUnwrap(proxy, "no free port")
+        running.start()
+        defer { running.stop() }
+        XCTAssertEqual(try ask(running.port, "/mcp/named", token: "second.agent.token").status, "403")
+        XCTAssertEqual(try ask(running.port, "/mcp/named", token: "one-token").status, "403", "a native session isn't told apart here")
+        XCTAssertEqual(try ask(running.port, "/mcp/nobodys", token: "first.agent.token").status, "403")
+        XCTAssertTrue(endpoint.requests.withLock { $0.isEmpty }, "none reached it")
+        XCTAssertEqual(try ask(running.port, "/mcp/named", token: "first.agent.token").status, "200")
+    }
 }

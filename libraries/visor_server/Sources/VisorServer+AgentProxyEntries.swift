@@ -7,6 +7,8 @@
 //                                           object or null, mcp, containers,
 //                                           headers, withheldTools,
 //                                           containerHost: a string or null,
+//                                           sessions: their ids or null (the
+//                                           owner's to add to),
 //                                           readOnly, paths, query); a new one made with its url; the
 //                                           entry as it is now
 //   DELETE /api/agent-proxy/entries/<name>  taken out
@@ -44,6 +46,10 @@ extension VisorServer {
             case .failure(let why):
                 return HTTPResponse(400, Envelope.error(why.message).encoded())
             case .success(let entry):
+                // Who is on an entry's list is the owner's word: with another credential it only gets shorter.
+                if Self.opensToMore(current, entry), !isOwner(call.request) {
+                    return HTTPResponse(403, Envelope.error("Which sessions \(name) is for is the owner's to set, in Visor's Settings.").encoded())
+                }
                 if let why = (settings.agentProxy ?? AgentProxySettings()).clash(entry) {
                     return HTTPResponse(400, Envelope.error(why).encoded())
                 }
@@ -69,6 +75,12 @@ extension VisorServer {
         }
     }
 
+    /// Whether `next` lets in a session that `current`'s list doesn't.
+    static func opensToMore(_ current: AgentProxySettings.Entry?, _ next: AgentProxySettings.Entry) -> Bool {
+        guard let listed = current?.sessions else { return false }
+        return next.sessions.map { !Set($0).isSubset(of: listed) } ?? true
+    }
+
     struct EntryRefusal: Error {
         let message: String
     }
@@ -79,7 +91,7 @@ extension VisorServer {
         guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else {
             return .failure(EntryRefusal(message: "Send a JSON object of the fields to set: url, auth, mcp, containers, headers, withheldTools, containerHost, readOnly, paths, query."))
         }
-        let known: Set<String> = ["name", "url", "auth", "mcp", "containers", "headers", "withheldTools", "containerHost", "readOnly", "paths", "query", "guestURL",
+        let known: Set<String> = ["name", "url", "auth", "mcp", "containers", "headers", "withheldTools", "containerHost", "readOnly", "paths", "query", "sessions", "guestURL",
                                   "tokenKept", "without"]
         if let unknown = object.keys.sorted().first(where: { !known.contains($0) }) {
             return .failure(EntryRefusal(message: "\(unknown) isn't an entry's field."))
@@ -148,6 +160,14 @@ extension VisorServer {
                 entry.containerHost = host
             }
         }
+        if let value = object["sessions"] {
+            if value is NSNull {
+                entry.sessions = nil
+            } else {
+                guard let sessions = value as? [String] else { return .failure(EntryRefusal(message: "sessions is a list of sessions' ids, or null for every one.")) }
+                entry.sessions = sessions
+            }
+        }
         if let problem = entry.problem { return .failure(EntryRefusal(message: problem)) }
         return .success(entry)
     }
@@ -158,6 +178,7 @@ extension VisorServer {
                                      "headers": entry.headers, "withheldTools": entry.withheldTools,
                                      "containerHost": entry.containerHost.map { $0 as Any } ?? NSNull(),
                                      "readOnly": entry.readOnly, "paths": entry.paths, "query": entry.query]
+        object["sessions"] = entry.sessions.map { $0 as Any } ?? NSNull()
         // Where containers reach one that's on this computer itself.
         if let here = entry.onThisComputer { object["guestURL"] = "http://\(entry.guestHost):\(here.port)" }
         if entry.mcp {

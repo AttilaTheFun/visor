@@ -459,3 +459,18 @@ void visor_set_receive_timeout(int socket, int seconds) {
 void visor_ignore_broken_pipes(void) {
     signal(SIGPIPE, SIG_IGN);
 }
+
+// Only an address of this computer's own can be bound to: nothing is sent,
+// and the port the system picks is given back at once.
+int visor_is_own_address(const char *address) {
+    struct sockaddr_in inet;
+    memset(&inet, 0, sizeof(inet));
+    inet.sin_family = AF_INET;
+    if (inet_pton(AF_INET, address, &inet.sin_addr) != 1) return 0;
+    if (inet.sin_addr.s_addr == htonl(INADDR_ANY)) return 1;
+    int probe = socket(AF_INET, SOCK_DGRAM, 0);
+    if (probe < 0) return 1;
+    int bound = bind(probe, (struct sockaddr *)&inet, sizeof(inet)) == 0;
+    close(probe);
+    return bound;
+}

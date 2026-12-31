@@ -10,6 +10,9 @@ struct AgentProxyEntryRow: View {
     let entry: AgentProxyEntryInfo
     let busy: Bool
     let check: AgentProxyEntryCheck?
+    /// The containers' sessions, to choose from.
+    let sessions: [SessionInfo]
+    let nameSessions: ([String]?) -> Void
     let save: (_ url: String, _ containers: [String]) -> Void
     let replaceToken: (_ typed: String) -> Void
     let askCheck: () -> Void
@@ -76,6 +79,10 @@ struct AgentProxyEntryRow: View {
                 if !places.isEmpty { save(entry.url, places) }
             }), mcp: entry.mcp)
             .disabled(busy)
+            // A list is the containers' alone: those of this Mac itself aren't told apart there.
+            if entry.mcp, entry.sessions != nil || !entry.containers.contains("mac") {
+                AgentProxyEntrySessions(name: entry.name, listed: entry.sessions, offered: sessions, set: nameSessions).disabled(busy)
+            }
         }
     }
 

@@ -27,7 +27,10 @@ extension VisorServer {
     /// have it started again: those a restart cuts nothing short of, and the
     /// rest.
     func sessionsWithout(entry name: String) -> (idle: [SessionRecord], working: [SessionRecord]) {
+        let named = settings.agentProxy?.entries.first { $0.name == name }?.sessions
         let without = sessions.filter { record in
+            // One its list leaves out would be refused it anyway.
+            if let named, !named.contains(record.info.id) { return false }
             guard let given = record.startedWithEntries, !given.contains(name), !record.info.archived, record.info.agentState == .running,
                   let placed = container(of: record) else { return false }
             return entriesTold(record.info.agent, in: placed).contains(name)
