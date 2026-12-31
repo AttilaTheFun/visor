@@ -42,6 +42,11 @@ extension VisorServer {
             default: return answerVisorSettings(fields: fields, asker: asker)
             }
         }
+        // A message with a file, and taking one (VisorServer+MailFiles).
+        if fields["mode"]?.string == "send", let file = fields["file"], !file.isNull {
+            return await answerSendFile(fields: fields, caller: record)
+        }
+        if fields["mode"]?.string == "takeFile" { return await answerTakeFile(fields: fields, caller: record) }
         var message = fields
         message["type"] = .string("agent")
         message.removeValue(forKey: "token")

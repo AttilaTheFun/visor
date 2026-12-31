@@ -631,7 +631,7 @@ extension VisorServer {
     /// woken. Not the admin container's moves, nor any server Visor passes
     /// on (`mcp__visor__<server>__<tool>`).
     nonisolated static let visorOwnTools: Set<String> = ["list_sessions", "send_message", "read_messages", "message_status",
-                                                         "read_inbox", "read_outbox", "notify", "wake_me", "wake_ups", "release_admin"]
+                                                         "read_inbox", "read_outbox", "notify", "wake_me", "wake_ups", "release_admin", "take_file"]
 
     /// Whether `tool`, as the agent names it, is one of Visor's own:
     /// `mcp__visor__<name>` (Claude's), or the name alone.

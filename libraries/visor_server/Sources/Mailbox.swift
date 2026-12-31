@@ -29,7 +29,7 @@ struct Mailbox: Codable, Equatable {
     /// `@@from` its sender, then its words.
     static func turn(of message: MailMessage) -> String {
         let name = message.from.sessionName.isEmpty ? message.from.session : message.from.sessionName
-        return AgentMessageMarkers.inboundText(from: name, on: message.from.serverName, body: message.text)
+        return AgentMessageMarkers.inboundText(from: name, on: message.from.serverName, body: message.words)
     }
 
     /// A message delivered to this session, once: one already here (the

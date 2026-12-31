@@ -131,6 +131,7 @@ extension VisorServer {
                 try? await Task.sleep(for: Self.wakeUpLook)
                 self?.wakeDueSessions()
                 self?.measureBoxesWhenDue()
+                self?.tidyMailFilesWhenDue()
             }
         }
     }

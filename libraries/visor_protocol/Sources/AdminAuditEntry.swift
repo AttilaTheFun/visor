@@ -31,6 +31,10 @@ public struct AdminAuditEntry: Codable, Hashable, Sendable {
         /// What such a session did to Visor's other sessions, or was
         /// refused: its `detail` the tool and what came of it.
         case visorTool
+        /// A file sent with a message to or by a session placed there, or
+        /// taken by one: its `detail` both sessions, the file's name, size
+        /// and SHA-256, never what is in it.
+        case file
     }
 
     /// When (seconds since 1970).

@@ -220,14 +220,19 @@ extension VisorServer {
     /// addressed to it, and its agent told: how many moved. What it has
     /// read stays where it is.
     func forwardInbox(from old: SessionRecord, to next: SessionRecord) -> Int {
-        let unread = old.mailbox.inbox.filter(\.unread)
-        guard !unread.isEmpty else { return 0 }
+        // One read already whose file still waits goes too: the file is the
+        // new session's to take.
+        let now = Date().timeIntervalSince1970
+        let moving = old.mailbox.inbox.filter { $0.unread || $0.file?.waits(at: now) == true }
+        guard !moving.isEmpty else { return 0 }
+        let unread = moving.filter(\.unread)
         let to = RelayEndpoint(server: id, serverName: hostName, session: next.info.id, sessionName: next.displayName)
         // As turns waiting in its queue, they go with it.
         let queued = Set(old.queuedMail)
         for message in unread where queued.contains(message.id) { old.unqueue(Mailbox.turn(of: message)) }
-        old.mailbox.inbox.removeAll(where: \.unread)
-        for message in unread {
+        let ids = Set(moving.map(\.id))
+        old.mailbox.inbox.removeAll { ids.contains($0.id) }
+        for message in moving {
             var message = message
             message.to = to
             next.mailbox.receive(message)

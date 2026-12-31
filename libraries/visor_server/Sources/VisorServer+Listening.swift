@@ -55,6 +55,7 @@ extension VisorServer {
         keepCodexSignedIn()
         keepAgentsOnContainerAccount()
         keepWaking()
+        tidyMailFiles()
         resumePending()
         // A super compact the last server went away under carries on.
         resumeSuperCompaction()
