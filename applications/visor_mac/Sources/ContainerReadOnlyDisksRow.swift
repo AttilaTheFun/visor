@@ -55,9 +55,9 @@ struct ContainerReadOnlyDisksRow: View {
             if let work { workRow(work) }
             VStack(alignment: .leading) {
                 Text("Add a read-only disk").font(.caption).foregroundColor(.secondary)
-                TextField("The disk image file on this Mac, such as /Volumes/…/data.ext4", text: $path)
-                TextField("Its place in the container, such as /opt/data", text: $place)
-                TextField("Its SHA-256 (64 hexadecimal digits)", text: $sha)
+                TextField("Disk image file on this Mac", text: $path, prompt: Text(verbatim: "/Volumes/…/data.ext4"))
+                TextField("Its place in the container", text: $place, prompt: Text(verbatim: "/opt/data"))
+                TextField("Its SHA-256", text: $sha, prompt: Text("64 hexadecimal digits"))
                 HStack {
                     Button("Add…") { add() }
                         .disabled(busy || reading || path.trimmingCharacters(in: .whitespaces).isEmpty

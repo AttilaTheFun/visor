@@ -114,6 +114,8 @@ struct AdminSessionsView: View {
                 Section { ProgressView() }
             }
         }
+        // A sheet on the Mac doesn't take its form's look from the page that opens it.
+        .insetGroupedForm()
         .navigationTitle("Admin Sessions")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
