@@ -465,14 +465,15 @@ extension VisorServer {
     // MARK: REST
 
     /// `GET /api/admin-sessions`: the sessions in the admin container, then
-    /// the latest moved out, and the trail's last 200 steps. The moves are
+    /// the latest moved out, and the trail's last steps: 50 of each kind of
+    /// call, 200 of all else. The moves are
     /// the sessions' own routes: `POST /api/sessions/<id>/moveToContainer
     /// {"container": "admin", "hours": n}` and `…/moveOutOfAdmin`.
     func routeAdminSessions(_ request: HTTPRequest, parts: [String], respond: @escaping (HTTPResponse) -> Void) {
         guard request.method == "GET", parts.count == 1 else { return respond(HTTPResponse(404, "{\"error\":\"not found\"}")) }
         let placements = adminPlacements.inside + adminPlacements.placements.filter { !$0.isActive }.suffix(50).reversed()
         var body: [String: JSONValue] = ["placements": .array(placements.map(\.json)),
-                                         "audit": .array(adminPlacements.recent(200).map(\.json))]
+                                         "audit": .array(adminPlacements.recent().map(\.json))]
         // Whether its Nimbus calls carry the admin key, where it has an admin container.
         if adminContainer != nil { body["nimbus"] = adminNimbusStanding.json }
         let listed = body

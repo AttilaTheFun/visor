@@ -67,7 +67,8 @@ public struct AdminMCPCall: Equatable, Sendable {
     }
 
     /// The most of an answer looked at for a failure; a longer one isn't said to have failed.
-    static let mostHeard = 1 << 20
+    /// Kept while the answer goes by, so with every call the pass-through takes at once (64) it's 16 MB.
+    static let mostHeard = 256 << 10
 
     /// Whether an HTTP answer says a tool failed: a JSON-RPC error, or a result marked `isError`, as JSON or in an
     /// event stream's `data:` lines. Nothing of it is kept.

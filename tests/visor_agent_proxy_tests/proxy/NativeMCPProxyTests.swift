@@ -574,6 +574,17 @@ final class NativeMCPProxyTests: XCTestCase {
         for value in ["hunter2", "an-answer", "admin-key"] { XCTAssertFalse(calls.map(\.summary).joined().contains(value), value) }
     }
 
+    /// What is kept of answers to look for a failure is bounded, with every call there can be at once too: a long
+    /// answer isn't kept past it, nor said to have failed.
+    func testWhatIsKeptOfAnswersIsBounded() {
+        XCTAssertLessThanOrEqual(AdminMCPCall.mostHeard * NativeMCPProxy.defaultMaxConnections, 16 << 20)
+        func answer(_ size: Int) -> Data {
+            Data((#"HTTP/1.1 200 OK\#r\#n\#r\#n{"result":{"isError":true,"content":""# + String(repeating: "x", count: size) + #""}}"#).utf8)
+        }
+        XCTAssertTrue(AdminMCPCall.failed(in: answer(1000)))
+        XCTAssertFalse(AdminMCPCall.failed(in: answer(AdminMCPCall.mostHeard)))
+    }
+
     /// A call's tools, as the trail names them: each tools/call's name, in a batch too; none for other methods.
     func testAnAdminCallsToolsAreReadByNameAlone() {
         let batch = #"[{"method":"tools/call","params":{"name":"keys_list"}},{"method":"ping"},"#
