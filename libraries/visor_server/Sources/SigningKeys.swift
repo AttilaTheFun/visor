@@ -37,7 +37,7 @@ package final class SigningKeys {
     }
 
     /// Where they are kept among the server's secrets.
-    package static let secretKey = "signingKeys"
+    package nonisolated static let secretKey = "signingKeys"
 
     /// How long a key that stopped being current verifies every token it
     /// signed: as long as the longest-lived of them lasts.

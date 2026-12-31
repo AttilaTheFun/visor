@@ -404,7 +404,7 @@ public final class VisorServer {
     /// The GitHub proxy's token for this server, kept with the secrets
     /// until its proxy setup was removed (visor#422): nothing reads it
     /// now, so it is deleted at load.
-    static let retiredGitHubProxyTokenKey = "github.proxyToken"
+    nonisolated static let retiredGitHubProxyTokenKey = "github.proxyToken"
 
     /// Deletes the secrets no part of the server reads any more.
     static func forgetRetiredSecrets() {
@@ -416,11 +416,11 @@ public final class VisorServer {
     /// The tokens agents on the old host path held before each had a JWT:
     /// the shared one of 0.59 and earlier, and each session's random one of
     /// 0.60 and 0.61 (#421, #441). No agent holds one any more.
-    static let retiredHostAgentTokensKeys = ["agentToken", "sessionAgentTokens"]
+    nonisolated static let retiredHostAgentTokensKeys = ["agentToken", "sessionAgentTokens"]
 
     /// The runners' agents' random tokens #438 kept before they were JWTs
     /// (never deployed): nothing reads them.
-    static let retiredRunnerAgentTokensKey = "runnerAgentTokens"
+    nonisolated static let retiredRunnerAgentTokensKey = "runnerAgentTokens"
 
     /// The connection code a client takes to add this computer in one
     /// step: its name, its address, the password. Nil until there is an

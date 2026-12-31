@@ -254,6 +254,7 @@ package actor MCPBridge {
             fields["clientsKeepMessages"] = given("clients_keep_messages")
             fields["superCompact"] = given("super_compact")
         }
+        if mode == "visorLogs" { for name in ["log", "since", "until", "search", "lines"] { fields[name] = given(name) } }
         if mode == "macApp" { for name in ["app", "action"] { fields[name] = given(name) } }
         // read_inbox's read messages too: said to the server as `text`.
         if mode == "inbox", let unreadOnly = arguments["unread_only"], unreadOnly.bool == false || unreadOnly.string == "false" {

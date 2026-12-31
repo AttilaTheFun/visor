@@ -9,7 +9,7 @@ import VisorProtocol
 
 extension VisorServer {
     /// Where the proxy's token for this server is kept with its secrets.
-    static let pushProxyTokenKey = "push.proxyToken"
+    nonisolated static let pushProxyTokenKey = "push.proxyToken"
 
     /// The proxy and this server's token for it, when one is set.
     var pushProxy: (url: String, token: String)? {

@@ -43,7 +43,7 @@ package final class RunnerTokens {
     }
 
     /// Where they are kept among the server's secrets.
-    package static let key = "runnerTokens"
+    package nonisolated static let key = "runnerTokens"
 
     private let secrets: any SecretStore
     private var kept: [String: Kept]
