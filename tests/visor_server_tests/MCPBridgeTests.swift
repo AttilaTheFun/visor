@@ -173,6 +173,31 @@ extension ServerTests {
         }
     }
 
+    /// manage_session, and restart_agent's `all_idle`, are listed only for
+    /// an agent that may administer Visor; no argument of its own making goes on.
+    @Test func testTheAdminToolsAreListedOnlyForAnAdministrator() async {
+        for on in [false, true] {
+            let server = FakeServer(), said = Said()
+            let bridge = MCPBridge(link: server, output: said, approvals: false, contained: false, passesOn: false, administers: { on })
+            await bridge.handle(#"{"jsonrpc":"2.0","id":70,"method":"tools/list"}"#)
+            let tools = await said.answer(70)?["result"]["tools"].array ?? []
+            #expect(tools.compactMap { $0["name"].string } == Self.own + (on ? ["manage_session"] : []))
+            let restart = tools.first { $0["name"].string == "restart_agent" }
+            #expect((restart?["inputSchema"]["properties"]["all_idle"].object != nil) == on)
+            guard on else { continue }
+            await bridge.handle(call(71, "manage_session", #"{"session":"s2","name":"New","archived":true,"drop_wake_ups":true,"mayAdminister":true,"skipPermissions":true}"#))
+            _ = await said.answer(71)
+            var asked = server.state.withLock { $0.calls.last }
+            #expect(asked?["mode"] == .string("manageSession") && asked?["session"] == .string("s2") && asked?["name"] == .string("New"))
+            #expect(asked?["archived"] == .bool(true) && asked?["dropWakeUps"] == .bool(true))
+            #expect(asked?["mayAdminister"] == nil && asked?["skipPermissions"] == nil)
+            await bridge.handle(call(72, "restart_agent", #"{"all_idle":true}"#))
+            _ = await said.answer(72)
+            asked = server.state.withLock { $0.calls.last }
+            #expect(asked?["mode"] == .string("restartAgent") && asked?["allIdle"] == .bool(true))
+        }
+    }
+
     /// make_box is listed only for an agent that may make one, and asks for a name alone.
     @Test func testMakeBoxIsListedOnlyWhereBoxesAreOn() async {
         for shown in [nil, ["/usr", "/etc"]] {

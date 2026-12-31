@@ -23,6 +23,9 @@ final class AdminSessionsTests: XCTestCase {
         let again = SessionInfo(json: info.json)
         XCTAssertEqual(again?.adminPlacement, placement)
         XCTAssertEqual(again?.adminContainer, true)
+        XCTAssertNil(placement.json["mayAdminister"].bool, "off unless the owner turned it on")
+        placement.mayAdminister = true
+        XCTAssertEqual(AdminPlacement(json: placement.json)?.mayAdminister, true)
         placement.state = .out
         XCTAssertFalse(placement.isActive)
     }

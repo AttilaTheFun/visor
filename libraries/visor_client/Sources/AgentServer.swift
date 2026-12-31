@@ -229,6 +229,8 @@ public protocol AgentServer: AnyObject {
     /// the trail's latest steps; the server's refusal thrown (`unsupported`
     /// from a server before 0.80).
     func adminSessions() async throws -> AdminSessions
+    /// Whether a session in the admin container may administer Visor.
+    func setMayAdminister(_ session: String, _ on: Bool) async throws
     /// How its admin container stands: nil from a server that has none, or
     /// doesn't say (before 0.79).
     func adminContainer() async -> ContainerStatus?
@@ -349,6 +351,7 @@ public extension AgentServer {
     func importFinish(_ token: String) async throws -> SessionBackup { throw AgentServerError.unsupported }
     func sessionsContainer() async -> ContainerStatus? { nil }
     func adminSessions() async throws -> AdminSessions { throw AgentServerError.unsupported }
+    func setMayAdminister(_ session: String, _ on: Bool) async throws { throw AgentServerError.unsupported }
     func adminContainer() async -> ContainerStatus? { nil }
     func startSessionInContainer(agent: AgentKind, by route: AgentRoute?, title: String, model: String?, effort: String?, text: String?) async throws -> SessionInfo {
         throw AgentServerError.unsupported

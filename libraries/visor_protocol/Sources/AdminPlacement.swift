@@ -30,6 +30,9 @@ public struct AdminPlacement: Codable, Hashable, Sendable {
     public var ended: Double?
     public var endedBy: String?
     public var why: String?
+    /// Whether its agent may administer Visor, by the owner's switch: true,
+    /// or nil for off, as it is until the owner turns it on.
+    public var mayAdminister: Bool?
 
     public init(id: String, session: String, title: String, movedBy: String, at: Double, until: Double? = nil, state: State = .inside) {
         self.id = id
@@ -53,6 +56,7 @@ extension AdminPlacement {
         if let ended { o["ended"] = .number(ended) }
         if let endedBy { o["endedBy"] = .string(endedBy) }
         if let why { o["why"] = .string(why) }
+        if mayAdminister == true { o["mayAdminister"] = .bool(true) }
         return .object(o)
     }
 
@@ -65,5 +69,6 @@ extension AdminPlacement {
         ended = json["ended"].double
         endedBy = json["endedBy"].string
         why = json["why"].string
+        mayAdminister = json["mayAdminister"].bool == true ? true : nil
     }
 }

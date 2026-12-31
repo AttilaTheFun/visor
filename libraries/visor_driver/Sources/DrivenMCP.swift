@@ -125,7 +125,8 @@ actor DrivenMCP {
         // `initialize`.
         let bridge = MCPBridge(link: DrivenMCPLink(session: session, agent: agent, server: server), output: output, approvals: false, contained: false,
                                passesOn: passesOn, apps: { [server, session, agent] in await server.adminAppNames(session: session, agent: agent) },
-                               boxes: { [server, session, agent] in await server.boxFolders(session: session, agent: agent) })
+                               boxes: { [server, session, agent] in await server.boxFolders(session: session, agent: agent) },
+                               administers: { [server, session, agent] in await server.mayAdminister(session: session, agent: agent) })
         bridges[client] = (bridge, output)
         return (bridge, output)
     }

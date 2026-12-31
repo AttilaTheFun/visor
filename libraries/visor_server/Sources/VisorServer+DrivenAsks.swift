@@ -25,6 +25,18 @@ extension VisorServer {
         }
         if fields["mode"]?.string == "makeBox" { return await answerMakeBox(fields: fields, session: record.info.id, agent: agent) }
         if fields["mode"]?.string == "macApp" { return await answerAdminApp(fields: fields, session: record.info.id, agent: agent) }
+        // A session that may administer Visor restarts more than the others do.
+        if fields["mode"]?.string == "restartAgent", let asker = administrator(session: record.info.id, agent: agent) {
+            return await answerAdminRestart(fields: fields, asker: asker)
+        }
+        if fields["mode"]?.string == "restartAgent", fields["allIdle"]?.bool == true { return (false, Self.notAnAdministrator) }
+        if fields["mode"]?.string == "manageSession" {
+            guard let asker = administrator(session: record.info.id, agent: agent) else {
+                Self.log("admin: manage_session asked by \(record.info.id)'s agent, which may not administer Visor: refused")
+                return (false, Self.notAnAdministrator)
+            }
+            return answerManageSession(fields: fields, asker: asker)
+        }
         var message = fields
         message["type"] = .string("agent")
         message.removeValue(forKey: "token")

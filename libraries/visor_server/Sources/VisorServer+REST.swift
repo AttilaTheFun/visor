@@ -64,6 +64,12 @@ extension VisorServer {
             let call = RESTCall(request: request, parts: parts, query: Self.query(request.path), body: Envelope.decodeBody(request.body))
             return respond(restMoveOutOfAdmin(call))
         }
+        // Whether an admin session may administer Visor: the owner's alone
+        // to set (VisorServer+Administering).
+        if request.method == "POST", parts.count == 3, parts[0] == "sessions", parts[2] == "mayAdminister", authorized(request) {
+            let call = RESTCall(request: request, parts: parts, query: Self.query(request.path), body: Envelope.decodeBody(request.body))
+            return respond(restMayAdminister(call))
+        }
         // Who its native agent commits as (VisorServer+GitIdentity).
         if request.method == "POST", parts.count == 3, parts[0] == "sessions", parts[2] == "git-identity", authorized(request) {
             let call = RESTCall(request: request, parts: parts, query: Self.query(request.path), body: Envelope.decodeBody(request.body))
