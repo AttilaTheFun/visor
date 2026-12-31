@@ -136,6 +136,13 @@ let package = Package(
         // repository's crash privacy (from 0.1.0; Visor's is public), Report
         // a Bug's sheet opening at once, and a build handed over again after
         // a failed install (or offered anew) taken without a relaunch.
+        // Not 0.5.0 or later before a release that comes after 0.118: from
+        // 0.5.0 Shireworks may offer to put the version before back, and the
+        // versions before 0.118 don't say which format they keep Visor's data
+        // in (StateFormat), so one that would drop a limit the person set
+        // could come back unnoticed. The release that takes it also declines
+        // an offer to roll back that asks for the older version's data
+        // (`restoreState`), unless Visor can really put that back.
         .package(
             url: "https://github.com/AttilaTheFun/shireworks_kit.git",
             exact: "0.3.1"

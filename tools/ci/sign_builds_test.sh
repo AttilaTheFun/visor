@@ -2,7 +2,8 @@
 # What sign_builds.sh signs nothing of: an app built without a release's
 # settings, whichever is missing or empty, the iPhone's, Visor.app and Visor
 # Disk Utility alike. An app with all of them gets as far as its keys, which
-# aren't set here.
+# aren't set here. And what builds.json says of the state's format: Visor.app's
+# number, from the code, and nothing of any other.
 set -euo pipefail
 sign="$PWD/tools/ci/sign_builds.sh"
 work="$(mktemp -d "${TEST_TMPDIR:-/tmp}/sign_builds.XXXXXX")"
@@ -55,4 +56,24 @@ for kind in ipa:com.example.phone zip:com.LoganShire.Visor zip:com.LoganShire.Vi
         done
     done
 done
+
+# formatted <root> <bundle id> <platform>: a build's line of builds.json, as
+# sign_builds.sh's own functions have release_assets.sh write it.
+formatted() {
+    ROOT="$1" bash -c '
+        . "$(dirname "$1")/release_assets.sh"
+        eval "$(sed -n "/^release_asset_state_format()/,/^}/p" "$1")"
+        rm -rf "$2" && mkdir "$2" && echo app > "$2/a.zip"
+        release_asset_record "$2" a.zip "$3" A "$4" 1.2.3 4 Production c u "" "" > /dev/null && grep file "$2/builds.json"
+    ' formatted "$sign" "$work/lines" "$2" "$3" 2> /dev/null
+}
+number="$(formatted "$PWD" com.LoganShire.Visor macos | sed -n 's/.*,"stateFormat":\([1-9][0-9]*\)}$/\1/p')"
+if [ -n "$number" ] && grep -q "public static let current = $number\$" libraries/visor_server/Sources/StateFormat.swift; then
+    echo "ok: Visor.app's state format"
+else
+    echo "FAILED: Visor.app's state format: '$number'"; failed=1
+fi
+other="$(formatted "$PWD" com.LoganShire.Visor.DiskUtility macos)"
+case "$other" in "" | *stateFormat*) echo "FAILED: another app's state format: $other"; failed=1 ;; *) echo "ok: none of another app's" ;; esac
+if formatted /nonexistent com.LoganShire.Visor macos; then echo "FAILED: a format that can't be read"; failed=1; else echo "ok: refused where it can't be read"; fi
 exit "$failed"

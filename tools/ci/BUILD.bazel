@@ -34,6 +34,7 @@ sh_test(
     data = [
         "release_assets.sh",
         "sign_builds.sh",
+        "//libraries/visor_server:Sources/StateFormat.swift",
     ],
     visibility = ["//tests:__pkg__"],
 )
