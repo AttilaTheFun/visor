@@ -515,8 +515,9 @@ for the release's), and Settings has a form for it in each container's section.
 at what its volume has left (VolumeRoomWatch). Under a tenth, it says so once:
 a push and a line in the log, with what takes the most of it (each
 container's disk, the disks set aside, the copies no container starts from,
-the Sessions, Sources, Admin and Caches folders, and `tmp`, others' files
-there too), and a row in Settings while it lasts. It's said again only after
+the rest of `Containers/`, and every other folder and file at the volume's
+top by its own name, whoever put it there), and a row in Settings while it
+lasts, which also says how much is in use beyond what's listed. It's said again only after
 more than 12 % was free in between. The sizes are what each takes at most:
 disks made from one another share blocks. The folders are measured when it
 runs low, then once a day while it stays so. Nothing is deleted for it.

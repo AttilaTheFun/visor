@@ -24,8 +24,8 @@ struct VolumeRoomTests {
                         space: { _ in (told.free.withLock { $0 }, 1000 * Self.gb) },
                         measure: {
                             told.measures.withLock { $0 += 1 }
-                            return [.init(name: "Sources", bytes: 90 * Self.gb), .init(name: "disks set aside", bytes: 307 * Self.gb, deletable: true),
-                                    .init(name: "tmp", bytes: 1 * Self.gb), .init(name: "the Sessions container's disk", bytes: 200 * Self.gb),
+                            return [.init(name: "Sources", bytes: 90 * Self.gb), .init(name: "disks set aside", bytes: 307 * Self.gb, removal: .mayBeOnlyCopy),
+                                    .init(name: "copies of earlier images", bytes: 1 * Self.gb, removal: .fetchedAgain), .init(name: "the Sessions container's disk", bytes: 200 * Self.gb),
                                     .init(name: "Caches", bytes: 0)]
                         },
                         tell: { words in told.words.withLock { $0.append(words) } }, log: { _ in }, now: { told.now.withLock { $0 } })
@@ -46,8 +46,9 @@ struct VolumeRoomTests {
         #expect(await look(47, watch) == 1)
         let said = try #require(told.words.withLock { $0.first })
         #expect(said.contains("47 GB of 1 TB free") && said.contains("disks set aside (up to 307 GB), the Sessions container's disk (up to 200 GB), Sources (up to 90 GB)."), "\(said)")
-        #expect(said.contains("You can delete disks set aside in Visor's Settings") && !said.contains("tmp"), "\(said)")
-        #expect(VolumeRoom.kept(at: file)?.parts.map(\.name) == ["disks set aside", "the Sessions container's disk", "Sources", "tmp"])
+        #expect(said.contains("you can clear copies of earlier images, which can be fetched again, and delete disks set aside if you no longer need what's on them"), "\(said)")
+        #expect(VolumeRoom.kept(at: file)?.rest?.contains("Another 355 GB is in use and not listed") == true, "953 used, 598 listed")
+        #expect(VolumeRoom.kept(at: file)?.parts.map(\.name) == ["disks set aside", "the Sessions container's disk", "Sources", "copies of earlier images"])
         #expect(await look(40, watch) == 1, "lower still: not again")
         #expect(await look(110, watch) == 1, "between the two marks: still low")
         #expect(VolumeRoom.kept(at: file)?.free == 110 * Self.gb, "Settings has it as it is")
@@ -100,11 +101,19 @@ struct VolumeRoomTests {
         try put(layout.template(image: image), 3)
         try put(layout.template(image: other), 4)
         try put(volume.appendingPathComponent("tmp/other/file"), 5)
+        try put(layout.store.appendingPathComponent("content/blob"), 6)
+        // What someone put at the volume's top, which Visor knows nothing of.
+        try put(volume.appendingPathComponent("moved-disks/one.ext4"), 9)
+        try put(volume.appendingPathComponent("a-file"), 1)
+        try put(volume.appendingPathComponent(".system/index"), 7)
+        func parts(_ used: [(image: ImageDigest, gib: Int)]?) -> [VolumeRoom.Part] { VolumeParts(layout: layout, used: { used }).measured() }
         func sizes(_ used: [(image: ImageDigest, gib: Int)]?) -> [String: Int] {
-            let parts = VolumeParts(layout: layout, folders: [("tmp", volume.appendingPathComponent("tmp"))], used: { used }).measured()
-            return Dictionary(uniqueKeysWithValues: parts.map { ($0.name, $0.bytes >> 20) })
+            Dictionary(uniqueKeysWithValues: parts(used).map { ($0.name, $0.bytes >> 20) })
         }
-        #expect(sizes([(image, 64)]) == ["the Sessions container's disk": 1, "the Admin container's disk": 0, "disks set aside": 2, "copies of earlier images": 4, "tmp": 5])
+        #expect(sizes([(image, 64)]) == ["the Sessions container's disk": 1, "the Admin container's disk": 0, "disks set aside": 2, "copies of earlier images": 4,
+                                        "the rest of Containers": 9, "tmp": 5, "moved-disks": 9, "a-file": 1])
+        let largest = VolumeRoom(free: 1, total: 100, parts: parts([(image, 64)]).map { .init(name: $0.name, bytes: $0.bytes >> 20, removal: $0.removal) })
+        #expect(largest.largest(1)?.contains("moved-disks") == true)
         #expect(sizes(nil)["copies of earlier images"] == 0, "an image that can't be told may be the one")
     }
 }
