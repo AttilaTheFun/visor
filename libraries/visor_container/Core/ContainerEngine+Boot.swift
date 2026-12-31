@@ -171,7 +171,7 @@ extension ContainerEngine {
             guard let failure = error as? ContainerBootFailure else { throw error }
             // Said by checkGone, where its VM stays; else why it failed is all.
             // Not for long where Visor is about to end: leave() waits for this.
-            try? await Self.within((leaving ? EndLimits.leavingSoon : .stopping).stop) { [log = context.log] in
+            try? await Self.within((leaving ? EndLimits.onTerm(grace: context.termGrace()) : .stopping).stop) { [log = context.log] in
                 try await Self.stopOrCutOff(failure.machine, log: log)
             }
             let gone = await checkGone(failure.machine)

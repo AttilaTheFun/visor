@@ -20,7 +20,7 @@ public protocol SessionsContainer: AnyObject, Sendable {
     /// This server's process is about to end, and the container with it:
     /// stopped with its disk whole, not held (its sessions carry on at the
     /// next start), and not started again. `soon`: the process is killed in
-    /// less than half a minute (launchd's TERM), so within 20 seconds; else
+    /// a minute at most (launchd's TERM), so within what it gives; else
     /// within 45.
     func leave(soon: Bool) async
     /// Stopped and started again, taking a new image if one is pinned;

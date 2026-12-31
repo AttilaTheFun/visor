@@ -248,6 +248,29 @@ import VisorServer
         #expect(!RelaunchWatchHolder.isWatcher(other.processIdentifier, recorded: now - 3_600))
     }
 
+    /// The longer time to stop is launchd's alone: while a watch holds its
+    /// lock, or may, it isn't counted on, as that watch kills sooner.
+    @Test func aWatchTakesTheLongerTimeAway() throws {
+        let watcher = try running()
+        defer { watcher.terminate() }
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("watch-\(UUID().uuidString).lock").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let now = Int(Date().timeIntervalSince1970)
+        func grace(_ lock: String?, launchd: Int? = 60, started: (Int32) -> Int? = RelaunchWatchHolder.startTime) throws -> Int? {
+            try? FileManager.default.removeItem(atPath: path)
+            if let lock { try Data(lock.utf8).write(to: URL(fileURLWithPath: path)) }
+            return RelaunchWatchHolder.termGrace(launchd: launchd, watchLock: path, started: started)
+        }
+        #expect(try grace(nil) == 60, "no watch")
+        #expect(try grace(nil, launchd: nil) == nil)
+        #expect(try grace("\(watcher.processIdentifier) \(now)\n") == nil, "a watch runs")
+        #expect(try grace("\(watcher.processIdentifier) \(now - 3_600)\n") == 60, "its pid is another's since")
+        #expect(try grace("\(watcher.processIdentifier) \(now)\n", started: { _ in nil }) == nil, "not said: it may")
+        #expect(try grace("nonsense") == nil, "unreadable: it may")
+        #expect(try grace("") == nil, "being written: it may")
+        #expect(try grace("999999999 \(now)\n") == 60, "gone")
+    }
+
     @Test func aGoneWatcherHoldsNothing() {
         #expect(RelaunchWatchHolder.remaining("4242 1795000000", now: 1_795_000_100, started: { _ in nil }) == nil)
         #expect(RelaunchWatchHolder.remaining(nil, now: 0) == nil)

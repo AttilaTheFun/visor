@@ -34,6 +34,20 @@ public enum RelaunchWatchHolder {
         RelaunchWatchLock.isWatcher(pid, recorded: recorded, isRunning: running, started: started)
     }
 
+    /// The seconds this process may count on between a TERM and its KILL, of
+    /// those launchd gives it (`launchd`): none it can name while an update's
+    /// watch holds the lock at `path`, or may (a lock that can't be read, or a
+    /// holder whose start isn't said). The watch that takes a build back is
+    /// the build's before it, and kills after a time of its own, 35 seconds
+    /// (AppRelaunchCommands.stop), however long launchd would wait.
+    public static func termGrace(launchd: Int?, watchLock path: String, started: (Int32) -> Int? = startTime) -> Int? {
+        guard FileManager.default.fileExists(atPath: path) else { return launchd }
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8), let held = RelaunchWatchLock.read(text) else { return nil }
+        guard running(held.pid) else { return launchd }
+        guard let start = started(held.pid) else { return nil }
+        return abs(start - held.started) <= tolerance ? nil : launchd
+    }
+
     /// When process `pid` started (seconds since 1970); nil when it isn't
     /// running or the system doesn't say.
     public static func startTime(_ pid: Int32) -> Int? {

@@ -44,13 +44,21 @@ public enum Launchctl {
         return LaunchAgentJob.pid(inPrint: state.output)
     }
 
-    /// Ended (TERM, then KILL after its ExitTimeOut) and removed; waits at
-    /// most 40 seconds for it to go.
+    /// The seconds launchd gives this process between its TERM and its KILL,
+    /// as the job `label`; nil when it isn't that job's, or launchd couldn't
+    /// say.
+    public static func exitTimeOut(label: String) async -> Int? {
+        guard let state = await run(["print", "\(domain)/\(label)"]), state.status == 0 else { return nil }
+        return LaunchAgentJob.exitTimeOut(inPrint: state.output, of: getpid())
+    }
+
+    /// Ended (TERM, then KILL after its ExitTimeOut, 60 seconds at most) and
+    /// removed; waits at most 70 seconds for it to go.
     public static func stop(label: String) async {
         let target = "\(domain)/\(label)"
         guard await run(["print", target])?.status == 0 else { return }
         _ = await run(["bootout", target])
-        for _ in 0..<160 {
+        for _ in 0..<280 {
             guard await run(["print", target])?.status == 0 else { return }
             try? await Task.sleep(for: .milliseconds(250))
         }

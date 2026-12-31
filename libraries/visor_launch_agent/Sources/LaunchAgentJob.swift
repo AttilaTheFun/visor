@@ -207,6 +207,18 @@ public struct LaunchAgentJob: Sendable, Equatable {
                      settings: settingsVariable.flatMap { environment?[$0] as? String })
     }
 
+    /// The seconds between its TERM and its KILL that `launchctl print` says a
+    /// running job has (`exit timeout = 60`), where the job's process is
+    /// `pid`; nil when it says none, or runs another.
+    public static func exitTimeOut(inPrint output: String, of pid: Int32) -> Int? {
+        guard self.pid(inPrint: output) == pid else { return nil }
+        for line in output.split(separator: "\n") {
+            let words = line.split(whereSeparator: \.isWhitespace)
+            if words.count == 4, words[0] == "exit", words[1] == "timeout", words[2] == "=", let seconds = Int(words[3]), seconds > 0 { return seconds }
+        }
+        return nil
+    }
+
     /// The process id in what `launchctl print` says of a running job
     /// (`pid = 123`); nil when it says none.
     public static func pid(inPrint output: String) -> Int32? {
