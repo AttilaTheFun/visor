@@ -101,6 +101,7 @@ final class MacSessionsContainer: SessionsContainer {
             log: { ServerPlatform.current.log($0) })
         context.rosetta = { .current }
         context.tellOwner = tellOwner
+        context.termGrace = { MacServer.termGrace.withLock { $0 } }
         // The admin container keeps to its image's.
         if !admin { context.agentPackages = { AgentPackageStore(root: $0, source: AgentPackageDownloads()) } }
         context.imageAccess = {

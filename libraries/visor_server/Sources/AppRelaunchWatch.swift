@@ -92,7 +92,8 @@ public struct AppRelaunchWatch: Sendable {
     /// How long the app that goes has to end before it's sent TERM, and
     /// then KILL (a quit held up by a modal, or a terminate never
     /// answered, would leave no server and the watch's lock held). Longer
-    /// than the app needs for all but its containers.
+    /// than the app needs for all but its containers; and `killAfter`, than
+    /// it takes to stop those after a TERM.
     public var endWithin: Int
     public var killAfter: Int
     /// While it says it's stopping its containers, whose disks a KILL leaves
@@ -129,7 +130,7 @@ public struct AppRelaunchWatch: Sendable {
 
     public init(appPID: Int32, destination: String, backup: String?, install: String, accept: String = "", start: String, stop: String,
                 pid: String, quit: String = "false", answers: String, answersWhere: String, note: String, newVersion: String, oldVersion: String,
-                seconds: Int = 120, firstAnswer: Int = 120, appearWithin: Int = 600, endWithin: Int = 60, killAfter: Int = 35,
+                seconds: Int = 120, firstAnswer: Int = 120, appearWithin: Int = 600, endWithin: Int = 60, killAfter: Int = 65,
                 stopping: Stopping? = nil, stoppingWithin: Int = 240, stoppedWithin: Int = 15,
                 settle: Int = 3, lock: String? = nil, present: String? = nil) {
         self.appPID = appPID

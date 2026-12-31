@@ -62,7 +62,7 @@ public enum AppAgentJob {
             "KeepAlive": ["SuccessfulExit": false],
             "LimitLoadToSessionType": "Aqua",
             "ProcessType": "Interactive",
-            "ExitTimeOut": 30,
+            "ExitTimeOut": 60,
             "ThrottleInterval": 10,
             "AbandonProcessGroup": true,
             "EnvironmentVariables": [environmentVariable: "1"],

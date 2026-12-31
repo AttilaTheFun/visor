@@ -83,6 +83,10 @@ import Testing
         }
         """
         #expect(LaunchAgentJob.pid(inPrint: print) == 4242)
+        let timed = print + "\n\texit timeout = 60\n"
+        #expect(LaunchAgentJob.exitTimeOut(inPrint: timed, of: 4242) == 60)
+        #expect(LaunchAgentJob.exitTimeOut(inPrint: timed, of: 4243) == nil, "another process's")
+        #expect(LaunchAgentJob.exitTimeOut(inPrint: print, of: 4242) == nil, "not said")
         #expect(LaunchAgentJob.pid(inPrint: "\tstate = not running\n\tlast exit code = 1\n") == nil)
     }
 }
