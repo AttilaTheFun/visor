@@ -29,6 +29,9 @@ public struct HostDetails: Sendable {
     /// cannot (a container resolves no `.local` names); nil
     /// where it cannot be.
     public var resolve: @Sendable (String) -> String?
+    /// Where a host's name leads: here is loopback, this computer's networks'
+    /// addresses and its bridges to its own containers and VMs.
+    public var place: @Sendable (String) -> HostPlace
     /// In a container, the folders its computer shares with it, each at its
     /// own path (the Mac's ~/Developer at /Users/<name>/Developer): a
     /// session moved here works under one of them, or it would land on the
@@ -42,7 +45,9 @@ public struct HostDetails: Sendable {
                 networkAddresses: (@Sendable () -> [NetworkAddress])? = nil,
                 localNetworkName: @escaping @Sendable () -> String? = { nil },
                 resolve: @escaping @Sendable (String) -> String? = { _ in nil },
+                place: @escaping @Sendable (String) -> HostPlace = { _ in .unknown },
                 sharedFolders: @escaping @Sendable () -> [String]? = { nil }) {
+        self.place = place
         self.sharedFolders = sharedFolders
         self.localNetworkName = localNetworkName
         self.resolve = resolve

@@ -43,7 +43,8 @@ extension VisorServer {
         Self.log("admin: \(placement.title) (\(id)) \(on ? "may administer Visor now" : "may no longer administer Visor"), by \(who)")
         adminPlacementChanged(id)
         if let record = session(id) {
-            tellAdmin(record, on ? "The owner lets this session administer Visor now: restart_agent for any idle agent, and manage_session. "
+            tellAdmin(record, on ? "The owner lets this session administer Visor now: restart_agent for any idle agent, "
+                + "manage_session, tool_servers and visor_settings. "
                 + "You see the tools once your agent has started again. Each change is in the admin trail."
                 : "The owner no longer lets this session administer Visor.")
         }

@@ -469,6 +469,46 @@ int agent_proxy_connect_tcp_egress_pinned(const char *host, unsigned short port,
     return agent_proxy_connect_tcp_checked(host, port, 1, allowed, private_allowed, pin);
 }
 
+int agent_proxy_elsewhere_addresses(const char *host, char *out, size_t size) {
+    if (size > 0) out[0] = 0;
+    struct addrinfo hints, *found = 0;
+    memset(&hints, 0, sizeof hints);
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, 0, &hints, &found) != 0) return -1;
+    size_t used = 0;
+    int count = 0;
+    for (struct addrinfo *each = found; each; each = each->ai_next) {
+        char text[INET6_ADDRSTRLEN];
+        const void *address;
+        if (each->ai_family == AF_INET) {
+            const struct in_addr *inet = &((struct sockaddr_in *)each->ai_addr)->sin_addr;
+            if ((ntohl(inet->s_addr) >> 16) == 0xa9fe) continue;
+            address = inet;
+        } else if (each->ai_family == AF_INET6) {
+            const struct in6_addr *inet = &((struct sockaddr_in6 *)each->ai_addr)->sin6_addr;
+            if (IN6_IS_ADDR_LINKLOCAL(inet)) continue;
+            address = inet;
+        } else {
+            continue;
+        }
+        inet_ntop(each->ai_family, address, text, sizeof text);
+        size_t length = strlen(text);
+        if (!agent_proxy_allowed(each->ai_addr, 0, 1, 0) || used + length + 2 > size) {
+            count = 0;
+            if (size > 0) out[0] = 0;
+            break;
+        }
+        memcpy(out + used, text, length);
+        used += length;
+        out[used++] = '\n';
+        out[used] = 0;
+        count++;
+    }
+    freeaddrinfo(found);
+    return count;
+}
+
 int agent_proxy_connect_tcp_public(const char *host, unsigned short port) {
     return agent_proxy_connect_tcp_checked(host, port, 1, 0, 0, 0);
 }

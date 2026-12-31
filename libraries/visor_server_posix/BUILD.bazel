@@ -16,6 +16,7 @@ swift_library(
     module_name = "VisorServerPOSIX",
     deps = [
         ":visor_posix_c",
+        "//libraries/visor_agent_proxy",
         "//libraries/visor_server",
         "//libraries/visor_system",
     ],

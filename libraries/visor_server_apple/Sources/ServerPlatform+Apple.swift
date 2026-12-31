@@ -30,6 +30,7 @@ extension ServerPlatform {
             processes: POSIXProcessSignals(),
             secrets: secrets,
             fetching: URLSessionFetching(),
+            fetchElsewhere: { try await POSIXElsewhere.fetch($0) },
             pushSigning: CryptoKitPushSigning(),
             images: ImageIOMeasuring(),
             files: DispatchFileWatching(),
@@ -37,7 +38,8 @@ extension ServerPlatform {
             host: HostDetails(name: Host.current().localizedName ?? ProcessInfo.processInfo.hostName, system: "macos", version: bundleVersion, dataDirectory: data,
                               addresses: { NetworkAddresses.all().map(\.address) },
                               networkAddresses: { NetworkAddresses.all().map { NetworkAddress(address: $0.address, interface: $0.name) } },
-                              localNetworkName: { LocalNetworkName.current() }, resolve: { POSIXResolver.ipv4($0) }),
+                              localNetworkName: { LocalNetworkName.current() }, resolve: { POSIXResolver.ipv4($0) },
+                              place: { POSIXElsewhere.place(of: $0) }),
             lifecycle: lifecycle,
             // In the app's bundle, beside its own program.
             agentHosts: POSIXAgentHosting(program: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/visor-agent-host", isDirectory: false).path),
