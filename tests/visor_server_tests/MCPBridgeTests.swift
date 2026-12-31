@@ -181,7 +181,7 @@ extension ServerTests {
             let bridge = MCPBridge(link: server, output: said, approvals: false, contained: false, passesOn: false, administers: { on })
             await bridge.handle(#"{"jsonrpc":"2.0","id":70,"method":"tools/list"}"#)
             let tools = await said.answer(70)?["result"]["tools"].array ?? []
-            #expect(tools.compactMap { $0["name"].string } == Self.own + (on ? ["manage_session"] : []))
+            #expect(tools.compactMap { $0["name"].string } == Self.own + (on ? ["manage_session", "tool_servers", "visor_settings"] : []))
             let restart = tools.first { $0["name"].string == "restart_agent" }
             #expect((restart?["inputSchema"]["properties"]["all_idle"].object != nil) == on)
             guard on else { continue }
@@ -195,6 +195,15 @@ extension ServerTests {
             _ = await said.answer(72)
             asked = server.state.withLock { $0.calls.last }
             #expect(asked?["mode"] == .string("restartAgent") && asked?["allIdle"] == .bool(true))
+            await bridge.handle(call(73, "tool_servers", #"{"action":"add","name":"x","url":"https://x.example/mcp","auth":{"token":"entries/y"},"headers":{}}"#))
+            _ = await said.answer(73)
+            asked = server.state.withLock { $0.calls.last }
+            #expect(asked?["mode"] == .string("toolServers") && asked?["url"] == .string("https://x.example/mcp"))
+            #expect(asked?["auth"] == nil && asked?["headers"] == nil)
+            await bridge.handle(call(74, "visor_settings", #"{"action":"set","clients_keep_messages":false,"password":"x"}"#))
+            _ = await said.answer(74)
+            asked = server.state.withLock { $0.calls.last }
+            #expect(asked?["mode"] == .string("visorSettings") && asked?["clientsKeepMessages"] == .bool(false) && asked?["password"] == nil)
         }
     }
 

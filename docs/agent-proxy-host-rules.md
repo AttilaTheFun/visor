@@ -46,6 +46,18 @@ pass-through) and the GitHub interceptor's hard-wired hosts. Until it ships, ses
 - **`containers`:** where it applies: `sessions` (a new entry's, unless said) and `admin`, the containers, and, for an MCP
   server, `mac`: the sessions on this computer itself (below, "Sessions on this computer"). That's how
   the admin container gets its own token for a host: a second entry, without Visor knowing what the host is.
+- **`sessions`:** for an MCP server, the ids of the sessions it's for; none: every one in its containers. The pass-through
+  looks at each call, by the session its agent's token names, and refuses any other (403, saying who can add it), one
+  made or moved in later too. An empty list is nobody's. The others in the container still see the server listed, as
+  they share one configuration. Only the owner adds to a list or takes it away (this Mac's Visor, the password, a front that
+  vouches); the admin token and `tool_servers` can only shorten it. Not for `mac`, nor for a plain address, whose
+  requests don't say which session they're from. A Visor from before 0.117 doesn't know the list: gone back to, it lets
+  every session of the containers in. Agents in one container run as the same user, so a list guards against mistakes
+  and is no wall between them. With any other credential such an entry isn't removed or given another address either, nor
+  is another made at its host and port: that would be a way round the list.
+- **`elsewhereOnly`:** its calls never reach this computer itself: each address its name leads to is looked at as the
+  pass-through (and Settings' Check) connects to it. Set on what `tool_servers` adds, whose address was an agent's to
+  give; the owner alone takes it off. It isn't known to a Visor from before 0.117.
 - **Built in:**
   - Visor's own MCP (send_message and the rest), listed to every agent, its auth the server's own;
   - GitHub's entries, their auth the gate's.

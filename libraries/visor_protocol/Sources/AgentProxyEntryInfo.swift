@@ -24,6 +24,12 @@ public struct AgentProxyEntryInfo: Equatable, Sendable, Identifiable {
     public var idleWithout = 0
     public var workingWithout = 0
 
+    /// The sessions an MCP server is for, by id; nil: every one of its places.
+    public var sessions: [String]?
+    /// Added by an admin session: its calls never reach the server's computer
+    /// itself, until the owner lets them.
+    public var elsewhereOnly = false
+
     public var id: String { name }
 
     public init(name: String, url: String, header: String? = nil, token: String? = nil, prefix: String? = nil, sessionHeader: String? = nil,
@@ -63,6 +69,8 @@ public struct AgentProxyEntryInfo: Equatable, Sendable, Identifiable {
         readOnly = json["readOnly"].bool ?? false
         paths = (json["paths"].array ?? []).compactMap(\.string)
         guestURL = json["guestURL"].string
+        sessions = json["sessions"].array?.compactMap(\.string)
+        elsewhereOnly = json["elsewhereOnly"].bool ?? false
         idleWithout = json["without"]["idle"].int ?? 0
         workingWithout = json["without"]["working"].int ?? 0
     }
