@@ -486,7 +486,10 @@ for the release's), and Settings has a form for it in each container's section.
   lists such disks, and only a person's Delete… there removes one.
 - **An image's unpacked copy** (`templates/`) stays when no container starts
   from it any more. Settings says how much room those take, both containers'
-  together, and only a person's Clear… there deletes them. The copy that a disk
+  together, and a person's Clear… there deletes them. Visor does so itself once
+  the images in use have been so for a day and each container that's on has
+  started on its own, but for those in use just before (`templates/in-use.json`);
+  where a disk's image can't be told, it removes none. The copy that a disk
   set aside was made from isn't among them: it's needed for going back. Those
   from before 0.114, without a journal, all are: none is cloned again. A
   container's disk is whole without its copy. The packed downloads (`store/`) stay.
@@ -507,6 +510,17 @@ for the release's), and Settings has a form for it in each container's section.
   `update-ca-certificates` or a bundle at
   `/etc/ssl/certs/ca-certificates.crt`, and the agents to be used on its PATH.
   Visor's own programs are shared in, not in the image.
+
+**Room on Visor's volume.** At the server's start and every hour Visor looks
+at what its volume has left (VolumeRoomWatch). Under a tenth, it says so once:
+a push and a line in the log, with what takes the most of it (each
+container's disk, the disks set aside, the copies no container starts from,
+the rest of `Containers/`, and every other folder and file at the volume's
+top by its own name, whoever put it there), and a row in Settings while it
+lasts, which also says how much is in use beyond what's listed. It's said again only after
+more than 12 % was free in between. The sizes are what each takes at most:
+disks made from one another share blocks. The folders are measured when it
+runs low, then once a day while it stays so. Nothing is deleted for it.
 
 ### Sessions beside each other
 

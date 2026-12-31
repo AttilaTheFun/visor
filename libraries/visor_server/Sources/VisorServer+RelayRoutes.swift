@@ -40,6 +40,7 @@ extension VisorServer {
     /// The connection codes, as the menu bar app shows them: the QR
     /// code's, and one leading with each kind of path.
     func restCodes(_ call: RESTCall) -> HTTPResponse {
+        guard isOwner(call.request) else { return HTTPResponse(403, Envelope.error(Self.codesAreTheOwners).encoded()) }
         guard let codes = connectionCodes else { return HTTPResponse(503, Envelope.error("No connection code yet").encoded()) }
         var e = Envelope(type: "codes")
         e.codes = codes

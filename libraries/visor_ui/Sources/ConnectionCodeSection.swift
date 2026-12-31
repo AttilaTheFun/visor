@@ -52,7 +52,7 @@ struct ConnectionCodeSection: View {
                     }
                 }
             } else {
-                Text("This computer's password is not saved here, so there is no code to hand on.")
+                Text("This device has no password for this computer, so it has no code to hand on. The password and the codes are shown in Visor on the computer, in its Settings.")
                     .foregroundColor(.secondary)
             }
         } header: {

@@ -1,6 +1,6 @@
 // The unpacked copies of images that neither container starts from any more
-// (OldTemplate), in Settings: the room they take, and Clear…, the only thing
-// that deletes them. Nothing is shown while there are none.
+// (OldTemplate), in Settings: the room they take, and Clear…. A day after
+// an update Visor removes them itself, all but the last (OldTemplateSweep). Nothing is shown while there are none.
 
 import DiskVolumes
 import Foundation
@@ -23,7 +23,8 @@ struct OldTemplatesRow: View {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading) {
                         Text("Copies of earlier images")
-                        Text("\(old.count == 1 ? "One takes" : "\(old.count) take") up to \(room). No container starts from \(old.count == 1 ? "it" : "them") any more.")
+                        Text("\(old.count == 1 ? "One takes" : "\(old.count) take") up to \(room). No container starts from \(old.count == 1 ? "it" : "them") any more. "
+                             + "Visor removes such copies a day after an update, but for the one before, which makes going back quick.")
                             .font(.caption).foregroundColor(.secondary)
                         if let problem { Text(problem).font(.caption).foregroundColor(.red) }
                     }
