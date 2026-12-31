@@ -255,7 +255,7 @@ package enum MCPTools {
       },
       {
         "name": "wake_me",
-        "description": "Has Visor wake this session later: when it's due, `text` is given to this session as a turn of its own, after any turn under way and joined with whatever else waits; nothing is interrupted. Use it rather than waiting or polling inside a turn (for CI, a release run, anything slow): set it, then end your turn, and look again when woken. Once (`in_seconds` from now, 30 s to 7 days, or `at`), or every `every_seconds` (at least 300) for `count` times (default 12, at most 100). At most 10 pending; kept across a restart of Visor or of your agent (which loses the schedules your own tools set, such as cron jobs), dropped if the session is archived. Answers with its id; `cancel` with that id removes it. Wake-ups due together go over as one turn.",
+        "description": "Has Visor wake this session later: when it's due, `text` is given to this session as a turn of its own, after any turn under way and joined with whatever else waits; nothing is interrupted. Use it rather than waiting or polling inside a turn (for CI, a release run, anything slow): set it, then end your turn, and look again when woken. Once (`in_seconds` from now, 30 s to 7 days, or `at`), or every `every_seconds` (at least 300) for `count` times (default 12, at most 100) or `until_cancelled`. At most 10 pending; kept across a restart of Visor or of your agent (which loses the schedules your own tools set, such as cron jobs), dropped if the session is archived. Answers with its id; `cancel` with that id removes it. Wake-ups due together go over as one turn.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -264,6 +264,7 @@ package enum MCPTools {
             "at": { "type": "string", "description": "Due at this time instead: ISO 8601 with its zone, e.g. 2026-12-19T14:30:00Z." },
             "every_seconds": { "type": "number", "description": "Again every this many seconds after (at least 300), `count` times in all." },
             "count": { "type": "number", "description": "How many times a repeating one goes over, 1 to 100 (default 12)." },
+            "until_cancelled": { "type": "boolean", "description": "With every_seconds, in place of count: again and again until you cancel it. Each one is a turn, so only for something you look after for good, as far apart as that allows; cancel it once it's no longer needed." },
             "cancel": { "type": "string", "description": "A wake-up's id: removes it (nothing else is needed)." }
           }
         }

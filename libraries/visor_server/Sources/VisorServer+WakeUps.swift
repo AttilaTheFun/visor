@@ -1,6 +1,6 @@
 // `wake_me` and `wake_ups`, Visor's MCP tools for an agent to be woken
 // (WakeUp): set one (in some seconds, or at a time; once, or every so
-// often a number of times), cancel one by its id, list what's pending. The
+// often, a number of times or until it's cancelled), cancel one by its id, list what's pending. The
 // server looks every few seconds; what's due goes to its session as one
 // turn of its own (TurnOrigin.system), joined with whatever else waits, and
 // after any turn under way: deliver queues it, and nothing is interrupted.
@@ -50,6 +50,11 @@ extension VisorServer {
             return reply
         }
         var wakeUp = WakeUp(id: WakeUp.newID(), text: String(text.prefix(2000)), due: due)
+        let endless = asked["until_cancelled"].bool ?? (asked["until_cancelled"].string == "true")
+        guard !endless || (number("every_seconds") != nil && number("count") == nil) else {
+            reply.error = "until_cancelled goes with every_seconds, and without count."
+            return reply
+        }
         if let every = number("every_seconds") {
             guard every >= WakeUp.minimumEvery else {
                 reply.error = "A repeating wake-up is at least \(Int(WakeUp.minimumEvery)) s apart (every_seconds)."
@@ -61,7 +66,7 @@ extension VisorServer {
                 return reply
             }
             wakeUp.every = every
-            wakeUp.remaining = times
+            wakeUp.remaining = endless ? nil : times
         }
         guard caller.wakeUps.count < WakeUp.mostPending else {
             reply.error = "This session has \(WakeUp.mostPending) wake-ups pending already: cancel one first (wake_ups lists them)."
@@ -95,7 +100,9 @@ extension VisorServer {
 
     /// The wake-ups due at `now`, each session's as one turn; a repeating
     /// one's next set (from now, so a server that was down gives one turn,
-    /// not each it missed), and those done dropped.
+    /// not each it missed), and those done dropped. One that repeats until
+    /// it's cancelled isn't told again while its last turn still waits (the
+    /// session's container is off, say): there'd be no end to them.
     func wakeDueSessions(now: Date = Date()) {
         var changed = false
         for record in sessions where !record.wakeUps.isEmpty {
@@ -104,19 +111,21 @@ extension VisorServer {
                 changed = true
                 continue
             }
-            let due = record.wakeUps.filter { $0.due <= now }
-            guard !due.isEmpty else { continue }
+            let past = record.wakeUps.filter { $0.due <= now }
+            guard !past.isEmpty else { continue }
+            let due = past.filter { wakeUp in !(wakeUp.endless && record.info.queued.contains { wakeUp.isTold(in: $0) }) }
             changed = true
             var kept: [WakeUp] = []
             for var wakeUp in record.wakeUps {
                 guard wakeUp.due <= now else { kept.append(wakeUp); continue }
-                if let every = wakeUp.every, let remaining = wakeUp.remaining, remaining > 1 {
-                    wakeUp.remaining = remaining - 1
+                if let every = wakeUp.every, wakeUp.endless || (wakeUp.remaining ?? 0) > 1 {
+                    wakeUp.remaining = wakeUp.remaining.map { $0 - 1 }
                     wakeUp.due = now.addingTimeInterval(every)
                     kept.append(wakeUp)
                 }
             }
             record.wakeUps = kept
+            guard !due.isEmpty else { continue }
             Self.log("\(record.info.title): \(due.count) wake-up(s) due: \(due.map(\.id).joined(separator: ", "))")
             deliver(WakeUp.turn(due), to: record, origin: .system)
         }
