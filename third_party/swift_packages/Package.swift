@@ -98,10 +98,12 @@ let package = Package(
         // last message (agent_protocol#57, #58); 0.26.0: an agent in a
         // memory and CPU group of its own (`AGENT_OWN_GROUP`,
         // agent_protocol#59); 0.27.0: an agent compacting its context says
-        // since when (EphemeralState.compacting_since, agent_protocol#61).
+        // since when (EphemeralState.compacting_since, agent_protocol#61);
+        // 0.28.0: a turn whose agent has written nothing for three minutes
+        // says since when (EphemeralState.quiet_since, agent_protocol#63).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.27.0"
+            revision: "2f37290ee010f5fe0428fb278e22903e54f69237"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),

@@ -280,6 +280,7 @@ extension FeatureMapTests {
             ("turn-subagents", "Waiting for 2 subagents", "Waiting"),
             ("turn-background", "Waiting on CI checks on PR #92", "Waiting"),
             ("turn-compacting", "Compacting… 2 min 20 s (stopping starts it over)", "Compacting…"),
+            ("turn-quiet", "Thinking… (quiet for 4 min)", "Working"),
         ])
         func turnWaiting(screen: String, words: String, mark: String) throws {
             let app = try VisorLaunch.fixture(screen)

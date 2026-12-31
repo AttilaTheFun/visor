@@ -169,15 +169,16 @@ struct AgentScreen: View {
         .background(DraftKeeper(draft: $draft, server: host.record.id, session: sessionID))
         // Words dictated for this session from outside the composer (the Mac's voice shortcut), after the draft.
         .background(DictatedTaker(draft: $draft, server: host.record.id, session: sessionID))
-        // The time the agent has been compacting its context, in the line
-        // under the thread: every ten seconds, and nothing otherwise.
-        .task(id: transcript.turnState.compacting) {
+        // The time the agent has been compacting its context, or has been
+        // quiet, in the line under the thread: every ten seconds, and
+        // nothing otherwise.
+        .task(id: transcript.turnState.timed) {
             // The same time in every picture.
-            if VisorFixture.active, let since = transcript.turnState.compacting {
-                now = Date(timeIntervalSince1970: since + VisorFixture.compactingFor)
+            if VisorFixture.active, let since = transcript.turnState.timed {
+                now = Date(timeIntervalSince1970: since + VisorFixture.timedFor)
                 return
             }
-            while transcript.turnState.compacting != nil, !Task.isCancelled {
+            while transcript.turnState.timed != nil, !Task.isCancelled {
                 now = Date()
                 try? await Task.sleep(nanoseconds: 10_000_000_000)
             }

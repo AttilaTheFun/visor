@@ -20,9 +20,12 @@ extension TurnState {
 
     /// The thread's line at `now`: `words`, and while the agent compacts,
     /// for how long and, where it is so (`startsOver`: Claude Code throws
-    /// the summary away), that stopping it makes it begin again.
+    /// the summary away), that stopping it makes it begin again; and once
+    /// the agent has long written nothing, for how long.
     public func words(at now: Date, startsOver: Bool) -> String? {
-        guard let compacting, let words else { return words }
+        guard let words else { return nil }
+        if let quiet { return words + " (quiet for \(Self.minutes(now.timeIntervalSince1970 - quiet)))" }
+        guard let compacting else { return words }
         let time = Self.elapsed(now.timeIntervalSince1970 - compacting).map { " " + $0 } ?? ""
         return words + time + (startsOver ? " (stopping starts it over)" : "")
     }
@@ -36,6 +39,19 @@ extension TurnState {
         if minutes == 0 { return "\(rest) s" }
         return "\(minutes) min" + (rest > 0 ? " \(rest) s" : "")
     }
+
+    /// "4 min", "1 h 5 min", in whole minutes; at least the three it takes
+    /// to be said at all (where this device's clock is behind).
+    static func minutes(_ seconds: Double) -> String {
+        let whole = Int(max(180, min(seconds, 31_536_000))) / 60
+        let (hours, rest) = (whole / 60, whole % 60)
+        if hours == 0 { return "\(rest) min" }
+        return "\(hours) h" + (rest > 0 ? " \(rest) min" : "")
+    }
+
+    /// Since when what the thread's line says a time for goes on; nil when it
+    /// says none.
+    public var timed: Double? { compacting ?? quiet }
 
     /// What sort of work the line is about (a shell, a monitor, a
     /// subagent, another tool), for its symbol; nil for anything else.

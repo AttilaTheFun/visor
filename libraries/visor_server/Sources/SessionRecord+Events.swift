@@ -13,7 +13,7 @@ extension SessionRecord {
     /// (VisorServer+Turn).
     var currentTurn: TurnState {
         TurnState.of(approval: info.pendingApproval, signIn: signIn?.url != nil, busy: info.busy, sending: sending,
-                     responding: responding, compacting: compacting, status: turn.items, background: backgroundKnown ? info.background : [])
+                     responding: responding, compacting: compacting, quiet: quiet, status: turn.items, background: backgroundKnown ? info.background : [])
     }
 
     /// Applies an agent event to the transcript and returns the envelope
@@ -73,6 +73,7 @@ extension SessionRecord {
                 info.pendingApproval = nil
                 turn.clear()
                 compacting = nil
+                quiet = nil
                 sending = false
             }
             return .busy(session: info.id, value)
@@ -94,6 +95,9 @@ extension SessionRecord {
             return nil
         case .compacting(let since):
             compacting = since
+            return nil
+        case .quiet(let since):
+            quiet = since
             return nil
         case .session(let id):
             forkMade(as: id)
