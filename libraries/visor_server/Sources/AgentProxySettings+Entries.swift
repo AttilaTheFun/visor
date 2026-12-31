@@ -41,6 +41,14 @@ extension AgentProxySettings {
         /// Where it applies: the containers `sessions` and `admin`, and,
         /// for an MCP entry, `mac`, the sessions run on this computer itself.
         public var containers: [String]
+        /// An MCP entry's sessions, by id, where the owner named them: the
+        /// pass-through refuses any other, one made or moved in later too.
+        /// Nil: every session of its containers.
+        public var sessions: [String]?
+        /// Its calls never go to this computer itself, whatever its name leads
+        /// to by then: set on one an admin session added, for the owner alone
+        /// to take off.
+        public var elsewhereOnly: Bool
 
         public struct Auth: Codable, Equatable, Sendable {
             /// The header's name (`Authorization`, `API_KEY`).
@@ -75,8 +83,10 @@ extension AgentProxySettings {
 
         public init(name: String, url: String, auth: Auth? = nil, headers: [String: String] = [:], mcp: Bool = false,
                     containers: [String] = Entry.allContainers, withheldTools: [String] = [], containerHost: String? = nil,
-                    readOnly: Bool = false, paths: [String] = [], query: Bool = false) {
+                    readOnly: Bool = false, paths: [String] = [], query: Bool = false, sessions: [String]? = nil, elsewhereOnly: Bool = false) {
             self.name = name
+            self.elsewhereOnly = elsewhereOnly
+            self.sessions = sessions
             self.readOnly = readOnly
             self.paths = paths
             self.query = query
@@ -102,6 +112,8 @@ extension AgentProxySettings {
             readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly) ?? false
             paths = try c.decodeIfPresent([String].self, forKey: .paths) ?? []
             query = try c.decodeIfPresent(Bool.self, forKey: .query) ?? false
+            sessions = try c.decodeIfPresent([String].self, forKey: .sessions)
+            elsewhereOnly = try c.decodeIfPresent(Bool.self, forKey: .elsewhereOnly) ?? false
         }
 
         /// Where its requests go: its URL's host (lower-cased) and port (its
@@ -111,6 +123,13 @@ extension AgentProxySettings {
                   let host = parts.host?.lowercased(), !host.isEmpty else { return nil }
             let tls = scheme == "https"
             return (host, parts.port ?? (tls ? 443 : 80), tls)
+        }
+
+        /// The server at `url` as two are told apart: its host, in one
+        /// spelling, and its port; nil for a URL with no host.
+        public static func server(at url: String) -> String? {
+            guard let there = Entry(name: "", url: url).destination else { return nil }
+            return (there.host.hasSuffix(".") ? String(there.host.dropLast()) : there.host) + ":\(there.port)"
         }
 
         /// The address on this computer itself a read-only entry was given
@@ -209,6 +228,13 @@ extension AgentProxySettings {
             }
             if containers.contains(Self.thisComputer), mcp, !MCPEndpoint.validName(name) {
                 return "\(name) is too long a name for the sessions on this computer itself (mac): at most 24, without __."
+            }
+            if let sessions {
+                if !mcp { return "\(name): only an MCP server can be for named sessions: a plain address's requests don't say which session they're from." }
+                if containers.contains(Self.thisComputer) {
+                    return "\(name): a list of sessions is for the containers' alone: switch off the sessions on this computer itself (mac) first."
+                }
+                if sessions.contains(where: { $0.isEmpty || $0.contains(where: { $0.isWhitespace || $0.isNewline }) }) { return "\(name)'s sessions are sessions' ids." }
             }
             if containers.contains(Self.thisComputer), !mcp {
                 return "\(name): only an MCP server is for the sessions on this computer itself (mac): their other requests don't go through the proxy."
@@ -309,6 +335,10 @@ extension AgentProxySettings {
         guard let mine = entry.destination else { return nil }
         if entry.onThisComputer != nil, dialIns.contains(where: { $0.name == entry.name && $0.port == mine.port }) {
             return "\(entry.guestHost):\(mine.port) is a dial-in's already: give the entry another name."
+        }
+        // An upstream of its name is served in the entry's place, with no list looked at.
+        if entry.sessions != nil, mcp?.upstreams.contains(where: { $0.name == entry.name }) == true {
+            return "\(entry.name) is also an upstream in settings.json, which has no list of sessions: take that out first."
         }
         for other in entries where other.name != entry.name && other.mcp != entry.mcp {
             guard let theirs = other.destination, theirs.host == mine.host, theirs.port == mine.port else { continue }

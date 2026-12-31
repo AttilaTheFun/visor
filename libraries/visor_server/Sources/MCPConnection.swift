@@ -12,11 +12,14 @@ final class MCPConnection {
     let url: String
     /// The session's headers, filled in (MCPEndpoint.filledHeaders).
     var headers: [String: String]
+    /// What its requests are sent with: the computer's own, unless said.
+    private let fetch: (@Sendable (OutgoingRequest) async throws -> OutgoingRequest.Answer)?
     private var sessionID: String?
     private var opening: Task<Void, Error>?
     private var nextID = 1
 
-    init(url: String, headers: [String: String]) {
+    init(url: String, headers: [String: String], fetch: (@Sendable (OutgoingRequest) async throws -> OutgoingRequest.Answer)? = nil) {
+        self.fetch = fetch
         self.url = url
         self.headers = headers
     }
@@ -86,6 +89,7 @@ final class MCPConnection {
         // Its headers hold secrets, meant for this address alone.
         request.followsRedirects = false
         do {
+            if let fetch { return try await fetch(request) }
             return try await ServerPlatform.current.fetching.fetch(request)
         } catch {
             throw MCPProxyError.unreachable(error.localizedDescription)

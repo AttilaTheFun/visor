@@ -43,7 +43,8 @@ extension VisorServer {
         Self.log("admin: \(placement.title) (\(id)) \(on ? "may administer Visor now" : "may no longer administer Visor"), by \(who)")
         adminPlacementChanged(id)
         if let record = session(id) {
-            tellAdmin(record, on ? "The owner lets this session administer Visor now: restart_agent for any idle agent, and manage_session. "
+            tellAdmin(record, on ? "The owner lets this session administer Visor now: restart_agent for any idle agent, "
+                + "manage_session, tool_servers and visor_settings. "
                 + "You see the tools once your agent has started again. Each change is in the admin trail."
                 : "The owner no longer lets this session administer Visor.")
         }
@@ -70,9 +71,10 @@ extension VisorServer {
     /// for nothing, whatever token it was given.
     func isOwner(_ request: HTTPRequest) -> Bool {
         if isOwnApp(request) { return true }
-        guard !request.trusted, !isAgentToken(request.authorization), !isAdminBearer(request.authorization) else { return false }
-        if takesPassword(from: request.headers), let bearer = request.authorization, !bearer.isEmpty,
-           SecretToken.same(bearer, password) || SecretToken.any(Array(ownerHelloTokens), is: bearer) { return true }
-        return front?.admits(request.headers) == true
+        guard !isAgentToken(request.authorization), !isAdminBearer(request.authorization) else { return false }
+        // The password shows it as well at the socket file, where it isn't asked for.
+        if request.trusted || takesPassword(from: request.headers), let bearer = request.authorization, !bearer.isEmpty,
+           SecretToken.same(bearer, password) || SecretToken.any(ownerHelloTokens, is: bearer) { return true }
+        return !request.trusted && front?.admits(request.headers) == true
     }
 }

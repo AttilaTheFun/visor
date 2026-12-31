@@ -35,7 +35,8 @@ package enum MCPTools {
                         "read_inbox": "inbox", "read_outbox": "outbox", "notify": "notify", "wake_me": "wakeMe", "wake_ups": "wakeUps",
                         "release_admin": "releaseAdmin",
                         "move_into_admin": "moveIntoAdmin", "move_out_of_admin": "moveOutOfAdmin", "restart_agent": "restartAgent",
-                        "mac_app": "macApp", "make_box": "makeBox", "manage_session": "manageSession"]
+                        "mac_app": "macApp", "make_box": "makeBox", "manage_session": "manageSession",
+                        "tool_servers": "toolServers", "visor_settings": "visorSettings"]
 
     /// mac_app, for an admin session where the owner named `apps`: not in
     /// the list else.
@@ -90,6 +91,45 @@ package enum MCPTools {
             "drop_wake_ups": { "type": "boolean", "description": "true: archive it though it has wake-ups set, which are dropped." }
           },
           "required": ["session"]
+        }
+      },
+      {
+        "name": "tool_servers",
+        "description": "The MCP servers this computer's agents get through Visor, and the addresses it puts a token on. list: all of them (never a token). check: whether an MCP server answers now. The rest changes one, and only ever gives agents less, but for add: narrow (fewer `containers`, or sessions taken off its list), withhold (more `withheld_tools`), remove (not one with a list or withheld tools), and add (a new MCP server for the admin container alone, with no token, never on this computer itself, at a host and port no other has). Tokens, new places, new sessions on a list and tools given back are the owner's, in Visor's Settings. Each change is in the admin trail.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": { "type": "string", "enum": ["list", "check", "add", "narrow", "withhold", "remove"] },
+            "name": { "type": "string", "description": "The server's name; for all but list." },
+            "url": { "type": "string", "description": "add: its http or https address." },
+            "containers": { "type": "array", "items": { "type": "string", "enum": ["sessions", "admin", "mac"] }, "description": "narrow: the places it keeps, out of those it has." },
+            "sessions_off": { "type": "array", "items": { "type": "string" }, "description": "narrow: session ids taken off its list." },
+            "withheld_tools": { "type": "array", "items": { "type": "string" }, "description": "withhold: tools' names to keep from every agent, beside those withheld already." }
+          },
+          "required": ["action"]
+        }
+      },
+      {
+        "name": "visor_settings",
+        "description": "Visor's settings on this computer. show: what they are; of secrets, addresses and files, only whether one is set. set: clients_keep_messages and super_compact alone; everything else is the owner's, in Visor's Settings. Each change is in the admin trail.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": { "type": "string", "enum": ["show", "set"] },
+            "clients_keep_messages": { "type": "boolean", "description": "Whether clients keep the sessions' messages on their disk." },
+            "super_compact": {
+              "type": "object",
+              "description": "Super Compact's models and sizes; those given are set.",
+              "properties": {
+                "map_model": { "type": "string" },
+                "merge_model": { "type": "string" },
+                "final_model": { "type": "string" },
+                "chunk_tokens": { "type": "integer", "description": "10000 to 150000." },
+                "merge_group": { "type": "integer", "description": "2 to 20." }
+              }
+            }
+          },
+          "required": ["action"]
         }
       }
     ]
