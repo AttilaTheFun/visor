@@ -20,9 +20,9 @@ struct OldTemplateSweepTests {
         let setting: Setting
         var admin: ContainerLayout { ContainerLayout(root: layout.root, container: ContainerLayout.admin) }
 
-        func sweep() -> OldTemplateSweep {
+        func sweep(remove: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) -> OldTemplateSweep {
             OldTemplateSweep(layout: layout, containers: { [setting] in setting.containers.withLock { $0 } },
-                             log: { [setting] line in setting.lines.withLock { $0.append(line) } }, now: { [setting] in setting.now.withLock { $0 } })
+                             log: { [setting] line in setting.lines.withLock { $0.append(line) } }, now: { [setting] in setting.now.withLock { $0 } }, remove: remove)
         }
         func later(_ hours: Double) { setting.now.withLock { $0 += hours * 3600 } }
         /// The copy of image `digit`, unpacked `age` hours ago.
@@ -71,7 +71,7 @@ struct OldTemplateSweepTests {
         await rig.sweep().look()
         #expect(rig.there == "34", "the newest of the others is taken for the one before")
         #expect(!FileManager.default.fileExists(atPath: plain.path), "one without a journal is never cloned again")
-        #expect(rig.setting.lines.withLock { $0.count } == 1)
+        #expect(rig.setting.lines.withLock { $0.filter { $0.contains("removed the copy") }.count } == 3, "each by its name")
 
         // An update, the admin container's image some hours after: both ways back stay.
         try rig.unpack("5")
@@ -98,6 +98,25 @@ struct OldTemplateSweepTests {
         try rig.disk("4", of: rig.admin)
         await rig.sweep().look()
         #expect(rig.there == "456")
+    }
+
+    /// Each is said as it goes, and one that can't go doesn't keep the rest.
+    @Test func oneThatCantBeRemovedDoesntKeepTheRest() async throws {
+        let rig = try rig()
+        defer { try? FileManager.default.removeItem(at: rig.layout.root) }
+        try rig.unpack("0", age: 100)
+        await rig.sweep().look()
+        rig.later(25)
+        await rig.sweep(remove: { file in
+            if file.lastPathComponent.hasPrefix("1") { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.removeItem(at: file)
+        }).look()
+        #expect(rig.there == "134")
+        let lines = rig.setting.lines.withLock { $0 }
+        #expect(lines.count == 3 && lines[0].contains("removed the copy 0000") && lines[1].contains("1111") && lines[1].contains("wasn't removed")
+            && lines[2].contains("removed the copy 2222"), "\(lines)")
+        await rig.sweep().look()
+        #expect(rig.there == "34", "tried again at the next look")
     }
 
     @Test func whatADiskWasMadeFromStays() async throws {

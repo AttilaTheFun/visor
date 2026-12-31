@@ -28,12 +28,15 @@ public actor OldTemplateSweep {
     private let containers: @Sendable () -> [Container]
     private let log: @Sendable (String) -> Void
     private let now: @Sendable () -> Date
+    private let remove: @Sendable (URL) throws -> Void
     private var loop: Task<Void, Never>?
     /// How long the images in use have been so before an old copy goes.
     static let after: TimeInterval = 24 * 3600
 
     public init(layout: ContainerLayout, containers: @escaping @Sendable () -> [Container], log: @escaping @Sendable (String) -> Void,
-                now: @escaping @Sendable () -> Date = { Date() }) {
+                now: @escaping @Sendable () -> Date = { Date() },
+                remove: @escaping @Sendable (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) {
+        self.remove = remove
         self.layout = layout
         self.containers = containers
         self.log = log
@@ -52,19 +55,22 @@ public actor OldTemplateSweep {
     }
 
     public func look() async {
-        do {
-            // In its turn: no container is being given its files meanwhile.
-            let gone = try await AssetTurns.shared.run(layout.root.path) { [layout, containers, now] in
-                try Self.sweep(layout, containers(), now())
+        // In its turn: no container is being given its files meanwhile.
+        try? await AssetTurns.shared.run(layout.root.path) { [layout, containers, now, remove, log] in
+            for old in Self.unneeded(layout, containers(), now()) {
+                let name = old.file.lastPathComponent, size = VolumeRoom.said(old.allocatedBytes)
+                do {
+                    try remove(old.file)
+                    log("container: removed the copy \(name) of an earlier image, which nothing needs any more (up to \(size))")
+                } catch {
+                    log("container: the copy \(name) of an earlier image wasn't removed: \(error.localizedDescription)")
+                }
             }
-            if !gone.isEmpty { log("container: removed the copies of earlier images no container starts from: \(gone.joined(separator: ", "))") }
-        } catch {
-            log("container: copies of earlier images weren't all removed: \(error.localizedDescription)")
         }
     }
 
-    /// Those removed, each with its size.
-    private static func sweep(_ layout: ContainerLayout, _ containers: [Container], _ now: Date) throws -> [String] {
+    /// Those that may go now.
+    private static func unneeded(_ layout: ContainerLayout, _ containers: [Container], _ now: Date) -> [OldTemplate] {
         guard FileManager.default.fileExists(atPath: layout.templates.path) else { return [] }
         var used: [(image: ImageDigest, gib: Int)] = []
         for container in containers {
@@ -82,13 +88,7 @@ public actor OldTemplateSweep {
             if container.enabled, disk?.image != container.image?.value || disk?.gib != container.gib { return [] }
             if let disk, let image = ImageDigest(disk.image) { used.append((image, disk.gib)) }
         }
-        var gone: [String] = []
-        for old in layout.oldTemplates(besides: used) where !(old.isJournaled(in: layout) && use.before.contains(old.file.lastPathComponent)) {
-            let size = VolumeRoom.said(old.allocatedBytes)
-            try FileManager.default.removeItem(at: old.file)
-            gone.append("\(old.file.lastPathComponent) (up to \(size))")
-        }
-        return gone
+        return layout.oldTemplates(besides: used).filter { !($0.isJournaled(in: layout) && use.before.contains($0.file.lastPathComponent)) }
     }
 
     /// The use kept, brought up to `names`.
