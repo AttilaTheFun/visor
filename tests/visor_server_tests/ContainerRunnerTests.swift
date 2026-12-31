@@ -1165,7 +1165,17 @@ extension ServerTests {
         try Data("abc".utf8).write(to: folder.appendingPathComponent("CLAUDE.md"))
         let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
-        let sent = await sendFile("CLAUDE.md", from: "file-from", to: "file-to")
+        /// A tool called as its agent calls it: over its wrapper's stream.
+        func call(_ wrapper: Wrapper, _ id: String, _ tool: String, _ arguments: [String: JSONValue]) async -> (ok: Bool, text: String) {
+            let request = JSONValue.object(["jsonrpc": .string("2.0"), "id": .string(id), "method": .string("tools/call"),
+                                            "params": .object(["name": .string(tool), "arguments": .object(arguments)])]).encoded()
+            wrapper.send(.with { $0.mcp = .with { $0.id = id; $0.json = request; $0.client = "c" } })
+            let json = await eventually { wrapper.down.first { $0.mcp.id == id }?.mcp.json } ?? ""
+            let result = parseJSON(json)?["result"]
+            return (result?["isError"].bool == false, result?["content"].array?.first?["text"].string ?? json)
+        }
+        let sent = await call(one, "s1", "send_message", ["session": .string("file-to"), "server": .string(server.id), "text": .string("here it is"),
+                                                          "file": .string("CLAUDE.md")])
         #expect(sent.ok && sent.text.contains("CLAUDE.md (3 bytes, SHA-256 \(hash))"), "\(sent.text)")
         let message = try #require(recipient.mailbox.inbox.first)
         #expect(message.file?.sha256 == hash && keptFiles == [message.id])
@@ -1175,7 +1185,7 @@ extension ServerTests {
         try Data("changed".utf8).write(to: folder.appendingPathComponent("CLAUDE.md"))
 
         #expect(await takeFile(message.id, as: "file-other").text == "No message with that id is in this session's inbox.")
-        let taken = await takeFile(message.id, as: "file-to")
+        let taken = await call(two, "t1", "take_file", ["message_id": .string(message.id)])
         let saved = there.appendingPathComponent("received/\(message.id)-CLAUDE.md")
         #expect(taken.ok && taken.text.contains(saved.path) && taken.text.contains(hash), "\(taken.text)")
         #expect(try Data(contentsOf: saved) == Data("abc".utf8))
