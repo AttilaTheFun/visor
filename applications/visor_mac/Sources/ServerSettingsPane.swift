@@ -125,7 +125,7 @@ struct ServerSettingsPane: View {
 
     /// A password is set, and the server doesn't take this for its own app.
     private static let notTold = "A password is set, but Visor's server doesn't recognize this copy of Visor as its own, so it doesn't show it. "
-        + "Quit Visor and open it again."
+        + "Quitting Visor and opening it again puts that right, but stops its containers and the agents at work in them: let those finish first."
 
     /// The fields as the server has them, the first time it answers.
     private func fill(_ controls: ServerControls) {
