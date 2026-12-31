@@ -1,6 +1,7 @@
 // What Visor's volume has left (VolumeRoomWatch), looked at at the server's
 // start and every hour: its owner told when it runs low, and Settings' row
-// (VolumeRoomRow) while it is.
+// (VolumeRoomRow) while it is. And the copies of images no container starts
+// from any more, removed a day after an update (OldTemplateSweep).
 
 import DiskVolumes
 import Foundation
@@ -12,8 +13,9 @@ enum MacVolumeRoom {
     /// What was said, while it's low: over a restart, it isn't said again.
     static var file: URL { MacPlaces.data.appendingPathComponent("volume-room.json", isDirectory: false) }
     private static var watch: VolumeRoomWatch?
+    private static var sweep: OldTemplateSweep?
 
-    /// `engines`: both containers', whose images' copies are in use. Nothing
+    /// `engines`: the Sessions container's, then the admin one's, whose images' copies are in use. Nothing
     /// without the Visor volume.
     static func start(engines: [ContainerEngine], tellOwner: @escaping @Sendable (String) -> Void) {
         let volumes = DiskVolumes.locate(dataDirectory: MacPlaces.folders.data)
@@ -26,6 +28,17 @@ enum MacVolumeRoom {
         })
         let made = VolumeRoomWatch(volume: volume, file: file, measure: { parts.measured() }, tell: tellOwner, log: { ServerPlatform.current.log($0) })
         watch = made
-        Task { await made.start() }
+        // The admin container's own folder is found by its name.
+        let sweeping = OldTemplateSweep(layout: layout, containers: {
+            zip([ContainerLayout.sessions, ContainerLayout.admin], engines).map { folder, engine in
+                let set = engine.context.configuration()
+                return OldTemplateSweep.Container(folder: folder, enabled: set.enabled, image: set.image, gib: set.diskGiB)
+            }
+        }, log: { ServerPlatform.current.log($0) })
+        sweep = sweeping
+        Task {
+            await made.start()
+            await sweeping.start()
+        }
     }
 }
