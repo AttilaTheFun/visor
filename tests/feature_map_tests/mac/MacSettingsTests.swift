@@ -9,13 +9,15 @@ import Testing
 
 @Suite("The Mac's Settings", .serialized, .enabled(if: !VisorLaunch.headless, "the Mac app's own window"))
 struct MacSettingsTests {
-    private static let keepMessages = "Let devices keep messages on disk"
+    /// The switch by its identifier: a form's on the Mac has no label of its
+    /// own, only the text beside it.
+    private static let keepMessages = "devices-keep-messages"
 
     /// Settings, open, once its server answers: the panes that are the
     /// server's say otherwise until then.
     private func settings(fresh: Bool) throws -> HeadlessApp {
         let app = try VisorLaunch.fixture("mac-settings", fresh: fresh)
-        try expect(app, "General") { $0.element("Hide Dock Icon") != nil }
+        try expect(app, "General") { $0.shows("Hide Dock Icon") }
         return app
     }
 
@@ -23,7 +25,7 @@ struct MacSettingsTests {
     @discardableResult
     private func open(_ pane: String, in app: HeadlessApp, showing: String) throws -> HeadlessScreen {
         try app.tap(pane)
-        return try expect(app, pane) { $0.element(showing) != nil }
+        return try expect(app, pane) { $0.element(showing) != nil || $0.texts.contains(showing) }
     }
 
     @discardableResult
