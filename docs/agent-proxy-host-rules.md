@@ -57,7 +57,8 @@ pass-through) and the GitHub interceptor's hard-wired hosts. Until it ships, ses
   is another made at its host and port: that would be a way round the list.
 - **`elsewhereOnly`:** its calls never reach this computer itself: each address its name leads to is looked at as the
   pass-through (and Settings' Check) connects to it. Set on what `tool_servers` adds, whose address was an agent's to
-  give; the owner alone takes it off. It isn't known to a Visor from before 0.117.
+  give; the owner alone takes it off. It isn't known to a Visor from before 0.117. Whoever changes where that name
+  leads can have its calls go to another computer, a listed entry's server among them, but never to this one.
 - **Built in:**
   - Visor's own MCP (send_message and the rest), listed to every agent, its auth the server's own;
   - GitHub's entries, their auth the gate's.

@@ -43,7 +43,7 @@ package final class RunnerTokens {
     }
 
     /// Where they are kept among the server's secrets.
-    package static let key = "runnerTokens"
+    package nonisolated static let key = "runnerTokens"
 
     private let secrets: any SecretStore
     private var kept: [String: Kept]
@@ -51,6 +51,9 @@ package final class RunnerTokens {
     private var own: [String: Kept] = [:]
     /// The runners whose claims without a token were let in and logged.
     private var warned: Set<String> = []
+
+    /// This server's own runners' tokens, for its logs to be cleared of.
+    var ownTokens: [String] { own.values.map(\.token) }
 
     package init(secrets: any SecretStore) {
         self.secrets = secrets

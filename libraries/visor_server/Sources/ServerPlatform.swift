@@ -38,6 +38,8 @@ public struct ServerPlatform: Sendable {
     /// Hosts the agents run under, apart from the server; nil where they
     /// are the server's own children.
     public var agentHosts: (any AgentHosting)?
+    /// Its logs, for `visor_logs`; nil where it keeps none in files.
+    public var logs: ServerLogs?
     /// What the server says it is doing, a line at a time.
     public var log: @Sendable (String) -> Void
 
@@ -47,7 +49,7 @@ public struct ServerPlatform: Sendable {
                 pushSigning: (any PushSigning)?,
                 images: any ImageMeasuring, files: any FileWatching, tools: any ToolLocating, host: HostDetails,
                 lifecycle: any ServerLifecycle, agentHosts: (any AgentHosting)? = nil,
-                log: @escaping @Sendable (String) -> Void) {
+                logs: ServerLogs? = nil, log: @escaping @Sendable (String) -> Void) {
         self.listening = listening
         self.processes = processes
         self.secrets = secrets
@@ -60,6 +62,7 @@ public struct ServerPlatform: Sendable {
         self.host = host
         self.lifecycle = lifecycle
         self.agentHosts = agentHosts
+        self.logs = logs
         self.log = log
     }
 

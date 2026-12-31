@@ -83,7 +83,7 @@ extension VisorServer {
             refused.id = envelope.id
             refused.error = "Only an agent in Visor's Sessions container can make a box, and this session isn't there."
             reply(refused)
-        case "manageSession", "toolServers", "visorSettings":
+        case "manageSession", "toolServers", "visorSettings", "visorLogs":
             var refused = Envelope(type: "agent_result")
             refused.id = envelope.id
             refused.error = Self.notAnAdministrator

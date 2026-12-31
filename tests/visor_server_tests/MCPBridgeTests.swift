@@ -181,7 +181,7 @@ extension ServerTests {
             let bridge = MCPBridge(link: server, output: said, approvals: false, contained: false, passesOn: false, administers: { on })
             await bridge.handle(#"{"jsonrpc":"2.0","id":70,"method":"tools/list"}"#)
             let tools = await said.answer(70)?["result"]["tools"].array ?? []
-            #expect(tools.compactMap { $0["name"].string } == Self.own + (on ? ["manage_session", "tool_servers", "visor_settings"] : []))
+            #expect(tools.compactMap { $0["name"].string } == Self.own + (on ? ["manage_session", "tool_servers", "visor_settings", "visor_logs"] : []))
             let restart = tools.first { $0["name"].string == "restart_agent" }
             #expect((restart?["inputSchema"]["properties"]["all_idle"].object != nil) == on)
             guard on else { continue }
@@ -203,6 +203,10 @@ extension ServerTests {
             await bridge.handle(call(74, "visor_settings", #"{"action":"set","clients_keep_messages":false,"password":"x"}"#))
             _ = await said.answer(74)
             asked = server.state.withLock { $0.calls.last }
+            await bridge.handle(call(75, "visor_logs", #"{"log":"server","since":"2026-12-31T08:00:00Z","lines":5,"path":"/etc/x"}"#))
+            _ = await said.answer(75)
+            let logs = server.state.withLock { $0.calls.last }
+            #expect(logs?["mode"] == .string("visorLogs") && logs?["log"] == .string("server") && logs?["lines"] == .number(5) && logs?["path"] == nil)
             #expect(asked?["mode"] == .string("visorSettings") && asked?["clientsKeepMessages"] == .bool(false) && asked?["password"] == nil)
         }
     }

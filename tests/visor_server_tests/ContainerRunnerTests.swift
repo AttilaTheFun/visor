@@ -3496,6 +3496,62 @@ extension ServerTests {
         wrapper.finish()
     }
 
+    /// visor_logs: for a session that may administer Visor alone, asked at
+    /// each call; cleared of secrets first, searched after; nothing given when
+    /// a secret can't be read; and the trail without what was looked for.
+    @Test func anAdministratorReadsTheLogsWithoutTheirSecrets() async throws {
+        final class Locked: SecretStore {
+            func get(_ key: String) -> String? { nil }
+            func set(_ key: String, _ value: String?) {}
+            func lookup(_ key: String) -> SecretLookup { key == "password" ? .unreadable("locked") : .absent }
+        }
+        let admin = adminBeside(), platform = ServerPlatform.current, secrets = VisorServer.secrets
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("visor-log-" + UUID().uuidString)
+        defer {
+            ServerPlatform.current = platform
+            VisorServer.secrets = secrets
+            try? FileManager.default.removeItem(at: file)
+        }
+        let (wrapper, _, _, inAdmin) = try await movedIntoAdmin("lg1", admin)
+        VisorServer.secrets.set("password", "made-up-pass")
+        try Data("2026-12-31T08:00:00Z one lg1\n2026-12-31T08:01:00Z given made-up-pass there\n".utf8).write(to: file)
+        func ask(_ fields: [String: JSONValue]) async -> (ok: Bool, text: String) {
+            await server.answerDrivenAgent("lg1", agent: inAdmin.agent.agent, fields: fields.merging(["mode": .string("visorLogs")]) { a, _ in a })
+        }
+        var trail: String? { server.adminPlacements.recent(1).last?.detail }
+        #expect(await ask(["log": .string("server")]).text == VisorServer.notAnAdministrator)
+        _ = server.setMayAdminister(true, session: "lg1", by: "a signed-in client")
+        #expect(!(await ask([:])).ok, "a server that keeps none")
+        ServerPlatform.current.logs = ServerLogs(logs: { [.init(name: "server", files: [file]), .init(name: "gone", files: [file.appendingPathExtension("1")])] })
+
+        let list = await ask([:])
+        #expect(list.ok && list.text == "Give one as `log`: server.", "\(list.text)")
+        let read = await ask(["log": .string("server"), "since": .string("2026-12-31T08:00:30Z")])
+        #expect(read.ok && read.text.hasSuffix("\n2026-12-31T08:01:00Z given [taken out] there") && !read.text.contains("one lg1"), "\(read.text)")
+        #expect(read.text.contains("public place"))
+        #expect(trail == "visor_logs: server, since 2026-12-31T08:00:30Z")
+        let searched = await ask(["log": .string("server"), "search": .string("made-up")])
+        #expect(searched.ok && searched.text.hasPrefix("server: no line.") && trail == "visor_logs: server")
+        for wrong: [String: JSONValue] in [["log": .string("../server")], ["log": .string("gone")], ["log": .string("server"), "since": .string("today")],
+                                           ["log": .string("server"), "lines": .number(1001)], ["log": .string("server"), "search": .string("")]] {
+            #expect(!(await ask(wrong)).ok)
+            #expect(trail == "visor_logs: not done: a log", "\(trail ?? "")")
+        }
+        // What it holds in memory alone goes by value, though it looks like an id.
+        let tokens = [server.issueToken(), server.issueToken(byAdmin: true), server.issueToken(byOwner: true)], id = UUID().uuidString.lowercased()
+        try Data(((tokens + [id]).map { "2026-12-31T08:02:00Z of \($0) here" }.joined(separator: "\n") + "\n").utf8).write(to: file)
+        let inUse = await ask(["log": .string("server")])
+        #expect(inUse.ok && tokens.allSatisfy { !inUse.text.contains($0) } && inUse.text.contains("of \(id) here"), "\(inUse.text)")
+        #expect(inUse.text.components(separatedBy: "of [taken out] here").count == 4)
+        VisorServer.secrets = Locked()
+        let locked = await ask(["log": .string("server")])
+        #expect(!locked.ok && locked.text.contains("(password)") && !locked.text.contains("one lg1"))
+        VisorServer.secrets = secrets
+        _ = server.setMayAdminister(false, session: "lg1", by: "a signed-in client")
+        #expect(await ask(["log": .string("server")]).text == VisorServer.notAnAdministrator)
+        wrapper.finish()
+    }
+
     /// An effort that starts Claude's agent again is held to what a restart
     /// is: once a minute whoever started it last, nothing cut or lost, and
     /// never a stopped agent started.

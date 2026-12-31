@@ -43,6 +43,7 @@ enum MacServer {
         VisorServer.legacySocketLinks = MacPlaces.socketLinks
         VisorServer.placedHostSocketFolder = group?.socketFolder
         var platform = ServerPlatform.apple(secrets: MacSecrets.make(), lifecycle: lifecycle ?? AppLifecycle(), data: MacPlaces.data)
+        platform.logs = MacLogs.logs
         if let log {
             let system = platform.log
             platform.log = { line in

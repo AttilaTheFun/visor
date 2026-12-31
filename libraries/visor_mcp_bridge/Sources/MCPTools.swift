@@ -36,7 +36,7 @@ package enum MCPTools {
                         "release_admin": "releaseAdmin",
                         "move_into_admin": "moveIntoAdmin", "move_out_of_admin": "moveOutOfAdmin", "restart_agent": "restartAgent",
                         "mac_app": "macApp", "make_box": "makeBox", "manage_session": "manageSession",
-                        "tool_servers": "toolServers", "visor_settings": "visorSettings"]
+                        "tool_servers": "toolServers", "visor_settings": "visorSettings", "visor_logs": "visorLogs"]
 
     /// mac_app, for an admin session where the owner named `apps`: not in
     /// the list else.
@@ -130,6 +130,20 @@ package enum MCPTools {
             }
           },
           "required": ["action"]
+        }
+      },
+      {
+        "name": "visor_logs",
+        "description": "Visor's own logs on this computer, to read alone: the server's, agent-proxy's, the egress log and each container's. Without `log`, which there are. The newest lines come, the oldest of them first, at most 256 KB. Secrets are taken out before anything is searched, and so is what only looks like one, so a gap may be harmless. The logs hold private names, hosts and folders, which other sessions may not know: nothing from them goes into a public place, such as a pull request, an issue or a commit. Each call is in the admin trail.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "log": { "type": "string", "description": "A log's name, as the list has it (`server`)." },
+            "since": { "type": "string", "description": "Only from this time on: ISO 8601 with its zone." },
+            "until": { "type": "string", "description": "Only up to this time." },
+            "search": { "type": "string", "description": "Only lines with this text in them, whatever its case; not a pattern." },
+            "lines": { "type": "integer", "description": "How many at most: 200 unless said, up to 1000." }
+          }
         }
       }
     ]

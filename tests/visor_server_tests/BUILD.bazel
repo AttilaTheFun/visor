@@ -53,8 +53,15 @@ swift_test(
         "//applications/visor_server_linux:visor-server",
         "//tests/fake_claude:fake-claude",
         "//tests/visor_e2e_tests:fixtures/thinking_text_tool.jsonl",
+        # Looked through for where secrets are kept (LogSecretsTests).
+        "//applications/visor_mac:sources",
+        "//libraries/visor_agent_proxy:sources",
+        "//libraries/visor_server:sources",
+        "//libraries/visor_server_cli:sources",
     ],
     env = {
+        "VISOR_SOURCES": "$(rlocationpaths //applications/visor_mac:sources) $(rlocationpaths //libraries/visor_agent_proxy:sources) " +
+                         "$(rlocationpaths //libraries/visor_server:sources) $(rlocationpaths //libraries/visor_server_cli:sources)",
         "VISOR_SERVER": "$(rlocationpath //applications/visor_server_linux:visor-server)",
         "FAKE_CLAUDE": "$(rlocationpath //tests/fake_claude:fake-claude)",
         "FAKE_CLAUDE_TURN": "$(rlocationpath //tests/visor_e2e_tests:fixtures/thinking_text_tool.jsonl)",
@@ -63,6 +70,8 @@ swift_test(
         "//libraries/claude_transcript",
         "//libraries/message_cache",
         "//libraries/visor_agent",
+        # The authorities' names among the kept secrets (LogSecretsTests).
+        "//libraries/visor_agent_proxy",
         "//libraries/visor_mcp_bridge",
         "//libraries/visor_protocol",
         "//libraries/visor_server",
