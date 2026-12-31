@@ -43,6 +43,7 @@ struct FixtureContainer: View {
         settings.containerEnabled = true
         return Form { ContainerSettingsSection(settings: settings, client: client, send: { _ in }) }
             .formStyle(.grouped)
+            .textFieldStyle(.roundedBorder)
             // The restart's row is the section's last.
             .defaultScrollAnchor(.bottom)
             .preferredColorScheme(VisorFixture.appearance == "dark" ? .dark : .light)

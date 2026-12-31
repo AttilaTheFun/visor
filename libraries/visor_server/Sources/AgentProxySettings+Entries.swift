@@ -166,6 +166,9 @@ extension AgentProxySettings {
             }
         }
 
+        /// Whether it's for the admin container and nowhere else: each tool called there goes to the admin trail.
+        public var isForAdminAlone: Bool { !containers.isEmpty && containers.allSatisfy { $0 == Self.adminContainer } }
+
         /// Why it can't be an entry, for a person; nil when it can.
         public var problem: String? {
             if let why = Self.nameProblem(name) { return why }

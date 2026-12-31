@@ -84,8 +84,23 @@ struct AdminSessionsView: View {
                         Text("Each tool an admin session calls with the Nimbus admin key is listed here, by name, never with what it was given.")
                     }
                 }
+                if !sessions.toolCalls.isEmpty {
+                    Section {
+                        ForEach(Array(sessions.toolCalls.prefix(20).enumerated()), id: \.offset) { _, entry in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.detail).font(.callout).lineLimit(3)
+                                Text("\(Self.time(entry.at)), by \(entry.title)").font(.caption).foregroundColor(.secondary).lineLimit(2)
+                            }
+                        }
+                    } header: {
+                        Text("Tool Servers")
+                    } footer: {
+                        Text("Each tool an admin session calls on an MCP server that is for the admin container alone is listed here, "
+                             + "by name and with what came of it, never with what it was given.")
+                    }
+                }
                 Section("Trail") {
-                    let trail = sessions.audit.filter { $0.event != .githubWrite && $0.event != .nimbusCall }
+                    let trail = sessions.audit.filter { ![.githubWrite, .nimbusCall, .toolCall].contains($0.event) }
                     if trail.isEmpty { Text("Nothing yet.").foregroundColor(.secondary) }
                     ForEach(Array(trail.reversed().enumerated()), id: \.offset) { _, entry in
                         VStack(alignment: .leading, spacing: 2) {
@@ -99,6 +114,8 @@ struct AdminSessionsView: View {
                 Section { ProgressView() }
             }
         }
+        // A sheet on the Mac doesn't take its form's look from the page that opens it.
+        .insetGroupedForm()
         .navigationTitle("Admin Sessions")
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -189,6 +206,7 @@ struct AdminSessionsView: View {
         case .withdrawn: "Withdrawn"
         case .githubWrite: "GitHub as you"
         case .nimbusCall: "Nimbus as admin"
+        case .toolCall: "A tool server's tool"
         case .macApp: "An app of this computer's"
         case .administers: "May administer Visor"
         case .visorTool: "Visor administered"

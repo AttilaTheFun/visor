@@ -37,6 +37,9 @@ public struct AdminSessions: Equatable, Sendable {
 
     /// The admin container's tool calls to Nimbus with the admin key, latest first.
     public var nimbusCalls: [AdminAuditEntry] { audit.filter { $0.event == .nimbusCall }.reversed() }
+
+    /// The admin container's tool calls to servers that are for it alone, latest first.
+    public var toolCalls: [AdminAuditEntry] { audit.filter { $0.event == .toolCall }.reversed() }
 }
 
 extension VisorAgentServer {

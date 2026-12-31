@@ -79,6 +79,17 @@ extension View {
         #endif
     }
 
+    /// A form's field: in a box on the Mac, whose grouped form draws a plain
+    /// one as text nothing says can be typed in; plain elsewhere, as Settings
+    /// on a phone has it.
+    @ViewBuilder func boxedFieldOnMac() -> some View {
+        #if os(macOS)
+        textFieldStyle(.roundedBorder)
+        #else
+        textFieldStyle(.plain)
+        #endif
+    }
+
     /// A sheet for an optional item, on every SwiftUI.
     func itemSheet<Item: Identifiable, Content: View>(_ item: Binding<Item?>, @ViewBuilder content: @escaping (Item) -> Content) -> some View {
         sheet(isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })) {

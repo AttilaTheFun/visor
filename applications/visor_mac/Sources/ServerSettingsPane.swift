@@ -121,6 +121,8 @@ struct ServerSettingsPane: View {
             }
         }
         .formStyle(.grouped)
+        // A grouped form draws its fields as plain text, which nothing says can be typed in.
+        .textFieldStyle(.roundedBorder)
     }
 
     /// A password is set, and the server doesn't take this for its own app.
@@ -178,7 +180,7 @@ struct ServerSettingsPane: View {
 
     private func passwordSection(_ controls: ServerControls) -> some View {
         Section {
-            TextField("Required", text: $draft)
+            TextField("Password", text: $draft, prompt: Text("Required"))
             HStack {
                 Button("Save") { save() }
                     .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty || draft == controls.password)
@@ -258,7 +260,7 @@ struct ServerSettingsPane: View {
             }
             Toggle("Reverse proxy", isOn: Binding(get: { controls.settings.proxyEnabled }, set: { send(ServerControlsChange(proxyEnabled: $0)) }))
             if controls.settings.proxyEnabled {
-                TextField("https://proxy.example.com/visor", text: $publicAddress)
+                TextField("Its address", text: $publicAddress, prompt: Text(verbatim: "https://proxy.example.com/visor"))
                     .focused($editing, equals: .publicAddress)
                     .onSubmit { apply(.publicAddress) }
                 if !controls.settings.publicAddress.isEmpty { pathRow(controls.settings.publicAddress) }
@@ -267,10 +269,10 @@ struct ServerSettingsPane: View {
             }
             Text("Each path is a way in; what a client must show is the sign-in above. The LAN's and a VPN's addresses change with the network; this list is as it is now.")
                 .font(.caption).foregroundColor(.secondary)
-            TextField("TLS identity, a .p12 file (empty: plain, or TLS is the front's)", text: $tlsPath)
+            TextField("TLS identity (.p12 file)", text: $tlsPath, prompt: Text("None: plain, or TLS is the front's"))
                 .focused($editing, equals: .tlsPath)
                 .onSubmit { apply(.tlsPath) }
-            SecureField("The .p12 file's password", text: $tlsPassword)
+            SecureField("Its password", text: $tlsPassword)
                 .focused($editing, equals: .tlsPassword)
                 .onSubmit { apply(.tlsPassword) }
             Text(controls.servesTLS ? "Serving TLS with the identity above." : "Serving plain TCP: TLS, if any, is the front's. A field applies on Return, or on leaving it.")

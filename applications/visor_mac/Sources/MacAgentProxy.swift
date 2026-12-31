@@ -105,8 +105,10 @@ enum MacAgentProxy {
     /// The admin calls' callers for `server`.
     static func adminMCP(for server: VisorServer) -> AdminMCPCallers {
         AdminMCPCallers(isAdmin: { token in await server.passThroughIsAdmin(for: token) }, called: { call in
-            let session = call.session, summary = call.summary
-            Task { @MainActor in server.adminNimbusCalled(session: session, summary: summary) }
+            let session = call.session, summary = call.summary, withKey = call.withAdminKey
+            Task { @MainActor in
+                if withKey { server.adminNimbusCalled(session: session, summary: summary) } else { server.adminToolCalled(session: session, summary: summary) }
+            }
         })
     }
 

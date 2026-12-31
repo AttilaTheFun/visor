@@ -107,7 +107,7 @@ public final class EntriesReader: Sendable {
             }
             return NativeMCPProxy.Endpoint(name: entry.name, url: entry.url, headers: headers, withheldTools: entry.withheldTools,
                                            containerHost: entry.containerHost, sessions: entry.sessions,
-                                           elsewhereOnly: entry.elsewhereOnly)
+                                           elsewhereOnly: entry.elsewhereOnly, adminAlone: entry.isForAdminAlone)
         }
     }
 
