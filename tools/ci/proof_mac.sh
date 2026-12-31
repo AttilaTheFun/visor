@@ -29,9 +29,9 @@
 # A picture that can't be taken is tried again, its window found anew each
 # time (a busy Mac: "could not create image from window", once at 100% CPU).
 # Fails when a screen has none after that, or another fault, after every
-# screen, and its last lines name each. A picture of one colour, or the same
-# as another screen's, is no picture either, and after its tries the proof
-# stops there: a Mac that doesn't draw draws none of them (0.117.1's release
+# screen, and its last lines name each. A picture of nearly one colour, or
+# the same as another screen's, is no picture either, and after its tries the
+# proof stops there: a Mac that doesn't draw draws none of them (0.117.1's release
 # run counted 19 white pictures as 19 screens).
 set -euo pipefail
 me="$(basename "$0")"
@@ -129,7 +129,7 @@ evidence() {
 shows_nothing() {
     local blank other
     blank="$("$work/mac_windows" blank "$1" 2>&1)" || { echo "a picture that can't be read"; return; }
-    [ "$blank" = no ] || { echo "a picture of one colour: the window isn't drawn"; return; }
+    [ "$blank" = no ] || { echo "a picture of nearly one colour: the window isn't drawn"; return; }
     for other in "$out"/screens/mac-*.png; do
         [ "$other" != "$1" ] && cmp -s "$other" "$1" || continue
         echo "the same picture as $(basename "$other" .png)'s"
