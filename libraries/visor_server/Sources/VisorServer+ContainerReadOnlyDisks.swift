@@ -36,7 +36,7 @@ extension VisorServer {
         default: problem = addReadOnlyDisk(path: fields?["path"].string, place: fields?["place"].string, sha256: fields?["sha256"].string)
         }
         if let problem { return respond(HTTPResponse(400, Envelope.error(problem).encoded())) }
-        respond(.json(controls.json.encoded()))
+        respond(.json(controlsShown(to: request).json.encoded()))
     }
 
     /// Starts adding a read-only disk: validates it against the list and the

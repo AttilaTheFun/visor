@@ -391,10 +391,10 @@ extension VisorServer {
         return .json(e.encoded())
     }
 
-    /// This computer's connection code, as its QR code shows it (the
-    /// client is let in already, so the password the code carries is no
-    /// news to it).
+    /// This computer's connection code, as its QR code shows it: the
+    /// owner's alone, as it carries the password.
     private func restCode(_ call: RESTCall) -> HTTPResponse {
+        guard isOwner(call.request) else { return HTTPResponse(403, Envelope.error(Self.codesAreTheOwners).encoded()) }
         guard let code = connectionCode else { return HTTPResponse(503, Envelope.error("No connection code yet").encoded()) }
         var e = Envelope(type: "code")
         e.text = code.encoded
