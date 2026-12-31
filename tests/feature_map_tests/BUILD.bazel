@@ -97,6 +97,26 @@ _PLATFORMS = ["ios", "android", "macos"]
     for platform in _PLATFORMS
 ]
 
+# The Mac's own Settings clicked, with a relaunch between (mac/): the one
+# window no other client has. tools/ci/proof_mac.sh runs it.
+swift_test(
+    name = "mac_settings_test",
+    size = "medium",
+    srcs = _SUPPORT + glob(["mac/*.swift"]),
+    copts = STRICT_SWIFT,
+    data = [
+        "@isomer//drive/launchers:macos",
+        "@isomer//drive/launchers:macos_launcher.sh",
+    ],
+    env = {"ISOMER_HEADFUL_LAUNCHER": "$(rootpath @isomer//drive/launchers:macos_launcher.sh)"},
+    module_name = "VisorMacSettingsTests",
+    tags = [
+        "manual",
+        "no-sandbox",
+    ],
+    deps = ["@isomer//headless/isomer_headless"],
+)
+
 # The release's proof through the driver (proof/FeatureMapProof.swift): one
 # launch of the fixture walking to the proof's screens and picturing each
 # (HeadlessApp.picture: screens/<platform>/<device>/<screen>.png under

@@ -44,11 +44,12 @@ struct VisorLaunch {
 
     /// The canned computer (VisorFixture), opened on `screen` ("" for the
     /// app's own first screen: Sessions), with `settings` too (the proof's
-    /// `fixture.orientation`).
-    static func fixture(_ screen: String = "", width: Width = .compact, settings: [String: String] = [:]) throws -> HeadlessApp {
+    /// `fixture.orientation`). `fresh: false`, headful alone: with the data
+    /// the launch before it kept, for what lasts over a relaunch.
+    static func fixture(_ screen: String = "", width: Width = .compact, settings: [String: String] = [:], fresh: Bool = true) throws -> HeadlessApp {
         var environment = settings.merging(["fixture": "snapshot"]) { $1 }
         if !screen.isEmpty { environment["fixture.screen"] = screen }
-        return try launch(environment, width: width)
+        return try launch(environment, width: width, fresh: fresh)
     }
 
     /// A client with no computer: the onboarding.
@@ -77,11 +78,11 @@ struct VisorLaunch {
     /// Mac app's). A headful app starts fresh, with none of the data a
     /// launch before it kept (the computer a test added), as the headless
     /// client always does: the launcher's ISOMER_FRESH.
-    private static func launch(_ settings: [String: String], width: Width) throws -> HeadlessApp {
+    private static func launch(_ settings: [String: String], width: Width, fresh: Bool = true) throws -> HeadlessApp {
         if let launcher {
             let start = ContinuousClock.now
             let environment = Dictionary(uniqueKeysWithValues: settings.map { (android ? $0.key : "visor." + $0.key, $0.value) })
-            let app = try HeadlessApp(launcher: launcher, environment: environment, fresh: true)
+            let app = try HeadlessApp(launcher: launcher, environment: environment, fresh: fresh)
             print("[launch] \(settings["fixture.screen"] ?? settings["fixture"] ?? "empty"): attached in \(ContinuousClock.now - start)")
             return app
         }
