@@ -71,6 +71,12 @@ and can be checked goes there too.
   A branch in development may pin a revision of something not yet
   released; a release may not: its job stops at its pins step
   (tools/released_pins.sh) until every pin is a released version.
+- What the server keeps on disk (server.sqlite, each session's JSON,
+  settings.json) has a format, `StateFormat.current`, said in a release's
+  builds.json for whoever puts an older build back: raise it in the same
+  change as anything an older build would misread or refuse. A new optional
+  field isn't one. StateFormatTests fails on any change to what is kept
+  until its list is brought up to date.
 - Every Swift target is built in the Swift 6 language mode with warnings
   as errors: `copts = STRICT_SWIFT` (tools/swift/defs.bzl), which a new
   target takes too. (It holds for Apple builds against Apple's SwiftUI;
