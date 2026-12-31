@@ -3,6 +3,9 @@ load("//tools/swift:defs.bzl", "STRICT_SWIFT")
 
 package(default_visibility = ["//visibility:public"])
 
+# Its format's number, for builds.json (//tools/ci:sign_builds_test).
+exports_files(["Sources/StateFormat.swift"])
+
 # The server: a WebSocket and a REST listener on loopback that authenticate
 # clients and run agent sessions — Claude Code, Codex and the rest as
 # subprocesses whose JSON streams are normalised into the protocol's
