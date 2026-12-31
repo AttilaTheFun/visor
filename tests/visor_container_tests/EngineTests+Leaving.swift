@@ -188,14 +188,20 @@ extension EngineTests {
     }
 
     /// The times there are: an update's watch gives the app 240 seconds while
-    /// it stops its containers, launchd 30 after a TERM.
+    /// it stops its containers, launchd 60 after a TERM, or 30.
     @Test func leavingEndsBeforeAnyoneKillsVisor() {
         #expect(ContainerEngine.EndLimits.leaving.all == .seconds(150))
         #expect(ContainerEngine.EndLimits.leavingSoon.all == .seconds(20))
         // The moment its VM has to be gone comes on top, and one second.
         let gone = ContainerEngine.Context.goneLimit + .seconds(1)
         #expect(ContainerEngine.EndLimits.leavingSoon.all + gone < .seconds(30))
+        #expect(ContainerEngine.EndLimits.leavingInAMinute.all + gone == .seconds(54))
         #expect(ContainerEngine.EndLimits.leaving.all + gone < .seconds(240))
+        // The longer ones only where launchd says it gives the minute.
+        for grace in [nil, 5, 30, 45, 59] {
+            #expect(ContainerEngine.EndLimits.onTerm(grace: grace).all == .seconds(20), "\(grace ?? -1)")
+        }
+        #expect(ContainerEngine.EndLimits.onTerm(grace: 60).all == .seconds(48))
     }
 
     /// A VM that doesn't end may still write to the disk: no second one is
