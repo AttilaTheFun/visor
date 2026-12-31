@@ -46,6 +46,7 @@ swift_test(
         "FakeMachines.swift",
         "HostRelayTests.swift",
         "LoopbackPorts.swift",
+        "OldTemplateSweepTests.swift",
         "PinsTests.swift",
         "ReadOnlyDiskImageTests.swift",
         "ReadinessTests.swift",
