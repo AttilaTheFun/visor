@@ -22,6 +22,8 @@ public struct ContainerAgentProgram: Equatable, Sendable, Identifiable {
     public var working = 0
     /// What went wrong last.
     public var problem: String?
+    /// The session it failed its trial in, while that is still there.
+    public var trial: String?
 
     public init(agent: AgentKind, programs: AgentPrograms, tested: String) {
         self.agent = agent
@@ -38,7 +40,7 @@ public struct ContainerAgentProgram: Equatable, Sendable, Identifiable {
         var o: [String: JSONValue] = ["agent": .string(agent.rawValue), "fetched": .array(programs.fetched.map { .string($0) }), "tested": .string(tested),
                                       "restarting": .bool(restarting), "idle": .number(Double(idle)), "working": .number(Double(working))]
         for (key, value) in [("image", programs.image), ("chosen", programs.chosen), ("previous", previous), ("newest", newest),
-                             ("installing", installing), ("problem", problem)] {
+                             ("installing", installing), ("problem", problem), ("trial", trial)] {
             if let value { o[key] = .string(value) }
         }
         return .object(o)
@@ -55,6 +57,7 @@ public struct ContainerAgentProgram: Equatable, Sendable, Identifiable {
         idle = json["idle"].int ?? 0
         working = json["working"].int ?? 0
         problem = json["problem"].string
+        trial = json["trial"].string
     }
 
     /// What `GET /api/container/programs` answers.

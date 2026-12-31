@@ -480,14 +480,20 @@ tool's output; the transcript view hides them, the assistant's
 
 A session's thread is its record (the rows, synced) and one line under
 it, where its turn stands: the ephemeral state's `turn`, a `TurnState`,
-`{phase, waits}`. The reply's words are not streamed: the reply appears
-when its row syncs, like any row.
+`{phase, waits, compacting}`. The reply's words are not streamed: the
+reply appears when its row syncs, like any row.
 
 - **Phases:** `sending` (the person's message is on its way: the server
   has handed it to the agent, which hasn't begun its turn), `thinking`
   (the agent has it, and is thinking or hasn't said anything yet),
   `responding` (the reply's words are coming), `waiting` (on `waits`), and
   `idle`.
+- **Compacting** (`compacting`, seconds since 1970, from 0.116.1): the agent
+  has been compacting its context since then. It says nothing else for a
+  minute or more, and is not stuck. The phase stays `thinking`, so a client
+  from before it says "Thinking…". Absent once it is done, has failed or was
+  stopped, and with an agent whose wrapper is from before agent_protocol
+  0.27.0, which a running agent keeps until it is next started.
 - **What a waiting turn waits on** (`waits`, each `kind`, `id`, `label`,
   `work`): `approval` or `question` (the person's Allow or answers;
   `label` the approval's summary), `signIn` (Claude's sign-in, once its
@@ -500,7 +506,8 @@ when its row syncs, like any row.
   sort of work, for its symbol.
 - **Precedence**, when several are true (TurnState+Precedence): an
   approval, a question or a sign-in; then a tool call or a subagent
-  running; then the reply being written; then thinking; then sending;
+  running; then the agent compacting its context; then the reply being
+  written; then thinking; then sending;
   then, with no turn running, the work in the background; then idle. The
   background doesn't count while a turn runs: what the turn does then
   says more.
@@ -529,6 +536,9 @@ when its row syncs, like any row.
   name from its block's start, then from the input
   its row brings (ClaudeToolLine). A wrapper that dials again is told
   whole: what its state says runs, runs.
+  Compacting is `EphemeralState.compacting_since` (agent_protocol 0.27.0):
+  Claude Code's `system/status` lines (`compacting`, then a null one with
+  `compact_result`), Codex's `contextCompaction` item.
 - **What isn't known:** which of the background tasks the agent waits on
   (every one it lists wakes it when it ends, so every one counts).
 - **Pace:** a few changes a turn. The server tells a change as `turn` to
@@ -541,7 +551,9 @@ when its row syncs, like any row.
   told. An approval, a question or a sign-in is told at once.
 - **The client** (SessionTranscript's `turnState`, TurnState+Words) says
   it in one line under the thread, and under the session's row in the
-  list: "Sending…", "Thinking…", "Responding…", "Running Bash: bazel
+  list: "Sending…", "Thinking…", "Compacting…" (under the
+  thread with its time, and for Claude Code that stopping it starts it
+  over, as Claude Code throws the summary away), "Responding…", "Running Bash: bazel
   test …" (and "and N more"), "Waiting for a subagent: ‹description›",
   "Waiting for 2 subagents", "Waiting on ‹background work›", "Waiting for
   approval", "Waiting for your answer", "Waiting for sign-in". A message it

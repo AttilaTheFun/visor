@@ -39,7 +39,7 @@ out="$(cd "$2" && pwd)"
 # A screen ending in a width (chat-320) is the same screen in a window that
 # many points wide (the fixture's fixture.width): at 320, the content at its
 # narrowest, the sidebar collapsed and the chat or the pane in what is left.
-SCREENS="${VISOR_PROOF_MAC_SCREENS:-sessions machines chat question goal inspector models search connect new-session commands settings container-waiting container-gave-up chat-320 inspector-320 chat-dark}"
+SCREENS="${VISOR_PROOF_MAC_SCREENS:-sessions machines chat question goal inspector models search connect new-session commands settings container-waiting container-gave-up chat-320 inspector-320 turn-compacting turn-compacting-320 chat-dark}"
 # chat-dark is the chat in the dark look: the site's picture, which its build
 # takes from the published release's proof (.github/actions/site).
 SETTLE="${VISOR_SNAPSHOT_SETTLE:-8}"
