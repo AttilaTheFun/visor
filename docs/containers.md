@@ -1620,6 +1620,36 @@ by agent-proxy on the admin lease's streams alone, never the guest's).
   start. `visor-admin` and `visor-sessions` are reserved: no job, runner or
   move from outside names them.
 
+### Sessions that administer Visor
+
+**May Administer Visor**, a switch on each session under Admin Sessions, is
+off until the owner turns it on, and ends with the session's placement.
+
+- **What it gives:** the agent's `restart_agent` restarts any idle agent of
+  this computer's, though nothing of it is behind, or with `all_idle` every
+  idle one, one after another; and `manage_session` changes another session's
+  name, model, effort and archived state. For every other agent
+  `restart_agent` stays as it was, and `manage_session` isn't listed.
+- **Who sets it:** the owner alone, `POST /api/sessions/<id>/mayAdminister
+  {"on": true}` from Visor on this computer, with the password, or through a
+  front that vouches. The admin token and every agent's token are refused,
+  and no tool sets it. It is looked at in each call, beside the check that the
+  asker's agent runs in the admin container.
+- **What is refused:** its own session, and any other admin session; a
+  restart, or archiving, of a session that is working, waits for an approval,
+  has messages waiting, work in the background or a goal; a second restart
+  within a minute; archiving a session with wake-ups, unless the call says to
+  drop them; a new model or effort for a session that is working (it holds
+  from the next turn, and leaves the permission mode alone), or together with
+  archiving. One that means starting the agent again is refused for whatever a
+  restart is, and never starts a stopped agent. Every start of an agent counts
+  toward the minute, the owner's too. `all_idle` stops when two agents in a
+  row don't come back, and its session is told how it went.
+- **The record:** the switch, each call and each refusal are in the trail.
+- **What it can't do:** agents in one container run as the same user and can
+  read each other's files, tokens among them. The switch guards against
+  mistakes; it is no wall between them.
+
 ### GitHub as the owner
 
 The admin container's streams to GitHub's hosts (`api.github.com`,

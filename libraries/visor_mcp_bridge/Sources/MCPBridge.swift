@@ -35,6 +35,9 @@ package actor MCPBridge {
     /// The folders a box this agent makes would see, asked as `apps` is:
     /// nil, and make_box isn't offered.
     private let boxes: (@Sendable () async -> [String]?)?
+    /// Whether this agent may administer Visor, asked as `apps` is: only
+    /// then manage_session and restart_agent's `all_idle` are offered.
+    private let administers: (@Sendable () async -> Bool)?
     /// The passed-on tools as the server last listed them: what the tools'
     /// list answers with at once, kept through a look that fails. Nil until
     /// a look has come back.
@@ -51,7 +54,8 @@ package actor MCPBridge {
 
     package init(link: any MCPServerLink, output: any MCPOutput, approvals: Bool, contained: Bool, passesOn: Bool = true,
                  timing: MCPTiming = MCPTiming(), apps: (@Sendable () async -> [AdminAppName])? = nil,
-                 boxes: (@Sendable () async -> [String]?)? = nil) {
+                 boxes: (@Sendable () async -> [String]?)? = nil, administers: (@Sendable () async -> Bool)? = nil) {
+        self.administers = administers
         self.apps = apps
         self.boxes = boxes
         self.link = link
@@ -85,7 +89,8 @@ package actor MCPBridge {
                 Task {
                     let names = await apps?() ?? []
                     let shown = await boxes?()
-                    listTools(id, (names.isEmpty ? [] : [MCPTools.macApp(names)]) + (shown.map { [MCPTools.makeBox($0)] } ?? []))
+                    let administers = await administers?() ?? false
+                    listTools(id, (names.isEmpty ? [] : [MCPTools.macApp(names)]) + (shown.map { [MCPTools.makeBox($0)] } ?? []), administers: administers)
                 }
                 return
             }
@@ -125,9 +130,10 @@ package actor MCPBridge {
     }
 
     /// The tools' list: Visor's own, and the passed-on ones given.
-    private func listTools(_ id: JSONValue, _ passedOn: [JSONValue]) {
+    private func listTools(_ id: JSONValue, _ passedOn: [JSONValue], administers: Bool = false) {
         if passesOn { announced = Self.signature(passedOn) }
-        respond(id, .object(["tools": .array((approvals ? [MCPTools.approve] : []) + MCPTools.sessions + passedOn)]))
+        respond(id, .object(["tools": .array((approvals ? [MCPTools.approve] : [])
+            + (administers ? MCPTools.administering : MCPTools.sessions) + passedOn)]))
     }
 
     private func respond(_ id: JSONValue, _ result: JSONValue) {
@@ -233,6 +239,11 @@ package actor MCPBridge {
         // move_into_admin's hours, as given: the server checks them.
         if mode == "moveIntoAdmin" { fields["hours"] = given("hours") }
         if mode == "makeBox" { fields["name"] = given("name") }
+        if mode == "restartAgent" { fields["allIdle"] = given("all_idle") }
+        if mode == "manageSession" {
+            for name in ["name", "model", "effort", "archived"] { fields[name] = given(name) }
+            fields["dropWakeUps"] = given("drop_wake_ups")
+        }
         if mode == "macApp" { for name in ["app", "action"] { fields[name] = given(name) } }
         // read_inbox's read messages too: said to the server as `text`.
         if mode == "inbox", let unreadOnly = arguments["unread_only"], unreadOnly.bool == false || unreadOnly.string == "false" {

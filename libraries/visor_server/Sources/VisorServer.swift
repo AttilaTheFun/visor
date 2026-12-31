@@ -228,6 +228,8 @@ public final class VisorServer {
     /// Those of `tokens` handed out to a request the admin token let in (or
     /// one of these): gone when the admin token is rotated or reset.
     var adminHelloTokens: Set<String> = []
+    /// The `hello` tokens the owner's own sign-in led to (isOwner).
+    var ownerHelloTokens: Set<String> = []
     /// The wrong passwords each address showed, and those locked out for
     /// them (VisorServer+Access).
     var passwordThrottle = PasswordThrottle()
@@ -596,6 +598,11 @@ public final class VisorServer {
     @ObservationIgnored public var computerApps: (any ComputerApps)?
     /// Those being reopened now, by name: one at a time each.
     @ObservationIgnored var reopeningApps: Set<String> = []
+    /// Every idle agent is being restarted, one after another (restart_agent's
+    /// `all_idle`), and how long each may take to run again (tests set it).
+    @ObservationIgnored var restartingAllIdle = false
+    static var adminRestartWait: TimeInterval = 90
+    static var adminRestartLook: Duration = .milliseconds(500)
     /// How long an app asked to quit, then one opened, is waited for (in
     /// seconds), and how often it's looked at.
     static var appQuitWait: TimeInterval = 60

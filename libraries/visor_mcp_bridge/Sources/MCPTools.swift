@@ -35,7 +35,7 @@ package enum MCPTools {
                         "read_inbox": "inbox", "read_outbox": "outbox", "notify": "notify", "wake_me": "wakeMe", "wake_ups": "wakeUps",
                         "release_admin": "releaseAdmin",
                         "move_into_admin": "moveIntoAdmin", "move_out_of_admin": "moveOutOfAdmin", "restart_agent": "restartAgent",
-                        "mac_app": "macApp", "make_box": "makeBox"]
+                        "mac_app": "macApp", "make_box": "makeBox", "manage_session": "manageSession"]
 
     /// mac_app, for an admin session where the owner named `apps`: not in
     /// the list else.
@@ -60,6 +60,40 @@ package enum MCPTools {
                                     "required": .array([.string("app"), .string("action")])]),
         ])
     }
+
+    /// `sessions` for an agent that may administer Visor: its
+    /// restart_agent, for any idle agent or all of them, and manage_session.
+    static let administering: [JSONValue] = sessions.filter { $0["name"].string != "restart_agent" } + (parseJSON(#"""
+    [
+      {
+        "name": "restart_agent",
+        "description": "Restarts another session's agent on this computer (or in its Sessions container), on the same conversation in the same folder, though nothing of it is behind; or, with all_idle, every idle one, one after another: the answer says which, and this session is told how it went. Only an idle agent: refused for one that is working, waits for an approval, has messages waiting, work in the background or a goal, or was restarted within the last minute. Never this session's own agent nor another admin session's. Each call is in the admin trail.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "session": { "type": "string", "description": "The session's id, from list_sessions (a session on this computer)." },
+            "all_idle": { "type": "boolean", "description": "true: every idle agent, instead of one session's." }
+          }
+        }
+      },
+      {
+        "name": "manage_session",
+        "description": "Changes another session on this computer: its name, model, effort, or whether it is archived; give only what is to change. A model or an effort holds from the session's next turn, and is refused while it is working; the permission mode stays as it is. Where it means starting the agent again (Claude's effort, and its model under an older wrapper), it is refused for what restart_agent is, and for a stopped agent, which it never starts. Not together with archived: true. Archiving ends its agent and keeps its conversation; it is refused for a session that is working, waits for an approval, has messages waiting, work in the background or a goal. If anything given is refused, nothing changes. Never this session nor another admin session. Each call is in the admin trail.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "session": { "type": "string", "description": "The session's id, from list_sessions." },
+            "name": { "type": "string", "description": "Its new name: one line, at most 60 characters." },
+            "model": { "type": "string", "description": "A model's id, as its agent lists them; a wrong one is answered with the list." },
+            "effort": { "type": "string", "description": "An effort its model takes." },
+            "archived": { "type": "boolean", "description": "true: archive it. false: take it out of the archive." },
+            "drop_wake_ups": { "type": "boolean", "description": "true: archive it though it has wake-ups set, which are dropped." }
+          },
+          "required": ["session"]
+        }
+      }
+    ]
+    """#)?.array ?? [])
 
     /// make_box, for an agent that may make one: not in the list else.
     /// `shown`: what of its container a box sees.

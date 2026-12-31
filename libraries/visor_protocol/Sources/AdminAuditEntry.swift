@@ -21,6 +21,12 @@ public struct AdminAuditEntry: Codable, Hashable, Sendable {
         /// An app of the computer's an admin session reopened, or was
         /// refused (mac_app): its `detail` says what came of it.
         case macApp
+        /// The owner's switch that lets a session administer Visor, turned
+        /// on or off: its `detail` says which.
+        case administers
+        /// What such a session did to Visor's other sessions, or was
+        /// refused: its `detail` the tool and what came of it.
+        case visorTool
     }
 
     /// When (seconds since 1970).

@@ -3236,6 +3236,283 @@ extension ServerTests {
         wrapper.finish()
     }
 
+    /// "May administer Visor": off until the owner turns it on, over REST
+    /// with the password alone; no agent's token, nor the admin token, and
+    /// no tool sets it; looked at in each call, and gone with the placement.
+    @Test func onlyTheOwnerLetsAnAdminSessionAdministerVisor() async throws {
+        let admin = adminBeside()
+        server.password = "pw"
+        let (wrapper, record, _, inAdmin) = try await movedIntoAdmin("may1", admin)
+        let (outside, otherWrapper, other) = try await placedSaying("may2")
+        let agent = inAdmin.agent.agent
+        func ask(_ fields: [String: JSONValue], as session: String = "may1", agent: String?) async -> (ok: Bool, text: String) {
+            await server.answerDrivenAgent(session, agent: agent, fields: fields)
+        }
+        func call(_ bearer: String, _ session: String = "may1", _ body: String = #"{"on":true}"#, trusted: Bool = false) async -> HTTPResponse {
+            let request = HTTPRequest(method: "POST", path: "/api/sessions/\(session)/mayAdminister", headers: ["authorization": "Bearer " + bearer],
+                                      body: body, trusted: trusted)
+            return await withCheckedContinuation { done in server.route(request) { done.resume(returning: $0) } }
+        }
+        let rename: [String: JSONValue] = ["mode": .string("manageSession"), "session": .string("may2"), "name": .string("Renamed")]
+        // Off: every tool refused, saying whose it is to turn on.
+        #expect(!server.mayAdminister(session: "may1", agent: agent) && record.info.adminPlacement?.mayAdminister == nil)
+        let off = await ask(rename, agent: agent)
+        #expect(!off.ok && off.text.contains("the owner turns that on in Visor"), "\(off.text)")
+        #expect(!(await ask(["mode": .string("restartAgent"), "allIdle": .bool(true)], agent: agent).ok))
+        #expect(other.info.title == "Here may2")
+        // Nobody but the owner turns it on.
+        let adminToken = try #require(server.adminToken.reset())
+        #expect(await call(server.agentTokens.mint(.session, session: "may1")).status == 401)
+        #expect(await call(adminToken).status == 403)
+        #expect(await call(server.issueToken(byAdmin: true)).status == 403, "a token the admin token led to")
+        #expect(await call("", trusted: true).status == 403, "a client at the socket file that isn't Visor.app")
+        #expect(await call("wrong").status == 401)
+        #expect(await call("pw", "may2").status == 400, "not in the admin container")
+        #expect(await call("pw", "may1", "{}").status == 400)
+        // A `hello` token is worth what its caller was, however often it's traded.
+        func hello(_ headers: [String: String], trusted: Bool = false) async throws -> String {
+            let request = HTTPRequest(method: "GET", path: "/api/hello", headers: headers, body: "", trusted: trusted)
+            let answer = await withCheckedContinuation { done in server.route(request) { done.resume(returning: $0) } }
+            return try #require(parseJSON(answer.body)?["token"].string, "\(answer.status) \(answer.body)")
+        }
+        let socket = try await hello([:], trusted: true)
+        #expect(await call(socket).status == 403)
+        #expect(await call(try await hello(["authorization": "Bearer " + socket])).status == 403)
+        #expect(await call(try await hello(["authorization": "Bearer " + adminToken])).status == 403)
+        let asked = server.settings
+        server.settings.authentication = "none"
+        let forNothing = try await hello(["host": "127.0.0.1"])
+        #expect(await call(forNothing).status == 403)
+        server.settings = asked
+        #expect(await call(forNothing).status == 403)
+        let owners = try await hello(["authorization": "Bearer pw"])
+        #expect(!server.mayAdminister(session: "may1", agent: agent))
+        #expect(await call(try await hello(["authorization": "Bearer " + owners])).status == 200)
+        #expect(await call(owners, "may1", #"{"on":false}"#).status == 200)
+        #expect(!server.mayAdminister(session: "may1", agent: agent))
+        let on = await call("pw")
+        #expect(on.status == 200 && record.info.adminPlacement?.mayAdminister == true, "\(on.body)")
+        #expect(server.adminPlacements.recent(10).last?.event == .administers && server.adminPlacements.recent(10).last?.detail == "on")
+        // For this agent alone, and it can't set it, for itself or another.
+        #expect(server.mayAdminister(session: "may1", agent: agent))
+        #expect(!(await ask(rename, agent: nil).ok))
+        #expect(!(await ask(rename, agent: outside.agent.agent).ok))
+        #expect(!(await ask(rename, as: "may2", agent: outside.agent.agent).ok))
+        #expect(!(await ask(["mode": .string("manageSession"), "session": .string("may2"), "mayAdminister": .bool(true)], agent: agent).ok))
+        #expect(!(await ask(["mode": .string("mayAdminister"), "session": .string("may1"), "on": .bool(true)], agent: agent).ok))
+        #expect(await ask(rename, agent: agent).ok)
+        #expect(other.info.title == "Renamed")
+        // Switched off between two calls.
+        #expect(await call("pw", "may1", #"{"on":false}"#).status == 200)
+        var again = rename
+        again["name"] = .string("Twice")
+        #expect(!(await ask(again, agent: agent).ok))
+        #expect(other.info.title == "Renamed")
+        // Gone with the placement: back in, it's off.
+        #expect(await call("pw").status == 200)
+        _ = server.moveOutOfAdmin("may1", by: "a signed-in client")
+        #expect(!server.mayAdminister(session: "may1", agent: agent))
+        #expect(!(await ask(again, agent: agent).ok))
+        // Its next agent is in the Sessions container, its wrapper dialled in.
+        let sessionsAgent = try #require(await eventually { container.all.filter { $0.agent.session == "may1" }.count == 2 ? container.all.last { $0.agent.session == "may1" } : nil })
+        let next = dial(sessionsAgent)
+        #expect(await eventually { record.info.agentState == .running ? true : nil } == true)
+        record.info.busy = false
+        switch await server.moveIntoAdmin("may1", by: "a signed-in client") {
+        case .success: #expect(record.info.adminPlacement?.isActive == true && record.info.adminPlacement?.mayAdminister == nil)
+        case .failure(let refusal): Issue.record("not back in: \(refusal.reason)")
+        }
+        next.finish()
+        wrapper.finish()
+        otherWrapper.finish()
+    }
+
+    /// manage_session: names, models, efforts and archived state of others,
+    /// all checked before any is changed; never its own session, another
+    /// admin session, or work under way.
+    @Test func anAdministratorManagesOtherSessions() async throws {
+        let admin = adminBeside()
+        let (wrapper, record, _, inAdmin) = try await movedIntoAdmin("mg1", admin)
+        let (secondWrapper, _, _, _) = try await movedIntoAdmin("mg2", admin)
+        let (_, otherWrapper, other) = try await placedSaying("mg3")
+        _ = server.setMayAdminister(true, session: "mg1", by: "a signed-in client")
+        func manage(_ session: String, _ fields: [String: JSONValue]) async -> (ok: Bool, text: String) {
+            await server.answerDrivenAgent("mg1", agent: inAdmin.agent.agent,
+                                           fields: fields.merging(["mode": .string("manageSession"), "session": .string(session)]) { a, _ in a })
+        }
+        func refused(_ session: String, _ fields: [String: JSONValue], _ words: String) async {
+            let answer = await manage(session, fields)
+            #expect(!answer.ok && answer.text.contains(words), "\(answer.text)")
+            let entry = server.adminPlacements.recent(1).last
+            #expect(entry?.event == .visorTool && entry?.detail == "manage_session: not done: " + answer.text)
+        }
+        await refused("mg1", ["name": .string("Me")], "never this session's own")
+        await refused("mg2", ["name": .string("Them")], "changed by the owner alone")
+        await refused("nobody", ["name": .string("X")], "No such session here")
+        await refused("mg3", [:], "Give what to change")
+        await refused("mg3", ["name": .string("")], "`name` is some words")
+        await refused("mg3", ["name": .string(String(repeating: "x", count: 61))], "at most 60")
+        let title = other.info.title, model = other.info.model
+        await refused("mg3", ["name": .string("Half"), "model": .string("no-such-model")], "has no model no-such-model")
+        #expect(other.info.title == title && other.info.model == model, "one refused: nothing changed")
+
+        let named = await manage("mg3", ["name": .string("Tidied")])
+        #expect(named.ok && other.info.title == "Tidied", "\(named.text)")
+        let entry = try #require(server.adminPlacements.recent(1).last)
+        #expect(entry.event == .visorTool && entry.session == "mg1" && entry.by == "an admin session (\(record.info.title))")
+        let skips = other.info.skipPermissions, before = container.all.count
+        var nextWrapper: Wrapper?
+        if let offered = server.catalog(for: other).models.first(where: { $0.id != other.info.model }) {
+            other.info.busy = true
+            var fields: [String: JSONValue] = ["model": .string(offered.id)]
+            if let effort = offered.efforts.last { fields["effort"] = .string(effort) }
+            await refused("mg3", fields, "is working")
+            #expect(other.info.busy && container.all.count == before && other.info.model == model, "no turn cut, nothing changed")
+            other.info.busy = false
+            other.handedOver = nil
+            let set = await manage("mg3", fields)
+            #expect(set.ok && other.info.model == offered.id && other.info.skipPermissions == skips, "\(set.text)")
+            // Another effort starts Claude's agent again: its wrapper dials in.
+            if other.info.agentState != .running {
+                nextWrapper = dial(try #require(await eventually { container.all.count > before ? container.all.last { $0.agent.session == "mg3" } : nil }))
+            }
+            #expect(await eventually { other.info.agentState == .running ? true : nil } == true)
+        } else {
+            Issue.record("no model to choose")
+        }
+
+        // Archiving: nothing under way is cut, no wake-up lost unsaid.
+        other.handedOver = nil
+        other.info.busy = true
+        await refused("mg3", ["archived": .bool(true)], "is working")
+        other.info.busy = false
+        other.info.goal = "Ship"
+        await refused("mg3", ["archived": .bool(true)], "toward a goal")
+        other.info.goal = nil
+        other.wakeUps = [WakeUp(id: "w-000001", text: "look", due: Date().addingTimeInterval(3600))]
+        await refused("mg3", ["archived": .bool(true)], "1 wake-up set")
+        #expect(!other.info.archived && other.wakeUps.count == 1)
+        let archived = await manage("mg3", ["archived": .bool(true), "dropWakeUps": .bool(true)])
+        #expect(archived.ok && other.info.archived, "\(archived.text)")
+        await refused("mg3", ["archived": .bool(true)], "archived already")
+        await refused("mg3", ["model": .string("sonnet")], "unarchive it")
+        await refused("mg3", ["archived": .bool(true), "effort": .string("high")], "not both at once")
+        #expect(await manage("mg3", ["archived": .bool(false)]).ok)
+        #expect(!other.info.archived)
+        for wrapper in [wrapper, secondWrapper, otherWrapper, nextWrapper].compactMap({ $0 }) { wrapper.finish() }
+    }
+
+    /// An effort that starts Claude's agent again is held to what a restart
+    /// is: once a minute whoever started it last, nothing cut or lost, and
+    /// never a stopped agent started.
+    @Test func anEffortThatRestartsTheAgentIsHeldToARestartsRules() async throws {
+        let admin = adminBeside()
+        let (wrapper, _, _, inAdmin) = try await movedIntoAdmin("ef1", admin)
+        let (_, otherWrapper, other) = try await placedSaying("ef2")
+        _ = server.setMayAdminister(true, session: "ef1", by: "a signed-in client")
+        let model = try #require(server.catalog(for: other).models.first { $0.efforts.count > 2 })
+        other.setSettings(model: model.id, effort: model.efforts[0])
+        other.handedOver = nil
+        other.agentStarted = nil
+        func ask(_ fields: [String: JSONValue]) async -> (ok: Bool, text: String) {
+            await server.answerDrivenAgent("ef1", agent: inAdmin.agent.agent, fields: fields.merging(["session": .string("ef2")]) { a, _ in a })
+        }
+        func effort(_ index: Int) async -> (ok: Bool, text: String) {
+            await ask(["mode": .string("manageSession"), "effort": .string(model.efforts[index])])
+        }
+        func starts() -> Int { container.all.filter { $0.agent.session == "ef2" }.count }
+        /// Its agent started again, its wrapper in, idle.
+        func back(_ count: Int) async throws -> Wrapper {
+            let next = try #require(await eventually { starts() == count ? container.all.last { $0.agent.session == "ef2" } : nil })
+            let wrapper = dial(next)
+            #expect(await eventually { other.info.agentState == .running ? true : nil } == true)
+            other.info.busy = false
+            other.handedOver = nil
+            return wrapper
+        }
+        other.info.goal = "Ship"
+        #expect(await effort(1).text.contains("toward a goal"))
+        other.info.goal = nil
+        #expect(other.info.effort == model.efforts[0] && starts() == 1)
+        #expect(await effort(1).ok)
+        #expect(await effort(2).ok == false, "while it starts")
+        let second = try await back(2)
+        let soon = await effort(2)
+        #expect(!soon.ok && soon.text.contains("less than a minute ago") && other.info.effort == model.efforts[1], "\(soon.text)")
+        // A restart, then an effort; and the owner's own Restart Agent counts too.
+        other.agentStarted = nil
+        let restarted = await ask(["mode": .string("restartAgent")])
+        #expect(restarted.ok, "\(restarted.text)")
+        let third = try await back(3)
+        #expect(await effort(2).text.contains("less than a minute ago"))
+        other.agentStarted = nil
+        server.restartAgent(other)
+        let fourth = try await back(4)
+        #expect(await ask(["mode": .string("restartAgent")]).text.contains("less than a minute ago"))
+        // A stopped agent stays so.
+        other.agentStarted = nil
+        server.stopDriven(other)
+        let stopped = await effort(2)
+        #expect(!stopped.ok && stopped.text.contains("is stopped") && other.info.effort == model.efforts[1], "\(stopped.text)")
+        #expect(starts() == 4 && other.info.agentState == .stopped)
+        for wrapper in [wrapper, otherWrapper, second, third, fourth] { wrapper.finish() }
+    }
+
+    /// restart_agent of an administrator: an idle agent with nothing behind,
+    /// not twice within a minute, not one with work under way; all the idle
+    /// ones one after another, ended when two in a row don't come back.
+    @Test func anAdministratorRestartsIdleAgentsOneByOne() async throws {
+        let wait = VisorServer.adminRestartWait, look = VisorServer.adminRestartLook
+        VisorServer.adminRestartWait = 0.3
+        VisorServer.adminRestartLook = .milliseconds(5)
+        defer {
+            VisorServer.adminRestartWait = wait
+            VisorServer.adminRestartLook = look
+        }
+        let admin = adminBeside()
+        let (wrapper, record, _, inAdmin) = try await movedIntoAdmin("rs0", admin)
+        var wrappers = [wrapper], others: [SessionRecord] = []
+        for id in ["rs1", "rs2", "rs3", "rs4"] {
+            let (_, wrapper, other) = try await placedSaying(id)
+            other.handedOver = nil
+            wrappers.append(wrapper)
+            others.append(other)
+        }
+        _ = server.setMayAdminister(true, session: "rs0", by: "a signed-in client")
+        func restart(_ fields: [String: JSONValue]) async -> (ok: Bool, text: String) {
+            await server.answerDrivenAgent("rs0", agent: inAdmin.agent.agent, fields: fields.merging(["mode": .string("restartAgent")]) { a, _ in a })
+        }
+        func starts(_ id: String) -> Int { container.all.filter { $0.agent.session == id }.count }
+        #expect(!(await restart([:]).ok))
+        #expect(!(await restart(["session": .string("rs1"), "allIdle": .bool(true)]).ok))
+        #expect(await restart(["session": .string("rs0")]).text.contains("never this session's own"))
+        others[0].info.busy = true
+        #expect(await restart(["session": .string("rs1")]).text.contains("is working"))
+        others[0].info.busy = false
+        #expect(starts("rs1") == 1)
+        let one = await restart(["session": .string("rs1")])
+        #expect(one.ok, "\(one.text)")
+        #expect(await eventually { starts("rs1") == 2 ? true : nil } == true, "started again, with nothing behind")
+        #expect(server.adminPlacements.recent(1).last?.detail == "restart_agent: " + one.text)
+        wrappers.append(dial(try #require(container.all.last { $0.agent.session == "rs1" })))
+        #expect(await eventually { others[0].info.agentState == .running ? true : nil } == true)
+        others[0].handedOver = nil
+        let soon = await restart(["session": .string("rs1")])
+        #expect(!soon.ok && soon.text.contains("less than a minute ago"), "\(soon.text)")
+
+        // rs1 just restarted; rs2 and rs3 don't come back, so rs4 is left.
+        let all = await restart(["allIdle": .bool(true)])
+        #expect(all.ok && all.text.contains("Restarting 3 idle agents") && all.text.contains("less than a minute ago"), "\(all.text)")
+        #expect(!(await restart(["allIdle": .bool(true)]).ok), "one at a time")
+        #expect(await eventually { server.restartingAllIdle ? nil : true } == true)
+        let told = try #require(server.adminPlacements.recent(1).last?.detail)
+        #expect(told.contains("two in a row didn't come back") && told.contains("Here rs2") && told.contains("Here rs3") && told.contains("1 left as they were"),
+                "\(told)")
+        #expect(starts("rs2") == 2 && starts("rs3") == 2 && starts("rs4") == 1)
+        #expect(record.info.agentState != .stopped)
+        for wrapper in wrappers { wrapper.finish() }
+    }
+
     /// A transcript that's a link (planted to read a file of this Mac's
     /// into the admin area) isn't copied: the move is refused.
     @Test func aLinkedTranscriptIsNeverCopiedIntoTheAdminArea() async throws {
