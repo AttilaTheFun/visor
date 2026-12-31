@@ -727,9 +727,11 @@ message"); a `MailMessage` then has a `file`: `name`, `size`, `sha256`,
 `expires`, `taken`?.
 From 0.93 it also has `wake_me` and `wake_ups`: a session asks to be woken
 later, rather than waiting inside a long turn.
-- `wake_me(text, in_seconds | at, every_seconds?, count?)` sets one, due 30 s
+- `wake_me(text, in_seconds | at, every_seconds?, count? | until_cancelled?)` sets one, due 30 s
   to 7 days from now, at most 10 pending. A repeating one is at least 300 s
-  apart, `count` times (default 12, at most 100). The answer gives its id.
+  apart, `count` times (default 12, at most 100), or from 0.118 with
+  `until_cancelled` with no last time: that one isn't told again while its
+  last turn still waits. The answer gives its id.
 - `wake_me(cancel)` removes one by its id.
 - `wake_ups` lists the pending ones.
 - The server looks every 5 s. What's due goes to the session as one turn

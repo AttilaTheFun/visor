@@ -86,6 +86,22 @@ release_asset_replaces() {
     esac
 }
 
+# The format of what a build's server keeps (builds.json's "stateFormat"):
+# Visor.app's on a Mac, from the code (StateFormat.current). One that can't
+# be read there fails the signing rather than go unsaid.
+release_asset_state_format() {
+    case "$1:$2" in
+        com.LoganShire.Visor:macos)
+            local format
+            format="$(sed -n 's/^ *public static let current = \([1-9][0-9]*\)$/\1/p' "$ROOT/libraries/visor_server/Sources/StateFormat.swift")"
+            case "$format" in
+                "" | *[!0-9]*) echo "sign_builds: StateFormat.current was not read" >&2; return 1 ;;
+            esac
+            echo "$format"
+            ;;
+    esac
+}
+
 variant=Production out="" ipa_kind="development" dmg="" android_pin="" keys=""
 packages=()
 while [ $# -gt 0 ]; do
