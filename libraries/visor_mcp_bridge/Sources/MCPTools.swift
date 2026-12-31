@@ -78,7 +78,7 @@ package enum MCPTools {
       },
       {
         "name": "manage_session",
-        "description": "Changes another session on this computer: its name, model, effort, or whether it is archived; give only what is to change. A turn under way is never cut off for a model or an effort, and the permission mode stays as it is. Archiving ends its agent and keeps its conversation; it is refused for a session that is working, waits for an approval, has messages waiting, work in the background or a goal. If anything given is refused, nothing changes. Never this session nor another admin session. Each call is in the admin trail.",
+        "description": "Changes another session on this computer: its name, model, effort, or whether it is archived; give only what is to change. A model or an effort holds from the session's next turn, and is refused while it is working; the permission mode stays as it is. Archiving ends its agent and keeps its conversation; it is refused for a session that is working, waits for an approval, has messages waiting, work in the background or a goal. If anything given is refused, nothing changes. Never this session nor another admin session. Each call is in the admin trail.",
         "inputSchema": {
           "type": "object",
           "properties": {

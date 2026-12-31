@@ -1639,8 +1639,8 @@ off until the owner turns it on, and ends with the session's placement.
   restart, or archiving, of a session that is working, waits for an approval,
   has messages waiting, work in the background or a goal; a second restart
   within a minute; archiving a session with wake-ups, unless the call says to
-  drop them. A new model or effort cuts no turn off and leaves the permission
-  mode alone. `all_idle` stops when two agents in a row don't come back, and
+  drop them; a new model or effort for a session that is working (it holds
+  from the next turn, and leaves the permission mode alone). `all_idle` stops when two agents in a row don't come back, and
   its session is told how it went.
 - **The record:** the switch, each call and each refusal are in the trail.
 - **What it can't do:** agents in one container run as the same user and can

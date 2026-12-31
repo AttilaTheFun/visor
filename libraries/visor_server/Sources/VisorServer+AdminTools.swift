@@ -198,6 +198,10 @@ extension VisorServer {
         }
         if words("model") != nil || words("effort") != nil {
             guard !record.info.archived else { return (false, "\(name) is archived: unarchive it before its model or effort is changed.") }
+            // So it's always clear which turn ran on which.
+            guard !record.info.busy, !Self.justSent(record) else {
+                return (false, "\(name) is working: its model and effort can be changed once its turn has ended. Try again when it's idle.")
+            }
             let catalog = catalog(for: record)
             let model = words("model") ?? record.info.model
             if let asked = words("model"), !catalog.models.contains(where: { $0.id == asked }) {
@@ -223,7 +227,7 @@ extension VisorServer {
                 $0.effort = words("effort")
             }
             done.append([words("model").map { "its model is \($0)" }, words("effort").map { "its effort is \($0)" }].compactMap { $0 }.joined(separator: " and ")
-                + " (a turn under way isn't cut off)")
+                + " from its next turn")
         }
         if let given = fields["archived"], !given.isNull {
             guard let archived = given.bool else { return (false, "`archived` is true or false.") }

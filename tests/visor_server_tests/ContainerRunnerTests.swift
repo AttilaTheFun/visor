@@ -3341,15 +3341,22 @@ extension ServerTests {
         let entry = try #require(server.adminPlacements.recent(1).last)
         #expect(entry.event == .visorTool && entry.session == "mg1" && entry.by == "an admin session (\(record.info.title))")
         let skips = other.info.skipPermissions, before = container.all.count
+        var nextWrapper: Wrapper?
         if let offered = server.catalog(for: other).models.first(where: { $0.id != other.info.model }) {
             other.info.busy = true
             var fields: [String: JSONValue] = ["model": .string(offered.id)]
             if let effort = offered.efforts.last { fields["effort"] = .string(effort) }
-            let set = await manage("mg3", fields)
-            #expect(set.ok && other.info.model == offered.id, "\(set.text)")
-            #expect(other.info.busy && container.all.count == before && other.info.skipPermissions == skips, "no turn cut, the permission mode as it was")
+            await refused("mg3", fields, "is working")
+            #expect(other.info.busy && container.all.count == before && other.info.model == model, "no turn cut, nothing changed")
             other.info.busy = false
-            other.restartWhenIdle = false
+            other.handedOver = nil
+            let set = await manage("mg3", fields)
+            #expect(set.ok && other.info.model == offered.id && other.info.skipPermissions == skips, "\(set.text)")
+            // Another effort starts Claude's agent again: its wrapper dials in.
+            if other.info.agentState != .running {
+                nextWrapper = dial(try #require(await eventually { container.all.count > before ? container.all.last { $0.agent.session == "mg3" } : nil }))
+            }
+            #expect(await eventually { other.info.agentState == .running ? true : nil } == true)
         } else {
             Issue.record("no model to choose")
         }
@@ -3371,7 +3378,7 @@ extension ServerTests {
         await refused("mg3", ["model": .string("sonnet")], "unarchive it")
         #expect(await manage("mg3", ["archived": .bool(false)]).ok)
         #expect(!other.info.archived)
-        for wrapper in [wrapper, secondWrapper, otherWrapper] { wrapper.finish() }
+        for wrapper in [wrapper, secondWrapper, otherWrapper, nextWrapper].compactMap({ $0 }) { wrapper.finish() }
     }
 
     /// restart_agent of an administrator: an idle agent with nothing behind,
