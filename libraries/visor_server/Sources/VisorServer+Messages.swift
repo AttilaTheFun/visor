@@ -422,6 +422,7 @@ extension VisorServer {
         containerRunner.release(session: record.info.id)
         Self.log("session ended: \(record.info.title)")
         saveArchiveNow()
+        tidyMailFiles()
         broadcastSessions()
     }
 
@@ -457,7 +458,7 @@ extension VisorServer {
     /// The ask answered for this server's sessions: from one of its own
     /// agents, or (`computer` set) from an agent on another server whose
     /// message a client carried here.
-    func answer(_ envelope: Envelope, from caller: String, named name: String, on computer: RelayEndpoint?) -> Envelope {
+    func answer(_ envelope: Envelope, from caller: String, named name: String, on computer: RelayEndpoint?, file: MailFile? = nil) -> Envelope {
         var reply = Envelope(type: "agent_result")
         reply.id = envelope.id
         let others = sessions.filter { $0.info.id != caller && !$0.info.ended && !$0.info.archived }
@@ -493,7 +494,7 @@ extension VisorServer {
             let from = computer ?? RelayEndpoint(server: id, serverName: hostName, session: caller, sessionName: name)
             let messageID = envelope.messageID ?? UUID().uuidString.lowercased()
             let inbox = target.takesMail
-            let busy = mail(text, from: from, to: target, messageID: messageID, here: computer == nil)
+            let busy = mail(text, from: from, to: target, messageID: messageID, here: computer == nil, file: file)
             var to = "“\(target.displayName)” (\(target.info.id)) on \(hostName)"
             if let asked = envelope.session, forwarded.hops > 0 {
                 let through = forwarded.hops == 1 ? "" : " through \(forwarded.hops) continuations"

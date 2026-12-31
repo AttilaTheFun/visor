@@ -30,17 +30,23 @@ extension VisorServer {
             return await answerAdminRestart(fields: fields, asker: asker)
         }
         if fields["mode"]?.string == "restartAgent", fields["allIdle"]?.bool == true { return (false, Self.notAnAdministrator) }
-        if let mode = fields["mode"]?.string, ["manageSession", "toolServers", "visorSettings"].contains(mode) {
+        if let mode = fields["mode"]?.string, ["manageSession", "toolServers", "visorSettings", "visorLogs"].contains(mode) {
             guard let asker = administrator(session: record.info.id, agent: agent) else {
                 Self.log("admin: \(mode) asked by \(record.info.id)'s agent, which may not administer Visor: refused")
                 return (false, Self.notAnAdministrator)
             }
             switch mode {
             case "manageSession": return answerManageSession(fields: fields, asker: asker)
+            case "visorLogs": return await answerVisorLogs(fields: fields, asker: asker, agent: agent)
             case "toolServers": return await answerToolServers(fields: fields, asker: asker)
             default: return answerVisorSettings(fields: fields, asker: asker)
             }
         }
+        // A message with a file, and taking one (VisorServer+MailFiles).
+        if fields["mode"]?.string == "send", let file = fields["file"], !file.isNull {
+            return await answerSendFile(fields: fields, caller: record)
+        }
+        if fields["mode"]?.string == "takeFile" { return await answerTakeFile(fields: fields, caller: record) }
         var message = fields
         message["type"] = .string("agent")
         message.removeValue(forKey: "token")

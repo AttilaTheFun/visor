@@ -1652,6 +1652,9 @@ off until the owner turns it on, and ends with the session's placement.
   - `visor_settings` shows the settings, a secret, an address or a file only as
     set or not, and sets two: whether clients keep messages, and Super
     Compact's models and sizes.
+  - `visor_logs` reads Visor's own logs, by name, and changes nothing: the
+    server's, agent-proxy's, the egress log, the relauncher's, and each
+    container's boot and processes' (below).
 
   For every other agent `restart_agent` stays as it was, and the others aren't
   listed.
@@ -1674,6 +1677,35 @@ off until the owner turns it on, and ends with the session's placement.
 - **What it can't do:** agents in one container run as the same user and can
   read each other's files, tokens among them. The switch guards against
   mistakes; it is no wall between them.
+
+**What `visor_logs` takes out.** The server reads the files on the Mac and
+answers with text; no log's file or folder is shared with a container. Lines
+are cleared first (`LogFilter`) and searched after, so a search never says
+whether part of a secret is there. `[taken out]` stands for:
+
+1. every secret Visor keeps, and every token in use that it holds in memory
+   alone (a signed-in client's, say), by value (`LogSecrets`), encoded too,
+   12 characters of one being enough. If one can't be read now, no log is
+   given;
+2. what has a credential's shape: a token of a known service, a JWT, a PEM
+   block, whatever follows `Bearer`, `Basic` or `token`;
+3. what stands beside a name with token, secret, password, authorization,
+   cookie or credential in it; beside one with key, code or signature, a run
+   of 8 characters or 4 digits, but for exit, status and error codes;
+4. an address's user, password, query and fragment, and connection codes;
+5. any other run of 20 or more that mixes letters and digits, unless it's a
+   UUID, a session's id, a `sha256:` digest, or 40 hex digits right after
+   commit, head, sha or revision.
+
+A line that isn't text, is over 8 KB, or is in a PEM block is left out whole.
+A PEM block with no end ends at the next line that begins with a time, but for
+lines of base64 alone after it. Names,
+hosts and folders stay, so nothing from a log belongs in a public place. The
+trail has which log and which times, never what was searched for.
+
+**Its limit:** a password or token replaced since isn't known by value any
+more in an older log. The other rules take out most, but not a short old
+password that stands alone, or an old sign-in token, which has a UUID's form.
 
 ### GitHub as the owner
 
@@ -1824,7 +1856,9 @@ conversations and rights.
   the project's memory). From this computer the driver sends it, without the
   memory; from the Sessions container the server copies it. Work comes in
   through GitHub: a non-admin session pushes a branch, and the admin session
-  fetches it into its own clone.
+  fetches it into its own clone. Any other session's file comes with a message,
+  as data, once the admin session asks for it (docs/agent-mail.md, "A file with
+  a message").
 - **Going out** (revoke, expiry): the conversation is copied out to where
   the session carries on. Its folder and clones stay on the Admin volume.
 

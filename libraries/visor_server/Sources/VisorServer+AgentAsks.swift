@@ -11,7 +11,7 @@ import Foundation
 import VisorProtocol
 
 /// Where an agent's ask goes.
-private enum AskDestination {
+enum AskDestination {
     case here
     case there(DirectoryServer, DirectorySession)
     case nowhere(String)
@@ -83,7 +83,7 @@ extension VisorServer {
             refused.id = envelope.id
             refused.error = "Only an agent in Visor's Sessions container can make a box, and this session isn't there."
             reply(refused)
-        case "manageSession", "toolServers", "visorSettings":
+        case "manageSession", "toolServers", "visorSettings", "visorLogs":
             var refused = Envelope(type: "agent_result")
             refused.id = envelope.id
             refused.error = Self.notAnAdministrator
@@ -132,12 +132,7 @@ extension VisorServer {
 
     /// A send or a read, here or into the outbox.
     private func route(_ envelope: Envelope, from caller: SessionRecord, reply: @escaping (Envelope) -> Void) {
-        var ask = envelope
-        // Before ids, a session elsewhere was written `<computer>/<id>`.
-        if (ask.server ?? "").isEmpty, let target = ask.session, let slash = target.lastIndex(of: "/") {
-            ask.server = String(target[..<slash])
-            ask.session = String(target[target.index(after: slash)...])
-        }
+        let ask = Self.addressed(envelope)
         switch destination(of: ask, caller: caller) {
         case .here: reply(agentReply(ask, caller: caller))
         case .there(let server, let session): relay(ask, from: caller, to: server, session, reply: reply)
@@ -145,7 +140,18 @@ extension VisorServer {
         }
     }
 
-    private func destination(of ask: Envelope, caller: SessionRecord) -> AskDestination {
+    /// The ask with its computer named apart: before ids, a session
+    /// elsewhere was written `<computer>/<id>`.
+    static func addressed(_ envelope: Envelope) -> Envelope {
+        var ask = envelope
+        if (ask.server ?? "").isEmpty, let target = ask.session, let slash = target.lastIndex(of: "/") {
+            ask.server = String(target[..<slash])
+            ask.session = String(target[target.index(after: slash)...])
+        }
+        return ask
+    }
+
+    func destination(of ask: Envelope, caller: SessionRecord) -> AskDestination {
         let session = ask.session ?? ""
         let server = (ask.server ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if !server.isEmpty {

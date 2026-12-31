@@ -97,3 +97,10 @@ swift_library(
         ":visor_agent_proxy",
     ],
 )
+
+# Read by a test that looks for where secrets are kept (LogSecretsTests).
+filegroup(
+    name = "sources",
+    srcs = glob(["Host/*.swift", "Sources/*.swift"]),
+    visibility = ["//tests/visor_server_tests:__pkg__"],
+)

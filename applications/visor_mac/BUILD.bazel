@@ -167,3 +167,10 @@ macos_application(
     # Isomer's driver with --config=drive alone (tools/swift/defs.bzl).
     deps = [":mac_lib"] + ISOMER_APPLE_DRIVER,
 )
+
+# Read by a test that looks for where secrets are kept (LogSecretsTests).
+filegroup(
+    name = "sources",
+    srcs = glob(["Sources/*.swift"]),
+    visibility = ["//tests/visor_server_tests:__pkg__"],
+)

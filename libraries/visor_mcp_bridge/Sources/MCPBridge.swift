@@ -234,6 +234,7 @@ package actor MCPBridge {
         fields["server"] = given("server", "server_id")
         fields["messageID"] = given("message_id", "messageID")
         fields["text"] = given("text", "message")
+        if mode == "send" { fields["file"] = given("file") }
         // wake_me's arguments, as given, as JSON: the server reads them.
         if mode == "wakeMe" { fields["text"] = .string(JSONValue.object(arguments).encoded()) }
         // move_into_admin's hours, as given: the server checks them.
@@ -254,6 +255,7 @@ package actor MCPBridge {
             fields["clientsKeepMessages"] = given("clients_keep_messages")
             fields["superCompact"] = given("super_compact")
         }
+        if mode == "visorLogs" { for name in ["log", "since", "until", "search", "lines"] { fields[name] = given(name) } }
         if mode == "macApp" { for name in ["app", "action"] { fields[name] = given(name) } }
         // read_inbox's read messages too: said to the server as `text`.
         if mode == "inbox", let unreadOnly = arguments["unread_only"], unreadOnly.bool == false || unreadOnly.string == "false" {
