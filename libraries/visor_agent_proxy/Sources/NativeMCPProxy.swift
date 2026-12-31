@@ -51,9 +51,12 @@ public final class NativeMCPProxy: Sendable {
         public var containerHost: String?
         /// The sessions it's for, by id; nil: every one that reaches it.
         public var sessions: [String]?
+        /// Never reached at an address of this computer's own, each looked at as it's connected to.
+        public var elsewhereOnly: Bool
 
         public init(name: String, url: String, headers: [String: String] = [:], secretHeaders: [String] = [], withheldTools: [String] = [],
-                    containerHost: String? = nil, sessions: [String]? = nil) {
+                    containerHost: String? = nil, sessions: [String]? = nil, elsewhereOnly: Bool = false) {
+            self.elsewhereOnly = elsewhereOnly
             self.name = name
             self.sessions = sessions
             self.url = url
@@ -72,6 +75,7 @@ public final class NativeMCPProxy: Sendable {
             withheldTools = try c.decodeIfPresent([String].self, forKey: .withheldTools) ?? []
             containerHost = try c.decodeIfPresent(String.self, forKey: .containerHost)
             sessions = try c.decodeIfPresent([String].self, forKey: .sessions)
+            elsewhereOnly = try c.decodeIfPresent(Bool.self, forKey: .elsewhereOnly) ?? false
         }
     }
 
@@ -528,9 +532,11 @@ public final class NativeMCPProxy: Sendable {
             return Self.reply(client, "403 Forbidden", "The MCP server \(name) is for the sessions its owner named, and this one isn't among them. "
                 + "The computer's owner can add it in Visor's Settings, Proxy & MCP Servers.")
         }
+        // As it's said in an answer or the log: a key may be in the rest of it.
+        let shown = Self.shownAddress(endpoint.url)
         guard let url = URLComponents(string: endpoint.url), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
               let host = url.host else {
-            return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) is not an HTTP address.")
+            return Self.reply(client, "502 Bad Gateway", "\(shown) is not an HTTP address.")
         }
         let secure = scheme == "https"
         let withheld = Set(endpoint.withheldTools)
@@ -544,8 +550,8 @@ public final class NativeMCPProxy: Sendable {
             }
         }
         let port = url.port ?? (secure ? 443 : 80)
-        guard let wire = UInt16(exactly: port) else { return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) names no port.") }
-        var connected = Self.connectUpstream(host, wire)
+        guard let wire = UInt16(exactly: port) else { return Self.reply(client, "502 Bad Gateway", "\(shown) names no port.") }
+        var connected = Self.connectUpstream(host, wire, elsewhereOnly: endpoint.elsewhereOnly)
         if secure, let socket = connected.socket {
             if let tls { connected = tls.open(socket, host: host) } else {
                 close(socket)
@@ -553,8 +559,8 @@ public final class NativeMCPProxy: Sendable {
             }
         }
         guard let upstream = connected.socket else {
-            log?("the MCP pass-through couldn't reach /mcp/\(name) at \(endpoint.url): \(connected.why)")
-            return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) doesn't answer: \(connected.why).")
+            log?("the MCP pass-through couldn't reach /mcp/\(name) at \(shown): \(connected.why)")
+            return Self.reply(client, "502 Bad Gateway", "\(shown) doesn't answer: \(connected.why).")
         }
         defer { close(upstream) }
         // A call's answer given up on after `upstreamPatience` of silence, so
@@ -590,7 +596,7 @@ public final class NativeMCPProxy: Sendable {
                 guard opening.count >= "HTTP/1.1 200".utf8.count else { continue }
                 let status = Self.status(of: Data(opening.prefix(32)))
                 guard !(300..<400).contains(status) else {
-                    return Self.reply(client, "502 Bad Gateway", "\(endpoint.url) sent this to another address (\(status)). If it has moved, change its address.")
+                    return Self.reply(client, "502 Bad Gateway", "\(shown) sent this to another address (\(status)). If it has moved, change its address.")
                 }
                 begun = true
                 if listing { held = opening } else { Self.send(client, opening) }
@@ -613,16 +619,28 @@ public final class NativeMCPProxy: Sendable {
 
     /// A connection to an upstream, made afresh: each call has its own, so nothing of an earlier one (an upstream
     /// since restarted, an address since changed) is kept. One that fails is tried once more, its name resolved again,
-    /// after a moment (an upstream still coming up). The socket, or why there is none.
-    static func connectUpstream(_ host: String, _ port: UInt16, pause: Double = 0.5) -> (socket: Int32?, why: String) {
+    /// after a moment (an upstream still coming up). `elsewhereOnly`: each address looked at as it's connected to, and
+    /// none of this computer's own taken. The socket, or why there is none.
+    static func connectUpstream(_ host: String, _ port: UInt16, pause: Double = 0.5, elsewhereOnly: Bool = false) -> (socket: Int32?, why: String) {
         var why = ""
         for attempt in 0..<2 {
             if attempt > 0 { Thread.sleep(forTimeInterval: pause) }
-            let upstream = agent_proxy_connect_tcp(host, port)
+            let upstream = elsewhereOnly ? agent_proxy_connect_tcp_egress(host, port, nil, 1) : agent_proxy_connect_tcp(host, port)
             if upstream >= 0 { return (upstream, "") }
+            if elsewhereOnly, errno == EACCES {
+                return (nil, "it leads to this computer itself, where a server an admin session added is never reached. The computer's owner can allow it "
+                    + "in Visor's Settings, Proxy & MCP Servers")
+            }
             why = connectFailure(errno: errno, resolve: agent_proxy_last_resolve_failure(), privateFailure: agent_proxy_last_failure_private() == 1)
         }
         return (nil, why)
+    }
+
+    /// `url` without a user, a password, a query or a fragment.
+    static func shownAddress(_ url: String) -> String {
+        guard var parts = URLComponents(string: url) else { return "an address that can't be read" }
+        (parts.user, parts.password, parts.query, parts.fragment) = (nil, nil, nil, nil)
+        return parts.string ?? "an address that can't be read"
     }
 
     /// Why a connection failed, in words: its name not resolved, or the connect's error, with the Local Network

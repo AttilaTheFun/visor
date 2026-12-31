@@ -62,7 +62,7 @@ public struct LinuxSystem: CommandLineSystem {
             tools: LinuxTools(),
             host: HostDetails(name: ProcessInfo.processInfo.hostName, system: "linux", inContainer: Self.inContainer, dataDirectory: data,
                               addresses: { POSIXAddresses.all() }, resolve: { POSIXResolver.ipv4($0) },
-                              isOwnAddress: { POSIXOwnAddress.isOwn($0) },
+                              place: { POSIXElsewhere.place(of: $0) }, fetchElsewhere: { try await POSIXElsewhere.fetch($0) },
                               sharedFolders: { Self.inContainer ? LinuxMounts.shared() : nil }),
             lifecycle: lifecycle,
             agentHosts: POSIXAgentHosting.beside(executable),

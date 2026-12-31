@@ -41,6 +41,7 @@ struct AgentProxySettingsSection: View {
                 AgentProxyEntryRow(entry: entry, busy: busy, check: checks[entry.name],
                                    sessions: sessions,
                                    nameSessions: { named in act { try await client.setAgentProxyEntry(entry.name, sessions: named) } },
+                                   allowThisMac: { act { try await client.allowOwnComputer(agentProxyEntry: entry.name) } },
                                    save: { url, places in
                                        act(checking: entry.name) {
                                            _ = try await client.setAgentProxyEntry(entry.name, url: url, mcp: entry.mcp, containers: places)

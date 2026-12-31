@@ -38,7 +38,7 @@ extension ServerPlatform {
                               addresses: { NetworkAddresses.all().map(\.address) },
                               networkAddresses: { NetworkAddresses.all().map { NetworkAddress(address: $0.address, interface: $0.name) } },
                               localNetworkName: { LocalNetworkName.current() }, resolve: { POSIXResolver.ipv4($0) },
-                              isOwnAddress: { POSIXOwnAddress.isOwn($0) }),
+                              place: { POSIXElsewhere.place(of: $0) }, fetchElsewhere: { try await POSIXElsewhere.fetch($0) }),
             lifecycle: lifecycle,
             // In the app's bundle, beside its own program.
             agentHosts: POSIXAgentHosting(program: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/visor-agent-host", isDirectory: false).path),

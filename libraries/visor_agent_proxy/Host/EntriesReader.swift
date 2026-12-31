@@ -106,7 +106,8 @@ public final class EntriesReader: Sendable {
                 if let session = auth.sessionHeader { headers[session] = "$SESSION_ID" }
             }
             return NativeMCPProxy.Endpoint(name: entry.name, url: entry.url, headers: headers, withheldTools: entry.withheldTools,
-                                           containerHost: entry.containerHost, sessions: entry.sessions)
+                                           containerHost: entry.containerHost, sessions: entry.sessions,
+                                           elsewhereOnly: entry.elsewhereOnly)
         }
     }
 

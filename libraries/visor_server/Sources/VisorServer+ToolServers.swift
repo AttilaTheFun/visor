@@ -1,8 +1,9 @@
 // tool_servers, for a session that may administer Visor
 // (VisorServer+Administering): agent-proxy's entries listed and checked, and
 // an MCP one's reach made smaller (narrow, withhold, remove). The one thing
-// it adds is an MCP server for the admin container alone, with no token and
-// not on this computer itself, where other programs' ports are. What gives
+// it adds is an MCP server for the admin container alone, with no token, at
+// an address no other has, and marked so that no call to it ever reaches this
+// computer itself, where other programs' ports are (`elsewhereOnly`). What gives
 // agents more is the owner's, in Settings: a token, a place, a session on a
 // list, a withheld tool given back. No token's value or name is said.
 
@@ -66,6 +67,7 @@ extension VisorServer {
             parts.append("no token")
         }
         if !entry.headers.isEmpty { parts.append("headers " + entry.headers.keys.sorted().joined(separator: ", ")) }
+        if entry.elsewhereOnly { parts.append("never on this computer itself") }
         if !entry.withheldTools.isEmpty { parts.append("withholds " + entry.withheldTools.joined(separator: ", ")) }
         return "\(entry.name): " + parts.joined(separator: "; ")
     }
@@ -132,6 +134,12 @@ extension VisorServer {
     }
 
     private func removed(_ entry: AgentProxySettings.Entry) -> (ok: Bool, text: String) {
+        // Added again, it would be without them.
+        if entry.sessions != nil {
+            return (false, "\(entry.name) is for named sessions, so removing it is the owner's. Take its sessions off its list instead "
+                + "(narrow, `sessions_off`): then nobody has it. \(Self.ownerSets)")
+        }
+        if !entry.withheldTools.isEmpty { return (false, "\(entry.name) withholds tools, so removing it is the owner's. \(Self.ownerSets)") }
         guard let without = settings.agentProxy?.removing(entry: entry.name) else { return (false, "There's no entry \(entry.name).") }
         let was = described(entry)
         settings.agentProxy = without
@@ -142,20 +150,37 @@ extension VisorServer {
 
     /// A new MCP server for the admin container alone.
     private func addedServer(_ name: String, url: String, _ asker: SessionRecord) async -> (ok: Bool, text: String) {
-        let entry = AgentProxySettings.Entry(name: name, url: url, mcp: true, containers: [AgentProxySettings.Entry.adminContainer])
+        let entry = AgentProxySettings.Entry(name: name, url: url, mcp: true, containers: [AgentProxySettings.Entry.adminContainer], elsewhereOnly: true)
         if let why = refusalOfNew(entry) { return (false, why) }
-        let host = entry.destination?.host ?? ""
-        let details = ServerPlatform.current.host
+        let host = entry.destination?.host ?? "", port = entry.destination?.port
+        let place = ServerPlatform.current.host.place
+        // Those a second way to would get round: their tools withheld, or their sessions named.
+        let guarded = (settings.agentProxy?.entries ?? []).filter { $0.sessions != nil || !$0.withheldTools.isEmpty }.map { ($0.name, $0.url) }
+            + (settings.agentProxy?.mcp?.upstreams ?? []).filter { !$0.withheldTools.isEmpty }.map { ($0.name, $0.url) }
         // Looked up off the main actor: a name can take its time.
-        let address = await Task.detached { details.resolve(host) }.value
-        guard let address else { return (false, "\(host) can't be looked up from this computer (as an IPv4 address), so \(name) wasn't added.") }
-        guard !details.isOwnAddress(address) else {
-            return (false, "\(host) is this computer itself, where other programs listen: \(name) wasn't added. \(Self.ownerSets)")
+        let found = await Task.detached { () -> (place: HostPlace, same: String?) in
+            let there = place(host)
+            guard case .elsewhere(let addresses) = there else { return (there, nil) }
+            let same = guarded.first { _, url in
+                guard let other = AgentProxySettings.Entry(name: "", url: url).destination, other.port == port,
+                      case .elsewhere(let theirs) = place(other.host) else { return false }
+                return !Set(addresses).isDisjoint(with: theirs)
+            }
+            return (there, same?.0)
+        }.value
+        switch found.place {
+        case .unknown: return (false, "\(host) can't be looked up from this computer, so \(name) wasn't added.")
+        case .here: return (false, "\(host) is this computer itself, where other programs listen: \(name) wasn't added. \(Self.ownerSets)")
+        case .elsewhere: break
+        }
+        if let same = found.same {
+            return (false, "\(host) leads to where \(same) is, which is for named sessions or withholds tools: \(name) wasn't added. \(Self.ownerSets)")
         }
         // Meanwhile the switch may have gone off, or the name been taken.
         guard administrator(session: asker.info.id, agent: asker.move?.agent) === asker else { return (false, Self.notAnAdministrator) }
         if let why = refusalOfNew(entry) ?? set(entry) { return (false, why) }
         return (true, "Added \(name), an MCP server at \(Self.shownAddress(url)), for the admin container alone, with no token. "
+            + "Its calls never reach this computer itself. "
             + "An agent has it once it has started again. A token or another place is the owner's to give, in Visor's Settings.")
     }
 
@@ -172,6 +197,12 @@ extension VisorServer {
         if let parts = URLComponents(string: entry.url), parts.user != nil || parts.password != nil {
             return "An address with a user or a password in it isn't taken: tokens are the owner's to set. \(Self.ownerSets)"
         }
-        return entry.problem ?? (proxy ?? AgentProxySettings()).clash(entry)
+        if let why = entry.problem ?? (proxy ?? AgentProxySettings()).clash(entry) { return why }
+        // A second way to a server would get round the first's list and withheld tools.
+        let server = AgentProxySettings.Entry.server(at: entry.url)
+        let held = (proxy?.entries.map { ($0.name, $0.url) } ?? []) + (proxy?.mcp?.upstreams.map { ($0.name, $0.url) } ?? [])
+            + settings.mcpEndpoints.map { ($0.name, $0.url) }
+        return held.first { AgentProxySettings.Entry.server(at: $0.1) == server }
+            .map { "\($0.0) is at that host and port already, whatever the path: \(entry.name) wasn't added. \(Self.ownerSets)" }
     }
 }

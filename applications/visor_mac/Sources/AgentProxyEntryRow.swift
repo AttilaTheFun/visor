@@ -13,6 +13,7 @@ struct AgentProxyEntryRow: View {
     /// The containers' sessions, to choose from.
     let sessions: [SessionInfo]
     let nameSessions: ([String]?) -> Void
+    let allowThisMac: () -> Void
     let save: (_ url: String, _ containers: [String]) -> Void
     let replaceToken: (_ typed: String) -> Void
     let askCheck: () -> Void
@@ -56,6 +57,14 @@ struct AgentProxyEntryRow: View {
                         self.url = nil
                     }
                     .disabled(busy).accessibilityIdentifier("entry-save-\(entry.name)")
+                }
+            }
+            if entry.elsewhereOnly {
+                HStack {
+                    Text("Added by an admin session: its calls never reach this Mac itself.").font(.caption).foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Allow This Mac") { allowThisMac() }.disabled(busy).accessibilityIdentifier("entry-allow-this-mac-\(entry.name)")
                 }
             }
             if let opens = entry.opens {

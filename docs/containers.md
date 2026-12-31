@@ -1631,8 +1631,10 @@ off until the owner turns it on, and ends with the session's placement.
   name, model, effort and archived state. Two more:
   - `tool_servers` lists and checks agent-proxy's entries, and makes an MCP
     server's reach smaller: fewer places, sessions off its list, more tools
-    withheld, or removed. It adds one only for the admin container, with no
-    token, not on this computer itself and under no name Visor holds.
+    withheld, or removed (one with a list or withheld tools is the owner's to
+    remove). It adds one only for the admin container, with no token, under
+    no name Visor holds, at a host and port no other has; its calls never
+    reach this computer itself (`elsewhereOnly`).
   - `visor_settings` shows the settings, a secret, an address or a file only as
     set or not, and sets two: whether clients keep messages, and Super
     Compact's models and sizes.

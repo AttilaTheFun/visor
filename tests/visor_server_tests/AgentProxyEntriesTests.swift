@@ -103,8 +103,8 @@ extension ServerTests {
         #expect(kept.first?.sessions == ["s1", "s2"])
         #expect(object(await call("GET", path))["sessions"] as? [String] == ["s1", "s2"])
         let token = try #require(server.adminToken.reset())
-        func byAdmin(_ body: String) async -> HTTPResponse {
-            let request = HTTPRequest(method: "PUT", path: path, headers: ["authorization": "Bearer " + token], body: body, trusted: false)
+        func byAdmin(_ body: String, _ method: String = "PUT", _ name: String = "tools") async -> HTTPResponse {
+            let request = HTTPRequest(method: method, path: "/api/agent-proxy/entries/" + name, headers: ["authorization": "Bearer " + token], body: body, trusted: false)
             return await withCheckedContinuation { done in server.route(request) { done.resume(returning: $0) } }
         }
         #expect(await byAdmin(#"{"sessions":["s1","s3"]}"#).status == 403)
@@ -113,6 +113,19 @@ extension ServerTests {
         #expect(await byAdmin(#"{"sessions":["s1","s2"]}"#).status == 403, "nor given back")
         #expect(await byAdmin(#"{"sessions":[]}"#).status == 200)
         #expect(kept.first?.sessions == [], "nobody's, never everyone's")
+        // Nor got round: made again, moved, or by another entry at its server.
+        #expect(await byAdmin("", "DELETE").status == 403)
+        #expect(await byAdmin(#"{"url":"http://mac-b.example:7481/mcp"}"#).status == 403)
+        #expect(await byAdmin(#"{"url":"http://MAC-A.example.:7481/other","mcp":true}"#, "PUT", "second").status == 403)
+        #expect(await byAdmin(#"{"url":"http://mac-a.example:7482/mcp","mcp":true,"elsewhereOnly":true}"#, "PUT", "third").status == 200)
+        #expect(await byAdmin(#"{"url":"http://mac-a.example:7481/mcp"}"#, "PUT", "third").status == 403)
+        // A mark only the owner takes off.
+        #expect(await byAdmin(#"{"elsewhereOnly":false}"#, "PUT", "third").status == 403)
+        #expect(object(await call("GET", "/api/agent-proxy/entries/third"))["elsewhereOnly"] as? Bool == true)
+        #expect(await call("PUT", "/api/agent-proxy/entries/third", body: #"{"elsewhereOnly":false}"#).status == 200)
+        #expect(await byAdmin("", "DELETE", "third").status == 200, "one with no list, as before")
+        #expect(await call("PUT", "/api/agent-proxy/entries/second", body: #"{"url":"http://mac-a.example:7481/other","mcp":true}"#).status == 200)
+        #expect(await call("DELETE", "/api/agent-proxy/entries/second").status == 200)
         #expect(await call("PUT", path, body: #"{"containers":["sessions","mac"]}"#).body.contains("for the containers' alone"))
         #expect(await call("PUT", path, body: #"{"mcp":false}"#).status == 400)
         #expect(await call("PUT", path, body: #"{"sessions":null}"#).status == 200)

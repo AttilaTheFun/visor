@@ -120,8 +120,4 @@ void visor_set_receive_timeout(int socket, int seconds);
 /// (EPIPE) rather than ending the process.
 void visor_ignore_broken_pipes(void);
 
-/// Whether an IPv4 address is this computer's own (0.0.0.0 and all of
-/// loopback too; also when it can't be told): 1, or 0.
-int visor_is_own_address(const char *_Nonnull address);
-
 #endif

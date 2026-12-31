@@ -3413,8 +3413,11 @@ extension ServerTests {
         }
         typealias Entry = AgentProxySettings.Entry
         let (wrapper, _, _, inAdmin) = try await movedIntoAdmin("ts1", admin)
-        ServerPlatform.current.host.resolve = { ["tools.example": "203.0.113.7", "here.example": "127.0.0.1", "bridge.example": "192.0.2.1"][$0] }
-        ServerPlatform.current.host.isOwnAddress = { ["127.0.0.1", "192.0.2.1"].contains($0) }
+        // By every address of a name: `six.example`'s own one is its IPv6 one.
+        let places: [String: HostPlace] = ["tools.example": .elsewhere(["203.0.113.7"]), "one.example": .elsewhere(["203.0.113.9"]),
+                                           "alias.example": .elsewhere(["2001:db8::9", "203.0.113.9"]), "here.example": .here, "six.example": .here]
+        ServerPlatform.current.host.place = { places[$0] ?? .unknown }
+        ServerPlatform.current.host.fetchElsewhere = { _ in throw URLError(.cannotConnectToHost) }
         var proxy = server.settings.agentProxy ?? AgentProxySettings()
         proxy.entries = [
             Entry(name: "one", url: "http://user:hidden-pw@one.example/mcp?key=hidden-key", auth: .init(header: "K", token: "entries/hidden-name"),
@@ -3449,7 +3452,10 @@ extension ServerTests {
         #expect(entry("one")?.withheldTools == ["a", "b"])
         // A new one: the admin container's alone, with no token, and nowhere it shouldn't be.
         for (name, url) in [("one", "https://tools.example/mcp"), ("nimbus", "https://tools.example/mcp"), ("gh", "https://tools.example/mcp"),
-                            ("new", "http://here.example:8000/mcp"), ("new", "http://bridge.example/mcp"), ("new", "http://nowhere.example/mcp"),
+                            ("new", "http://here.example:8000/mcp"), ("new", "http://six.example/mcp"),
+                            // Where another is already, whatever the path; and by another name for it.
+                            ("new", "http://ONE.example:80/other"), ("new", "http://one.example./mcp"), ("new", "http://alias.example/mcp"),
+                            ("new", "http://plain.example/mcp"), ("new", "http://nowhere.example/mcp"),
                             ("new", "https://u:p@tools.example/mcp"), ("new", "ftp://tools.example"), ("New", "https://tools.example/mcp")] {
             let refused = await servers("add", name, ["url": .string(url), "containers": .array([.string("sessions")])])
             #expect(!refused.ok, "\(name) \(url)")
@@ -3457,9 +3463,19 @@ extension ServerTests {
         }
         #expect(entry("new") == nil && entry("nimbus") == nil)
         let added = await servers("add", "new", ["url": .string("https://tools.example/mcp"), "containers": .array([.string("sessions")])])
-        #expect(added.ok && entry("new") == Entry(name: "new", url: "https://tools.example/mcp", mcp: true, containers: ["admin"]), "\(added.text)")
-        let removed = await servers("remove", "one")
-        #expect(removed.ok && entry("one") == nil && removed.text.contains("one.example") && !removed.text.contains("hidden"), "\(removed.text)")
+        #expect(added.ok && entry("new") == Entry(name: "new", url: "https://tools.example/mcp", mcp: true, containers: ["admin"], elsewhereOnly: true), "\(added.text)")
+        #expect(await servers("add", "again", ["url": .string("https://tools.example/other")]).text.contains("new is at that host and port"))
+        // Its calls and its check go nowhere on this computer, whatever its name leads to since.
+        #expect(await servers("check", "new").text.contains("can't be reached"), "by fetchElsewhere alone")
+        #expect(await servers("narrow", "new", ["containers": .array([.string("admin")])]).text.contains("already"))
+        // Removed and added again, one with a list or tools withheld would be without them.
+        let listed = await servers("remove", "one")
+        #expect(!listed.ok && listed.text.contains("sessions_off") && entry("one") != nil)
+        #expect(await servers("withhold", "new", ["withheldTools": .array([.string("b")])]).ok)
+        #expect(entry("new")?.elsewhereOnly == true && !(await servers("remove", "new").ok))
+        server.settings.agentProxy?.entries.append(Entry(name: "old", url: "http://old.example/mcp?key=hidden", mcp: true))
+        let removed = await servers("remove", "old")
+        #expect(removed.ok && entry("old") == nil && removed.text.contains("old.example") && !removed.text.contains("hidden"), "\(removed.text)")
 
         // The settings: set or not, and two alone set.
         server.settings.publicAddress = "https://hidden.example"

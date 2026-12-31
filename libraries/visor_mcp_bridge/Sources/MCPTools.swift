@@ -95,7 +95,7 @@ package enum MCPTools {
       },
       {
         "name": "tool_servers",
-        "description": "The MCP servers this computer's agents get through Visor, and the addresses it puts a token on. list: all of them (never a token). check: whether an MCP server answers now. The rest changes one, and only ever gives agents less, but for add: narrow (fewer `containers`, or sessions taken off its list), withhold (more `withheld_tools`), remove, and add (a new MCP server for the admin container alone, with no token, not on this computer itself). Tokens, new places, new sessions on a list and tools given back are the owner's, in Visor's Settings. Each change is in the admin trail.",
+        "description": "The MCP servers this computer's agents get through Visor, and the addresses it puts a token on. list: all of them (never a token). check: whether an MCP server answers now. The rest changes one, and only ever gives agents less, but for add: narrow (fewer `containers`, or sessions taken off its list), withhold (more `withheld_tools`), remove (not one with a list or withheld tools), and add (a new MCP server for the admin container alone, with no token, never on this computer itself, at a host and port no other has). Tokens, new places, new sessions on a list and tools given back are the owner's, in Visor's Settings. Each change is in the admin trail.",
         "inputSchema": {
           "type": "object",
           "properties": {

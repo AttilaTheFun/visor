@@ -45,6 +45,10 @@ extension AgentProxySettings {
         /// pass-through refuses any other, one made or moved in later too.
         /// Nil: every session of its containers.
         public var sessions: [String]?
+        /// Its calls never go to this computer itself, whatever its name leads
+        /// to by then: set on one an admin session added, for the owner alone
+        /// to take off.
+        public var elsewhereOnly: Bool
 
         public struct Auth: Codable, Equatable, Sendable {
             /// The header's name (`Authorization`, `API_KEY`).
@@ -79,8 +83,9 @@ extension AgentProxySettings {
 
         public init(name: String, url: String, auth: Auth? = nil, headers: [String: String] = [:], mcp: Bool = false,
                     containers: [String] = Entry.allContainers, withheldTools: [String] = [], containerHost: String? = nil,
-                    readOnly: Bool = false, paths: [String] = [], query: Bool = false, sessions: [String]? = nil) {
+                    readOnly: Bool = false, paths: [String] = [], query: Bool = false, sessions: [String]? = nil, elsewhereOnly: Bool = false) {
             self.name = name
+            self.elsewhereOnly = elsewhereOnly
             self.sessions = sessions
             self.readOnly = readOnly
             self.paths = paths
@@ -108,6 +113,7 @@ extension AgentProxySettings {
             paths = try c.decodeIfPresent([String].self, forKey: .paths) ?? []
             query = try c.decodeIfPresent(Bool.self, forKey: .query) ?? false
             sessions = try c.decodeIfPresent([String].self, forKey: .sessions)
+            elsewhereOnly = try c.decodeIfPresent(Bool.self, forKey: .elsewhereOnly) ?? false
         }
 
         /// Where its requests go: its URL's host (lower-cased) and port (its
@@ -117,6 +123,13 @@ extension AgentProxySettings {
                   let host = parts.host?.lowercased(), !host.isEmpty else { return nil }
             let tls = scheme == "https"
             return (host, parts.port ?? (tls ? 443 : 80), tls)
+        }
+
+        /// The server at `url` as two are told apart: its host, in one
+        /// spelling, and its port; nil for a URL with no host.
+        public static func server(at url: String) -> String? {
+            guard let there = Entry(name: "", url: url).destination else { return nil }
+            return (there.host.hasSuffix(".") ? String(there.host.dropLast()) : there.host) + ":\(there.port)"
         }
 
         /// The address on this computer itself a read-only entry was given

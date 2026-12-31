@@ -91,6 +91,16 @@ import VisorProtocol
         }
     }
 
+    /// Waited for until it holds, ten seconds at most: how long it takes is
+    /// the computer's load. What's expected is checked after.
+    func until(_ holds: () async throws -> Bool) async throws {
+        let end = ContinuousClock.now + .seconds(10)
+        while ContinuousClock.now < end {
+            if try await holds() { return }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
     func rig() async throws -> Rig {
         let assets = FakeBackend(archive: AssetsTests.archive)
         await assets.setDigests(ContainerPins.current.initfs.reference, [ContainerPins.current.initfs.digest])
@@ -271,7 +281,6 @@ import VisorProtocol
         #expect(await machine.execs.allSatisfy { $0.arguments.last == "check" }, "no session's process started")
         // Checked again (Settings' Check Again): agent-proxy answers now.
         await rig.machines.setCheckStatus(0)
-        try await Task.sleep(for: .milliseconds(20))
         #expect(await engine.start().state == .running)
         #expect(await rig.machines.boots.count == 1, "the same container, checked again")
         _ = await engine.stop()
@@ -330,7 +339,7 @@ import VisorProtocol
         }
         try await execution.signal(15)
         #expect(await execution.wait() == 143)
-        try await Task.sleep(for: .milliseconds(20))
+        try await until { await engine.status().processes == 0 }
         #expect(await engine.status().processes == 0)
         _ = await engine.stop()
     }
@@ -346,7 +355,7 @@ import VisorProtocol
         #expect(await engine.status().state == .running, "not idle while something runs in it")
         try await execution.signal(9)
         _ = await execution.wait()
-        try await Task.sleep(for: .milliseconds(20))
+        try await until { await engine.status().processes == 0 }
         rig.advance(minutes: 9)
         await engine.tick()
         #expect(await engine.status().state == .running, "9 of its 10 minutes")
@@ -650,7 +659,8 @@ import VisorProtocol
         let execution = try await engine.exec(ContainerExec(id: "s1", arguments: ["sleep", "infinity"]))
         await rig.machines.last?.crash(70)
         #expect(await execution.wait() == 137)
-        try await Task.sleep(for: .milliseconds(50))
+        // Its process ends in the middle of the stop, which has its disk and its VM still to see to.
+        try await until { await engine.status().state == .stopped }
         let status = await engine.status()
         #expect(status.state == .stopped && status.processes == 0)
         #expect(status.errors.last?.contains("ended with 70") == true)
