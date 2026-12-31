@@ -1856,7 +1856,9 @@ conversations and rights.
   the project's memory). From this computer the driver sends it, without the
   memory; from the Sessions container the server copies it. Work comes in
   through GitHub: a non-admin session pushes a branch, and the admin session
-  fetches it into its own clone.
+  fetches it into its own clone. Any other session's file comes with a message,
+  as data, once the admin session asks for it (docs/agent-mail.md, "A file with
+  a message").
 - **Going out** (revoke, expiry): the conversation is copied out to where
   the session carries on. Its folder and clones stay on the Admin volume.
 

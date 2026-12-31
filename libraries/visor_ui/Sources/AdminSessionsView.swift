@@ -192,6 +192,7 @@ struct AdminSessionsView: View {
         case .macApp: "An app of this computer's"
         case .administers: "May administer Visor"
         case .visorTool: "Visor administered"
+        case .file: "A file with a message"
         }
     }
 

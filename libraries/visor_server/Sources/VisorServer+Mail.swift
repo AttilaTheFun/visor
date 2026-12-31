@@ -18,10 +18,10 @@ extension VisorServer {
     /// `marked`: one the agent wrote as words (AgentMessageMarkers), handed
     /// over as a turn beginning `@@from`, never into the inbox.
     func mail(_ text: String, from sender: RelayEndpoint, to target: SessionRecord, messageID: String, here: Bool,
-              marked: Bool = false) -> Bool {
+              marked: Bool = false, file: MailFile? = nil) -> Bool {
         let now = Date().timeIntervalSince1970
         let to = RelayEndpoint(server: id, serverName: hostName, session: target.info.id, sessionName: target.displayName)
-        let message = MailMessage(id: messageID, from: sender, to: to, text: text, sent: now, state: .delivered, changed: now)
+        let message = MailMessage(id: messageID, from: sender, to: to, text: text, sent: now, state: .delivered, changed: now, file: file)
         let busy = target.info.busy
         // The sender's copy, when the sender is here; one on another
         // server keeps its own.
@@ -38,7 +38,7 @@ extension VisorServer {
             target.mailbox.receive(message)
             notifyMail(target)
         } else {
-            deliver(Self.agentMessageHeader(from: sender, to: to) + "\n\n" + text, to: target, origin: .mail)
+            deliver(Self.agentMessageHeader(from: sender, to: to) + "\n\n" + message.words, to: target, origin: .mail)
         }
         saveArchive()
         broadcastSessionsSoon()
@@ -152,6 +152,7 @@ extension VisorServer {
         reply.text = read.messages.map { message in
             "Message \(message.id), sent \(Self.mailTime(message.sent)):\n"
                 + Self.agentMessageHeader(from: message.from, to: message.to) + "\n\n" + message.text
+                + (message.file.map { "\n\n" + message.note(of: $0, at: now) } ?? "")
         }.joined(separator: "\n\n---\n\n") + (left > 0 ? "\n\n(\(left) more unread: read_inbox again.)" : "")
         return reply
     }
@@ -161,6 +162,7 @@ extension VisorServer {
     func readOutbox(_ ask: Envelope, caller: SessionRecord) -> Envelope {
         var reply = Envelope(type: "agent_result")
         reply.id = ask.id
+        let now = Date().timeIntervalSince1970
         let sent = caller.mailbox.outbox.suffix(max(1, min(ask.rows ?? 10, 50)))
         guard !sent.isEmpty else {
             reply.text = "Your outbox is empty."
@@ -170,6 +172,7 @@ extension VisorServer {
             let to = "“\(message.to.sessionName.isEmpty ? message.to.session : message.to.sessionName)” (\(message.to.session)) on \(message.to.serverName)"
             let words = message.text.count > 300 ? String(message.text.prefix(300)) + "…" : message.text
             return "Message \(message.id) to \(to), sent \(Self.mailTime(message.sent)): \(Self.describe(message))\n\(words)"
+                + (message.file.map { "\nIts file: \($0.described), \($0.state(at: now))." } ?? "")
         }.joined(separator: "\n\n")
         return reply
     }

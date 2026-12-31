@@ -334,6 +334,21 @@ extension ServerTests {
         #expect(server.markedTarget(named: "Chain b", except: sender) === records[2])
     }
 
+    /// A read message whose file still waits goes on with the unread ones;
+    /// one whose file was taken stays.
+    @Test func aWaitingFileGoesOnToo() throws {
+        let sender = try session("s9", title: "Reviews")
+        let records = try chain(["a", "b"])
+        let from = RelayEndpoint(server: server.id, serverName: "", session: sender.info.id, sessionName: "")
+        func message(_ id: String, taken: Double?) -> MailMessage {
+            MailMessage(id: id, from: from, to: from, text: id, sent: 0, state: .read, changed: 0,
+                        file: MailFile(name: "x", size: 1, sha256: "", expires: .greatestFiniteMagnitude, taken: taken))
+        }
+        records[0].mailbox.inbox = [message("waits", taken: nil), message("taken", taken: 5)]
+        #expect(server.forwardInbox(from: records[0], to: records[1]) == 0, "none unread")
+        #expect(records[1].mailbox.inbox.map(\.id) == ["waits"] && records[0].mailbox.inbox.map(\.id) == ["taken"])
+    }
+
     @Test func aCycleOfContinuationsIsRefused() throws {
         let sender = try session("s9", title: "Reviews")
         let records = try chain(["a", "b"], back: "a")
