@@ -1141,6 +1141,160 @@ extension ServerTests {
         wrapper.finish()
     }
 
+    private func sendFile(_ file: String, from sender: String, to target: String) async -> (ok: Bool, text: String) {
+        await server.answerDrivenAgent(sender, fields: ["mode": .string("send"), "session": .string(target), "text": .string("here it is"),
+                                                        "file": .string(file)])
+    }
+
+    private func takeFile(_ id: String, as session: String) async -> (ok: Bool, text: String) {
+        await server.answerDrivenAgent(session, fields: ["mode": .string("takeFile"), "messageID": .string(id)])
+    }
+
+    private var keptFiles: [String] { (try? FileManager.default.contentsOfDirectory(atPath: VisorServer.mailFilesFolder.path)) ?? [] }
+
+    /// A file sent out of one session's folder: nothing in the other's until
+    /// it asks, then once, by the one it was sent to alone.
+    @Test func aFileGoesWithAMessage() async throws {
+        server.freeBytes = { _ in Int.max / 2 }
+        let (_, one, sender) = try await placed("file-from")
+        let (started, two, recipient) = try await placed("file-to")
+        let (_, three, _) = try await placed("file-other")
+        defer { for wrapper in [one, two, three] { wrapper.finish() } }
+        let folder = URL(fileURLWithPath: sender.info.cwd)
+        let there = URL(fileURLWithPath: started.agent.workingDirectory)
+        try Data("abc".utf8).write(to: folder.appendingPathComponent("CLAUDE.md"))
+        let hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+        let sent = await sendFile("CLAUDE.md", from: "file-from", to: "file-to")
+        #expect(sent.ok && sent.text.contains("CLAUDE.md (3 bytes, SHA-256 \(hash))"), "\(sent.text)")
+        let message = try #require(recipient.mailbox.inbox.first)
+        #expect(message.file?.sha256 == hash && keptFiles == [message.id])
+        #expect(!FileManager.default.fileExists(atPath: there.appendingPathComponent("received").path), "nothing before it asks")
+        #expect(await eventually { two.sent.contains { $0.contains("take_file with message_id \(message.id)") && $0.contains(hash) } ? true : nil } == true)
+        // Visor's copy is what was sent, whatever becomes of the original.
+        try Data("changed".utf8).write(to: folder.appendingPathComponent("CLAUDE.md"))
+
+        #expect(await takeFile(message.id, as: "file-other").text == "No message with that id is in this session's inbox.")
+        let taken = await takeFile(message.id, as: "file-to")
+        let saved = there.appendingPathComponent("received/\(message.id)-CLAUDE.md")
+        #expect(taken.ok && taken.text.contains(saved.path) && taken.text.contains(hash), "\(taken.text)")
+        #expect(try Data(contentsOf: saved) == Data("abc".utf8))
+        #expect(PrivateFile.mode(of: saved) == 0o600)
+        #expect(keptFiles.isEmpty, "gone once taken")
+        #expect(sender.mailbox.outbox.last?.file?.taken != nil, "its sender can see it")
+        let again = await takeFile(message.id, as: "file-to")
+        #expect(!again.ok && again.text.contains("no longer kept") && again.text.contains(hash), "\(again.text)")
+        #expect(server.adminPlacements.recent(5).allSatisfy { $0.event != .file }, "no admin session had a part in it")
+    }
+
+    /// What isn't sent: from another folder, to another computer, past what
+    /// may wait, or with the disk nearly full. No message goes without it.
+    @Test func aFileThatCantGoSendsNoMessage() async throws {
+        server.freeBytes = { _ in Int.max / 2 }
+        let (_, one, sender) = try await placed("nofile-from")
+        let (_, two, recipient) = try await placed("nofile-to")
+        defer { one.finish(); two.finish() }
+        let folder = URL(fileURLWithPath: sender.info.cwd)
+        try Data("abc".utf8).write(to: folder.appendingPathComponent("a.txt"))
+        for path in [recipient.info.cwd + "/a.txt", "../nofile-to/a.txt", folder.path + "/../nofile-to/a.txt", folder.path, "", "/etc/hosts"] {
+            let refused = await sendFile(path, from: "nofile-from", to: "nofile-to")
+            #expect(!refused.ok && refused.text.contains("own folder"), "\(path): \(refused.text)")
+        }
+        #expect(!(await sendFile("missing", from: "nofile-from", to: "nofile-to")).ok)
+        #expect(!(await sendFile("a.txt", from: "nofile-from", to: "nobody")).ok)
+        #expect(!(await sendFile("a.txt", from: "nofile-from", to: "nofile-from")).ok)
+        server.freeBytes = { _ in VisorServer.mailFileLeaves + 2 }
+        #expect(await sendFile("a.txt", from: "nofile-from", to: "nofile-to").text.contains("nearly full"))
+        server.freeBytes = { _ in VisorServer.mailFileLeaves + 3 }
+        // Full of files that wait; one taken or over counts for nothing.
+        let from = RelayEndpoint(server: server.id, serverName: "", session: "nofile-from", sessionName: "")
+        func waiting(_ id: String, _ size: Int, expires: Double = .greatestFiniteMagnitude) {
+            recipient.mailbox.receive(MailMessage(id: id, from: from, to: from, text: "x", sent: 0, state: .read, changed: 0,
+                                                  file: MailFile(name: "x", size: size, sha256: "", expires: expires)))
+        }
+        waiting("full", VisorServer.mailFilesMost - 2)
+        waiting("over", 100, expires: 1)
+        #expect(await sendFile("a.txt", from: "nofile-from", to: "nofile-to").text.contains("the most"))
+        #expect(recipient.mailbox.inbox.count == 2 && sender.mailbox.outbox.isEmpty && keptFiles.isEmpty)
+        recipient.mailbox.inbox.removeAll()
+        waiting("nearly", VisorServer.mailFilesMost - 3)
+        #expect((await sendFile("a.txt", from: "nofile-from", to: "nofile-to")).ok)
+    }
+
+    /// A copy whose time is over goes, and so does one whose message or
+    /// session went; the message still says what the file was.
+    @Test func filesNotTakenGo() async throws {
+        server.freeBytes = { _ in Int.max / 2 }
+        let (_, one, sender) = try await placed("old-from")
+        let (_, two, recipient) = try await placed("old-to")
+        defer { one.finish(); two.finish() }
+        try Data("abc".utf8).write(to: URL(fileURLWithPath: sender.info.cwd).appendingPathComponent("a.txt"))
+        #expect((await sendFile("a.txt", from: "old-from", to: "old-to")).ok)
+        let id = try #require(recipient.mailbox.inbox.first?.id)
+        server.tidyMailFiles()
+        #expect(keptFiles == [id])
+        recipient.mailbox.inbox[0].file?.expires = 1
+        server.tidyMailFiles()
+        #expect(keptFiles.isEmpty)
+        var all = Envelope(type: "agent")
+        all.text = "all"
+        for text in [await takeFile(id, as: "old-to").text, server.readInbox(all, caller: recipient).text ?? ""] {
+            #expect(text.contains("a.txt (3 bytes, SHA-256 ba7816bf") && text.contains("not taken by 1970-01-01T00:00:01Z") && text.contains("send it again"), "\(text)")
+        }
+
+        #expect((await sendFile("a.txt", from: "old-from", to: "old-to")).ok)
+        #expect(keptFiles.count == 1)
+        recipient.mailbox.inbox.removeAll()
+        server.tidyMailFiles()
+        #expect(keptFiles.isEmpty, "its message gone")
+
+        #expect((await sendFile("a.txt", from: "old-from", to: "old-to")).ok)
+        var end = Envelope(type: "end")
+        end.session = "old-to"
+        server.perform(end, from: nil)
+        #expect(keptFiles.isEmpty, "its session gone")
+    }
+
+    /// A file that waits for a session moved into the admin container is
+    /// still its to take there, in that container's folder; both ways are in
+    /// the trail.
+    @Test func aWaitingFileFollowsASessionIntoAdmin() async throws {
+        server.freeBytes = { _ in Int.max / 2 }
+        let admin = adminBeside()
+        let (sender, _) = try hostSession("mv-from")
+        let (record, _) = try hostSession("mv-to")
+        try Data("abc".utf8).write(to: URL(fileURLWithPath: sender.info.cwd).appendingPathComponent("a.txt"))
+        sender.driven = true
+        #expect(await sendFile("a.txt", from: "mv-from", to: "mv-to").text.contains("isn't on this computer"), "where another computer's runner has it")
+        sender.move = AgentJobMove(agent: "x", session: "mv-from", title: "mv", resume: "", cwd: sender.info.cwd, runsOn: PlacedContainer.sessions.rawValue, workingDirectory: sender.info.cwd)
+        #expect((await sendFile("a.txt", from: "mv-from", to: "mv-to")).ok)
+        let id = try #require(record.mailbox.inbox.first?.id)
+
+        // Its turn with the message over: one at work isn't moved.
+        record.info.busy = false
+        server.adminPlacements.keep(AdminPlacement(id: "p-mv", session: "mv-to", title: "mv", movedBy: "a test", at: 0))
+        if let refused = refusal(await server.moveToContainer("mv-to", into: .admin)) { Issue.record("refused: \(refused)") }
+        let started = try #require(admin.all.last { $0.agent.session == "mv-to" })
+        #expect(await takeFile(id, as: "mv-to").text.contains("the file waits for it"), "not while it is moved")
+        let wrapper = dial(started)
+        defer { wrapper.finish() }
+        #expect(await eventually { record.info.agentState == .running ? true : nil } == true)
+        // As the container makes it when the agent starts there.
+        try FileManager.default.createDirectory(atPath: started.agent.workingDirectory, withIntermediateDirectories: true)
+        let taken = await takeFile(id, as: "mv-to")
+        #expect(taken.ok && taken.text.contains(adminArea.path), "\(taken.text)")
+        let saved = URL(fileURLWithPath: started.agent.workingDirectory).appendingPathComponent("received/\(id)-a.txt")
+        #expect(try Data(contentsOf: saved) == Data("abc".utf8))
+        let line = server.adminPlacements.recent(1).last
+        #expect(line?.event == .file && line?.detail.hasPrefix("taken: a.txt (3 bytes") == true && line?.detail.hasSuffix("from mv-from to mv-to") == true,
+                "\(line?.detail ?? "")")
+
+        // Out of it, too.
+        try Data("abcd".utf8).write(to: URL(fileURLWithPath: started.agent.workingDirectory).appendingPathComponent("b.txt"))
+        #expect((await sendFile("b.txt", from: "mv-to", to: "mv-from")).ok)
+        #expect(server.adminPlacements.recent(1).last?.detail.hasPrefix("sent: b.txt (4 bytes") == true)
+    }
+
     /// Check 3: a session that asks has its prompts answered from Visor.
     @Test func approvalsAreAnsweredFromVisor() async throws {
         let (started, wrapper, record) = try await placed("asks")

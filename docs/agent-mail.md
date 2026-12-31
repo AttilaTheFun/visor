@@ -101,6 +101,40 @@ in the transcript and the agent can be notified."
 - `message_status(message_id)`: as now, from the outbox.
 - `list_sessions`, `read_messages`: as now.
 
+## A file with a message
+
+`send_message` takes a `file`, and `take_file(message_id)` saves it. Between
+sessions on one computer, its containers included; to another computer it is
+refused, and the message isn't sent without it.
+
+- **Sent:** one plain file in the sender's own session folder, at most 50 MB
+  (50,000,000 bytes), with one name (no second hard link). Visor copies it at
+  once into `mail-files/` in its data folder, which no container sees, and the
+  message ends with the file's name, size and SHA-256.
+- **Taken:** nothing is in the recipient's folder until its agent calls
+  `take_file`. It is then saved as `received/<message id>-<name>` in that
+  session's own folder: a new file, never in place of one, that only its owner
+  may read (0600) and that can't be run. Visor unpacks and runs nothing. The
+  message's id before the name keeps a `CLAUDE.md` from being read as the
+  agent's own settings; the name keeps letters, digits, `.`, `-` and `_`, and
+  its last 100 characters.
+- **Kept** until it is taken, for at most 7 days, or until its message leaves
+  the inbox or the session is removed. The message says so afterwards, with the
+  name and the SHA-256, so the file can be asked for again. At most 500 MB wait
+  for one session, and a disk keeps 10 GB free.
+- **Links.** A container's agent can change its folder at any moment, and the
+  server runs outside the container. So a path is never opened whole: each
+  folder is opened by name in the one before it, a link refused, and what was
+  opened is what is checked (`ContainedFile`).
+- **A moved session** keeps its inbox, so a waiting file is saved into the
+  folder it works in then. While it is being moved, `take_file` says to try
+  again.
+- **Recorded:** a log line for each file sent and taken, and a line in the
+  admin trail when either session is in the admin container: both sessions, the
+  name, the size and the SHA-256, never the contents.
+- The SHA-256 shows that the file is the one that was sent. It doesn't show
+  that what is in it is safe.
+
 ## The wire
 
 - **Same server:** delivered in the server; both boxes written; the target's

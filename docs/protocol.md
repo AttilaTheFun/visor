@@ -721,6 +721,10 @@ seven tools: `list_sessions`, `send_message(session, server, text)`,
 which sends the person a notification from the session, one a minute at most (its `notification`,
 pushed as the kind `custom`, unless the session has notifications or that
 kind off, which the answer says).
+From 0.117 `send_message` takes a `file` and `take_file(message_id)` saves
+it, between sessions on one computer (docs/agent-mail.md, "A file with a
+message"); a `MailMessage` then has a `file`: `name`, `size`, `sha256`,
+`expires`, `taken`?.
 From 0.93 it also has `wake_me` and `wake_ups`: a session asks to be woken
 later, rather than waiting inside a long turn.
 - `wake_me(text, in_seconds | at, every_seconds?, count?)` sets one, due 30 s

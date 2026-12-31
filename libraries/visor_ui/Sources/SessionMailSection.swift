@@ -49,6 +49,9 @@ struct SessionMailSection: View {
                 Text(state).font(.caption).foregroundStyle(.secondary)
             }
             Text(message.text).font(.callout).lineLimit(4)
+            if let file = message.file {
+                Label(file.name + (file.taken == nil ? "" : ", taken"), systemImage: "doc").font(.caption).lineLimit(1)
+            }
         }
         .padding(.vertical, 2)
     }
