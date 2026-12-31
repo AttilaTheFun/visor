@@ -1,8 +1,9 @@
 // Where a turn stands, in the words the chat's line under the thread and
 // the sessions list's line under a session say it: "Sending…",
-// "Thinking…", "Responding…", "Running Bash: bazel test …", "Waiting for
+// "Thinking…", "Compacting…", "Responding…", "Running Bash: bazel test …", "Waiting for
 // 2 subagents", "Waiting for approval". Nothing for an idle one.
 
+import Foundation
 import VisorProtocol
 
 extension TurnState {
@@ -11,10 +12,29 @@ extension TurnState {
         switch phase {
         case .idle: nil
         case .sending: "Sending…"
-        case .thinking: "Thinking…"
+        case .thinking: compacting == nil ? "Thinking…" : "Compacting…"
         case .responding: "Responding…"
         case .waiting: Self.words(waitingOn: waits)
         }
+    }
+
+    /// The thread's line at `now`: `words`, and while the agent compacts,
+    /// for how long and, where it is so (`startsOver`: Claude Code throws
+    /// the summary away), that stopping it makes it begin again.
+    public func words(at now: Date, startsOver: Bool) -> String? {
+        guard let compacting, let words else { return words }
+        let time = Self.elapsed(now.timeIntervalSince1970 - compacting).map { " " + $0 } ?? ""
+        return words + time + (startsOver ? " (stopping starts it over)" : "")
+    }
+
+    /// "40 s", "1 min 20 s", in steps of ten seconds; nil before the first
+    /// (or where this device's clock is behind the computer's).
+    static func elapsed(_ seconds: Double) -> String? {
+        let whole = Int(max(0, min(seconds, 86_400))) / 10 * 10
+        if whole == 0 { return nil }
+        let (minutes, rest) = (whole / 60, whole % 60)
+        if minutes == 0 { return "\(rest) s" }
+        return "\(minutes) min" + (rest > 0 ? " \(rest) s" : "")
     }
 
     /// What sort of work the line is about (a shell, a monitor, a

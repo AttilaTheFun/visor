@@ -1613,6 +1613,9 @@ public final class AgentServerConnection: Identifiable {
     /// The admin requests and their trail (0.79 and later).
     public func adminSessions() async throws -> AdminSessions { try await server.adminSessions() }
 
+    /// Whether a session in the admin container may administer Visor (0.117 and later).
+    public func setMayAdminister(_ sessionID: String, _ on: Bool) async throws { try await server.setMayAdminister(sessionID, on) }
+
     /// The session moved into the computer's admin container, back by
     /// itself after `hours` when given; the server refuses one that is
     /// mid-turn, archived, not Claude Code's, or while the admin container

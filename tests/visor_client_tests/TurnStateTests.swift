@@ -39,6 +39,33 @@ final class TurnStateTests: XCTestCase {
         XCTAssertNil(TurnState(.thinking).work)
     }
 
+    /// Compacting: a word in the list; in the thread with its time, in
+    /// steps of ten seconds, and that stopping it starts it over.
+    func testCompactingSaysForHowLongAndThatStoppingStartsItOver() {
+        let turn = TurnState(.thinking, compacting: 1_000)
+        XCTAssertEqual(turn.words, "Compacting…")
+        func line(_ seconds: Double, startsOver: Bool = true) -> String? {
+            turn.words(at: Date(timeIntervalSince1970: 1_000 + seconds), startsOver: startsOver)
+        }
+        XCTAssertEqual(line(-30), "Compacting… (stopping starts it over)", "a device whose clock is behind")
+        XCTAssertEqual(line(9), "Compacting… (stopping starts it over)")
+        XCTAssertEqual(line(47), "Compacting… 40 s (stopping starts it over)")
+        XCTAssertEqual(line(60, startsOver: false), "Compacting… 1 min")
+        XCTAssertEqual(line(84, startsOver: false), "Compacting… 1 min 20 s")
+        XCTAssertEqual(TurnState(.responding).words(at: Date(), startsOver: true), "Responding…")
+        XCTAssertNil(TurnState.idle.words(at: Date(), startsOver: true))
+    }
+
+    /// It crosses the wire beside a phase every client knows, and only as
+    /// thinking.
+    func testCompactingCrossesTheWireAsThinking() {
+        let turn = TurnState(.thinking, compacting: 1_000.5)
+        XCTAssertEqual(TurnState(json: turn.json), turn)
+        XCTAssertEqual(turn.json["phase"].string, "thinking")
+        XCTAssertNil(TurnState(.responding, compacting: 5).compacting)
+        XCTAssertEqual(TurnState(json: .object(["phase": .string("thinking")])), TurnState(.thinking), "a server before it")
+    }
+
     func testTheServersStateIsTakenFromEphemeralAndTurn() {
         let t = SessionTranscript()
         var state = Envelope.ephemeral(session: "s", turn: TurnState(.thinking), status: [], activity: nil, busy: true,

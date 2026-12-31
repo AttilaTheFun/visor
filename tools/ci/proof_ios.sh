@@ -64,6 +64,9 @@ TEST=//tests/feature_map_tests:feature_map_proof_ios
 # The fixture's screens, as the probe pictured them (tests/ios_probe's
 # fixtureShots): their ids are the proof's, kept from release to release.
 SCREENS="sessions machines chat question goal inspector models search connect new-session commands"
+# Upright alone: an agent compacting its context, its line in the chat
+# (measured: it must fit the narrowest iPhone), and its row in the list.
+[ "$orientation" != portrait ] || SCREENS="$SCREENS turn-compacting sessions-compacting"
 SITE_SCREENS="sessions chat question models inspector"
 # Not there yet with PROOF_APPS_ARTIFACT: waited for once the simulator is up.
 [ -f "$apps/visor_ios.ipa" ] || [ -n "${PROOF_APPS_ARTIFACT:-}" ] || { echo "$me: no visor_ios.ipa in $apps" >&2; exit 1; }
@@ -297,6 +300,28 @@ PY
     fi
 done
 if [ "$orientation" = portrait ]; then
+    # The compacting line's words, measured in its picture: from the thread's
+    # left, they must end within the narrowest iPhone's 375 points, less the
+    # thread's inset (16).
+    python3 -I - "$ROOT/tools/ci" "$out/screens/ios-turn-compacting.png" "$proof/line.txt" << 'PY' || { echo "::error::the compacting line wasn't measured, or doesn't fit the narrowest iPhone"; status=1; }
+import sys
+sys.path.insert(0, sys.argv[1])
+from proof_diff import png_rgba
+SCALE, LIMIT = 3, 375 - 16  # an iPhone 17's pixels a point
+width, height, rows = png_rgba(open(sys.argv[2], "rb").read())
+top, tall = (float(n) for n in open(sys.argv[3]).read().split())
+band = rows[int(top * SCALE):int((top + tall) * SCALE)]
+# Ink: a pixel clearly darker than the thread's white.
+ink = [x / SCALE for x in range(width) if any(row[4 * x] < 200 for row in band)]
+if not ink:
+    sys.exit("nothing is drawn in the line's row")
+# The words follow the spinner: they begin after the first gap of 5 points.
+starts = [b for a, b in zip(ink, ink[1:]) if b - a >= 5]
+if not starts:
+    sys.exit("no words beside the spinner")
+print("[proof] the compacting line's words: %.1f points wide, from %.1f to %.1f of at most %d" % (ink[-1] - starts[0], starts[0], ink[-1], LIMIT))
+sys.exit(0 if ink[-1] <= LIMIT else 1)
+PY
     for screen in $SITE_SCREENS; do
         picture="$(find "$work/dark/screens/ios" -name "$screen.png" 2> /dev/null | sed -n 1p)"
         if [ -s "$picture" ]; then cp "$picture" "$out/screens/ios-$screen-dark.png"; else echo "::error::no dark picture of $screen"; status=1; fi

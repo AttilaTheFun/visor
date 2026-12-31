@@ -54,6 +54,7 @@ final class SessionCardRowTests: XCTestCase {
         for phase in [TurnState.Phase.sending, .thinking, .responding] {
             XCTAssertEqual(SessionCardRow.activity(of: session(busy: true, turn: TurnState(phase))), .working, "\(phase)")
         }
+        XCTAssertEqual(SessionCardRow.activity(of: session(busy: true, turn: TurnState(.thinking, compacting: 1))), .compacting)
         XCTAssertEqual(SessionCardRow.activity(of: session(busy: true, turn: TurnState(.waiting, waits: [tests]))), .working,
                        "a command of its own: still working")
         XCTAssertEqual(SessionCardRow.activity(of: session(busy: true, turn: TurnState(.waiting, waits: [monitor]))), .waiting)

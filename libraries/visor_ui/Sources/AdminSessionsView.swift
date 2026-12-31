@@ -37,7 +37,10 @@ struct AdminSessionsView: View {
                     Text("In the Admin Container")
                 } footer: {
                     Text("There, a session's GitHub and Nimbus calls act with your rights. Move a session in from Migrate… in its menu; "
-                         + "Move Out takes it out at once.")
+                         + "Move Out takes it out at once.\n\nMay Administer Visor lets its agent restart other sessions' idle agents and "
+                         + "change their names, models, efforts and archived state, never those of another admin session. The agent has the "
+                         + "tools once it has started again; turned off, they're refused at once. Agents in the admin container run as the "
+                         + "same user, so this guards against mistakes; it is no wall between them.")
                 }
                 let out = sessions.placements.filter { !$0.isActive }
                 if !out.isEmpty {
@@ -118,6 +121,10 @@ struct AdminSessionsView: View {
             Text("Moved in by \(placement.movedBy), \(Self.time(placement.at))" + (placement.endedBy.map { "; out by \($0)" } ?? ""))
                 .font(.caption).foregroundColor(.secondary).lineLimit(2)
             if placement.isActive {
+                Toggle("May Administer Visor", isOn: Binding(get: { placement.mayAdminister == true },
+                                                             set: { on in Task { await administer(placement.session, on) } }))
+                    .font(.callout)
+                    .accessibilityIdentifier("admin-session-administers-\(placement.session)")
                 HStack {
                     Button("Move Out", role: .destructive) {
                         host.moveOutOfAdmin(placement.session)
@@ -133,6 +140,21 @@ struct AdminSessionsView: View {
             }
         }
         .accessibilityIdentifier("admin-session-\(placement.id)")
+    }
+
+    /// The switch set, and shown as the server has it; what it refused is said.
+    private func administer(_ session: String, _ on: Bool) async {
+        do {
+            try await host.setMayAdminister(session, on)
+            await load()
+        } catch {
+            await load()
+            if case AgentServerError.unsupported = error {
+                problem = "This computer's Visor is older than 0.117: no session may administer it."
+            } else {
+                problem = VisorAgentServer.problem(error)
+            }
+        }
     }
 
     private func load() async {
@@ -168,6 +190,8 @@ struct AdminSessionsView: View {
         case .githubWrite: "GitHub as you"
         case .nimbusCall: "Nimbus as admin"
         case .macApp: "An app of this computer's"
+        case .administers: "May administer Visor"
+        case .visorTool: "Visor administered"
         }
     }
 

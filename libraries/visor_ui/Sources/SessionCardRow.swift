@@ -72,7 +72,7 @@ struct SessionCardRow: View {
 
     /// What is happening at the line's end.
     enum Activity: Equatable {
-        case approval, question, working, waiting, none
+        case approval, question, working, compacting, waiting, none
     }
 
     /// What waits on the person comes first, a mark of its own (Logan, 26
@@ -80,6 +80,8 @@ struct SessionCardRow: View {
     /// still going. Otherwise from its turn's state (or, from a server
     /// before turn states, what its busy and background say): working
     /// while the agent thinks, writes or runs a tool call of its own;
+    /// compacting, in a word, while it compacts its context, a minute or more
+    /// in which it does nothing else;
     /// waiting while it waits on anything else — a sign-in, a subagent, a
     /// monitor, work left in the background. A monitor is one more thing
     /// waited on, not a mark of its own.
@@ -90,7 +92,7 @@ struct SessionCardRow: View {
         if turn.waits.contains(where: { $0.kind == .question }) { return .question }
         if turn.waits.contains(where: { $0.kind == .approval }) { return .approval }
         switch turn.phase {
-        case .sending, .thinking, .responding: return .working
+        case .sending, .thinking, .responding: return turn.compacting == nil ? .working : .compacting
         case .waiting:
             let ownCalls = !turn.waits.isEmpty && turn.waits.allSatisfy { $0.kind == .tool && $0.work != .monitor }
             return ownCalls ? .working : .waiting
@@ -121,6 +123,13 @@ struct SessionCardRow: View {
                     .accessibilityLabel("Working")
                     .accessibilityIdentifier("activity-" + session.id)
             }
+        case .compacting:
+            Text(session.turn?.words ?? "")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityIdentifier("activity-" + session.id)
         case .waiting:
             Image(systemName: "clock").foregroundStyle(.secondary)
                 .accessibilityLabel("Waiting")

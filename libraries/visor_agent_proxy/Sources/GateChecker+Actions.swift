@@ -2,7 +2,7 @@ import Foundation
 
 // The Actions checks (docs/github-gate-rules.md, §2.8): a re-run only of a
 // finished push, pull_request or workflow_dispatch run at its branch's head
-// ([RR1]-[RR8]); a cancel only of a run still going, never a release's
+// ([RR1]-[RR8]), a workflow_dispatch one on the default branch alone; a cancel only of a run still going, never a release's
 // ([C1], [C2]), and only on a branch of the agent's own, never the default
 // (NCH's review of #557); a dispatch only of
 // an active workflow on a branch that is there ([D5], [D6]), or on the
@@ -20,6 +20,11 @@ extension GateChecker {
         return .success((answer, "run \(id) (\(workflow)\(branch))"))
     }
 
+    /// A re-run, of a run at its branch's head. One started by hand
+    /// (workflow_dispatch) is run again on the default branch alone,
+    /// whatever gate.json's rerunEvents says: on any other branch it runs
+    /// that branch's own scripts, which an agent may have written and nobody
+    /// read, with whatever token the workflow gives its job.
     func rerun(_ repository: String, _ id: Int, failedOnly: Bool) async -> CheckOutcome {
         let (answer, name): (GitHubAnswer, String)
         switch await run(repository, id) {
@@ -39,6 +44,16 @@ extension GateChecker {
             return .refuse("\(name)'s commit is in \(headRepository), not a branch of \(repository)")
         }
         guard let branch = answer["head_branch"]?.string, GitRefName.isBranch(branch) else { return .fail("GitHub gave \(name) no branch") }
+        if event == "workflow_dispatch" {
+            let repo = await github.get("/repos/\(repository)")
+            guard repo.ok, let defaultBranch = repo["default_branch"]?.string else {
+                return .fail("GitHub gave \(repository) no default branch (\(repo.status))")
+            }
+            // Exactly: a branch `Main` beside `main` is another branch.
+            guard branch == defaultBranch else {
+                return .refuse("\(name) was started by hand on a branch other than \(defaultBranch): an agent never runs one again there")
+            }
+        }
         let sha = answer["head_sha"]?.string ?? ""
         let current: String
         if event == "pull_request" {

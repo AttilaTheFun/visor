@@ -16,8 +16,8 @@ let package = Package(
         .package(url: "https://github.com/AttilaTheFun/isomer.git", exact: "0.80.1"),
         .package(
             url: "https://github.com/AttilaTheFun/agent_ui.git",
-            // 0.59.0, to come: rows far below the reader let go of and
-            // loaded again (agent_ui#131);
+            // 0.59.0: rows far below the reader let go of and loaded again
+            // (agent_ui#131);
             // 0.58.0: a holdAnimationsStill environment switch holds the
             // working spinner (and other never-ending animations) on one
             // fixed frame, so a proof catches the same picture each run
@@ -49,7 +49,7 @@ let package = Package(
             // visor#560), the composer's suggestions in a 320 pt window
             // (agent_ui#106) and the composer centred in its pane on a Mac
             // (agent_ui#107).
-            revision: "e4cc90d02ed68915884ac044efea9e21a9bdfdb3"
+            exact: "0.59.0"
         ),
         // agent_protocol: its services' Swift (VisorDriver, the native
         // runner) and agent-wrapper (the Mac app's Helpers), by release.
@@ -97,10 +97,11 @@ let package = Package(
         // it acts on its own, and Claude's model is the one that wrote its
         // last message (agent_protocol#57, #58); 0.26.0: an agent in a
         // memory and CPU group of its own (`AGENT_OWN_GROUP`,
-        // agent_protocol#59).
+        // agent_protocol#59); 0.27.0: an agent compacting its context says
+        // since when (EphemeralState.compacting_since, agent_protocol#61).
         .package(
             url: "https://github.com/AttilaTheFun/agent_protocol.git",
-            exact: "0.26.0"
+            exact: "0.27.0"
         ),
         // Its gRPC: the versions Isomer resolves already, and its protobuf.
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),

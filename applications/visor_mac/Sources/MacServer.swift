@@ -125,6 +125,7 @@ enum MacServer {
             await MacAgentProxy.foldIn(server)
             await container.engine.serverStarted()
             await admin.engine.serverStarted()
+            MacVolumeRoom.start(engines: [container.engine, admin.engine], tellOwner: tellOwner)
         }
     }
 

@@ -82,6 +82,30 @@ extension ServerTests {
         #expect(record.info.turn == nil, "idle is none in the list")
     }
 
+    /// Compacting its context (EphemeralState.compacting_since): said since
+    /// when, in the list too, until it is over; and a turn that ends, or an
+    /// agent whose connection comes back without it, says it no longer.
+    @Test func aCompactionIsSaidWhileItGoesOn() async {
+        let process = DrivenProcess()
+        let record = server.takeDriven(SessionInfo(id: "driven-compact", agent: .claude, cwd: "/tmp", title: "Compact", created: 0),
+                                       process: process)
+        func state(busy: Bool = true, since: Int64) -> AgentProtocol_V1_WrapperMessage {
+            .with { $0.state = .with { $0.busy = busy; $0.compactingSince = since } }
+        }
+        process.take(state(since: 0))
+        #expect(await turn(of: record, becomes: "thinking") == "thinking")
+        process.take(state(since: 90_500))
+        #expect(await turn(of: record, becomes: "compacting since 90.5") == "compacting since 90.5")
+        #expect(record.info.turn == TurnState(.thinking, compacting: 90.5), "the list has it")
+        process.take(state(since: 0))
+        #expect(await turn(of: record, becomes: "thinking") == "thinking")
+        process.take(state(since: 95_000))
+        #expect(await turn(of: record, becomes: "compacting since 95.0") == "compacting since 95.0")
+        process.take(state(busy: false, since: 0))
+        #expect(await turn(of: record, becomes: "idle") == "idle")
+        #expect(record.compacting == nil)
+    }
+
     /// A message sent to an idle agent as its connection drops, and lost
     /// with it: the session doesn't go on working for ever, and says once,
     /// when the agent has been idle a while, that it may not have it; what

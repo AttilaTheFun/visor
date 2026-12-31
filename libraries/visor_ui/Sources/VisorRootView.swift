@@ -435,10 +435,14 @@ public struct VisorRootView: View {
                 store.noteInactive()
             }
         }
-        // A notification the user opened: its session, on its computer.
-        .onChange(of: store.opening) { _, target in
-            guard let target, let host = store.server(named: target.computer) else { return }
+        // A notification the user opened: its session, on its computer. Also
+        // one opened before there was a window (the Mac's, closed).
+        .onChange(of: store.opening, initial: true) { _, target in
+            guard let target else { return }
+            // Asked once: one for a computer not held here isn't opened by a
+            // later window.
             store.opening = nil
+            guard let host = store.server(named: target.computer) else { return }
             selection = .session(SessionSelection(serverID: host.id, sessionID: target.session))
         }
         // A sign-in link: its computer's page in Settings, where it is
@@ -478,7 +482,7 @@ public struct VisorRootView: View {
         still.disablesAnimations = true
         withTransaction(still) {
             switch screen {
-            case "chat", "inspector", "inspector-container", "models", "model-refused", "learns-earlier", "arrivals", "burst", "torrent", "turn", "turn-tool", "turn-subagents", "turn-background", "question", "commands", "sign-in-code":
+            case "chat", "inspector", "inspector-container", "models", "model-refused", "learns-earlier", "arrivals", "burst", "torrent", "turn", "turn-tool", "turn-subagents", "turn-background", "turn-compacting", "question", "commands", "sign-in-code":
                 selection = .session(SessionSelection(serverID: VisorFixture.serverID, sessionID: VisorFixture.chatSession))
             case "goal", "earlier", "calls":
                 selection = .session(SessionSelection(serverID: VisorFixture.serverID, sessionID: VisorFixture.goalSession))

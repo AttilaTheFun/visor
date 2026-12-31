@@ -48,6 +48,11 @@ extension VisorAgentServer {
         return sessions
     }
 
+    /// The owner's switch (0.117 and later); refused, in the server's words.
+    public func setMayAdminister(_ session: String, _ on: Bool) async throws {
+        _ = try await adminCall("POST", "/sessions/\(session)/mayAdminister", body: JSONValue.object(["on": .bool(on)]).encoded())
+    }
+
     /// How its admin container stands, or nil from a server that doesn't
     /// say (before 0.79, or not reached).
     public func adminContainer() async -> ContainerStatus? {

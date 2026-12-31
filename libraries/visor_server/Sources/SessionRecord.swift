@@ -80,6 +80,10 @@ public final class SessionRecord {
     /// `responding`. Until a block of the message after them begins, or
     /// the turn ends.
     var responding = false
+    /// Since when the agent has been compacting its context (seconds since
+    /// 1970): the turn says so (TurnState.compacting). Until it says it no
+    /// longer is, or the turn ends.
+    var compacting: Double?
     /// The turn's state as subscribers and the list were last told it
     /// (VisorServer+Turn); `info.turn` carries it to the list.
     var toldTurn = TurnState.idle
@@ -222,6 +226,9 @@ public final class SessionRecord {
     /// (VisorServer.waitsForRestart).
     var heldForRestart = false
     var accountMoved: Date?
+    /// When its driven agent was last started or started again, by whatever
+    /// asked for it (startNextDriven).
+    var agentStarted: Date?
     var toldOfAccount: String?
     /// The container whose disk may be damaged, once its agent was told so. Kept.
     var toldOfDisk: PlacedContainer?

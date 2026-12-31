@@ -79,6 +79,7 @@ extension ServerTests {
 
     /// A state in a few words, for comparing sequences.
     nonisolated static func said(_ turn: TurnState) -> String {
+        if let since = turn.compacting { return "compacting since \(since)" }
         guard turn.phase == .waiting else { return turn.phase.rawValue }
         return "waiting " + turn.waits.map { "\($0.kind.rawValue):\($0.label)" }.joined(separator: ", ")
     }
@@ -203,9 +204,9 @@ extension ServerTests {
         let away = StatusItem(id: "b", kind: .monitor, label: "CI", running: true)
         let approval = ApprovalRequest(id: "p", tool: "Bash", summary: "ls")
         func of(approval: ApprovalRequest? = nil, signIn: Bool = false, busy: Bool = true, sending: Bool = false,
-                responding: Bool = false, status: [StatusItem] = [], background: [StatusItem] = []) -> String {
+                responding: Bool = false, compacting: Double? = nil, status: [StatusItem] = [], background: [StatusItem] = []) -> String {
             Self.said(TurnState.of(approval: approval, signIn: signIn, busy: busy, sending: sending, responding: responding,
-                                   status: status, background: background))
+                                   compacting: compacting, status: status, background: background))
         }
         #expect(of(approval: approval, signIn: true, responding: true, status: [tool]) == "waiting approval:ls, signIn:Claude")
         #expect(of(signIn: true, status: [tool]) == "waiting signIn:Claude")
@@ -213,6 +214,10 @@ extension ServerTests {
         #expect(of(sending: true, responding: true, status: [done]) == "responding")
         #expect(of(sending: true) == "sending")
         #expect(of() == "thinking")
+        #expect(of(sending: true, responding: true, compacting: 9) == "compacting since 9.0")
+        #expect(of(compacting: 9, status: [tool]) == "waiting tool:Bash: ls")
+        #expect(of(approval: approval, compacting: 9) == "waiting approval:ls")
+        #expect(of(busy: false, compacting: 9) == "idle", "a turn that ended compacts nothing")
         #expect(of(busy: false, sending: true, background: [away]) == "sending")
         #expect(of(busy: false, background: [away]) == "waiting background:CI")
         #expect(of(busy: true, background: [away]) == "thinking")

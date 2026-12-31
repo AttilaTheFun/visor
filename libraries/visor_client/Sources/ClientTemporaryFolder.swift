@@ -1,7 +1,7 @@
 // Where the client writes what it needs only for a while (a picked file's
 // preview, a dropped file's copy, a video read for its thumbnail): the
-// folder the app gives (Visor on the Mac: the Visor volume's tmp/, emptied
-// at each start), else the system's temporary folder. Visor keeps nothing
+// folder the app gives (Visor on the Mac: its own in the Visor volume's
+// tmp/, emptied at each start), else the system's temporary folder. Visor keeps nothing
 // outside its volume and its container (docs/sandboxed.md).
 
 import Foundation

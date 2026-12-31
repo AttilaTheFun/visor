@@ -37,6 +37,19 @@ extension VisorAgentServer {
         return entry
     }
 
+    /// The sessions the MCP entry `name` is for, by id; nil: every one of its
+    /// containers. Naming more is taken from the owner alone.
+    public func setAgentProxyEntry(_ name: String, sessions: [String]?) async throws {
+        let list: JSONValue = sessions.map { .array($0.map { .string($0) }) } ?? .null
+        _ = try await entryCall("PUT", "/agent-proxy/entries/" + Self.escape(name), body: JSONValue.object(["sessions": list]).encoded())
+    }
+
+    /// The mark of the MCP entry `name`, which an admin session added, taken
+    /// off: its calls may reach the server's computer itself. The owner's alone.
+    public func allowOwnComputer(agentProxyEntry name: String) async throws {
+        _ = try await entryCall("PUT", "/agent-proxy/entries/" + Self.escape(name), body: JSONValue.object(["elsewhereOnly": .bool(false)]).encoded())
+    }
+
     /// Whether the MCP entry `name`'s server answers now: how many tools it
     /// gives agents, or why it can't be used.
     public func checkAgentProxyEntry(_ name: String) async throws -> AgentProxyEntryCheck {

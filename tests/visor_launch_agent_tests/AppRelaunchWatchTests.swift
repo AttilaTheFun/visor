@@ -24,7 +24,9 @@ import VisorServer
     private struct Scene {
         let root: String
         var destination: String { root + "/Visor.app" }
-        var source: String { root + "/New.app" }
+        /// Where the new build was staged.
+        var source: String { root + "/" + staged }
+        var staged = "New.app"
         var backup: String { root + "/Previous/token/Visor.app" }
         var note: String { root + "/relaunch-rollback.txt" }
         var pidFile: String { root + "/pid" }
@@ -187,6 +189,47 @@ import VisorServer
         #expect(scene.read(scene.destination + "/name") == "old")
         #expect(scene.read(scene.note) == "Visor Server 0.72.2 did not stay up after the update (it never answered at its socket file), so 0.72.1 was put back.\n")
         #expect(scene.running)
+    }
+
+    /// Which version stages the update, and which starts from it: through
+    /// 0.116 in tmp/update, all of tmp/ emptied at a start; from 0.117 in
+    /// Visor's own folder there, that alone emptied, and once what the older
+    /// ones left.
+    enum Staging: CaseIterable {
+        case from0116To0117, from0117To0116
+        var staged: String { self == .from0116To0117 ? "tmp/update/Visor.app" : "tmp/com.LoganShire.Visor/update/Visor.app" }
+        /// What the older and the newer version do as they start.
+        func empties(_ root: String, new: Bool) -> String {
+            (self == .from0116To0117) == new ? "rm -rf '\(root)/tmp/com.LoganShire.Visor/'* '\(root)/tmp/update/Visor.app'; " : "rm -rf '\(root)/tmp/'*; "
+        }
+    }
+
+    /// An update needs nothing of tmp/ once the new build starts: it was
+    /// copied into place, and the one it replaced waits in Previous/, in
+    /// the data folder. So a start may empty its folder before the build
+    /// has stayed up, and either version comes back from the other.
+    @Test(arguments: Staging.allCases) func anUpdateIsUndoneThoughTheStagedCopyIsGone(staging: Staging) throws {
+        var scene = try Scene()
+        defer { scene.cleanUp() }
+        scene.staged = staging.staged
+        try scene.app(at: scene.destination, name: "old", body: staging.empties(scene.root, new: false) + scene.serves)
+        try scene.app(at: scene.source, name: "new", body: staging.empties(scene.root, new: true) + scene.crashesOnceUp)
+        let output = try scene.run(scene.watch(update: true))
+        #expect(output.contains("rolled back to 0.72.1: it quit or crashed"), "\(output)")
+        #expect(!FileManager.default.fileExists(atPath: scene.source), "the new build's start emptied it")
+        #expect(scene.read(scene.destination + "/name") == "old" && scene.running)
+    }
+
+    @Test(arguments: Staging.allCases) func anUpdateStaysThoughTheStagedCopyIsGone(staging: Staging) throws {
+        var scene = try Scene()
+        defer { scene.cleanUp() }
+        scene.staged = staging.staged
+        try scene.app(at: scene.destination, name: "old", body: staging.empties(scene.root, new: false) + scene.serves)
+        try scene.app(at: scene.source, name: "new", body: staging.empties(scene.root, new: true) + scene.serves)
+        let output = try scene.run(scene.watch(update: true))
+        #expect(output.contains("0.72.2 stayed up"), "\(output)")
+        #expect(!FileManager.default.fileExists(atPath: scene.source))
+        #expect(scene.read(scene.destination + "/name") == "new" && scene.running)
     }
 
     @Test func aNewBuildThatStaysUpIsKept() throws {

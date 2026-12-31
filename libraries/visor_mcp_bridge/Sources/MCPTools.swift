@@ -35,7 +35,8 @@ package enum MCPTools {
                         "read_inbox": "inbox", "read_outbox": "outbox", "notify": "notify", "wake_me": "wakeMe", "wake_ups": "wakeUps",
                         "release_admin": "releaseAdmin",
                         "move_into_admin": "moveIntoAdmin", "move_out_of_admin": "moveOutOfAdmin", "restart_agent": "restartAgent",
-                        "mac_app": "macApp", "make_box": "makeBox"]
+                        "mac_app": "macApp", "make_box": "makeBox", "manage_session": "manageSession",
+                        "tool_servers": "toolServers", "visor_settings": "visorSettings"]
 
     /// mac_app, for an admin session where the owner named `apps`: not in
     /// the list else.
@@ -60,6 +61,79 @@ package enum MCPTools {
                                     "required": .array([.string("app"), .string("action")])]),
         ])
     }
+
+    /// `sessions` for an agent that may administer Visor: its
+    /// restart_agent, for any idle agent or all of them, and manage_session.
+    static let administering: [JSONValue] = sessions.filter { $0["name"].string != "restart_agent" } + (parseJSON(#"""
+    [
+      {
+        "name": "restart_agent",
+        "description": "Restarts another session's agent on this computer (or in its Sessions container), on the same conversation in the same folder, though nothing of it is behind; or, with all_idle, every idle one, one after another: the answer says which, and this session is told how it went. Only an idle agent: refused for one that is working, waits for an approval, has messages waiting, work in the background or a goal, or was restarted within the last minute. Never this session's own agent nor another admin session's. Each call is in the admin trail.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "session": { "type": "string", "description": "The session's id, from list_sessions (a session on this computer)." },
+            "all_idle": { "type": "boolean", "description": "true: every idle agent, instead of one session's." }
+          }
+        }
+      },
+      {
+        "name": "manage_session",
+        "description": "Changes another session on this computer: its name, model, effort, or whether it is archived; give only what is to change. A model or an effort holds from the session's next turn, and is refused while it is working; the permission mode stays as it is. Where it means starting the agent again (Claude's effort, and its model under an older wrapper), it is refused for what restart_agent is, and for a stopped agent, which it never starts. Not together with archived: true. Archiving ends its agent and keeps its conversation; it is refused for a session that is working, waits for an approval, has messages waiting, work in the background or a goal. If anything given is refused, nothing changes. Never this session nor another admin session. Each call is in the admin trail.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "session": { "type": "string", "description": "The session's id, from list_sessions." },
+            "name": { "type": "string", "description": "Its new name: one line, at most 60 characters." },
+            "model": { "type": "string", "description": "A model's id, as its agent lists them; a wrong one is answered with the list." },
+            "effort": { "type": "string", "description": "An effort its model takes." },
+            "archived": { "type": "boolean", "description": "true: archive it. false: take it out of the archive." },
+            "drop_wake_ups": { "type": "boolean", "description": "true: archive it though it has wake-ups set, which are dropped." }
+          },
+          "required": ["session"]
+        }
+      },
+      {
+        "name": "tool_servers",
+        "description": "The MCP servers this computer's agents get through Visor, and the addresses it puts a token on. list: all of them (never a token). check: whether an MCP server answers now. The rest changes one, and only ever gives agents less, but for add: narrow (fewer `containers`, or sessions taken off its list), withhold (more `withheld_tools`), remove (not one with a list or withheld tools), and add (a new MCP server for the admin container alone, with no token, never on this computer itself, at a host and port no other has). Tokens, new places, new sessions on a list and tools given back are the owner's, in Visor's Settings. Each change is in the admin trail.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": { "type": "string", "enum": ["list", "check", "add", "narrow", "withhold", "remove"] },
+            "name": { "type": "string", "description": "The server's name; for all but list." },
+            "url": { "type": "string", "description": "add: its http or https address." },
+            "containers": { "type": "array", "items": { "type": "string", "enum": ["sessions", "admin", "mac"] }, "description": "narrow: the places it keeps, out of those it has." },
+            "sessions_off": { "type": "array", "items": { "type": "string" }, "description": "narrow: session ids taken off its list." },
+            "withheld_tools": { "type": "array", "items": { "type": "string" }, "description": "withhold: tools' names to keep from every agent, beside those withheld already." }
+          },
+          "required": ["action"]
+        }
+      },
+      {
+        "name": "visor_settings",
+        "description": "Visor's settings on this computer. show: what they are; of secrets, addresses and files, only whether one is set. set: clients_keep_messages and super_compact alone; everything else is the owner's, in Visor's Settings. Each change is in the admin trail.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "action": { "type": "string", "enum": ["show", "set"] },
+            "clients_keep_messages": { "type": "boolean", "description": "Whether clients keep the sessions' messages on their disk." },
+            "super_compact": {
+              "type": "object",
+              "description": "Super Compact's models and sizes; those given are set.",
+              "properties": {
+                "map_model": { "type": "string" },
+                "merge_model": { "type": "string" },
+                "final_model": { "type": "string" },
+                "chunk_tokens": { "type": "integer", "description": "10000 to 150000." },
+                "merge_group": { "type": "integer", "description": "2 to 20." }
+              }
+            }
+          },
+          "required": ["action"]
+        }
+      }
+    ]
+    """#)?.array ?? [])
 
     /// make_box, for an agent that may make one: not in the list else.
     /// `shown`: what of its container a box sees.

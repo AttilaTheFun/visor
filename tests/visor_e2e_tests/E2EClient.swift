@@ -103,6 +103,7 @@ final class E2EClient {
 
     /// A turn state in a few words: "thinking", "waiting tool:Bash: ls".
     static func said(_ turn: TurnState) -> String {
+        if turn.compacting != nil { return "compacting" }
         guard turn.phase == .waiting else { return turn.phase.rawValue }
         return "waiting " + turn.waits.map { "\($0.kind.rawValue):\($0.label)" }.joined(separator: ", ")
     }

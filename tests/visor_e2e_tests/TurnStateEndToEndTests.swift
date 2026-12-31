@@ -9,7 +9,9 @@
 //   22 tool calls (Bash, Read, MCP tools), some ending in 15 ms: every tool
 //   is told, each for at least the time a tool is held;
 // - a server restarted while a tool runs: the client sees the tool still
-//   running once the wrapper has dialled the new server, then idle.
+//   running once the wrapper has dialled the new server, then idle;
+// - a compaction (fixtures/compacting.jsonl): said while it goes on, in the
+//   list too, however long, and gone once it is interrupted or done.
 
 import Foundation
 @testable import VisorDriver
@@ -115,6 +117,44 @@ extension EndToEndTests {
         let underWrapper = toolsShown(wrapped)
         #expect(underWrapper.missing.isEmpty, "under the wrapper, every tool told: missing \(underWrapper.missing): \(Self.shown(wrapped))\n\(said)")
         #expect(underWrapper.short.isEmpty, "under the wrapper, each tool for at least \(Self.toolHeld) s: \(underWrapper.short)")
+        server.stopAgent(record)
+    }
+
+    /// Claude compacts its context before it answers. The first compaction
+    /// never ends by itself: it is said as one from its start, still five
+    /// seconds on with nothing else heard, and gone once the person stops
+    /// it. The next message's begins again, ends, and the reply follows.
+    @Test func aCompactionIsSaidUntilItIsStoppedOrDone() async throws {
+        setenv("FAKE_CLAUDE_RECORDING", try Self.runfile("COMPACTING_RECORDING"), 1)
+        try await start()
+        let session = UUID().uuidString.lowercased()
+        client.send(.start(id: session, agent: .claude, cwd: "~", title: "Compacting", skipPermissions: true))
+        let record = try #require(await eventually { server.session(session) }, "the session started")
+        client.send(.subscribe(session: session))
+        let first = mark(session)
+        let sent = Date().timeIntervalSince1970
+        client.send(.send(session: session, text: "endless"))
+        let begun = await eventually(30) { client.timeline[session]?.last?.said == "compacting" ? true : nil }
+        try #require(begun == true, "compacting told: \(Self.shown(spans(session, from: first)))\n\(said)")
+        let since = try #require(record.currentTurn.compacting)
+        #expect(since >= sent - 1 && since <= Date().timeIntervalSince1970 + 1, "since when: \(since), sent \(sent)")
+        #expect(record.currentTurn.phase == .thinking, "a client that hasn't heard of it says it is thinking")
+        let listed = await eventually(5) { client.listed.first { $0.id == session }?.turn?.compacting }
+        #expect(listed == since, "the list says so too")
+        try await Task.sleep(for: .seconds(5))
+        #expect(client.timeline[session]?.last?.said == "compacting", "still compacting: \(Self.shown(spans(session, from: first)))")
+        #expect(record.currentTurn.compacting == since, "since the same time")
+
+        client.send(.stop(session: session))
+        let stopped = await eventually(10) { client.timeline[session]?.last?.said == "idle" ? true : nil }
+        try #require(stopped == true, "idle once stopped: \(Self.shown(spans(session, from: first)))\n\(said)")
+
+        let seen = try await run(session, says: "again", until: "Replied to turn 2: again")
+        print("visor-e2e: compacting: \(Self.shown(seen))")
+        let lasted = seen.first { $0.said == "compacting" }?.lasted ?? 0
+        #expect(lasted > 2.5 && lasted < 6, "the second one's three seconds: \(Self.shown(seen))")
+        #expect(record.currentTurn.compacting == nil)
+        #expect(record.info.contextUsed.map { $0 < 918_000 } == true, "its size after: \(record.info.contextUsed ?? -1)")
         server.stopAgent(record)
     }
 

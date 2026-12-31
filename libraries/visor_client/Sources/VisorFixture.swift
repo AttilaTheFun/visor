@@ -27,6 +27,9 @@ public enum VisorFixture {
     /// turn (the chat with a turn going through its states, then its
     /// reply's row: `turnSteps`), turn-tool, turn-subagents and
     /// turn-background (the chat held in one state: `stillTurn`),
+    /// turn-compacting (its context being compacted, for the same time in
+    /// every picture: `compactingFor`) and sessions-compacting (Sessions,
+    /// with that chat in it),
     /// and super-compact-running, -review and -done (Super Compact's
     /// sheet over the chat: its job running, done for review, cut over);
     /// new-session-container-refused (New Session, its computer's Sessions
@@ -332,11 +335,17 @@ public enum VisorFixture {
     static let turnReply = TranscriptEntry(id: "msg_fixture_reply", role: .assistant,
                                            text: "All 42 sync tests pass, offline rows included, and the banner shows how many are still waiting.")
 
+    /// How long the compacting screens' chat has been at it, whenever it is
+    /// looked at: the words at their longest.
+    public static let compactingFor: Double = 145
+    private static let compactingSince = Date().timeIntervalSince1970 - compactingFor
+
     /// The state a turn-‹state› screen holds the chat in; nil on any other.
     @MainActor static var stillTurn: TurnState? {
         switch screen {
         case "turn-tool": turnSteps[2]
         case "turn-subagents": turnSteps[3]
+        case "turn-compacting", "sessions-compacting": TurnState(.thinking, compacting: compactingSince)
         case "turn-background":
             TurnState(.waiting, waits: [TurnWait(kind: .background, id: "b1c43c1za", label: "CI checks on PR #92", work: .monitor)])
         default: nil

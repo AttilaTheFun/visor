@@ -392,6 +392,11 @@ final class DrivenProcess: HandingBackProcess {
     /// What changed of what it is doing, as a harness's events.
     private func tell(_ state: AgentProtocol_V1_EphemeralState) {
         if state.thinking != last.thinking { continuation.yield(.thinking(state.thinking)) }
+        // Compacting its context (EphemeralState.compacting_since,
+        // agent_protocol 0.27.0), until it is 0 again.
+        if state.compactingSince != last.compactingSince {
+            continuation.yield(.compacting(since: state.compactingSince > 0 ? Double(state.compactingSince) / 1000 : nil))
+        }
         // Words begun (EphemeralState.responding): a native harness's
         // first streamed piece, which is all the server takes of one
         // (SessionRecord.apply's `.delta`). Its words come with the row.

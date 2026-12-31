@@ -222,7 +222,7 @@ under `/api`.
 | `POST /sessions/<id>/acknowledge` | | the user has read the session's notice |
 | `POST /ssh/keys` | `text`: an SSH public key line (this device's, or one scanned from another device's `visor://authorize?key=` QR code); `title`: the device's name | `ssh`; the key is in the user's `authorized_keys`, so that device comes in over SSH next; its line's comment is `visor:<device>` (0.65), so Visor can take it out again |
 | `POST /ssh/keys/forget` | `text`: an SSH public key line | `ssh`; "Forget this device": the key's line taken out of `authorized_keys` where Visor added it (`visor:<device>`, or 0.64's `visor`), a line added by hand left alone |
-| `GET /codes` | | `codes`: the server's connection codes — `qr` (the QR code's), and `http`, `https`, `ssh` (each leading with that kind of path; absent when it has none) |
+| `GET /codes` | | `codes`: the server's connection codes — `qr` (the QR code's), and `http`, `https`, `ssh` (each leading with that kind of path; absent when it has none). The owner's alone, as each holds the password: 403 for anyone else (the admin token, a client at the socket file showing neither the app's key nor the password) |
 | `POST /relay` | `report`: the client's `DirectoryReport` — its `client` id and `clientName`, its `clientVersion` and `clientPlatform`, and each server it is connected to with that server's `version` and sessions | `relay` with `relayed`: the messages waiting for the servers the report names |
 | `GET /versions` | | the builds as this server knows them: its own (`server`: `id`, `name`, `version`), its `clients` (`name`, `platform`, `version`, when they `reported`), and the other `servers` (`id`, `name`, `version`, `reportedBy`, `reported`) as its clients reported them; agents get the same in `list_sessions` |
 | `POST /relay/deliver` | `relayed`: one `RelayMessage` | `relay` with `receipt`: what became of it — the same however often it is carried; 409 for a message to another server |
@@ -239,7 +239,7 @@ under `/api`.
 | `POST /admin-token/reset` | | `token`: a new admin token without the current one, shown this once; the old one stops working at once. Visor.app's menu's alone (Reset Admin Token…): only on the socket file with the app key (Who gets in), 403 otherwise; 409 where it is given at launch. |
 | `GET /keys` | | `current`: the signing key's id (`kid`) agents' tokens are signed with now; `kids`: the keys that verify every token they signed (the current one, and those rotated out less than a day ago); `grace`: those rotated out a day to two days ago, which verify only a runner's Renew and Release (Agents' tokens, below); `problem`: why the kept keys can't be used, while they can't. Never the keys. |
 | `POST /keys/rotate` | `dropPrevious`? | as `GET /keys`, with a new current key; the one before is kept a day, as long as the tokens it signed last, then a day more for a runner's Renew and Release alone. 503 while the kept keys can't be read, but for an emergency rotation, which replaces them. `dropPrevious: true` (an emergency) drops every other key at once, and every token signed with one: only on the command-line server (`visor-server keys rotate --drop-previous`); the Mac's server answers 403 but to Visor.app's own Emergency Key Rotation… (on the socket file with the app key). After an emergency, each driven agent (every native session's, and every runner's) is stopped and its session carried on by a new job with a fresh token. Never the admin token. |
-| `GET /settings` | | `settings`: the server as its owner's menu and Settings show it — `host`, `id`, `version`, `port`, `password`, `listening`, `lastError`?, `updateNotice`? (an update rolled back), `reachableAddress`?, `codes`? (as `GET /codes`), `clientCount`, `servesTLS`, `sshPaths`, `detachingSet` (always true: a constant kept for one release, for older clients), `apnsKeyID`, `apnsTeamID`, `apnsConfigured`, `pushDevices`, `hasAdminToken`, and `settings`: `authentication` (`password` or `none`), `lan`, `vpn`, `sshEnabled`, `proxyEnabled`, `publicAddress`, `tlsIdentityPath`, `detachAgents` (always true: a constant kept for one release, for older clients), `clientsKeepMessages`, `containerEnabled`, `containerImageDigest` (empty for the release's), `containerBoxes`? (from 0.115: the boxes its agents may make, `{folder, shown}`; absent while they're off), `adminContainerImage` and `adminContainerImageDigest` (from 0.114: the admin container's own; before, it took the Sessions container's), `containerImage` (from 0.110: another image than the release's, `{address, user, authority}`, `null` for the release's; its registry's key is never in it), `containerCPUs`, `containerMemoryGiB` and (from 0.109) `containerDiskGiB` (the Sessions container's as set, `null` for the defaults) and `containerIdleMinutes`; and `containerLimits` (from 0.73): what those may be on this computer, `minimumDiskGiB`, `maximumDiskGiB` and `defaultDiskGiB`, `minimumCPUs`, `maximumCPUs` (its cores), `defaultCPUs`, `minimumMemoryGiB` (4), `maximumMemoryGiB` (all of its memory less 4 GiB), `defaultMemoryCapGiB`, `minimumIdleMinutes`, `maximumIdleMinutes`, `defaultIdleMinutes`, and `note`, when a change is taken (docs/containers.md, Changing them). Never the admin token, the APNs key or the TLS identity's password. From 0.62 (Visor.app's own server and visor-server alike). |
+| `GET /settings` | | `settings`: the server as its owner's menu and Settings show it — `host`, `id`, `version`, `port`, `password` (the owner's alone, as `codes`: `""` for anyone else), `passwordSet`, `listening`, `lastError`?, `updateNotice`? (an update rolled back), `reachableAddress`?, `codes`? (as `GET /codes`), `clientCount`, `servesTLS`, `sshPaths`, `detachingSet` (always true: a constant kept for one release, for older clients), `apnsKeyID`, `apnsTeamID`, `apnsConfigured`, `pushDevices`, `hasAdminToken`, and `settings`: `authentication` (`password` or `none`), `lan`, `vpn`, `sshEnabled`, `proxyEnabled`, `publicAddress`, `tlsIdentityPath`, `detachAgents` (always true: a constant kept for one release, for older clients), `clientsKeepMessages`, `containerEnabled`, `containerImageDigest` (empty for the release's), `containerBoxes`? (from 0.115: the boxes its agents may make, `{folder, shown}`; absent while they're off), `adminContainerImage` and `adminContainerImageDigest` (from 0.114: the admin container's own; before, it took the Sessions container's), `containerImage` (from 0.110: another image than the release's, `{address, user, authority}`, `null` for the release's; its registry's key is never in it), `containerCPUs`, `containerMemoryGiB` and (from 0.109) `containerDiskGiB` (the Sessions container's as set, `null` for the defaults) and `containerIdleMinutes`; and `containerLimits` (from 0.73): what those may be on this computer, `minimumDiskGiB`, `maximumDiskGiB` and `defaultDiskGiB`, `minimumCPUs`, `maximumCPUs` (its cores), `defaultCPUs`, `minimumMemoryGiB` (4), `maximumMemoryGiB` (all of its memory less 4 GiB), `defaultMemoryCapGiB`, `minimumIdleMinutes`, `maximumIdleMinutes`, `defaultIdleMinutes`, and `note`, when a change is taken (docs/containers.md, Changing them). Never the admin token, the APNs key or the TLS identity's password. From 0.62 (Visor.app's own server and visor-server alike). |
 | `PUT /settings` | any of `password` (never empty), `authentication`, `lan`, `vpn`, `sshEnabled`, `proxyEnabled`, `publicAddress`, `tlsIdentityPath`, `tlsPassword` (the identity's, kept with the secrets), `clientsKeepMessages`, `containerEnabled`, and (from 0.73) `containerCPUs`, `containerMemoryGiB`, `containerDiskGiB` (from 0.109; another size starts the container on a new, empty disk), `containerSessionMemoryGiB` (from 0.112; 0 for no limit) and `containerIdleMinutes`: a whole number within `containerLimits`, or `null` or `"default"` for the default. `containerBoxes` (from 0.115; whether agents may make boxes) and `containerBoxesShown` (the folders one sees, whole paths, a `+` before one shown with the box's owners) too (docs/containers.md, Boxes). `containerImage` (from 0.110) and `adminContainerImage` (from 0.114), each container's own, too: an image by its registry and digest, or `null` (docs/containers.md, Another image). The CPUs, memory, disk and image are taken at the container's next start (the server never restarts it for them), the idle minutes, the sessions' memory and the switch at once | as `GET /settings`, once the fields given are set (one save; the server listens again where how it listens changed). 400 with `error`, and nothing changed, for an empty password, an `authentication` that is neither, or a container's number that isn't one or is outside this computer's limits (never clamped). A `detachAgents` given is ignored. |
 | `GET /session-table` | | `text`: every session as a markdown table (the computer, each project and its folder, the session, its agent, the agent's own id that resumes it): the menu's Copy Session Table. |
 | `GET /runners/tokens` | | **Deprecated (19 Nov 2026), as are the three below:** runner tokens go with the dispatcher once agent jobs run on Nimbus CI; each answer says so (`deprecated`), and the first mint or list in a server's run is logged. `required`: whether agent_protocol's `Claim` must show its runner's token (the `runnerTokensRequired` setting; off unless turned on), and `runners`: each `runner` name with a token, when it was `created`, and `own: true` for this server's own native runner's (held in memory, new each start). Never the tokens. |
@@ -480,14 +480,20 @@ tool's output; the transcript view hides them, the assistant's
 
 A session's thread is its record (the rows, synced) and one line under
 it, where its turn stands: the ephemeral state's `turn`, a `TurnState`,
-`{phase, waits}`. The reply's words are not streamed: the reply appears
-when its row syncs, like any row.
+`{phase, waits, compacting}`. The reply's words are not streamed: the
+reply appears when its row syncs, like any row.
 
 - **Phases:** `sending` (the person's message is on its way: the server
   has handed it to the agent, which hasn't begun its turn), `thinking`
   (the agent has it, and is thinking or hasn't said anything yet),
   `responding` (the reply's words are coming), `waiting` (on `waits`), and
   `idle`.
+- **Compacting** (`compacting`, seconds since 1970, from 0.116.1): the agent
+  has been compacting its context since then. It says nothing else for a
+  minute or more, and is not stuck. The phase stays `thinking`, so a client
+  from before it says "Thinking…". Absent once it is done, has failed or was
+  stopped, and with an agent whose wrapper is from before agent_protocol
+  0.27.0, which a running agent keeps until it is next started.
 - **What a waiting turn waits on** (`waits`, each `kind`, `id`, `label`,
   `work`): `approval` or `question` (the person's Allow or answers;
   `label` the approval's summary), `signIn` (Claude's sign-in, once its
@@ -500,7 +506,8 @@ when its row syncs, like any row.
   sort of work, for its symbol.
 - **Precedence**, when several are true (TurnState+Precedence): an
   approval, a question or a sign-in; then a tool call or a subagent
-  running; then the reply being written; then thinking; then sending;
+  running; then the agent compacting its context; then the reply being
+  written; then thinking; then sending;
   then, with no turn running, the work in the background; then idle. The
   background doesn't count while a turn runs: what the turn does then
   says more.
@@ -529,6 +536,9 @@ when its row syncs, like any row.
   name from its block's start, then from the input
   its row brings (ClaudeToolLine). A wrapper that dials again is told
   whole: what its state says runs, runs.
+  Compacting is `EphemeralState.compacting_since` (agent_protocol 0.27.0):
+  Claude Code's `system/status` lines (`compacting`, then a null one with
+  `compact_result`), Codex's `contextCompaction` item.
 - **What isn't known:** which of the background tasks the agent waits on
   (every one it lists wakes it when it ends, so every one counts).
 - **Pace:** a few changes a turn. The server tells a change as `turn` to
@@ -541,7 +551,9 @@ when its row syncs, like any row.
   told. An approval, a question or a sign-in is told at once.
 - **The client** (SessionTranscript's `turnState`, TurnState+Words) says
   it in one line under the thread, and under the session's row in the
-  list: "Sending…", "Thinking…", "Responding…", "Running Bash: bazel
+  list: "Sending…", "Thinking…", "Compacting…" (under the
+  thread with its time, and for Claude Code that stopping it starts it
+  over, as Claude Code throws the summary away), "Responding…", "Running Bash: bazel
   test …" (and "and N more"), "Waiting for a subagent: ‹description›",
   "Waiting for 2 subagents", "Waiting on ‹background work›", "Waiting for
   approval", "Waiting for your answer", "Waiting for sign-in". A message it

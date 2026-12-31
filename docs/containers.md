@@ -97,7 +97,7 @@ by Visor Disk Utility, which records them in `volumes.json`:
 | --- | --- | --- |
 | **Sessions** | `/Volumes/Sessions` | The sessions' working folders (`Claude/<id>`, also those moved in from another computer and Super Compact's new ones), the container's Claude folder (`.claude`) and staged exports. Never erased. |
 | **Sources** | `/Volumes/Sources` | The sessions' checkouts: the container's checkouts' folder unless `container.checkouts` names another. |
-| **Visor** | `/Volumes/Visor` (not shared, but for `Containers/`'s parts below) | Everything else of Visor's: `Data/` (the server's data folder: server.sqlite, the sessions' store, settings, push, relay, jobs, images, backups, migrations, super-compact, agent-proxy, `run/`, `hosts/`, and `volumes.json`), `Caches/Server` and `Caches/Client` (the two `messages.sqlite`), `Logs/` (Visor-server, agent-proxy and egress, and the relaunch log), `tmp/` (an export before it's saved; emptied at the app's start), `run/server.sock` (the server's socket file) and `Containers/` (below). It replaced 0.64's Containers volume: a `volumes.json` that says `containers` reads as `visor`. |
+| **Visor** | `/Volumes/Visor` (not shared, but for `Containers/`'s parts below) | Everything else of Visor's: `Data/` (the server's data folder: server.sqlite, the sessions' store, settings, push, relay, jobs, images, backups, migrations, super-compact, agent-proxy, `run/`, `hosts/`, and `volumes.json`), `Caches/Server` and `Caches/Client` (the two `messages.sqlite`), `Logs/` (Visor-server, agent-proxy and egress, and the relaunch log), `tmp/com.LoganShire.Visor/` (Visor's own short-lived files: an export before it's saved, an update being checked, attachments' previews; emptied at every start of the app, with a line in the log that says how many items went. Links in it aren't followed, and the rest of `tmp/`, which other programs may use, is never cleaned: what sessions leave there counts towards the volume's space until they remove it. Through 0.116 every start emptied all of `tmp/`; the first start after it removes what those versions left there of their own, by name), `run/server.sock` (the server's socket file) and `Containers/` (below). It replaced 0.64's Containers volume: a `volumes.json` that says `containers` reads as `visor`. |
 
 Each volume Visor Disk Utility makes is given to the person who made it,
 as Nimbus gives its own: a volume made in the administrator prompt is
@@ -486,7 +486,10 @@ for the release's), and Settings has a form for it in each container's section.
   lists such disks, and only a person's Delete… there removes one.
 - **An image's unpacked copy** (`templates/`) stays when no container starts
   from it any more. Settings says how much room those take, both containers'
-  together, and only a person's Clear… there deletes them. The copy that a disk
+  together, and a person's Clear… there deletes them. Visor does so itself once
+  the images in use have been so for a day and each container that's on has
+  started on its own, but for those in use just before (`templates/in-use.json`);
+  where a disk's image can't be told, it removes none. The copy that a disk
   set aside was made from isn't among them: it's needed for going back. Those
   from before 0.114, without a journal, all are: none is cloned again. A
   container's disk is whole without its copy. The packed downloads (`store/`) stay.
@@ -507,6 +510,17 @@ for the release's), and Settings has a form for it in each container's section.
   `update-ca-certificates` or a bundle at
   `/etc/ssl/certs/ca-certificates.crt`, and the agents to be used on its PATH.
   Visor's own programs are shared in, not in the image.
+
+**Room on Visor's volume.** At the server's start and every hour Visor looks
+at what its volume has left (VolumeRoomWatch). Under a tenth, it says so once:
+a push and a line in the log, with what takes the most of it (each
+container's disk, the disks set aside, the copies no container starts from,
+the rest of `Containers/`, and every other folder and file at the volume's
+top by its own name, whoever put it there), and a row in Settings while it
+lasts, which also says how much is in use beyond what's listed. It's said again only after
+more than 12 % was free in between. The sizes are what each takes at most:
+disks made from one another share blocks. The folders are measured when it
+runs low, then once a day while it stays so. Nothing is deleted for it.
 
 ### Sessions beside each other
 
@@ -1493,7 +1507,8 @@ container keeps to its image's.
   in a session of its own, a whole turn (a message sent, an answer read, the
   turn's end seen), which uses a little of the account's limits. If that fails,
   no agent is restarted and the session stays to be looked at: it says why
-  itself, so a phone or another Mac shows it too. Otherwise the idle
+  itself, so a phone or another Mac shows it too, and Settings has a button that
+  opens it. Otherwise the idle
   agents start again one at a time, on the same conversation, each once the one
   before runs, and the rest are left alone if one doesn't come back. An agent at
   work, waiting for an answer, or with something in the background isn't
@@ -1618,6 +1633,47 @@ by agent-proxy on the admin lease's streams alone, never the guest's).
   container without a current placement, at a move, a restart or a server's
   start. `visor-admin` and `visor-sessions` are reserved: no job, runner or
   move from outside names them.
+
+### Sessions that administer Visor
+
+**May Administer Visor**, a switch on each session under Admin Sessions, is
+off until the owner turns it on, and ends with the session's placement.
+
+- **What it gives:** the agent's `restart_agent` restarts any idle agent of
+  this computer's, though nothing of it is behind, or with `all_idle` every
+  idle one, one after another; and `manage_session` changes another session's
+  name, model, effort and archived state. Two more:
+  - `tool_servers` lists and checks agent-proxy's entries, and makes an MCP
+    server's reach smaller: fewer places, sessions off its list, more tools
+    withheld, or removed (one with a list or withheld tools is the owner's to
+    remove). It adds one only for the admin container, with no token, under
+    no name Visor holds, at a host and port no other has; its calls never
+    reach this computer itself (`elsewhereOnly`).
+  - `visor_settings` shows the settings, a secret, an address or a file only as
+    set or not, and sets two: whether clients keep messages, and Super
+    Compact's models and sizes.
+
+  For every other agent `restart_agent` stays as it was, and the others aren't
+  listed.
+- **Who sets it:** the owner alone, `POST /api/sessions/<id>/mayAdminister
+  {"on": true}` from Visor on this computer, with the password, or through a
+  front that vouches. The admin token and every agent's token are refused,
+  and no tool sets it. It is looked at in each call, beside the check that the
+  asker's agent runs in the admin container.
+- **What is refused:** its own session, and any other admin session; a
+  restart, or archiving, of a session that is working, waits for an approval,
+  has messages waiting, work in the background or a goal; a second restart
+  within a minute; archiving a session with wake-ups, unless the call says to
+  drop them; a new model or effort for a session that is working (it holds
+  from the next turn, and leaves the permission mode alone), or together with
+  archiving. One that means starting the agent again is refused for whatever a
+  restart is, and never starts a stopped agent. Every start of an agent counts
+  toward the minute, the owner's too. `all_idle` stops when two agents in a
+  row don't come back, and its session is told how it went.
+- **The record:** the switch, each call and each refusal are in the trail.
+- **What it can't do:** agents in one container run as the same user and can
+  read each other's files, tokens among them. The switch guards against
+  mistakes; it is no wall between them.
 
 ### GitHub as the owner
 

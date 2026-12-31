@@ -1,5 +1,5 @@
-# Visor's release job (Logan, 2026-12-12: one pre-merge, one post-merge and one ad-hoc job to prepare a release per
-# repository; "fewer bigger jobs"). One job, `release`, by hand on main, on Nimbus' `ci-android` runner (local/ci with
+# Visor's release job: the repository has two jobs, one before a merge (pr.yml) and this one, by hand, each in one
+# container. One job, `release`, by hand on main, on Nimbus' `ci-android` runner (local/ci with
 # Waydroid: Linux, Android, juicebox's macOS), reading and writing main's partition of Nimbus' Bazel cache. Everything
 # that needs macOS (the Mac's tests, the iPhone's and the Mac's pictures, a release's Apple builds with Xcode 27.2's
 # tools, the signed apps opened) runs in juicebox, Apple's macOS in the job's own container: no macOS VM.
@@ -14,18 +14,21 @@
 #
 # `run: prerelease`: the same, but its draft stays a pre-release: a build to try, or a trial of this job.
 #
-# Publishing the draft puts its web client up (site.yml).
+# `run: site`, on main, once the draft is published: only the site (site/) on GitHub Pages, main's, with the newest
+# published release's web client at app/ (.github/actions/site). Also after a change to site/ that shouldn't wait for a
+# release. Nothing else runs then, and nothing starts it by itself.
 name: release
 on:
   workflow_dispatch:
     inputs:
       run:
-        description: "verify: the tests and the proof, on any branch. release: those, then the builds signed, and a draft release. prerelease: the same, its draft kept a pre-release."
+        description: "verify: the tests and the proof, on any branch. release: those, then the builds signed, and a draft release. prerelease: the same, its draft kept a pre-release. site: only the site, with the newest published release's web client."
         type: choice
-        options: [verify, prerelease, release]
+        options: [verify, prerelease, release, site]
         default: verify
 concurrency:
-  group: release-${{ github.run_id }}
+  # One deploy of the site at a time; a run that a newer one replaces in the queue loses nothing.
+  group: ${{ inputs.run == 'site' && 'pages' || format('release-{0}', github.run_id) }}
   cancel-in-progress: false
 permissions:
   contents: read
@@ -43,7 +46,9 @@ env:
 jobs:
   release:
     runs-on: [self-hosted, ci-android]
-    timeout-minutes: 360
+    timeout-minutes: ${{ inputs.run == 'site' && 20 || 360 }}
+    # Pages deploys only from its environment, which lets main deploy. Any other run is in none.
+    environment: ${{ inputs.run == 'site' && 'github-pages' || '' }}
     permissions:
       # The draft, its assets and the proof's comparison with the release before's.
       contents: write
@@ -51,8 +56,13 @@ jobs:
       # The agent image's push to ghcr, for the step that pushes it alone.
       packages: write
       # Nimbus' cache write (main's partition) and its secret service (the signing keys), by the job's OIDC token.
+      # Pages' deployment too, by the same token.
       id-token: write
+      # The site alone (`run: site`): its deployment, and whether the commit was deployed before.
+      pages: write
+      deployments: read
     env:
+      SITE: ${{ inputs.run == 'site' && 'true' || 'false' }}
       # A release's run or a pre-release's: they differ only in the last step.
       RELEASE: ${{ (inputs.run == 'release' || inputs.run == 'prerelease') && 'true' || 'false' }}
       # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
@@ -65,6 +75,15 @@ jobs:
           fetch-tags: true
           # No token kept in .git: the builds and macOS see it.
           persist-credentials: false
+      # ---- The site alone ------------------------------------------------------------------------------------------
+      - name: The site is main's
+        if: env.SITE == 'true'
+        run: '[ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::the site is put up from main alone"; exit 1; }'
+      - name: The site
+        if: env.SITE == 'true'
+        uses: ./.github/actions/site
+
+      # ---- The version, and the agent image --------------------------------------------------------------------------
       # Before anything is installed or built: a version already published, or its line, ends the run here.
       - name: The version
         if: env.RELEASE == 'true'
@@ -81,6 +100,7 @@ jobs:
       # here). Asked as every Mac that runs Visor asks, with no sign-in: once it's there, a run does nothing, so a rerun
       # is safe. A run that is no release checks the archive and says what a release would push.
       - name: The agent image on ghcr, or its archive checked
+        if: env.SITE != 'true'
         id: agent_image
         run: |
           repository="${VISOR_AGENT_IMAGE%@*}" digest="${VISOR_AGENT_IMAGE#*@}"
@@ -116,8 +136,10 @@ jobs:
           [ "$status" = 200 ] || { echo "::error::ghcr answers $status for $VISOR_AGENT_IMAGE after the push"; exit 1; }
           echo "$VISOR_AGENT_IMAGE pushed ($VERSION)"
       - name: The job's tools
+        if: env.SITE != 'true'
         run: tools/ci/job_tools.sh
       - uses: ./.github/actions/nimbus_bazel
+        if: env.SITE != 'true'
         with:
           cache-write: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
 
@@ -129,14 +151,17 @@ jobs:
 
       # ---- Linux, the web, Android -------------------------------------------------------------------------------
       - name: Linux's tests
+        if: env.SITE != 'true'
         run: bazel test --test_output=errors //tests:linux
       - name: The client's screens, headless
+        if: env.SITE != 'true'
         run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
       # Its tests, and the end-to-end, storage, layout and composer checks in Chromium (Node and Chrome are the image's).
       - name: Blue Visor's web client, checked
-        if: env.RELEASE != 'true'
+        if: env.RELEASE != 'true' && env.SITE != 'true'
         run: tools/ci/container_blue_web.sh review
       - name: The command-line server's tests (SwiftPM)
+        if: env.SITE != 'true'
         run: |
           bazel shutdown || true
           tools/ci/linux_tests.sh
@@ -150,6 +175,7 @@ jobs:
       # iPhone's take about 8 minutes, 17 with nothing cached). What has run for 15 minutes is noted once, every
       # program's threads and what they wait on, by juicebox's own hang-sampler; the next step prints it on a failure.
       - name: The Mac's tests, and the iPhone's and the Mac's pictures (juicebox)
+        if: env.SITE != 'true'
         run: |
           swiftc -O /root/juicebox/tools/ci/hang-sampler.swift -o "$RUNNER_TEMP/hang-sampler"
           "$RUNNER_TEMP/hang-sampler" --after 900 --out "$RUNNER_TEMP/hang" &
@@ -168,7 +194,7 @@ jobs:
           for one in ${failed[@]+"${failed[@]}"}; do echo "::error::$one: failed"; done
           [ ${#failed[@]} -eq 0 ]
       - name: What a command that stood still waited on (juicebox)
-        if: failure()
+        if: failure() && env.SITE != 'true'
         run: |
           for f in "$RUNNER_TEMP"/hang/sample-*.txt; do
             [ -f "$f" ] || continue
@@ -177,12 +203,13 @@ jobs:
             sed '/^=== ss /,$d' "$f" | grep -av '^  fd \|^      '
             echo "::endgroup::"
           done
-      - if: always()
+      - if: always() && env.SITE != 'true'
         run: juicebox-ci down || true
 
       # The runner's container is the phone (Waydroid's Android 13, arm64): booted first, then the APK built with
       # Isomer's driver (--config=drive) and its pictures taken, upright and on its side.
       - name: Android's pictures
+        if: env.SITE != 'true'
         # The APK is built before Waydroid starts, and Bazel's server stopped, so the two never share the job's memory.
         run: |
           VISOR_CI_PACKAGE=.ci/proof-apps/android tools/ci/container_build.sh --config=drive --compilation_mode=opt \
@@ -248,7 +275,7 @@ jobs:
       # be left by then, or a job that signs ends here. Looked for by the program it runs (a process can change its name;
       # a zombie runs none), every thread's.
       - name: juicebox ended
-        if: always()
+        if: always() && env.SITE != 'true'
         run: |
           juicebox-ci down || true
           readlink /proc/1/exe > /dev/null || { echo "::error::can't see other processes' programs (not root?)"; exit 1; }
@@ -263,20 +290,20 @@ jobs:
 
       # ---- The proof -------------------------------------------------------------------------------------------
       - name: The proof, and its comparison with the release before's
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.SITE != 'true' }}
         run: |
           tools/ci/proof_make.sh .ci/parts .ci/proof
           [ -f .ci/proof/proof/proof.json ] || exit 0
           python3 -I tools/ci/proof_diff.py make .ci/proof/proof || echo "::warning::the proof's comparison wasn't made"
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.SITE != 'true' }}
         with:
           name: proof
           path: .ci/proof/proof
           if-no-files-found: error
           retention-days: 1
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.SITE != 'true' }}
         with:
           name: test-logs
           # And the simulator's home screen's own log, where it ended as it started (tools/ci/proof_ios.sh).
@@ -319,7 +346,7 @@ jobs:
           # (macOS has a path of its own for this folder, so $PWD is the one it sees.)
           juicebox-ci run --timeout 1800 -- /bin/bash -c 'bazel run //tools/ci/launch_check -- "$(ls "$PWD"/.ci/assets/Visor-[0-9]*-macos.zip)"'
           juicebox-ci run --timeout 300 -- tools/ci/mac_app_opens.sh .ci/assets/Visor-Disk-Utility-*-macos.zip
-      - if: always()
+      - if: always() && env.SITE != 'true'
         run: juicebox-ci down || true
       # Still a pre-release: the next step marks a complete one a full release.
       - name: The draft

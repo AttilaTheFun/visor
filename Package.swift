@@ -85,7 +85,7 @@ let system: [Target] = [
             path: "libraries/visor_mcp_bridge/Sources", swiftSettings: strict),
     .executableTarget(name: "VisorAgentHostMain", dependencies: ["VisorMCPBridge"],
                       path: "applications/visor_agent_host", exclude: ["BUILD.bazel"], swiftSettings: strict),
-    .target(name: "VisorServerPOSIX", dependencies: ["CVisorPOSIX", "VisorServer", "VisorSystem"],
+    .target(name: "VisorServerPOSIX", dependencies: ["CVisorPOSIX", "VisorAgentProxy", "VisorServer", "VisorSystem"],
             path: "libraries/visor_server_posix/Sources", swiftSettings: strict),
     .target(name: "VisorServerLinux",
             dependencies: ["ClaudeTranscript", "VisorServer", "VisorServerCLI", "VisorServerPOSIX", "VisorSystem"],
@@ -148,7 +148,7 @@ let agentHost: [Product] = [.executable(name: "visor-agent-host", targets: ["Vis
 /// gRPC; and the protobuf runtimes of the client link's protos.
 let runnerPackages: [Package.Dependency] = [
     // As third_party/swift_packages pins it.
-    .package(url: "https://github.com/AttilaTheFun/agent_protocol.git", exact: "0.26.0"),
+    .package(url: "https://github.com/AttilaTheFun/agent_protocol.git", exact: "0.27.0"),
     .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.4.4"),
     .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", from: "2.12.0"),
     // The client link's protos: the runtimes of the plugins that make
