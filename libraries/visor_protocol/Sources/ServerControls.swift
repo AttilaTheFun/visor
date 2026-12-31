@@ -150,7 +150,10 @@ public struct ServerControls: Equatable, Sendable {
     /// The port it serves on (7433).
     public var port = 7433
     /// What every client signs in with; empty until one is set.
+    /// The owner alone is told it: "" for anyone else (`passwordSet`).
     public var password = ""
+    /// Whether one is set, said to whoever isn't told it.
+    public var passwordSet = false
     /// Whether it listens on its port.
     public var listening = false
     /// Why it couldn't, last time.
@@ -205,5 +208,5 @@ public struct ServerControls: Equatable, Sendable {
     public init() {}
 
     /// Whether it serves: a password set, or nothing asked.
-    public var hasPassword: Bool { !password.isEmpty || settings.asksNothing || passwordUnreadable }
+    public var hasPassword: Bool { !password.isEmpty || passwordSet || settings.asksNothing || passwordUnreadable }
 }
