@@ -29,7 +29,10 @@
 # A picture that can't be taken is tried again, its window found anew each
 # time (a busy Mac: "could not create image from window", once at 100% CPU).
 # Fails when a screen has none after that, or another fault, after every
-# screen, and its last lines name each.
+# screen, and its last lines name each. A picture of one colour, or the same
+# as another screen's, is no picture either, and after its tries the proof
+# stops there: a Mac that doesn't draw draws none of them (0.117.1's release
+# run counted 19 white pictures as 19 screens).
 set -euo pipefail
 me="$(basename "$0")"
 [ $# -eq 2 ] || { echo "usage: tools/ci/proof_mac.sh <apps> <out>" >&2; exit 2; }
@@ -51,6 +54,7 @@ finished=""
 screen=""
 faults=()
 unpictured=0
+undrawn=""
 evidenced=0
 scrollbars_set=""
 new_places=()
@@ -121,13 +125,27 @@ evidence() {
             OR (process == "WindowServer" AND messageType >= 16))' 2>&1 | tail -n 150
     } 2>&1 | sed "s#$HOME#~#g" | cut -c1-200 | sed 's/^/    | /' || true
 }
+# What makes the picture none of its screen, or nothing.
+shows_nothing() {
+    local blank other
+    blank="$("$work/mac_windows" blank "$1" 2>&1)" || { echo "a picture that can't be read"; return; }
+    [ "$blank" = no ] || { echo "a picture of one colour: the window isn't drawn"; return; }
+    for other in "$out"/screens/mac-*.png; do
+        [ "$other" != "$1" ] && cmp -s "$other" "$1" || continue
+        echo "the same picture as $(basename "$other" .png)'s"
+        return
+    done
+}
 # The app's window pictured in `file`, tried up to five times, two seconds
 # apart, each given 20 seconds. The site's (the dark look): the window alone,
 # clear around its corners. The rest: its place on the screen.
+# One that shows nothing (shows_nothing) counts as a failed try, and sets
+# undrawn when the last is one.
 # After two screens in a row without one, each has a single try until one is
 # pictured again: with none to be had, the summary still comes within the
 # step's 1500 seconds.
 picture() {
+    undrawn=""
     local file="$1" try tries=5 frame number why="" part began
     [ "$unpictured" -lt 2 ] || tries=1
     for try in $(seq 1 "$tries"); do
@@ -141,16 +159,23 @@ picture() {
         rm -f "$file"
         began=$SECONDS
         if [ -z "$frame" ] || [ -z "$number" ]; then
+            undrawn=""
             why="no window of the app on the screen"
         else
             if [ "$look" = dark ]; then part=(-o "-l$number"); else part=("-R$frame"); fi
             if why="$(within 20 screencapture -x "${part[@]}" "$file" 2>&1)" && [ -s "$file" ]; then
-                echo "$screen: the window at $frame"
-                [ "$try" -eq 1 ] || echo "::warning::$screen: pictured at try $try of $tries"
-                unpictured=0
-                return 0
+                undrawn="$(shows_nothing "$file")"
+                if [ -z "$undrawn" ]; then
+                    echo "$screen: the window at $frame"
+                    [ "$try" -eq 1 ] || echo "::warning::$screen: pictured at try $try of $tries"
+                    unpictured=0
+                    return 0
+                fi
+                why="$undrawn"
+            else
+                undrawn=""
+                why="no picture of the window at $frame (${why:-screencapture said nothing})"
             fi
-            why="no picture of the window at $frame (${why:-screencapture said nothing})"
         fi
         echo "$screen: try $try of $tries: $why"
         [ "$try" -gt 1 ] || evidence "$((SECONDS - began))"
@@ -278,6 +303,7 @@ for screen in $SCREENS; do
         *-overlay) defaults write -g AppleShowScrollBars Always ;;
     esac
     echo "::endgroup::"
+    [ -z "$undrawn" ] || { echo "::error::Stopped at $screen: $undrawn. The screens after it weren't tried."; break; }
 done
 count="$(find "$out/screens" -name 'mac-*.png' | wc -l | tr -d ' ')"
 echo "$count Mac screens"
