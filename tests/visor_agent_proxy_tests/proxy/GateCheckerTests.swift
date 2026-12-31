@@ -176,9 +176,9 @@ final class GateCheckerTests: XCTestCase {
     }
 
     private func run(event: String = "pull_request", status: String = "completed", conclusion: String = "failure",
-                     headRepo: String = "AttilaTheFun/shireworks", sha: String? = nil) -> String {
+                     headRepo: String = "AttilaTheFun/shireworks", sha: String? = nil, branch: String = "feature") -> String {
         """
-        {"id":77,"name":"CI","event":"\(event)","status":"\(status)","conclusion":"\(conclusion)","head_branch":"feature",
+        {"id":77,"name":"CI","event":"\(event)","status":"\(status)","conclusion":"\(conclusion)","head_branch":"\(branch)",
          "head_sha":"\(sha ?? head)","head_repository":{"full_name":"\(headRepo)"}}
         """
     }
@@ -188,8 +188,45 @@ final class GateCheckerTests: XCTestCase {
         XCTAssertEqual(failed, .pass(nil))
         let push = await check(runs(run(event: "push", conclusion: "success")), .rerun(repository: repo, run: 77, failedOnly: false))
         XCTAssertEqual(push, .pass(nil))
-        let dispatched = await check(runs(run(event: "workflow_dispatch")), .rerun(repository: repo, run: 77, failedOnly: true))
-        XCTAssertEqual(dispatched, .pass(nil))
+    }
+
+    /// A run started by hand is run again on the default branch alone, with
+    /// the rules at their loosest too: on another branch it would run that
+    /// branch's own scripts with the workflow's token.
+    func testARunStartedByHandIsRunAgainOnTheDefaultBranchAlone() async {
+        let heads = Dictionary(uniqueKeysWithValues: ["main", "Main", "develop"].map {
+            ("/repos/AttilaTheFun/shireworks/git/ref/heads/\($0)", (200, "{\"object\":{\"sha\":\"\(head)\"}}"))
+        })
+        var loose = GateRules.standard
+        loose.dispatchableWorkflows = ["ci.yml", "release.yml"]
+        loose.branchDispatch = GateRules.BranchDispatch(workflows: ["AttilaTheFun/shireworks:.github/workflows/ci.yml": ["run": ["verify"]]])
+        loose.protectedBranches = []
+        loose.protectDefaultBranch = false
+        XCTAssertTrue(loose.rerunEvents.contains("workflow_dispatch"))
+        for rules in [GateRules.standard, loose] {
+            for failedOnly in [true, false] {
+                let rerun = GateCheck.rerun(repository: repo, run: 77, failedOnly: failedOnly)
+                let onMain = await check(runs(run(event: "workflow_dispatch", branch: "main"), extra: heads), rerun, rules: rules)
+                XCTAssertEqual(onMain, .pass(nil))
+                for branch in ["feature", "Main", "develop"] {
+                    refused(await check(runs(run(event: "workflow_dispatch", branch: branch), extra: heads), rerun, rules: rules),
+                            "started by hand on a branch other than main")
+                }
+                // Without the default branch known, not at all.
+                let unknown = await check(runs(run(event: "workflow_dispatch", branch: "main"),
+                                               extra: heads.merging(["/repos/AttilaTheFun/shireworks": (500, "{}")]) { _, new in new }), rerun, rules: rules)
+                XCTAssertNotEqual(unknown, .pass(nil))
+            }
+        }
+        // A main that isn't the default is a branch as any other.
+        let other = heads.merging(["/repos/AttilaTheFun/shireworks": (200, #"{"default_branch":"develop"}"#)]) { _, new in new }
+        refused(await check(runs(run(event: "workflow_dispatch", branch: "main"), extra: other),
+                            .rerun(repository: repo, run: 77, failedOnly: false)), "started by hand on a branch other than develop")
+        // Taken out of rerunEvents, on the default branch neither.
+        var without = GateRules.standard
+        without.rerunEvents = ["push", "pull_request"]
+        refused(await check(runs(run(event: "workflow_dispatch", branch: "main"), extra: heads),
+                            .rerun(repository: repo, run: 77, failedOnly: false), rules: without), "only push, pull_request runs are run again")
     }
 
     func testAReRunIsRefusedUnlessEveryGuardHolds() async {

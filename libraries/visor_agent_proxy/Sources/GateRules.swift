@@ -15,14 +15,15 @@ import Foundation
 ///      "ownBranchPrefixes": [], "dispatchableWorkflows": [],
 ///      "mainDispatch": {"perHour": 4, "workflows": {}},
 ///      "branchDispatch": {"workflows": {
-///          "AttilaTheFun/visor:.github/workflows/release.yml": {"run": ["verify"]}}}}
+///          "example/app:.github/workflows/tests.yml": {"suite": ["quick", "full"]}}}}
 ///
 /// The last four are agent-proxy's (NCH's review of #417; mainDispatch,
 /// NCH's conditions for agents' release proposals, 26 Nov 2026;
 /// branchDispatch, his review of #557), and may be left out: none. The
 /// standard rules start no workflow anywhere: which one may be started is
-/// each computer's gate.json's to say. Merging, publishing a release,
-/// cancelling a run on the default branch or a branch not the agent's own,
+/// each computer's gate.json's to say, and never one whose job holds a
+/// writing token on a branch, whose scripts are the agent's own. Merging,
+/// publishing a release, cancelling a run on the default branch or a branch not the agent's own,
 /// and deleting a ref or a release are refused whatever it says (GitHubGate+Owner, GateChecker+Actions):
 /// `merge` is read by the checks a re-run and a branch's update make,
 /// never to let a merge through.
@@ -35,7 +36,8 @@ public struct GateRules: Codable, Equatable, Sendable {
     /// The repository's default branch is protected too ([GP9], [G3c]).
     public var protectDefaultBranch: Bool
     public var merge: Merge
-    /// The events whose runs are re-run ([RR2]).
+    /// The events whose runs are re-run ([RR2]); a workflow_dispatch run on
+    /// the default branch alone, whatever this says (GateChecker+Actions).
     public var rerunEvents: [String]
     public var dispatch: Dispatch
     /// A push that may replace a branch (not a fast-forward) goes to the
