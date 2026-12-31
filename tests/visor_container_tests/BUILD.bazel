@@ -51,6 +51,7 @@ swift_test(
         "ReadinessTests.swift",
         "StandInRegistry.swift",
         "ToolsFolderTests.swift",
+        "VolumeRoomTests.swift",
     ],
     module_name = "VisorContainerTests",
     deps = [

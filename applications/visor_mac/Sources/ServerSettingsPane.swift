@@ -123,6 +123,10 @@ struct ServerSettingsPane: View {
         .formStyle(.grouped)
     }
 
+    /// A password is set, and the server doesn't take this for its own app.
+    private static let notTold = "A password is set, but Visor's server doesn't recognize this copy of Visor as its own, so it doesn't show it. "
+        + "Quit Visor and open it again."
+
     /// The fields as the server has them, the first time it answers.
     private func fill(_ controls: ServerControls) {
         guard !filled else { return }
@@ -131,7 +135,7 @@ struct ServerSettingsPane: View {
         tlsPath = controls.settings.tlsIdentityPath
         keyID = controls.apnsKeyID
         teamID = controls.apnsTeamID
-        draft = controls.password.isEmpty ? VisorServer.generatePassword() : controls.password
+        draft = controls.password.isEmpty && !controls.passwordSet ? VisorServer.generatePassword() : controls.password
     }
 
     private func connectSection(_ controls: ServerControls) -> some View {
@@ -163,7 +167,8 @@ struct ServerSettingsPane: View {
                 Text("The code holds this Mac's address and password: share it only with your own devices. Each copy leads with that kind of path (the others follow it); a device that has this Mac shows the same codes in its settings, to hand it on.")
                     .font(.caption).foregroundColor(.secondary)
             } else {
-                Text(controls.password.isEmpty ? "Set a password in Server to get a connection code." : "Open the server to the network, or set an address, in Server, to get a connection code.")
+                Text(controls.password.isEmpty && controls.passwordSet ? Self.notTold
+                     : controls.password.isEmpty ? "Set a password in Server to get a connection code." : "Open the server to the network, or set an address, in Server, to get a connection code.")
                     .font(.caption).foregroundColor(.secondary)
             }
         } header: {
@@ -180,7 +185,10 @@ struct ServerSettingsPane: View {
                     .keyboardShortcut(.defaultAction)
                 Button("Generate") { draft = VisorServer.generatePassword() }
             }
-            Text(controls.password.isEmpty
+            if controls.password.isEmpty, controls.passwordSet {
+                Text(Self.notTold).font(.caption).foregroundColor(.red)
+            }
+            Text(controls.password.isEmpty && !controls.passwordSet
                  ? "Visor does not serve until a password is set. Every client and every tool on this Mac signs in with it; the connection code carries it."
                  : "Changing it signs out every device that uses it. One with an SSH key on this Mac can still come in over SSH: to keep it out, remove its line from ~/.ssh/authorized_keys. Sessions go on.")
                 .font(.caption).foregroundColor(.secondary)
