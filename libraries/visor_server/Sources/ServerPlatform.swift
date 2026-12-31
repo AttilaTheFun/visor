@@ -19,6 +19,9 @@ public struct ServerPlatform: Sendable {
     public var secrets: any SecretStore
     /// Requests to other computers' servers, and to APNs.
     public var fetching: any HTTPFetching
+    /// A request that never reaches this computer itself, whatever its host's
+    /// name leads to by then.
+    public var fetchElsewhere: @Sendable (OutgoingRequest) async throws -> OutgoingRequest.Answer
     /// Signing pushes with the owner's APNs key; nil where pushes are not
     /// sent.
     public var pushSigning: (any PushSigning)?
@@ -39,7 +42,9 @@ public struct ServerPlatform: Sendable {
     public var log: @Sendable (String) -> Void
 
     public init(listening: any Listening, processes: any ProcessSignals,
-                secrets: any SecretStore, fetching: any HTTPFetching, pushSigning: (any PushSigning)?,
+                secrets: any SecretStore, fetching: any HTTPFetching,
+                fetchElsewhere: @escaping @Sendable (OutgoingRequest) async throws -> OutgoingRequest.Answer = { _ in throw URLError(.cannotConnectToHost) },
+                pushSigning: (any PushSigning)?,
                 images: any ImageMeasuring, files: any FileWatching, tools: any ToolLocating, host: HostDetails,
                 lifecycle: any ServerLifecycle, agentHosts: (any AgentHosting)? = nil,
                 log: @escaping @Sendable (String) -> Void) {
@@ -47,6 +52,7 @@ public struct ServerPlatform: Sendable {
         self.processes = processes
         self.secrets = secrets
         self.fetching = fetching
+        self.fetchElsewhere = fetchElsewhere
         self.pushSigning = pushSigning
         self.images = images
         self.files = files

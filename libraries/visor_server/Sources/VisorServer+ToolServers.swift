@@ -9,6 +9,7 @@
 
 import Foundation
 import VisorProtocol
+import VisorSystem
 
 extension VisorServer {
     /// Names a new entry never takes: the pass-through puts the admin key on

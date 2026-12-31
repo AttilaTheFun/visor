@@ -32,9 +32,6 @@ public struct HostDetails: Sendable {
     /// Where a host's name leads: here is loopback, this computer's networks'
     /// addresses and its bridges to its own containers and VMs.
     public var place: @Sendable (String) -> HostPlace
-    /// A request that never reaches this computer itself, whatever its host's
-    /// name leads to by then.
-    public var fetchElsewhere: @Sendable (OutgoingRequest) async throws -> OutgoingRequest.Answer
     /// In a container, the folders its computer shares with it, each at its
     /// own path (the Mac's ~/Developer at /Users/<name>/Developer): a
     /// session moved here works under one of them, or it would land on the
@@ -49,10 +46,8 @@ public struct HostDetails: Sendable {
                 localNetworkName: @escaping @Sendable () -> String? = { nil },
                 resolve: @escaping @Sendable (String) -> String? = { _ in nil },
                 place: @escaping @Sendable (String) -> HostPlace = { _ in .unknown },
-                fetchElsewhere: @escaping @Sendable (OutgoingRequest) async throws -> OutgoingRequest.Answer = { _ in throw URLError(.cannotConnectToHost) },
                 sharedFolders: @escaping @Sendable () -> [String]? = { nil }) {
         self.place = place
-        self.fetchElsewhere = fetchElsewhere
         self.sharedFolders = sharedFolders
         self.localNetworkName = localNetworkName
         self.resolve = resolve

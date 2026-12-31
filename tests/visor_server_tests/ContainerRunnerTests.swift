@@ -35,6 +35,7 @@ import Synchronization
 @testable import VisorAgent
 @testable import VisorDriver
 import VisorProtocol
+import VisorSystem
 @testable import VisorServer
 import Testing
 
@@ -3406,10 +3407,10 @@ extension ServerTests {
     /// for the admin container alone; never a token, a place, an address of
     /// this computer's, or a secret said.
     @Test func anAdministratorOnlyNarrowsToolServersAndSetsTwoSettings() async throws {
-        let admin = adminBeside(), before = server.settings, host = ServerPlatform.current.host
+        let admin = adminBeside(), before = server.settings, platform = ServerPlatform.current
         defer {
             server.settings = before
-            ServerPlatform.current.host = host
+            ServerPlatform.current = platform
         }
         typealias Entry = AgentProxySettings.Entry
         let (wrapper, _, _, inAdmin) = try await movedIntoAdmin("ts1", admin)
@@ -3417,7 +3418,7 @@ extension ServerTests {
         let places: [String: HostPlace] = ["tools.example": .elsewhere(["203.0.113.7"]), "one.example": .elsewhere(["203.0.113.9"]),
                                            "alias.example": .elsewhere(["2001:db8::9", "203.0.113.9"]), "here.example": .here, "six.example": .here]
         ServerPlatform.current.host.place = { places[$0] ?? .unknown }
-        ServerPlatform.current.host.fetchElsewhere = { _ in throw URLError(.cannotConnectToHost) }
+        ServerPlatform.current.fetchElsewhere = { _ in throw URLError(.cannotConnectToHost) }
         var proxy = server.settings.agentProxy ?? AgentProxySettings()
         proxy.entries = [
             Entry(name: "one", url: "http://user:hidden-pw@one.example/mcp?key=hidden-key", auth: .init(header: "K", token: "entries/hidden-name"),
@@ -3472,7 +3473,8 @@ extension ServerTests {
         let listed = await servers("remove", "one")
         #expect(!listed.ok && listed.text.contains("sessions_off") && entry("one") != nil)
         #expect(await servers("withhold", "new", ["withheldTools": .array([.string("b")])]).ok)
-        #expect(entry("new")?.elsewhereOnly == true && !(await servers("remove", "new").ok))
+        #expect(entry("new")?.elsewhereOnly == true)
+        #expect(!(await servers("remove", "new").ok))
         server.settings.agentProxy?.entries.append(Entry(name: "old", url: "http://old.example/mcp?key=hidden", mcp: true))
         let removed = await servers("remove", "old")
         #expect(removed.ok && entry("old") == nil && removed.text.contains("old.example") && !removed.text.contains("hidden"), "\(removed.text)")

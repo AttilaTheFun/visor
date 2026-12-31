@@ -33,7 +33,7 @@ extension VisorServer {
             }
         }
         // A marked one as its calls go: never to this computer itself.
-        let connection = MCPConnection(url: entry.url, headers: headers, fetch: entry.elsewhereOnly ? ServerPlatform.current.host.fetchElsewhere : nil)
+        let connection = MCPConnection(url: entry.url, headers: headers, fetch: entry.elsewhereOnly ? ServerPlatform.current.fetchElsewhere : nil)
         do {
             var names: [String] = []
             var cursor: String?

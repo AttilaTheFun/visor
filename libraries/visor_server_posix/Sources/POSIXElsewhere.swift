@@ -1,5 +1,6 @@
 import Foundation
 import VisorAgentProxy
+import VisorServer
 import VisorSystem
 
 /// Servers that are never this computer itself, by agent-proxy's own code

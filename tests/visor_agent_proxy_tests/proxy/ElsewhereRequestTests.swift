@@ -22,7 +22,8 @@ final class ElsewhereRequestTests: XCTestCase {
         for other in ["203.0.113.7", "10.1.2.3", "2001:db8::7"] where !Self.interfaces.contains(other) {
             XCTAssertEqual(ElsewhereRequest.addresses(of: other), [other])
         }
-        XCTAssertNil(ElsewhereRequest.addresses(of: "no-such-host.invalid"))
+        // A label too long to be asked for: some resolvers answer any other name.
+        XCTAssertNil(ElsewhereRequest.addresses(of: String(repeating: "a", count: 64) + ".invalid"))
     }
 
     func testThisComputerIsNeverAsked() async throws {
