@@ -10,7 +10,7 @@ import Foundation
 import VisorProtocol
 
 extension VisorServer {
-    /// The least time between two restarts of an agent this way.
+    /// The least time between a start of an agent, by anyone, and a restart this way.
     static let adminRestartInterval: TimeInterval = 60
     /// Who does what these tools don't.
     static let ownerDoes = "The computer's owner can, in Visor."
@@ -52,8 +52,8 @@ extension VisorServer {
         }
         if let why = workUnderWay(record) { return why }
         guard restartCutsNothing(record) else { return "\(name) isn't idle: try again once it is." }
-        if let last = wrapperMoves[record.info.id], Date().timeIntervalSince(last.at) < Self.adminRestartInterval {
-            return "\(name)'s agent was restarted less than a minute ago."
+        if let last = record.agentStarted, Date().timeIntervalSince(last) < Self.adminRestartInterval {
+            return "\(name)'s agent was started less than a minute ago: try again in a minute."
         }
         return nil
     }
@@ -88,7 +88,6 @@ extension VisorServer {
     private func restartForAdmin(_ record: SessionRecord, by asker: SessionRecord) -> Bool {
         let id = record.info.id
         wrapperMovesWaiting[id] = nil
-        wrapperMoves[id] = (record.info.wrapperVersion ?? "", Date())
         Self.log("\(record.info.title) (\(id)): its agent restarts, as admin session \(asker.info.id) asked (restart_agent)")
         broadcast(record.apply(.notice(Self.dated("Its agent was restarted by \(asker.displayName)."))), session: record)
         return resumeDriven(record, why: "restarting, as an admin session asked, the agent of")
@@ -197,6 +196,9 @@ extension VisorServer {
             done.append("its name is “\(title)”")
         }
         if words("model") != nil || words("effort") != nil {
+            guard fields["archived"]?.bool != true else {
+                return (false, "Archive it, or change its model or effort, not both at once: a new effort can start its agent again.")
+            }
             guard !record.info.archived else { return (false, "\(name) is archived: unarchive it before its model or effort is changed.") }
             // So it's always clear which turn ran on which.
             guard !record.info.busy, !Self.justSent(record) else {
@@ -212,16 +214,13 @@ extension VisorServer {
                 guard efforts.contains(effort) else {
                     return (false, "That model takes no effort \(effort)." + (efforts.isEmpty ? "" : " It takes: \(efforts.joined(separator: ", ")).") )
                 }
-                // Another effort may start the agent again, which would end this.
-                if effort != record.info.effort, hasBackground(record) {
-                    return (false, "\(name) has work in the background, which another effort could end: try again once it's done.")
-                }
             }
             // A model that doesn't take the effort it has: both are said.
             if words("model") != nil, words("effort") == nil, let effort = record.info.effort,
                let efforts = catalog.model(matching: model)?.efforts, !efforts.isEmpty, !efforts.contains(effort) {
                 return (false, "That model doesn't take the session's effort (\(effort)): give `effort` too, one of \(efforts.joined(separator: ", ")).")
             }
+            if let why = refusalOfSettingsRestart(record, model: words("model"), effort: words("effort"), by: asker) { return (false, why) }
             change("settings") {
                 $0.model = words("model")
                 $0.effort = words("effort")
@@ -248,6 +247,20 @@ extension VisorServer {
         let text = "\(name) (\(id)): " + done.joined(separator: "; ") + "."
         Self.log("admin: \(text) By \(asker.info.title) (\(asker.info.id), manage_session)")
         return (true, text)
+    }
+
+    /// Why a new model or effort can't be set now, where it would start the
+    /// agent again (performSettings): what a restart is refused for, a
+    /// second within the minute and an agent the owner stopped included. Nil
+    /// where the agent takes it as it runs.
+    private func refusalOfSettingsRestart(_ record: SessionRecord, model: String?, effort: String?, by asker: SessionRecord) -> String? {
+        let newEffort = effort != nil && effort != record.info.effort, newModel = model != nil && model != record.info.model
+        let live = record.driven && (record.process as? HandingBackProcess)?.takesModelLive == true
+        guard record.info.agent == .claude, newEffort || newModel && !live else { return nil }
+        guard record.info.agentState != .stopped else {
+            return "“\(record.displayName)”'s agent is stopped, and this would start it: change it once it runs again. \(Self.ownerDoes)"
+        }
+        return adminRestartRefusal(record, by: asker).map { "This would start the agent again. " + $0 }
     }
 
     /// A tool's call in the trail, its refusal too.

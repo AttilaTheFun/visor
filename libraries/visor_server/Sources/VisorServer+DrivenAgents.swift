@@ -37,6 +37,7 @@ extension VisorServer {
     /// session stays driven either way.
     func startNextDriven(_ record: SessionRecord, why: String) -> Bool {
         guard record.driven else { return false }
+        record.agentStarted = Date()
         // In the Sessions container: Visor starts its next agent itself.
         if isInContainer(record) { return resumeInContainer(record, why: why) }
         // A native session's agent under agent-wrapper: Visor starts it here

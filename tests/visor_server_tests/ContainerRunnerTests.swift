@@ -3269,6 +3269,26 @@ extension ServerTests {
         #expect(await call("wrong").status == 401)
         #expect(await call("pw", "may2").status == 400, "not in the admin container")
         #expect(await call("pw", "may1", "{}").status == 400)
+        // A `hello` token is worth what its caller was, however often it's traded.
+        func hello(_ headers: [String: String], trusted: Bool = false) async throws -> String {
+            let request = HTTPRequest(method: "GET", path: "/api/hello", headers: headers, body: "", trusted: trusted)
+            let answer = await withCheckedContinuation { done in server.route(request) { done.resume(returning: $0) } }
+            return try #require(parseJSON(answer.body)?["token"].string, "\(answer.status) \(answer.body)")
+        }
+        let socket = try await hello([:], trusted: true)
+        #expect(await call(socket).status == 403)
+        #expect(await call(try await hello(["authorization": "Bearer " + socket])).status == 403)
+        #expect(await call(try await hello(["authorization": "Bearer " + adminToken])).status == 403)
+        let asked = server.settings
+        server.settings.authentication = "none"
+        let forNothing = try await hello(["host": "127.0.0.1"])
+        #expect(await call(forNothing).status == 403)
+        server.settings = asked
+        #expect(await call(forNothing).status == 403)
+        let owners = try await hello(["authorization": "Bearer pw"])
+        #expect(!server.mayAdminister(session: "may1", agent: agent))
+        #expect(await call(try await hello(["authorization": "Bearer " + owners])).status == 200)
+        #expect(await call(owners, "may1", #"{"on":false}"#).status == 200)
         #expect(!server.mayAdminister(session: "may1", agent: agent))
         let on = await call("pw")
         #expect(on.status == 200 && record.info.adminPlacement?.mayAdminister == true, "\(on.body)")
@@ -3376,6 +3396,7 @@ extension ServerTests {
         #expect(archived.ok && other.info.archived, "\(archived.text)")
         await refused("mg3", ["archived": .bool(true)], "archived already")
         await refused("mg3", ["model": .string("sonnet")], "unarchive it")
+        await refused("mg3", ["archived": .bool(true), "effort": .string("high")], "not both at once")
         #expect(await manage("mg3", ["archived": .bool(false)]).ok)
         #expect(!other.info.archived)
         for wrapper in [wrapper, secondWrapper, otherWrapper, nextWrapper].compactMap({ $0 }) { wrapper.finish() }
@@ -3455,6 +3476,62 @@ extension ServerTests {
         #expect(!server.settings.clientsKeepMessages && server.settings.superCompact?.mapModel == "sonnet" && server.settings.superCompact?.mergeGroup == 4)
         #expect(server.adminPlacements.recent(1).last?.detail.hasPrefix("visor_settings set: Set: ") == true)
         wrapper.finish()
+    }
+
+    /// An effort that starts Claude's agent again is held to what a restart
+    /// is: once a minute whoever started it last, nothing cut or lost, and
+    /// never a stopped agent started.
+    @Test func anEffortThatRestartsTheAgentIsHeldToARestartsRules() async throws {
+        let admin = adminBeside()
+        let (wrapper, _, _, inAdmin) = try await movedIntoAdmin("ef1", admin)
+        let (_, otherWrapper, other) = try await placedSaying("ef2")
+        _ = server.setMayAdminister(true, session: "ef1", by: "a signed-in client")
+        let model = try #require(server.catalog(for: other).models.first { $0.efforts.count > 2 })
+        other.setSettings(model: model.id, effort: model.efforts[0])
+        other.handedOver = nil
+        other.agentStarted = nil
+        func ask(_ fields: [String: JSONValue]) async -> (ok: Bool, text: String) {
+            await server.answerDrivenAgent("ef1", agent: inAdmin.agent.agent, fields: fields.merging(["session": .string("ef2")]) { a, _ in a })
+        }
+        func effort(_ index: Int) async -> (ok: Bool, text: String) {
+            await ask(["mode": .string("manageSession"), "effort": .string(model.efforts[index])])
+        }
+        func starts() -> Int { container.all.filter { $0.agent.session == "ef2" }.count }
+        /// Its agent started again, its wrapper in, idle.
+        func back(_ count: Int) async throws -> Wrapper {
+            let next = try #require(await eventually { starts() == count ? container.all.last { $0.agent.session == "ef2" } : nil })
+            let wrapper = dial(next)
+            #expect(await eventually { other.info.agentState == .running ? true : nil } == true)
+            other.info.busy = false
+            other.handedOver = nil
+            return wrapper
+        }
+        other.info.goal = "Ship"
+        #expect(await effort(1).text.contains("toward a goal"))
+        other.info.goal = nil
+        #expect(other.info.effort == model.efforts[0] && starts() == 1)
+        #expect(await effort(1).ok)
+        #expect(await effort(2).ok == false, "while it starts")
+        let second = try await back(2)
+        let soon = await effort(2)
+        #expect(!soon.ok && soon.text.contains("less than a minute ago") && other.info.effort == model.efforts[1], "\(soon.text)")
+        // A restart, then an effort; and the owner's own Restart Agent counts too.
+        other.agentStarted = nil
+        let restarted = await ask(["mode": .string("restartAgent")])
+        #expect(restarted.ok, "\(restarted.text)")
+        let third = try await back(3)
+        #expect(await effort(2).text.contains("less than a minute ago"))
+        other.agentStarted = nil
+        server.restartAgent(other)
+        let fourth = try await back(4)
+        #expect(await ask(["mode": .string("restartAgent")]).text.contains("less than a minute ago"))
+        // A stopped agent stays so.
+        other.agentStarted = nil
+        server.stopDriven(other)
+        let stopped = await effort(2)
+        #expect(!stopped.ok && stopped.text.contains("is stopped") && other.info.effort == model.efforts[1], "\(stopped.text)")
+        #expect(starts() == 4 && other.info.agentState == .stopped)
+        for wrapper in [wrapper, otherWrapper, second, third, fourth] { wrapper.finish() }
     }
 
     /// restart_agent of an administrator: an idle agent with nothing behind,

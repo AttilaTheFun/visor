@@ -226,6 +226,9 @@ public final class SessionRecord {
     /// (VisorServer.waitsForRestart).
     var heldForRestart = false
     var accountMoved: Date?
+    /// When its driven agent was last started or started again, by whatever
+    /// asked for it (startNextDriven).
+    var agentStarted: Date?
     var toldOfAccount: String?
     /// The container whose disk may be damaged, once its agent was told so. Kept.
     var toldOfDisk: PlacedContainer?
