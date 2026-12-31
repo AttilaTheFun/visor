@@ -490,6 +490,7 @@ import VisorServer
         #expect(reader.mcpNames(for: .native) == ["mcp"] && reader.mcpNames(for: .sessions) == ["mcp"] && reader.mcpNames(for: .admin) == ["mcp-admin"])
         let endpoint = try #require(reader.mcpEndpoints(for: .sessions, excluding: []).first)
         #expect(endpoint.headers == ["API_KEY": "mcp-key", "CLIENT_ID": "$SESSION_ID"], "filled by the pass-through, from the token")
+        #expect(!endpoint.adminAlone && reader.mcpEndpoints(for: .admin, excluding: []).map(\.adminAlone) == [true], "its tools go to the admin trail")
         #expect(reader.mcpEndpoints(for: .native, excluding: ["mcp"]).isEmpty, "an upstream of that name stands")
     }
 

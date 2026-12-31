@@ -2,7 +2,7 @@
 // "Admin sessions"): each session moved into the admin container, as its
 // placement stands, kept in the data folder's `admin.json` (rewritten whole
 // at each change), and every step appended to `admin-audit.jsonl`, one JSON
-// object a line, never rewritten or trimmed by Visor. The moves are
+// object a line, never rewritten or trimmed by Visor (AdminTrail). The moves are
 // VisorServer+AdminPlacements'.
 
 import Foundation
@@ -12,7 +12,7 @@ import VisorProtocol
 package final class AdminPlacements {
     /// Where the requests are kept, and the trail.
     let file: URL
-    let trail: URL
+    let trail: AdminTrail
     /// Every placement kept, oldest first.
     private(set) var placements: [AdminPlacement] = []
     /// The expiry watch: one task, sleeping until the first placement ends.
@@ -24,7 +24,7 @@ package final class AdminPlacements {
 
     init(folder: URL) {
         file = folder.appendingPathComponent("admin.json", isDirectory: false)
-        trail = folder.appendingPathComponent("admin-audit.jsonl", isDirectory: false)
+        trail = AdminTrail(file: folder.appendingPathComponent("admin-audit.jsonl", isDirectory: false))
         // 0.79's requests in the same file read as none: nothing was ever
         // approved there (its approve route answered 403).
         if let data = try? Data(contentsOf: file), let kept = try? JSONDecoder().decode([AdminPlacement].self, from: data) {
@@ -65,24 +65,8 @@ package final class AdminPlacements {
     }
 
     /// A step appended to the trail.
-    func record(_ entry: AdminAuditEntry) {
-        guard let data = try? JSONEncoder().encode(entry) else { return }
-        let line = data + Data([0x0A])
-        let manager = FileManager.default
-        if !manager.fileExists(atPath: trail.path) {
-            try? manager.createDirectory(at: trail.deletingLastPathComponent(), withIntermediateDirectories: true)
-            _ = manager.createFile(atPath: trail.path, contents: nil, attributes: [.posixPermissions: 0o600])
-        }
-        guard let handle = try? FileHandle(forWritingTo: trail) else { return }
-        defer { try? handle.close() }
-        _ = try? handle.seekToEnd()
-        try? handle.write(contentsOf: line)
-    }
+    func record(_ entry: AdminAuditEntry) { trail.record(entry) }
 
-    /// The trail's last `count` steps, oldest first.
-    func recent(_ count: Int) -> [AdminAuditEntry] {
-        guard let text = try? String(contentsOf: trail, encoding: .utf8) else { return [] }
-        let lines = text.split(separator: "\n").suffix(max(0, count))
-        return lines.compactMap { try? JSONDecoder().decode(AdminAuditEntry.self, from: Data($0.utf8)) }
-    }
+    /// The trail's last steps, `count` of each group at the most, oldest first (AdminTrail).
+    func recent(_ count: Int = .max) -> [AdminAuditEntry] { trail.recent(count) }
 }

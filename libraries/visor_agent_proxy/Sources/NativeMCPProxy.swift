@@ -53,9 +53,12 @@ public final class NativeMCPProxy: Sendable {
         public var sessions: [String]?
         /// Never reached at an address of this computer's own, each looked at as it's connected to.
         public var elsewhereOnly: Bool
+        /// For the admin container and nowhere else (its entry says): each tool called goes to the admin trail (AdminMCP).
+        public var adminAlone: Bool
 
         public init(name: String, url: String, headers: [String: String] = [:], secretHeaders: [String] = [], withheldTools: [String] = [],
-                    containerHost: String? = nil, sessions: [String]? = nil, elsewhereOnly: Bool = false) {
+                    containerHost: String? = nil, sessions: [String]? = nil, elsewhereOnly: Bool = false, adminAlone: Bool = false) {
+            self.adminAlone = adminAlone
             self.elsewhereOnly = elsewhereOnly
             self.name = name
             self.sessions = sessions
@@ -76,6 +79,7 @@ public final class NativeMCPProxy: Sendable {
             containerHost = try c.decodeIfPresent(String.self, forKey: .containerHost)
             sessions = try c.decodeIfPresent([String].self, forKey: .sessions)
             elsewhereOnly = try c.decodeIfPresent(Bool.self, forKey: .elsewhereOnly) ?? false
+            adminAlone = try c.decodeIfPresent(Bool.self, forKey: .adminAlone) ?? false
         }
     }
 
@@ -527,8 +531,16 @@ public final class NativeMCPProxy: Sendable {
             let answer = Self.answered(request, by: server)
             return Self.send(client, listing ? Self.withoutTools(withheld, in: answer) : answer)
         }
+        // An admin session's call the trail keeps: one with the admin key, or to a server for the admin container alone.
+        let kept = adminKey != nil || (caller == .admin && endpoint.adminAlone)
+        let tools = kept ? AdminMCPCall.tools(in: request.body) : []
+        func record(status: Int = 0, _ note: String = "") {
+            guard !tools.isEmpty, let admin, let session else { return }
+            admin.called(AdminMCPCall(session: session, endpoint: name, tools: tools, status: status, note: note, withAdminKey: adminKey != nil))
+        }
         // For named sessions alone: the caller's is its token's, never its own word; a native call's isn't known here.
         if let named = endpoint.sessions, !(session.map(named.contains) ?? false) {
+            record("refused: not one of its sessions")
             return Self.reply(client, "403 Forbidden", "The MCP server \(name) is for the sessions its owner named, and this one isn't among them. "
                 + "The computer's owner can add it in Visor's Settings, Proxy & MCP Servers.")
         }
@@ -543,7 +555,9 @@ public final class NativeMCPProxy: Sendable {
         var listing = false
         if !withheld.isEmpty {
             switch Self.checked(request, withheld: withheld) {
-            case .refused(let error): return Self.send(client, Self.jsonAnswer(error))
+            case .refused(let error):
+                record("refused: a tool kept from sessions")
+                return Self.send(client, Self.jsonAnswer(error))
             case .passed(let body, let lists):
                 request.body = body
                 listing = lists
@@ -559,6 +573,7 @@ public final class NativeMCPProxy: Sendable {
             }
         }
         guard let upstream = connected.socket else {
+            record("not reached")
             log?("the MCP pass-through couldn't reach /mcp/\(name) at \(shown): \(connected.why)")
             return Self.reply(client, "502 Bad Gateway", "\(shown) doesn't answer: \(connected.why).")
         }
@@ -581,6 +596,8 @@ public final class NativeMCPProxy: Sendable {
             head += "\(header.name): \(header.value)\r\n"
         }
         Self.send(upstream, Data((head + "\r\n").utf8) + request.body)
+        // The answer as it went by, for the trail to say whether the tool failed: looked at here, then gone.
+        var heard = Data()
         var buffer = [UInt8](repeating: 0, count: 64 << 10)
         var held = Data()
         var first = Data()
@@ -589,6 +606,7 @@ public final class NativeMCPProxy: Sendable {
         while true {
             let count = buffer.withUnsafeMutableBytes { Foundation.read(upstream, $0.baseAddress, $0.count) }
             if count <= 0 { break }
+            if !tools.isEmpty, heard.count <= AdminMCPCall.mostHeard { heard.append(contentsOf: buffer[0..<count]) }
             if first.count < 32 { first.append(contentsOf: buffer[0..<min(count, 32 - first.count)]) }
             // Its status first. A redirect isn't handed on: a caller that followed it would take its token there.
             if !begun {
@@ -596,6 +614,7 @@ public final class NativeMCPProxy: Sendable {
                 guard opening.count >= "HTTP/1.1 200".utf8.count else { continue }
                 let status = Self.status(of: Data(opening.prefix(32)))
                 guard !(300..<400).contains(status) else {
+                    record(status: status, "not followed")
                     return Self.reply(client, "502 Bad Gateway", "\(shown) sent this to another address (\(status)). If it has moved, change its address.")
                 }
                 begun = true
@@ -606,11 +625,8 @@ public final class NativeMCPProxy: Sendable {
         }
         if !begun, !opening.isEmpty { Self.send(client, opening) }
         if listing { Self.send(client, Self.withoutTools(withheld, in: held)) }
-        // An admin call's tools, to the trail once answered: their names and the status, never their arguments.
-        if adminKey != nil, let admin, let session {
-            let tools = AdminMCPCall.tools(in: request.body)
-            if !tools.isEmpty { admin.called(AdminMCPCall(session: session, endpoint: name, tools: tools, status: Self.status(of: first))) }
-        }
+        // An admin call's tools, to the trail once answered: their names and what came of it, never what was sent.
+        if !tools.isEmpty { record(status: Self.status(of: first), AdminMCPCall.failed(in: heard) ? "the tool failed" : "") }
     }
 
     /// How long an upstream's answer to a call may be silent, in seconds: longer than any tool's own limit (Nimbus'

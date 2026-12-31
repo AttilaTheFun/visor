@@ -1629,7 +1629,9 @@ by agent-proxy on the admin lease's streams alone, never the guest's).
   admin area by the server.
 - **The record:** each placement (who moved it in, when, until) in the data
   folder's `admin.json`, each move in `admin-audit.jsonl` (append-only);
-  `GET /api/admin-sessions` lists both. No agent starts in the admin
+  `GET /api/admin-sessions` lists both, of the trail the last 50 of each
+  kind of call (GitHub, Nimbus, tool servers) and the last 200 of all else,
+  so that many calls push no move out of sight. No agent starts in the admin
   container without a current placement, at a move, a restart or a server's
   start. `visor-admin` and `visor-sessions` are reserved: no job, runner or
   move from outside names them.
@@ -1793,6 +1795,13 @@ Nimbus' admin key in place of the ordinary credential.
   the tools' names and Nimbus' status. Never the arguments (a secret's value
   goes as one), a header or the key. Settings › Admin Sessions shows them
   under "Nimbus as Admin".
+- **Other tool servers:** each tool an admin session calls on an MCP server
+  whose entry is for the admin container alone is a `toolCall` line of the
+  trail in the same way: the session, the server, the tools' names, and the
+  HTTP status, "the tool failed", or why the call never went. Never the
+  arguments, the answer or a token. An answer over 256 KB isn't looked at for
+  a failure. Shown under "Tool Servers". A server that other sessions reach
+  too isn't recorded.
 
 ### The computer's apps (0.106)
 

@@ -523,6 +523,68 @@ final class NativeMCPProxyTests: XCTestCase {
         XCTAssertTrue(called.withLock { $0 }.isEmpty)
     }
 
+    /// Each tool an admin session calls on a server for the admin container alone goes to the trail, by name with what
+    /// came of it: answered, failed, kept from sessions, never reached, sent elsewhere. Never what was sent or
+    /// answered, a listing, or a call to a server other sessions have too.
+    func testAToolOfAServerForTheAdminContainerAloneGoesToTheTrail() throws {
+        let fine = try XCTUnwrap(FakeEndpoint())
+        let failing = try XCTUnwrap(FakeEndpoint(answer: "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"isError\":true,\"content\":[{\"text\":\"an-answer\"}]}}\n\n",
+                                                 contentType: "text/event-stream"))
+        let moved = try XCTUnwrap(FakeEndpoint(status: "302 Found", header: "Location: http://elsewhere.example/\r\n"))
+        let gone = try XCTUnwrap(FakeEndpoint())
+        defer { for one in [fine, failing, moved] { one.stop() } }
+        gone.stop()
+        func alone(_ name: String, _ port: UInt16, withheld: [String] = [], sessions: [String]? = nil) -> NativeMCPProxy.Endpoint {
+            NativeMCPProxy.Endpoint(name: name, url: "http://127.0.0.1:\(port)/mcp", withheldTools: withheld, sessions: sessions, adminAlone: true)
+        }
+        let entries = [alone("apps", fine.port, withheld: ["erase"]), alone("failing", failing.port), alone("moved", moved.port),
+                       alone("gone", gone.port), alone("others", fine.port, sessions: ["s-other"]),
+                       NativeMCPProxy.Endpoint(name: "shared", url: "http://127.0.0.1:\(fine.port)/mcp")]
+        let names = Set(entries.map(\.name))
+        let called = Locked<[AdminMCPCall]>([])
+        var proxy: NativeMCPProxy?
+        for _ in 0..<20 where proxy == nil {
+            proxy = NativeMCPProxy(port: UInt16.random(in: 20000...45000), endpoints: { [] }, admits: { $0 == "one-token" }, secret: { _, _ in nil },
+                                   agentSession: { ["admin.agent.token": "s-admin", "sessions.agent.token": "s-1"][$0] },
+                                   agentServers: { _ in names }, entryEndpoints: { _ in entries },
+                                   admin: AdminMCP(isAdmin: { $0 == "admin.agent.token" }, key: { "admin-key" },
+                                                   called: { call in called.withLock { $0.append(call) } }))
+        }
+        let running = try XCTUnwrap(proxy, "no free port")
+        running.start()
+        defer { running.stop() }
+        func call(_ server: String, _ tool: String, token: String = "admin.agent.token") throws {
+            _ = try ask(running.port, "/mcp/" + server, token: token,
+                        body: #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"\#(tool)","arguments":{"file":"hunter2"}}}"#)
+        }
+        try call("apps", "install")
+        try call("apps", "erase")
+        try call("failing", "install")
+        try call("moved", "install")
+        try call("gone", "install")
+        try call("others", "install")
+        try call("shared", "install")
+        try call("apps", "install", token: "sessions.agent.token")
+        _ = try ask(running.port, "/mcp/apps", token: "admin.agent.token", body: #"{"jsonrpc":"2.0","id":4,"method":"tools/list"}"#)
+        let calls = called.withLock { $0 }
+        XCTAssertEqual(calls.map(\.summary), ["apps: install → 200", "apps: erase → refused: a tool kept from sessions",
+                                              "failing: install → 200, the tool failed", "moved: install → 302, not followed",
+                                              "gone: install → not reached", "others: install → refused: not one of its sessions"])
+        XCTAssertTrue(calls.allSatisfy { $0.session == "s-admin" && !$0.withAdminKey })
+        for value in ["hunter2", "an-answer", "admin-key"] { XCTAssertFalse(calls.map(\.summary).joined().contains(value), value) }
+    }
+
+    /// What is kept of answers to look for a failure is bounded, with every call there can be at once too: a long
+    /// answer isn't kept past it, nor said to have failed.
+    func testWhatIsKeptOfAnswersIsBounded() {
+        XCTAssertLessThanOrEqual(AdminMCPCall.mostHeard * NativeMCPProxy.defaultMaxConnections, 16 << 20)
+        func answer(_ size: Int) -> Data {
+            Data((#"HTTP/1.1 200 OK\#r\#n\#r\#n{"result":{"isError":true,"content":""# + String(repeating: "x", count: size) + #""}}"#).utf8)
+        }
+        XCTAssertTrue(AdminMCPCall.failed(in: answer(1000)))
+        XCTAssertFalse(AdminMCPCall.failed(in: answer(AdminMCPCall.mostHeard)))
+    }
+
     /// A call's tools, as the trail names them: each tools/call's name, in a batch too; none for other methods.
     func testAnAdminCallsToolsAreReadByNameAlone() {
         let batch = #"[{"method":"tools/call","params":{"name":"keys_list"}},{"method":"ping"},"#
