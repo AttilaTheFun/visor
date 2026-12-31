@@ -72,7 +72,7 @@ extension VisorServer {
     /// every session moved to a container ended). What is running is
     /// written down; anything else is ended. What a relaunch does in place
     /// of `endAll`.
-    /// `soon`: launchd kills it in half a minute.
+    /// `soon`: launchd kills it in a minute, or in half of one.
     func leaveAgents(soon: Bool = false) async {
         await endOnce { await self.leaveAgentsNow(soon: soon) }
     }

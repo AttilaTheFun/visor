@@ -92,7 +92,8 @@ public struct AppRelaunchWatch: Sendable {
     /// How long the app that goes has to end before it's sent TERM, and
     /// then KILL (a quit held up by a modal, or a terminate never
     /// answered, would leave no server and the watch's lock held). Longer
-    /// than the app needs for all but its containers.
+    /// than the app needs for all but its containers; and `killAfter`, than
+    /// it takes to stop those after a TERM while a watch runs.
     public var endWithin: Int
     public var killAfter: Int
     /// While it says it's stopping its containers, whose disks a KILL leaves

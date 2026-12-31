@@ -11,14 +11,21 @@ import Darwin
 import DiskVolumes
 import Foundation
 import MessageCache
+import Synchronization
 import VisorContainerCore
 import VisorDriver
+import VisorLaunchAgent
 import VisorNativeRunner
 import VisorServer
 import VisorServerApple
 
 @MainActor
 enum MacServer {
+    /// The seconds launchd gives this process between its TERM and its KILL,
+    /// asked once as the server starts (`run`); nil until then, and where
+    /// launchd doesn't have it.
+    nonisolated static let termGrace = Mutex<Int?>(nil)
+
     /// The server's platform given, before anything asks for it: the app's
     /// relauncher in the app, launchd's restart in the agent. Given in every
     /// process of the app's, even one whose server is the agent: its
@@ -123,6 +130,10 @@ enum MacServer {
         let admin = MacSessionsContainer(settings: server.settings, admin: true, tellOwner: tellOwner, placed: { await server.placedInAdminContainer })
         server.adminContainer = admin
         Task {
+            // Before a container runs: what its stop may take after a TERM.
+            let grace = await Launchctl.exitTimeOut(label: AppAgentJob.label(bundleID: MacPlaces.own))
+            termGrace.withLock { $0 = grace }
+            ServerPlatform.current.log("launchd gives this process " + (grace.map { "\($0) s" } ?? "a time it doesn't say") + " after a TERM")
             await MacAgentProxy.foldIn(server)
             await container.engine.serverStarted()
             await admin.engine.serverStarted()
