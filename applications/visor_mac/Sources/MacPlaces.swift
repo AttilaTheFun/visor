@@ -40,11 +40,11 @@ enum MacPlaces {
 
     /// The folders found and, in the process that will run the server
     /// (`runsServer`), the home folder's data, server cache and logs moved
-    /// onto the Visor volume; in the app (`client`), its own cache moved,
-    /// and the volume's tmp/ emptied. Before the server's platform is
-    /// given, and before either cache is opened. Whether the Visor volume
-    /// that holds the data is missing (the server agent then ends, for
-    /// launchd to start it again, rather than serve from an empty folder).
+    /// onto the Visor volume; in the app (`client`), its own cache moved.
+    /// Before the server's platform is given, and before either cache is
+    /// opened. Whether the Visor volume that holds the data is missing (the
+    /// server agent then ends, for launchd to start it again, rather than
+    /// serve from an empty folder).
     @discardableResult
     static func settle(runsServer: Bool, client: Bool, log: @escaping @Sendable (String) -> Void) -> Bool {
         let defaults = UserDefaults.standard
@@ -61,7 +61,6 @@ enum MacPlaces {
         }
         if client {
             move.moveCaches("Client", bundleID: own)
-            if let temporary = folders.temporary { emptied(temporary) }
         }
         let data = VisorFolderMove.dataFolder(folders)
         if folders.onVolume, data == folders.data { defaults.set(true, forKey: onVolumeKey) }
@@ -71,6 +70,14 @@ enum MacPlaces {
         }
         settled.withLock { $0 = (folders, data) }
         return missing
+    }
+
+    /// Visor's own folder in the volume's tmp/ emptied (TemporaryFolder),
+    /// said in the log: at the app's start, the only instance by then, once
+    /// its log is open and before anything writes there.
+    static func emptyTemporary(log: (String) -> Void) {
+        guard let temporary = folders.temporaryFolder, let line = temporary.emptied().words(temporary.url) else { return }
+        log(line)
     }
 
     // MARK: The app group's container (0.66, behind a setting)
@@ -116,13 +123,4 @@ enum MacPlaces {
 
     /// A log of Visor's by name, in its logs' folder.
     static func log(_ name: String) -> String { folders.log(name) }
-
-    /// The folder's contents removed, the folder kept (this user's alone).
-    private static func emptied(_ folder: URL) {
-        let files = FileManager.default
-        try? files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        for name in (try? files.contentsOfDirectory(atPath: folder.path)) ?? [] {
-            try? files.removeItem(at: folder.appendingPathComponent(name))
-        }
-    }
 }
