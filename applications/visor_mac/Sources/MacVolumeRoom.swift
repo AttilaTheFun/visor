@@ -19,11 +19,7 @@ enum MacVolumeRoom {
         let volumes = DiskVolumes.locate(dataDirectory: MacPlaces.folders.data)
         guard watch == nil, volumes.visor.isMounted, let layout = try? ContainerLayout.locate(volumes) else { return }
         let volume = URL(fileURLWithPath: volumes.visor.path, isDirectory: true)
-        let areas = VisorLayout.locate(volumes)
-        // One on a volume of its own takes nothing of this one.
-        let folders = VisorArea.allCases.map { (name: $0.folderName, url: URL(fileURLWithPath: areas.host($0), isDirectory: true)) }
-            + ["Caches", "tmp"].map { (name: $0, url: volume.appendingPathComponent($0, isDirectory: true)) }
-        let parts = VolumeParts(layout: layout, folders: folders, used: {
+        let parts = VolumeParts(layout: layout, used: {
             let set = engines.map { $0.context.configuration() }.map { ($0.image, $0.diskGiB) }
             guard !set.contains(where: { $0.0 == nil }) else { return nil }
             return set.compactMap { image, gib in image.map { (image: $0, gib: gib) } }

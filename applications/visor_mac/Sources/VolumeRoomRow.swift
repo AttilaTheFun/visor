@@ -15,7 +15,7 @@ struct VolumeRoomRow: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
                     VStack(alignment: .leading) {
                         Text(room.left)
-                        Text([room.largest(5), room.advice].compactMap { $0 }.joined(separator: " "))
+                        Text([room.largest(6), room.rest, room.advice].compactMap { $0 }.joined(separator: " "))
                             .font(.caption).foregroundColor(.secondary).textSelection(.enabled)
                     }
                     .fixedSize(horizontal: false, vertical: true)

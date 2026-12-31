@@ -10,25 +10,35 @@ public struct VolumeRoom: Codable, Equatable, Sendable {
     public struct Part: Codable, Equatable, Sendable {
         public var name: String
         public var bytes: Int
-        /// A person can delete it in Settings, and nothing in use goes with it.
-        public var deletable: Bool
+        /// How a person can delete it in Settings; nil: not there.
+        public var removal: Removal?
 
-        public init(name: String, bytes: Int, deletable: Bool = false) {
+        public init(name: String, bytes: Int, removal: Removal? = nil) {
             self.name = name
             self.bytes = bytes
-            self.deletable = deletable
+            self.removal = removal
         }
+    }
+
+    public enum Removal: String, Codable, Sendable {
+        /// It can be fetched again: nothing is lost with it.
+        case fetchedAgain
+        /// It may hold the only copy of someone's files.
+        case mayBeOnlyCopy
     }
 
     public var free: Int
     public var total: Int
     /// The largest first.
     public var parts: [Part]
+    /// In use when the parts were measured, and in none of them.
+    public var unlisted: Int
     public var measured: Date
 
-    public init(free: Int, total: Int, parts: [Part] = [], measured: Date = Date()) {
+    public init(free: Int, total: Int, parts: [Part] = [], unlisted: Int = 0, measured: Date = Date()) {
         self.free = free
         self.total = total
+        self.unlisted = max(0, unlisted)
         self.parts = parts.filter { $0.bytes > 0 }.sorted { ($0.bytes, $1.name) > ($1.bytes, $0.name) }
         self.measured = measured
     }
@@ -51,8 +61,19 @@ public struct VolumeRoom: Codable, Equatable, Sendable {
 
     /// What can go in Settings; nil where nothing can.
     public var advice: String? {
-        let names = parts.filter(\.deletable).map(\.name)
-        return names.isEmpty ? nil : "You can delete \(names.joined(separator: " and ")) in Visor's Settings, under Sessions Container and Admin Container."
+        func names(_ removal: Removal) -> String? {
+            let names = parts.filter { $0.removal == removal }.map(\.name)
+            return names.isEmpty ? nil : names.joined(separator: " and ")
+        }
+        let ways = [names(.fetchedAgain).map { "clear \($0), which can be fetched again" },
+                    names(.mayBeOnlyCopy).map { "delete \($0) if you no longer need what's on them: it may be the only copy" }].compactMap { $0 }
+        return ways.isEmpty ? nil : "In Visor's Settings, under the containers, you can " + ways.joined(separator: ", and ") + "."
+    }
+
+    /// What's in use beyond the parts, where it's much; nil otherwise.
+    public var rest: String? {
+        guard unlisted * 50 > total else { return nil }
+        return "Another \(Self.said(unlisted)) is in use and not listed: snapshots, files Visor can't read, or other volumes that share this disk."
     }
 
     /// All of it, for a push.

@@ -47,7 +47,7 @@ public actor VolumeRoomWatch {
         guard !looking, let said = space(volume) else { return }
         looking = true
         defer { looking = false }
-        var room = VolumeRoom(free: said.free, total: said.total, parts: low?.parts ?? [], measured: low?.measured ?? now())
+        var room = VolumeRoom(free: said.free, total: said.total, parts: low?.parts ?? [], unlisted: low?.unlisted ?? 0, measured: low?.measured ?? now())
         if room.isWellAgain {
             guard low != nil else { return }
             low = nil
@@ -58,7 +58,9 @@ public actor VolumeRoomWatch {
         guard low != nil || room.isLow else { return }
         let news = low == nil
         if news || now().timeIntervalSince(room.measured) >= Self.measuredFor {
-            room = VolumeRoom(free: said.free, total: said.total, parts: await measuredApart(), measured: now())
+            let parts = await measuredApart()
+            room = VolumeRoom(free: said.free, total: said.total, parts: parts, unlisted: said.total - said.free - parts.reduce(0) { $0 + $1.bytes },
+                              measured: now())
         }
         low = room
         do { try room.write(to: file) } catch { log("volume: \(file.lastPathComponent) wasn't written, so this may be said again: \(error.localizedDescription)") }
