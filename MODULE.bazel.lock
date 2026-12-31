@@ -729,7 +729,7 @@
     "//tools/shared_sign_in:extension.bzl%shared_sign_in": {
       "general": {
         "bzlTransitiveDigest": "aitzCIiMBEZj+mGDwULk91fqo3ADCL5Ko1OihUibW+o=",
-        "usagesDigest": "bCtEnAfkV83gMT2bXEc34QnvSPkg4wl2KDsV5euLT64=",
+        "usagesDigest": "UegL8vO/Q3KGevN8/cC8iiycxLefSPHk/1Yf8sC3Q3w=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_shared_sign_in": {
@@ -742,7 +742,7 @@
     "//tools/signing:extension.bzl%signing": {
       "general": {
         "bzlTransitiveDigest": "dSr3GkO2vhyxmc87InZ9I0svVrbdp7988KIWluLAdAk=",
-        "usagesDigest": "S5efjuQbYo8BXbVrQL27ourFb/XOrvKN9WwB30Oy1h8=",
+        "usagesDigest": "l6w9usyU6TYttwunf9VRFrYTnPSO18eDZ/JAQT+dT0w=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_signing": {
@@ -755,7 +755,7 @@
     "//tools/team_id:extension.bzl%team_id": {
       "general": {
         "bzlTransitiveDigest": "8gO49ZyRE2NqYoHs0v+qdskHp0qnYcjjhVhJM2iPeOo=",
-        "usagesDigest": "SUfIOsE6YOCKIabE3yg1aX6F3m8asklU9D+RML7ETno=",
+        "usagesDigest": "UvX5EZxEXjcFSctyhLLnztpWsE1XDQF6D9zAZ8MF8u8=",
         "recordedInputs": [],
         "generatedRepoSpecs": {
           "visor_team_id": {
@@ -1148,7 +1148,7 @@
     "@@rules_swift_package_manager+//:extensions.bzl%swift_deps": {
       "general": {
         "bzlTransitiveDigest": "huPflLSRYPVgR28MX4fGHlmRjBA+4D7SYjdX1fFSzrk=",
-        "usagesDigest": "qpIDoQ3R2c5JLeoxVhg59Ns8/aVFlitA67GKn5WP2NE=",
+        "usagesDigest": "4SX407GL99xpyDfD5RjnAlKGKNcdcdeU5YvvS9s13KM=",
         "recordedInputs": [
           "REPO_MAPPING:isomer+,isomer_swift_package_patches isomer++isomer_swift_package_patches+isomer_swift_package_patches",
           "REPO_MAPPING:rules_swift_package_manager+,bazel_skylib bazel_skylib+",

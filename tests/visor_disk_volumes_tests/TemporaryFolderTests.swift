@@ -60,7 +60,7 @@ struct TemporaryFolderTests {
         let folder = try #require(place.folders.temporaryFolder)
         let outcome = folder.emptied()
         #expect(outcome.words(folder.url) == nil)
-        #expect(TemporaryFolder.look(at: place.own)?.type == .typeDirectory)
+        #expect(place.exists("volume/tmp/\(VisorFolders.temporaryName)"))
         #expect(place.othersStay)
     }
 
@@ -102,13 +102,53 @@ struct TemporaryFolderTests {
         try place.write("volume/tmp/\(name)/image/mounted/kept.txt")
         try place.write("volume/tmp/\(name)/image/gone.txt")
         try place.write("volume/tmp/\(name)/gone.txt")
-        let folder = TemporaryFolder(volume: place.volume, path: ["tmp", name]) { url in
-            TemporaryFolder.look(at: url).map { ($0.type, url.path.contains("/mounted") ? $0.disk + 1 : $0.disk) }
-        }
+        let folder = TemporaryFolder(volume: place.volume, path: ["tmp", name], disk: { $0.hasSuffix("/mounted") ? $1 + 1 : $1 })
         let outcome = folder.emptied()
         #expect(outcome.removed == 1)
         #expect(outcome.problems.count == 1 && outcome.problems[0].hasSuffix("/image/mounted (another disk)"))
         #expect(place.exists("volume/tmp/\(name)/image/mounted/kept.txt"))
         #expect(!place.exists("volume/tmp/\(name)/image/gone.txt") && !place.exists("volume/tmp/\(name)/gone.txt"))
+    }
+
+    @Test func theFolderOnAnotherDiskIsNotEmptied() throws {
+        let place = try Place()
+        defer { place.remove() }
+        let name = VisorFolders.temporaryName
+        try place.write("volume/tmp/\(name)/kept.txt")
+        let outcome = TemporaryFolder(volume: place.volume, path: ["tmp", name], disk: { $0.hasSuffix("/tmp") ? $1 + 1 : $1 }).emptied()
+        #expect(outcome.removed == 0 && outcome.problems.count == 1)
+        #expect(place.exists("volume/tmp/\(name)/kept.txt"))
+    }
+
+    /// The first start after 0.116: what that version left in tmp/ goes, by
+    /// name; a later start touches nothing of those names.
+    @Test func whatAnOlderVersionLeftGoesOnceByName() throws {
+        let place = try Place()
+        defer { place.remove() }
+        let export = "visor-export-" + UUID().uuidString, dropped = "dropped-" + UUID().uuidString
+        func leave() throws {
+            try place.write("volume/tmp/update/Visor.app/Contents/Info.plist")
+            try place.write("volume/tmp/\(export)/Session.visorsession")
+            try place.write("volume/tmp/\(dropped)/photo.jpg")
+        }
+        try leave()
+        for others in ["update/notes.txt", "visor-export-notes/a", "dropped-frames/a", "attachments/a"] { try place.write("volume/tmp/" + others) }
+        let folder = try #require(place.folders.temporaryFolder)
+        #expect(folder.emptied() == .init(older: 3))
+        #expect(!place.exists("volume/tmp/update/Visor.app") && !place.exists("volume/tmp/\(export)") && !place.exists("volume/tmp/\(dropped)"))
+        for others in ["update/notes.txt", "visor-export-notes/a", "dropped-frames/a", "attachments/a"] { #expect(place.exists("volume/tmp/" + others)) }
+        #expect(place.othersStay)
+        try leave()
+        #expect(folder.emptied() == .init())
+        #expect(place.exists("volume/tmp/update/Visor.app/Contents/Info.plist") && place.exists("volume/tmp/\(export)"))
+    }
+
+    @Test func anOlderVersionsUpdateFolderThatIsALinkIsLeft() throws {
+        let place = try Place()
+        defer { place.remove() }
+        try place.write("outside/Visor.app/kept.txt")
+        try place.link(place.volume.appendingPathComponent("tmp/update"), to: place.outside)
+        #expect(try #require(place.folders.temporaryFolder).emptied() == .init())
+        #expect(place.exists("outside/Visor.app/kept.txt") && place.othersStay)
     }
 }

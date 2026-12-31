@@ -56,6 +56,12 @@ extension ServerTests {
         #expect(server.relaunchWatched() == nil)
     }
 
+    /// The build put back isn't in a folder a start empties.
+    @Test func theReplacedBuildWaitsBesideTheRollbackNote() {
+        let folder = VisorServer.rollbackNoteURL.deletingLastPathComponent().path
+        #expect(RelaunchWatchLock.backup(for: "/Applications/Visor.app", token: "t") == folder + "/Previous/t/Visor.app")
+    }
+
     /// A lock left behind whose pid another process has since: that one
     /// started long after the watcher the lock records, so it holds
     /// nothing, and a restart goes on (NCH's check of #537).

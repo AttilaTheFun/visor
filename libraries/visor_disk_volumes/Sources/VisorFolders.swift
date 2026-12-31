@@ -95,7 +95,20 @@ public struct VisorFolders: Equatable, Sendable {
     public var temporary: URL? { temporaryFolder?.url }
 
     /// `temporary`, to be emptied.
-    public var temporaryFolder: TemporaryFolder? { root.map { TemporaryFolder(volume: $0, path: ["tmp", Self.temporaryName]) } }
+    public var temporaryFolder: TemporaryFolder? {
+        root.map { TemporaryFolder(volume: $0, path: ["tmp", Self.temporaryName], older: { Self.olderTemporary($0) }) }
+    }
+
+    /// What Visor through 0.116 left in `tmp/` itself, by name: the copy of
+    /// its last update (`update/Visor.app`, whatever else is in `update/`
+    /// another's), exports and dropped files.
+    static func olderTemporary(_ name: String) -> [String]? {
+        if name == "update" { return ["Visor.app"] }
+        for prefix in ["visor-export-", "dropped-"] where name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil {
+            return []
+        }
+        return nil
+    }
 
     /// The server's socket file: `run/server.sock` on the volume, else nil
     /// (VisorServer's own, `~/.visor/server.sock`).
