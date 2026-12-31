@@ -480,7 +480,7 @@ tool's output; the transcript view hides them, the assistant's
 
 A session's thread is its record (the rows, synced) and one line under
 it, where its turn stands: the ephemeral state's `turn`, a `TurnState`,
-`{phase, waits, compacting}`. The reply's words are not streamed: the
+`{phase, waits, compacting, quiet}`. The reply's words are not streamed: the
 reply appears when its row syncs, like any row.
 
 - **Phases:** `sending` (the person's message is on its way: the server
@@ -494,6 +494,12 @@ reply appears when its row syncs, like any row.
   from before it says "Thinking…". Absent once it is done, has failed or was
   stopped, and with an agent whose wrapper is from before agent_protocol
   0.27.0, which a running agent keeps until it is next started.
+- **Quiet** (`quiet`, seconds since 1970, from 0.118): the agent has
+  written nothing since then, said once that is three minutes, with
+  `sending`, `thinking` or `responding`, and not while a tool runs, it
+  compacts or it waits for the person. A long thought can be quiet too, so
+  it doesn't say anything is wrong. Absent once it writes again, and with a wrapper from before
+  agent_protocol 0.28.0.
 - **What a waiting turn waits on** (`waits`, each `kind`, `id`, `label`,
   `work`): `approval` or `question` (the person's Allow or answers;
   `label` the approval's summary), `signIn` (Claude's sign-in, once its
@@ -538,7 +544,9 @@ reply appears when its row syncs, like any row.
   whole: what its state says runs, runs.
   Compacting is `EphemeralState.compacting_since` (agent_protocol 0.27.0):
   Claude Code's `system/status` lines (`compacting`, then a null one with
-  `compact_result`), Codex's `contextCompaction` item.
+  `compact_result`), Codex's `contextCompaction` item. Quiet is `EphemeralState.quiet_since`
+  (agent_protocol 0.28.0): the wrapper's own clock since the harness's last
+  line.
 - **What isn't known:** which of the background tasks the agent waits on
   (every one it lists wakes it when it ends, so every one counts).
 - **Pace:** a few changes a turn. The server tells a change as `turn` to
@@ -553,7 +561,8 @@ reply appears when its row syncs, like any row.
   it in one line under the thread, and under the session's row in the
   list: "Sending…", "Thinking…", "Compacting…" (under the
   thread with its time, and for Claude Code that stopping it starts it
-  over, as Claude Code throws the summary away), "Responding…", "Running Bash: bazel
+  over, as Claude Code throws the summary away), "Thinking… (quiet for
+  4 min)" (under the thread only), "Responding…", "Running Bash: bazel
   test …" (and "and N more"), "Waiting for a subagent: ‹description›",
   "Waiting for 2 subagents", "Waiting on ‹background work›", "Waiting for
   approval", "Waiting for your answer", "Waiting for sign-in". A message it

@@ -38,6 +38,9 @@ public enum AgentEvent: Sendable {
     /// 1970), or no longer is: done, failed or interrupted. It says nothing
     /// else meanwhile, for a minute or more.
     case compacting(since: Double?)
+    /// The agent has written nothing since then (seconds since 1970), long
+    /// enough to say so; nil once it writes again.
+    case quiet(since: Double?)
     /// The agent's own session id, once it has one: where its transcript
     /// file is.
     case session(String)

@@ -38,6 +38,7 @@ import Testing
         case .context(let used, let limit): "context \(used) of \(limit.map(String.init) ?? "-")"
         case .compacted(let before): "compacted from \(before)"
         case .compacting(let since): "compacting since \(since.map { "\($0)" } ?? "-")"
+        case .quiet(let since): "quiet since \(since.map { "\($0)" } ?? "-")"
         default: "other"
         }
     }
@@ -342,6 +343,16 @@ import Testing
         }
         let said = await events(of: process, after: [state(1_500), state(1_500), state(0), state(0, thinking: true)], count: 3)
         #expect(said == ["compacting since 1.5", "compacting since -", "thinking true"])
+    }
+
+    /// A long silence is said since when, once, and that it is over.
+    @Test func testALongSilenceIsSaidAsItIsHeardOfAndEnds() async {
+        let process = DrivenProcess()
+        func state(_ since: Int64, thinking: Bool = false) -> AgentProtocol_V1_WrapperMessage {
+            .with { $0.state = .with { $0.quietSince = since; $0.thinking = thinking } }
+        }
+        let said = await events(of: process, after: [state(1_500), state(1_500), state(0), state(0, thinking: true)], count: 3)
+        #expect(said == ["quiet since 1.5", "quiet since -", "thinking true"])
     }
 
     @Test func testWhatIsSentWaitsForAWrapperThenGoesDown() throws {

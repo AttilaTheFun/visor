@@ -84,6 +84,9 @@ public final class SessionRecord {
     /// 1970): the turn says so (TurnState.compacting). Until it says it no
     /// longer is, or the turn ends.
     var compacting: Double?
+    /// Since when the agent has written nothing (seconds since 1970), once
+    /// that is long (TurnState.quiet). Until it writes, or the turn ends.
+    var quiet: Double?
     /// The turn's state as subscribers and the list were last told it
     /// (VisorServer+Turn); `info.turn` carries it to the list.
     var toldTurn = TurnState.idle

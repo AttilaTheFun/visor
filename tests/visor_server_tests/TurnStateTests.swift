@@ -80,6 +80,7 @@ extension ServerTests {
     /// A state in a few words, for comparing sequences.
     nonisolated static func said(_ turn: TurnState) -> String {
         if let since = turn.compacting { return "compacting since \(since)" }
+        if let since = turn.quiet { return "\(turn.phase.rawValue) quiet since \(since)" }
         guard turn.phase == .waiting else { return turn.phase.rawValue }
         return "waiting " + turn.waits.map { "\($0.kind.rawValue):\($0.label)" }.joined(separator: ", ")
     }
@@ -204,9 +205,9 @@ extension ServerTests {
         let away = StatusItem(id: "b", kind: .monitor, label: "CI", running: true)
         let approval = ApprovalRequest(id: "p", tool: "Bash", summary: "ls")
         func of(approval: ApprovalRequest? = nil, signIn: Bool = false, busy: Bool = true, sending: Bool = false,
-                responding: Bool = false, compacting: Double? = nil, status: [StatusItem] = [], background: [StatusItem] = []) -> String {
+                responding: Bool = false, compacting: Double? = nil, quiet: Double? = nil, status: [StatusItem] = [], background: [StatusItem] = []) -> String {
             Self.said(TurnState.of(approval: approval, signIn: signIn, busy: busy, sending: sending, responding: responding,
-                                   compacting: compacting, status: status, background: background))
+                                   compacting: compacting, quiet: quiet, status: status, background: background))
         }
         #expect(of(approval: approval, signIn: true, responding: true, status: [tool]) == "waiting approval:ls, signIn:Claude")
         #expect(of(signIn: true, status: [tool]) == "waiting signIn:Claude")
@@ -218,6 +219,13 @@ extension ServerTests {
         #expect(of(compacting: 9, status: [tool]) == "waiting tool:Bash: ls")
         #expect(of(approval: approval, compacting: 9) == "waiting approval:ls")
         #expect(of(busy: false, compacting: 9) == "idle", "a turn that ended compacts nothing")
+        #expect(of(quiet: 9) == "thinking quiet since 9.0")
+        #expect(of(sending: true, quiet: 9) == "sending quiet since 9.0")
+        #expect(of(responding: true, quiet: 9) == "responding quiet since 9.0")
+        #expect(of(compacting: 8, quiet: 9) == "compacting since 8.0")
+        #expect(of(quiet: 9, status: [tool]) == "waiting tool:Bash: ls")
+        #expect(of(approval: approval, quiet: 9) == "waiting approval:ls")
+        #expect(of(busy: false, quiet: 9) == "idle", "a turn that ended isn't quiet")
         #expect(of(busy: false, sending: true, background: [away]) == "sending")
         #expect(of(busy: false, background: [away]) == "waiting background:CI")
         #expect(of(busy: true, background: [away]) == "thinking")
