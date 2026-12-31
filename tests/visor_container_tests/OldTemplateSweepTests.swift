@@ -72,6 +72,9 @@ struct OldTemplateSweepTests {
         #expect(rig.there == "34", "the newest of the others is taken for the one before")
         #expect(!FileManager.default.fileExists(atPath: plain.path), "one without a journal is never cloned again")
         #expect(rig.setting.lines.withLock { $0.filter { $0.contains("removed the copy") }.count } == 3, "each by its name")
+        // It has the name of the one in use, which stays: the line says which went.
+        #expect(rig.setting.lines.withLock { $0.filter { $0.contains(plain.lastPathComponent) }.map { $0.contains("(without a journal)") } } == [true])
+        #expect(rig.setting.lines.withLock { $0.filter { $0.contains("(with a journal)") }.count } == 2)
 
         // An update, the admin container's image some hours after: both ways back stay.
         try rig.unpack("5")

@@ -58,7 +58,8 @@ public actor OldTemplateSweep {
         // In its turn: no container is being given its files meanwhile.
         try? await AssetTurns.shared.run(layout.root.path) { [layout, containers, now, remove, log] in
             for old in Self.unneeded(layout, containers(), now()) {
-                let name = old.file.lastPathComponent, size = VolumeRoom.said(old.allocatedBytes)
+                // Two of one image and size, one from before 0.114, differ by their folder alone.
+                let name = old.file.lastPathComponent + (old.isJournaled(in: layout) ? " (with a journal)" : " (without a journal)"), size = VolumeRoom.said(old.allocatedBytes)
                 do {
                     try remove(old.file)
                     log("container: removed the copy \(name) of an earlier image, which nothing needs any more (up to \(size))")
