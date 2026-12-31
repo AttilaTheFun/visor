@@ -305,6 +305,11 @@ public final class VisorServer {
     /// The admin placements and their trail (AdminPlacements), in the data
     /// folder beside the settings.
     @ObservationIgnored package lazy var adminPlacements = AdminPlacements(folder: VisorServer.settingsURL.deletingLastPathComponent())
+    /// Files with messages being copied now, each by its message's id: by
+    /// its sender's session while it is sent, by that id while it is taken.
+    @ObservationIgnored var mailFilesUnderWay: [String: String] = [:]
+    /// When their copies were last tidied (VisorServer+MailFiles).
+    @ObservationIgnored var mailFilesTidied: Double = 0
     /// The runners' own tokens, which agent_protocol's Claim asks
     /// (RunnerTokens): kept with the secrets.
     package let runnerTokens: RunnerTokens

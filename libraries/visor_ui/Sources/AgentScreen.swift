@@ -270,6 +270,11 @@ struct AgentScreen: View {
                 host.stop(sessionID)
             },
             loadEarlier: transcript.hasEarlier ? { host.loadEarlier(sessionID) } : nil,
+            // Rows far below the reader aren't in `rows`: more as they are
+            // read down to, and all of them for a message sent.
+            loadLater: transcript.endsShort ? { host.showLater(sessionID) } : nil,
+            goToEnd: { host.showEnd(sessionID) },
+            newBelow: transcript.newBelow,
             // Read when the draft asks for them, not here: read here, their
             // coming (after the screen opened) was a pass of the whole chat.
             suggestions: { [host, sessionID] draft in Self.suggestions(for: draft, from: host.sessionCommands[sessionID] ?? []) },
@@ -292,8 +297,8 @@ struct AgentScreen: View {
             },
             focus: $composerFocused,
             branchFromHere: branchFromHere,
-            // Once the reader stops: rows far above them are let go of.
-            viewport: { [host, sessionID] viewport in host.reading(sessionID, top: viewport.topID) },
+            // Once the reader stops: rows far above and below them are let go of.
+            viewport: { [host, sessionID] viewport in host.reading(sessionID, top: viewport.topID, bottom: viewport.bottomID) },
             // What came while the app was in the background, or in a
             // catch-up's pages: one jump to the end, not eased in.
             catchUp: transcript.caughtUp
@@ -546,7 +551,10 @@ struct AgentScreen: View {
     /// written is not drawn: it is the line under the thread
     /// ("Responding…") until its row syncs.
     private var rows: [TranscriptMessage] {
-        transcript.entries.map { TranscriptMessage($0, host: host.id, id: transcript.displayID(of: $0)) }
+        let held = transcript.shownEntries.map { TranscriptMessage($0, host: host.id, id: transcript.displayID(of: $0)) }
+        // What comes after the record's last row comes after rows not drawn.
+        if transcript.endsShort { return held }
+        return held
             + transcript.sending.filter(\.shown).map { TranscriptMessage($0.entry, host: host.id, id: $0.id) }
             + transcript.deliveredEntries.map { TranscriptMessage($0, host: host.id, id: $0.id) }
     }

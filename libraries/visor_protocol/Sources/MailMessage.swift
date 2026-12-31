@@ -29,11 +29,13 @@ public struct MailMessage: Codable, Hashable, Sendable, Identifiable {
     public var changed: Double
     /// What went wrong, for a failed message.
     public var problem: String?
+    /// The file it came with.
+    public var file: MailFile?
 
     public var unread: Bool { state == .delivered }
 
     public init(id: String, from: RelayEndpoint, to: RelayEndpoint, text: String, sent: Double, state: State, changed: Double,
-                problem: String? = nil) {
+                problem: String? = nil, file: MailFile? = nil) {
         self.id = id
         self.from = from
         self.to = to
@@ -42,5 +44,6 @@ public struct MailMessage: Codable, Hashable, Sendable, Identifiable {
         self.state = state
         self.changed = changed
         self.problem = problem
+        self.file = file
     }
 }
