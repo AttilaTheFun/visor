@@ -54,7 +54,8 @@ SETTLE="${VISOR_SNAPSHOT_SETTLE:-8}"
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 work="$(mktemp -d)"
-clicked="$(mktemp -d /tmp/visor-XXXXXX)"
+# The home Isomer's launcher gives the app it clicks (macos_launcher.sh).
+clicked=""
 pid=""
 finished=""
 screen=""
@@ -74,7 +75,7 @@ cleanup() {
     [ -z "$pid" ] || kill "$pid" 2> /dev/null || true
     [ -z "$scrollbars_set" ] || scrollbars_back
     leave_nothing || status=1
-    rm -rf "$work" "$clicked"
+    rm -rf "$work" ${clicked:+"$clicked"}
     exit "$status"
 }
 # The fixture's app has a server of its own, as Visor has: its data, caches,
@@ -312,16 +313,17 @@ for screen in $SCREENS; do
     [ -z "$undrawn" ] || { echo "::error::Stopped at $screen: $undrawn. The screens after it weren't tried."; break; }
 done
 # Settings, clicked: the app from the same build, its driver on, with its data
-# in a home of its own. A short path: a socket's has a hundred or so letters.
+# in a home of its own (the launcher's, removed at the end).
 screen="the Mac's Settings, clicked"
 echo "::group::$screen"
+clicked="/tmp/isomer-mac-home-$identifier"
 "$ROOT/tools/ci/git_auth.sh"
-if (cd "$ROOT" && "${PROOF_BAZEL:-bazel}" test --test_output=all --test_env=ISOMER_MAC_APP="$app" --test_env=TMPDIR="$clicked" \
+if (cd "$ROOT" && "${PROOF_BAZEL:-bazel}" test --test_output=all --test_env=ISOMER_MAC_APP="$app" \
     //tests/feature_map_tests:mac_settings_test) > "$out/logs/mac-settings.log" 2>&1; then
     tail -n 5 "$out/logs/mac-settings.log"
 else
     tail -n 80 "$out/logs/mac-settings.log"
-    tail -n 40 "$clicked/isomer-mac-home-$identifier/app.log" 2> /dev/null || true
+    tail -n 40 "$clicked/app.log" 2> /dev/null || true
     fault "the test failed (logs/mac-settings.log)"
     status=1
 fi
