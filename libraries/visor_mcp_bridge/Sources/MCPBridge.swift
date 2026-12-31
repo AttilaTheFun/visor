@@ -66,6 +66,15 @@ package actor MCPBridge {
         self.timing = timing
     }
 
+    /// The agent began this connection with a bridge before this one: a
+    /// server that has been started again since, perhaps as a newer Visor.
+    /// Told once that its tools may have changed, so it lists them again,
+    /// and the passed-on ones looked at as before.
+    package func carryOn() {
+        output.send(.object(["jsonrpc": .string("2.0"), "method": .string("notifications/tools/list_changed")]))
+        if passesOn { watchProxied() }
+    }
+
     /// One line from the agent: a request, or a notification.
     package func handle(_ line: String) {
         guard let request = parseJSON(line), request.object != nil else { return }

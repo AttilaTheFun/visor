@@ -506,6 +506,31 @@ extension ServerTests {
         wrapper.finish()
     }
 
+    /// An agent that runs on through a server's restart began its MCP
+    /// connection with the server before: it's told once that its tools may
+    /// have changed, a newer Visor's among them; one that begins here isn't.
+    @Test func anAgentFromBeforeARestartIsToldItsToolsMayHaveChanged() async throws {
+        let (_, wrapper, _) = try await driven("From before", runner: ["container", "harness:echo"])
+        func send(_ id: String, _ method: String, client: String) {
+            wrapper.send(.with { $0.mcp = .with { $0.id = id; $0.json = #"{"jsonrpc":"2.0","id":1,"method":"\#(method)"}"#; $0.client = client } })
+        }
+        func told(_ client: String) -> Int {
+            wrapper.down.filter { $0.mcp.client == client && parseJSON($0.mcp.json)?["method"].string == "notifications/tools/list_changed" }.count
+        }
+        send("b1", "ping", client: "before")
+        _ = try #require(await wrapper.mcp("b1"))
+        #expect(told("before") == 1)
+        send("b2", "tools/list", client: "before")
+        _ = try #require(await wrapper.mcp("b2"))
+        #expect(told("before") == 1, "once")
+
+        send("n1", "initialize", client: "new")
+        send("n2", "ping", client: "new")
+        _ = try #require(await wrapper.mcp("n2"))
+        #expect(told("new") == 0)
+        wrapper.finish()
+    }
+
     /// Logan (2026-11-16): a container's agent gets Visor's MCP through its
     /// wrapper and Shireworks' from its container, never this computer's
     /// passed-on servers, whatever its session's switches say. A session

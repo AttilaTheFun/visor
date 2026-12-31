@@ -88,7 +88,12 @@ actor DrivenMCP {
             send(.with { $0.mcp = .with { $0.id = request.id; $0.json = answer.encoded(); $0.client = request.client } })
             return
         }
+        let begun = bridges[request.client] != nil
         let (bridge, output) = connection(request.client)
+        // A connection that doesn't start with `initialize` started with the
+        // server before this one: its agent, which ran on through the
+        // restart, still has that server's tools.
+        if !begun, message["method"].string != "initialize" { await bridge.carryOn() }
         // Its answer, whenever the bridge gives it, goes back under the
         // wrapper's id for the request.
         if !request.id.isEmpty, !message["id"].isNull { output.expect(message["id"], as: request.id) }
