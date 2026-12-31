@@ -101,7 +101,8 @@ echo "the version replaced: $D/replaced.app"
 
 - `ls -d /Volumes/Visor`: Visor's data may be on a volume of its own. If it's missing, `diskutil list` shows whether it's
   there but not mounted: `diskutil mount Visor`. Then step 2.
-- `df -h /System/Volumes/Data`: a full disk stops Visor too.
+- `df -h /System/Volumes/Data /Volumes/Visor`: a full disk stops Visor too. Visor's volume can have a limit of its own, and be
+  full while the disk isn't.
 - Restart the Mac last. Someone then has to sign in at its screen before Visor starts.
 
 ## It's up again
