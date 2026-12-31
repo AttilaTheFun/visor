@@ -694,16 +694,18 @@ with Visor's process, so:
   (a line of this launch's own in `stopping-containers`, in its data folder), and an
   update's watch gives it 240 seconds, and 15 of them at most once they're stopped; otherwise it asks the app to end after 60. **A
   TERM** (launchd's, or that watch's) has them stopped within 54, as launchd's
-  KILL comes after 60 (the most it gives) and a watch's after 65. At its start
+  KILL comes after 60 (the most it gives). At its start
   Visor asks launchd what it gives this process (`exit timeout` in
   `launchctl print`): where that isn't 60, as in one that launchd didn't
-  start, they have about 25. They aren't held: their sessions
+  start, they have about 25. So they have while an update's watch holds its lock:
+  it kills 35 seconds after its own TERM, and the watch that takes a build back
+  is the one of the build before. They aren't held: their sessions
   carry on at the next start. Before 0.114 the VM just ended, its disk mounted.
 - **One stop, however many ask.** An end of Visor's during a Stop, or a TERM
   during a quit, waits for the stop under way in the times that one has: only
   the wait for its processes is shortened, never a write-out or the unmount.
   launchd still sends its KILL 60 seconds after its TERM, and an update's watch
-  65 after its own.
+  35 after its own.
   The app's own quit gives up after four minutes.
 - **A new disk has a journal** (ext4's, ordered) from 0.114 on, for what no code can put in
   order: a crash of Visor or the Mac. The image's copies with one are in

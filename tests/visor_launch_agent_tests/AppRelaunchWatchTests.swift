@@ -441,7 +441,7 @@ import VisorServer
         let watch = Scene.sampleWatch()
         #expect(watch.firstAnswer == 120)
         #expect(watch.appearWithin == 600)
-        #expect(watch.endWithin == 60 && watch.killAfter == 65)
+        #expect(watch.endWithin == 60 && watch.killAfter == 35)
         #expect(watch.stoppingWithin == 240, "longer than its containers take to stop")
         #expect(watch.stoppedWithin == 15)
         let script = watch.script()

@@ -84,7 +84,8 @@ extension ContainerEngine {
         /// sessions that start with it have.
         public var devicesPause: Duration = .seconds(120)
         /// The seconds launchd gives this process between its TERM and its
-        /// KILL, as launchd itself says; nil where it isn't known.
+        /// KILL, as launchd itself says; nil where it isn't known, or where
+        /// an update's watch may send the KILL sooner.
         public var termGrace: @Sendable () -> Int? = { nil }
         /// How long a VM is asked again whether it's gone, before it's taken
         /// for one that stays.

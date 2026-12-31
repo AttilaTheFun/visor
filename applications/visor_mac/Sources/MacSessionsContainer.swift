@@ -29,6 +29,7 @@ import VisorAgentProxyHost
 import VisorContainer
 import VisorContainerCore
 import VisorContainerRunner
+import VisorLaunchAgent
 import VisorProtocol
 import VisorServer
 
@@ -101,7 +102,9 @@ final class MacSessionsContainer: SessionsContainer {
             log: { ServerPlatform.current.log($0) })
         context.rosetta = { .current }
         context.tellOwner = tellOwner
-        context.termGrace = { MacServer.termGrace.withLock { $0 } }
+        // Asked as the TERM comes: a watch may be the one that sends it.
+        let watchLock = RelaunchWatchLock.url.path
+        context.termGrace = { RelaunchWatchHolder.termGrace(launchd: MacServer.termGrace.withLock { $0 }, watchLock: watchLock) }
         // The admin container keeps to its image's.
         if !admin { context.agentPackages = { AgentPackageStore(root: $0, source: AgentPackageDownloads()) } }
         context.imageAccess = {
