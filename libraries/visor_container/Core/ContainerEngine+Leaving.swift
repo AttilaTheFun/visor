@@ -27,8 +27,15 @@ extension ContainerEngine {
         /// (AppRelaunchWatch.stoppingWithin). A write-out given up on goes on
         /// in the guest, and the unmount, which waits for it, has the time.
         static let leaving = EndLimits(write: .seconds(20), processes: .seconds(4), writeAgain: .seconds(6), stop: .seconds(120))
-        /// Asked by TERM: 20 seconds, less than the 30 launchd gives before
-        /// its KILL (ExitTimeOut).
+        /// Asked by TERM, by launchd's `grace` in seconds between its TERM
+        /// and its KILL (nil: not known): the longer limits only where it
+        /// has the minute they need.
+        static func onTerm(grace: Int?) -> EndLimits { (grace ?? 0) >= 60 ? .leavingInAMinute : .leavingSoon }
+        /// 48 seconds, and 54 with the moment its VM has to be gone: less
+        /// than the 60 launchd gives the app's job from 0.118 on, the most it
+        /// gives any (ExitTimeOut).
+        static let leavingInAMinute = EndLimits(write: .seconds(22), processes: .seconds(4), writeAgain: .seconds(6), stop: .seconds(16))
+        /// 20 seconds, less than the 30 launchd gave the app's job before.
         static let leavingSoon = EndLimits(write: .seconds(8), processes: .seconds(2), writeAgain: .seconds(3), stop: .seconds(7))
     }
 
@@ -38,7 +45,7 @@ extension ContainerEngine {
     /// stop under way is waited for in its own times: only the wait for its
     /// processes is shortened, never a write-out or the unmount.
     public func leave(soon: Bool) async {
-        await leave(limits: soon ? .leavingSoon : .leaving)
+        await leave(limits: soon ? .onTerm(grace: context.termGrace()) : .leaving)
     }
 
     func leave(limits: EndLimits) async {

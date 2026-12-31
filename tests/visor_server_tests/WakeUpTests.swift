@@ -135,6 +135,31 @@ extension ServerTests {
         #expect(record.wakeUps.isEmpty)
     }
 
+    /// Until it's cancelled: past any count, once at a time while its last
+    /// turn waits, and gone when cancelled.
+    @Test func anEndlessOneGoesOnUntilItsCancelled() throws {
+        let (record, _) = session("endless", busy: true)
+        #expect(set(record, ["text": .string("x"), "in_seconds": .number(60), "until_cancelled": .bool(true)]).error != nil, "how often isn't said")
+        #expect(set(record, ["text": .string("x"), "in_seconds": .number(60), "every_seconds": .number(300), "count": .number(3),
+                             "until_cancelled": .bool(true)]).error != nil, "one or the other")
+        #expect(record.wakeUps.isEmpty)
+        let reply = set(record, ["text": .string("Watch"), "in_seconds": .number(300), "every_seconds": .number(300), "until_cancelled": .bool(true)])
+        let id = try #require(record.wakeUps.first?.id)
+        #expect(reply.text?.contains("\(id): in 300 s, then every 300 s until cancelled: Watch") == true, "\(reply.text ?? reply.error ?? "")")
+        // Kept with its session, and still endless.
+        #expect(try JSONDecoder().decode(WakeUp.self, from: JSONEncoder().encode(record.wakeUps[0])).endless)
+        for time in 1...(WakeUp.mostTimes + 5) {
+            server.wakeDueSessions(now: now.addingTimeInterval(Double(time) * 300))
+            #expect(record.info.queued.count == 1, "one waits, however long: \(record.info.queued.count)")
+        }
+        // Its turn taken, the next is told.
+        record.info.queued = []
+        let last = now.addingTimeInterval(Double(WakeUp.mostTimes + 6) * 300)
+        server.wakeDueSessions(now: last)
+        #expect(record.info.queued.count == 1 && record.wakeUps.first?.due == last.addingTimeInterval(300))
+        #expect(set(record, ["cancel": .string(id)]).error == nil && record.wakeUps.isEmpty)
+    }
+
     /// Every so often: set again from when it went over (one turn for what
     /// a server that was down missed), and dropped after its count.
     @Test func aRepeatingOneGoesOverItsCountTimes() throws {
