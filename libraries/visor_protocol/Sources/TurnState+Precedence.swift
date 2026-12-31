@@ -15,6 +15,9 @@
 //    monitor, a command run in the background, a subagent), which wakes it
 //    when it ends;
 // 8. idle.
+//
+// 4 to 6 also say since when the agent has written nothing, once that is
+// long (`quiet`).
 
 extension TurnState {
     /// The turn's state, from what is true of it now.
@@ -27,12 +30,14 @@ extension TurnState {
     ///   - responding: the agent's words are what it did last.
     ///   - compacting: since when the agent has been compacting its context
     ///     (seconds since 1970); nil when it isn't.
+    ///   - quiet: since when the agent has written nothing (seconds since
+    ///     1970), once that is long; nil when it isn't.
     ///   - status: the turn's status lines (TurnStatus): those running
     ///     that aren't thinking or the task list are what it waits on.
     ///   - background: what the agent runs in the background
     ///     (`SessionInfo.background`), waited on only between turns.
     public static func of(approval: ApprovalRequest?, signIn: Bool, busy: Bool, sending: Bool, responding: Bool,
-                          compacting: Double? = nil, status: [StatusItem], background: [StatusItem]) -> TurnState {
+                          compacting: Double? = nil, quiet: Double? = nil, status: [StatusItem], background: [StatusItem]) -> TurnState {
         var asked: [TurnWait] = []
         if let approval {
             let question = approval.questions?.isEmpty == false
@@ -44,8 +49,8 @@ extension TurnState {
             let calls = status.filter { $0.running && $0.kind != .thinking && $0.kind != .tasks }.map { wait(for: $0, background: false) }
             if !calls.isEmpty { return TurnState(.waiting, waits: calls) }
             if let compacting { return TurnState(.thinking, compacting: compacting) }
-            if responding { return TurnState(.responding) }
-            return TurnState(sending ? .sending : .thinking)
+            if responding { return TurnState(.responding, quiet: quiet) }
+            return TurnState(sending ? .sending : .thinking, quiet: quiet)
         }
         if sending { return TurnState(.sending) }
         let left = background.filter(\.running).map { wait(for: $0, background: true) }

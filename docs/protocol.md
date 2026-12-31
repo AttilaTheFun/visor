@@ -480,7 +480,7 @@ tool's output; the transcript view hides them, the assistant's
 
 A session's thread is its record (the rows, synced) and one line under
 it, where its turn stands: the ephemeral state's `turn`, a `TurnState`,
-`{phase, waits, compacting}`. The reply's words are not streamed: the
+`{phase, waits, compacting, quiet}`. The reply's words are not streamed: the
 reply appears when its row syncs, like any row.
 
 - **Phases:** `sending` (the person's message is on its way: the server
@@ -494,6 +494,12 @@ reply appears when its row syncs, like any row.
   from before it says "Thinking…". Absent once it is done, has failed or was
   stopped, and with an agent whose wrapper is from before agent_protocol
   0.27.0, which a running agent keeps until it is next started.
+- **Quiet** (`quiet`, seconds since 1970, from 0.118): the agent has
+  written nothing since then, said once that is three minutes, with
+  `sending`, `thinking` or `responding`, and not while a tool runs, it
+  compacts or it waits for the person. A long thought can be quiet too, so
+  it doesn't say anything is wrong. Absent once it writes again, and with a wrapper from before
+  agent_protocol 0.28.0.
 - **What a waiting turn waits on** (`waits`, each `kind`, `id`, `label`,
   `work`): `approval` or `question` (the person's Allow or answers;
   `label` the approval's summary), `signIn` (Claude's sign-in, once its
@@ -538,7 +544,9 @@ reply appears when its row syncs, like any row.
   whole: what its state says runs, runs.
   Compacting is `EphemeralState.compacting_since` (agent_protocol 0.27.0):
   Claude Code's `system/status` lines (`compacting`, then a null one with
-  `compact_result`), Codex's `contextCompaction` item.
+  `compact_result`), Codex's `contextCompaction` item. Quiet is `EphemeralState.quiet_since`
+  (agent_protocol 0.28.0): the wrapper's own clock since the harness's last
+  line.
 - **What isn't known:** which of the background tasks the agent waits on
   (every one it lists wakes it when it ends, so every one counts).
 - **Pace:** a few changes a turn. The server tells a change as `turn` to
@@ -553,7 +561,8 @@ reply appears when its row syncs, like any row.
   it in one line under the thread, and under the session's row in the
   list: "Sending…", "Thinking…", "Compacting…" (under the
   thread with its time, and for Claude Code that stopping it starts it
-  over, as Claude Code throws the summary away), "Responding…", "Running Bash: bazel
+  over, as Claude Code throws the summary away), "Thinking… (quiet for
+  4 min)" (under the thread only), "Responding…", "Running Bash: bazel
   test …" (and "and N more"), "Waiting for a subagent: ‹description›",
   "Waiting for 2 subagents", "Waiting on ‹background work›", "Waiting for
   approval", "Waiting for your answer", "Waiting for sign-in". A message it
@@ -727,9 +736,11 @@ message"); a `MailMessage` then has a `file`: `name`, `size`, `sha256`,
 `expires`, `taken`?.
 From 0.93 it also has `wake_me` and `wake_ups`: a session asks to be woken
 later, rather than waiting inside a long turn.
-- `wake_me(text, in_seconds | at, every_seconds?, count?)` sets one, due 30 s
+- `wake_me(text, in_seconds | at, every_seconds?, count? | until_cancelled?)` sets one, due 30 s
   to 7 days from now, at most 10 pending. A repeating one is at least 300 s
-  apart, `count` times (default 12, at most 100). The answer gives its id.
+  apart, `count` times (default 12, at most 100), or from 0.118 with
+  `until_cancelled` with no last time: that one isn't told again while its
+  last turn still waits. The answer gives its id.
 - `wake_me(cancel)` removes one by its id.
 - `wake_ups` lists the pending ones.
 - The server looks every 5 s. What's due goes to the session as one turn

@@ -3,7 +3,7 @@
 // something slow (CI, a release run) ends its turn and is woken to look
 // again, rather than waiting inside one long turn while what's said to it
 // queues. Once, or every so often (at least `minimumEvery` apart) a number
-// of times. Never an interruption: a turn under way runs to its end, and the
+// of times, or until it's cancelled. Never an interruption: a turn under way runs to its end, and the
 // wake-up goes over then, with whatever else waits, as one turn.
 
 import Foundation
@@ -18,7 +18,7 @@ struct WakeUp: Codable, Equatable, Sendable {
     /// How long after, again, for a repeating one.
     var every: TimeInterval?
     /// How many more times it goes over, this one included (a repeating
-    /// one's; nil once).
+    /// one's; nil once, and for one that repeats until it's cancelled).
     var remaining: Int?
 
     /// The least time between a repeating one's turns.
@@ -34,6 +34,13 @@ struct WakeUp: Codable, Equatable, Sendable {
 
     static func newID() -> String { "w-" + String(UUID().uuidString.lowercased().prefix(6)) }
 
+    /// Whether it repeats with no last time: until it's cancelled. (A build
+    /// from before these takes one for its last turn, and drops it then.)
+    var endless: Bool { every != nil && remaining == nil }
+
+    /// Whether `turn`, a turn of this kind that waits, tells of it.
+    func isTold(in turn: String) -> Bool { turn.contains("Wake-up \(id) (set with wake_me)") }
+
     /// What the session is told when `wakeUps` are due together: one turn.
     static func turn(_ wakeUps: [WakeUp]) -> String {
         wakeUps.map { "Wake-up \($0.id) (set with wake_me): \($0.text)" }.joined(separator: "\n\n")
@@ -44,6 +51,7 @@ struct WakeUp: Codable, Equatable, Sendable {
         let seconds = max(0, Int(due.timeIntervalSince(now)))
         var said = "\(id): in \(seconds) s"
         if let every, let remaining { said += ", then every \(Int(every)) s, \(remaining) time\(remaining == 1 ? "" : "s") in all" }
+        if let every, endless { said += ", then every \(Int(every)) s until cancelled" }
         return said + ": \(text)"
     }
 }

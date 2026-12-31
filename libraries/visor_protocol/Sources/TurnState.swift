@@ -31,11 +31,17 @@ public struct TurnState: Codable, Hashable, Sendable {
     /// (seconds since 1970). Not a phase of its own: a client that hasn't
     /// heard of it still says the agent is thinking.
     public var compacting: Double?
+    /// For a turn that waits on nothing it tells of (`sending`,
+    /// `thinking`, `responding`): the agent has written nothing since then
+    /// (seconds since 1970), once that is three minutes. A long thought may
+    /// be quiet too: it doesn't say anything is wrong.
+    public var quiet: Double?
 
-    public init(_ phase: Phase, waits: [TurnWait] = [], compacting: Double? = nil) {
+    public init(_ phase: Phase, waits: [TurnWait] = [], compacting: Double? = nil, quiet: Double? = nil) {
         self.phase = phase
         self.waits = phase == .waiting ? waits : []
         self.compacting = phase == .thinking ? compacting : nil
+        self.quiet = phase == .waiting || phase == .idle || self.compacting != nil ? nil : quiet
     }
 
     public static let idle = TurnState(.idle)

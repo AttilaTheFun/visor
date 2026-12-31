@@ -29,7 +29,8 @@ public enum VisorFixture {
     /// turn-background (the chat held in one state: `stillTurn`),
     /// turn-compacting (its context being compacted, for the same time in
     /// every picture: `compactingFor`) and sessions-compacting (Sessions,
-    /// with that chat in it),
+    /// with that chat in it), turn-quiet (its agent having written nothing
+    /// for a while: `quietFor`),
     /// and super-compact-running, -review and -done (Super Compact's
     /// sheet over the chat: its job running, done for review, cut over);
     /// new-session-container-refused (New Session, its computer's Sessions
@@ -339,6 +340,11 @@ public enum VisorFixture {
     /// looked at: the words at their longest.
     public static let compactingFor: Double = 145
     private static let compactingSince = Date().timeIntervalSince1970 - compactingFor
+    /// How long the quiet screen's agent has written nothing.
+    static let quietFor: Double = 250
+    private static let quietSince = Date().timeIntervalSince1970 - quietFor
+    /// The time the screen's line under the thread says.
+    @MainActor public static var timedFor: Double { screen == "turn-quiet" ? quietFor : compactingFor }
 
     /// The state a turn-‹state› screen holds the chat in; nil on any other.
     @MainActor static var stillTurn: TurnState? {
@@ -346,6 +352,7 @@ public enum VisorFixture {
         case "turn-tool": turnSteps[2]
         case "turn-subagents": turnSteps[3]
         case "turn-compacting", "sessions-compacting": TurnState(.thinking, compacting: compactingSince)
+        case "turn-quiet": TurnState(.thinking, quiet: quietSince)
         case "turn-background":
             TurnState(.waiting, waits: [TurnWait(kind: .background, id: "b1c43c1za", label: "CI checks on PR #92", work: .monitor)])
         default: nil

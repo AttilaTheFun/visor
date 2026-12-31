@@ -66,6 +66,30 @@ final class TurnStateTests: XCTestCase {
         XCTAssertEqual(TurnState(json: .object(["phase": .string("thinking")])), TurnState(.thinking), "a server before it")
     }
 
+    /// Quiet: the phase's own words, and for how long in whole minutes.
+    func testQuietSaysForHowLongBesideItsPhase() {
+        func line(_ seconds: Double, _ phase: TurnState.Phase = .thinking) -> String? {
+            TurnState(phase, quiet: 1_000).words(at: Date(timeIntervalSince1970: 1_000 + seconds), startsOver: true)
+        }
+        XCTAssertEqual(line(-30), "Thinking… (quiet for 3 min)", "a device whose clock is behind")
+        XCTAssertEqual(line(299), "Thinking… (quiet for 4 min)")
+        XCTAssertEqual(line(300, .responding), "Responding… (quiet for 5 min)")
+        XCTAssertEqual(line(3_600, .sending), "Sending… (quiet for 1 h)")
+        XCTAssertEqual(line(3_900), "Thinking… (quiet for 1 h 5 min)")
+        XCTAssertEqual(TurnState(.thinking, quiet: 1_000).words, "Thinking…", "the list's")
+    }
+
+    /// It crosses the wire beside a phase every client knows, and never
+    /// with what explains the silence.
+    func testQuietCrossesTheWireOnlyWhereNothingExplainsIt() {
+        let turn = TurnState(.responding, quiet: 1_000.5)
+        XCTAssertEqual(TurnState(json: turn.json), turn)
+        XCTAssertEqual(turn.json["phase"].string, "responding")
+        XCTAssertNil(TurnState(.waiting, quiet: 5).quiet)
+        XCTAssertNil(TurnState(.idle, quiet: 5).quiet)
+        XCTAssertNil(TurnState(.thinking, compacting: 9, quiet: 5).quiet)
+    }
+
     func testTheServersStateIsTakenFromEphemeralAndTurn() {
         let t = SessionTranscript()
         var state = Envelope.ephemeral(session: "s", turn: TurnState(.thinking), status: [], activity: nil, busy: true,
