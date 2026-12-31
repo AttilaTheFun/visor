@@ -7,7 +7,7 @@
 //   /Volumes/Visor/Data/                 ~/Library/Application Support/Visor/
 //   /Volumes/Visor/Caches/<part>/        ~/Library/Application Support/<bundle id>/<part>/
 //   /Volumes/Visor/Logs/                 ~/Library/Logs/
-//   /Volumes/Visor/tmp/                  the system's temporary folder
+//   /Volumes/Visor/tmp/<bundle id>/      the system's temporary folder
 //   /Volumes/Visor/run/server.sock       ~/.visor/server.sock
 //   /Volumes/Visor/Containers/           (the Sessions container needs the volume)
 //
@@ -45,6 +45,9 @@ public struct VisorFolders: Equatable, Sendable {
     public static let dataName = "Data"
     /// The container's folder's name on the volume (ContainerLayout's root).
     public static let containersName = "Containers"
+    /// Visor's own folder's name in `tmp/`: the bundle id, which nobody
+    /// else would call theirs.
+    public static let temporaryName = "com.LoganShire.Visor"
     /// The server's socket file's name.
     public static let socketName = "server.sock"
 
@@ -86,9 +89,26 @@ public struct VisorFolders: Equatable, Sendable {
     public func log(_ name: String) -> String { logs.appendingPathComponent(name, isDirectory: false).path }
 
     /// Staging for what's made to be handed over and removed (an export
-    /// before it's saved): `tmp/` on the volume, emptied at the app's start;
-    /// nil without the volume (the system's temporary folder, then).
-    public var temporary: URL? { root?.appendingPathComponent("tmp", isDirectory: true) }
+    /// before it's saved): Visor's own folder in the volume's `tmp/`, emptied
+    /// at the app's start (TemporaryFolder; the rest of `tmp/` is never
+    /// touched); nil without the volume (the system's temporary folder, then).
+    public var temporary: URL? { temporaryFolder?.url }
+
+    /// `temporary`, to be emptied.
+    public var temporaryFolder: TemporaryFolder? {
+        root.map { TemporaryFolder(volume: $0, path: ["tmp", Self.temporaryName], older: { Self.olderTemporary($0) }) }
+    }
+
+    /// What Visor through 0.116 left in `tmp/` itself, by name: the copy of
+    /// its last update (`update/Visor.app`, whatever else is in `update/`
+    /// another's), exports and dropped files.
+    static func olderTemporary(_ name: String) -> [String]? {
+        if name == "update" { return ["Visor.app"] }
+        for prefix in ["visor-export-", "dropped-"] where name.hasPrefix(prefix) && UUID(uuidString: String(name.dropFirst(prefix.count))) != nil {
+            return []
+        }
+        return nil
+    }
 
     /// The server's socket file: `run/server.sock` on the volume, else nil
     /// (VisorServer's own, `~/.visor/server.sock`).

@@ -57,7 +57,7 @@ import Testing
         #expect(folders.data.path == "/Volumes/Visor/Data")
         #expect(folders.caches("Client", bundleID: "com.LoganShire.Visor").path == "/Volumes/Visor/Caches/Client")
         #expect(folders.logs.path == "/Volumes/Visor/Logs")
-        #expect(folders.temporary?.path == "/Volumes/Visor/tmp")
+        #expect(folders.temporary?.path == "/Volumes/Visor/tmp/com.LoganShire.Visor")
         #expect(folders.socket == "/Volumes/Visor/run/server.sock")
         #expect(folders.containers?.path == "/Volumes/Visor/Containers")
         #expect(folders.legacySocketFolder.path == "/Users/someone/.visor")
