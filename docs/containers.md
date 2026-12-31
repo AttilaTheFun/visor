@@ -1669,8 +1669,10 @@ answers with text; no log's file or folder is shared with a container. Lines
 are cleared first (`LogFilter`) and searched after, so a search never says
 whether part of a secret is there. `[taken out]` stands for:
 
-1. every secret Visor keeps, by value (`LogSecrets`), encoded too, 12
-   characters of one being enough. If one can't be read now, no log is given;
+1. every secret Visor keeps, and every token in use that it holds in memory
+   alone (a signed-in client's, say), by value (`LogSecrets`), encoded too,
+   12 characters of one being enough. If one can't be read now, no log is
+   given;
 2. what has a credential's shape: a token of a known service, a JWT, a PEM
    block, whatever follows `Bearer`, `Basic` or `token`;
 3. what stands beside a name with token, secret, password, authorization,
@@ -1682,7 +1684,8 @@ whether part of a secret is there. `[taken out]` stands for:
    commit, head, sha or revision.
 
 A line that isn't text, is over 8 KB, or is in a PEM block is left out whole.
-A PEM block with no end ends at the next line that begins with a time. Names,
+A PEM block with no end ends at the next line that begins with a time, but for
+lines of base64 alone after it. Names,
 hosts and folders stay, so nothing from a log belongs in a public place. The
 trail has which log and which times, never what was searched for.
 

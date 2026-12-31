@@ -34,15 +34,18 @@ import VisorProtocol
     @Test func everyPlaceThatKeepsASecretIsKnown() throws {
         let environment = ProcessInfo.processInfo.environment
         let root = try #require(environment["RUNFILES_DIR"] ?? environment["TEST_SRCDIR"])
-        var found: [String: Set<String>] = [:], settings = ""
+        var found: [String: Set<String>] = [:], settings = "", minting: Set<String> = []
         for path in try #require(environment["VISOR_SOURCES"]).split(separator: " ") {
             let file = URL(fileURLWithPath: root + "/" + path), text = try String(contentsOf: file, encoding: .utf8)
             if file.lastPathComponent == "AgentProxySettings.swift" { settings = text }
+            if text.contains(/let token = (?:UUID|SecretToken)/) { minting.insert(file.lastPathComponent) }
             for match in text.matches(of: /(?:secrets|store|Secrets\(service: MacPlaces\.serverService\))\??\.(?:get|set|lookup)\(([A-Za-z."\[\]]+)/) {
                 found[file.lastPathComponent, default: []].insert(String(match.1))
             }
         }
         #expect(found.count > 30)
+        // The tokens the server makes and keeps in memory alone (`secretsInUse`).
+        #expect(minting == ["VisorServer+Access.swift", "VisorServer+Migration.swift", "VisorServer+SessionArchive.swift", "AdminToken.swift"], "\(minting)")
         for (file, names) in found { #expect(names.subtracting(Self.known[file] ?? []).isEmpty, "\(file) keeps or reads a secret the logs aren't cleared of yet") }
         // And agent-proxy's own names, each beside the others.
         let named = settings.matches(of: /static let [A-Za-z]*Name = "([^"]+)"/).map { AgentProxySettings.secretKey(String($0.1)) }

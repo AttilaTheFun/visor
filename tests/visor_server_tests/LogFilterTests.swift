@@ -161,6 +161,22 @@ import Testing
         #expect(try read(try log("2026-12-31T08:00:00Z b\nab\n-----END KEY-----\n")).lines == ["2026-12-31T08:00:00Z b", held, held])
     }
 
+    /// Another line in the middle of a key: nothing of the key comes out,
+    /// before it or after, with an end or without.
+    @Test func aLineInsideAPEMBlockLetsNothingOut() throws {
+        let key = ["MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgabcdefghijklmnopq", "AbCdEfGh", "QQ=="], held = LogFilter.left
+        let timed = "2026-12-31T08:00:00Z a session began"
+        for end in [["-----END PRIVATE KEY-----"], []] {
+            for at in 0...key.count {
+                var lines = ["-----BEGIN PRIVATE KEY-----"] + key
+                lines.insert(timed, at: at + 1)
+                let found = try read(try log((lines + end + ["then this happened", "done"]).joined(separator: "\n"))).lines
+                #expect(found.filter { $0 != held }.starts(with: [timed]) && found.last == "done", "\(found)")
+                for part in key { #expect(!found.joined(separator: "\n").contains(part)) }
+            }
+        }
+    }
+
     /// A log past what one call looks through: how far back it got, and the
     /// rest with `until`.
     @Test func aLongLogIsReadInParts() throws {

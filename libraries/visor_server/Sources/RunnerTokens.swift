@@ -52,6 +52,9 @@ package final class RunnerTokens {
     /// The runners whose claims without a token were let in and logged.
     private var warned: Set<String> = []
 
+    /// This server's own runners' tokens, for its logs to be cleared of.
+    var ownTokens: [String] { own.values.map(\.token) }
+
     package init(secrets: any SecretStore) {
         self.secrets = secrets
         if let text = secrets.get(Self.key), let data = text.data(using: .utf8),

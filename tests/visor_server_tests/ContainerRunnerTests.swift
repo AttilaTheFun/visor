@@ -3537,6 +3537,12 @@ extension ServerTests {
             #expect(!(await ask(wrong)).ok)
             #expect(trail == "visor_logs: not done: a log", "\(trail ?? "")")
         }
+        // What it holds in memory alone goes by value, though it looks like an id.
+        let tokens = [server.issueToken(), server.issueToken(byAdmin: true), server.issueToken(byOwner: true)], id = UUID().uuidString.lowercased()
+        try Data(((tokens + [id]).map { "2026-12-31T08:02:00Z of \($0) here" }.joined(separator: "\n") + "\n").utf8).write(to: file)
+        let inUse = await ask(["log": .string("server")])
+        #expect(inUse.ok && tokens.allSatisfy { !inUse.text.contains($0) } && inUse.text.contains("of \(id) here"), "\(inUse.text)")
+        #expect(inUse.text.components(separatedBy: "of [taken out] here").count == 4)
         VisorServer.secrets = Locked()
         let locked = await ask(["log": .string("server")])
         #expect(!locked.ok && locked.text.contains("(password)") && !locked.text.contains("one lg1"))

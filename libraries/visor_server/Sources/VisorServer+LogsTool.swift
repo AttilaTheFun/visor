@@ -34,7 +34,7 @@ extension VisorServer {
         case .success(let read): ask = read
         case .failure(let refused): return (false, refused.reason)
         }
-        let settings = settings, store = Self.secrets, ids = Set(sessions.flatMap { [$0.info.id] + $0.info.subagents.map(\.id) })
+        let settings = settings, store = Self.secrets, inUse = secretsInUse, ids = Set(sessions.flatMap { [$0.info.id] + $0.info.subagents.map(\.id) })
         // Off the main actor: the keychain and the files may take a while.
         return await Task.detached {
             let present = logs.present
@@ -43,7 +43,7 @@ extension VisorServer {
             }
             guard let log = present.first(where: { $0.name == name }) else { return (false, "There is no such log: without `log`, the answer lists them.") }
             do {
-                let filter = LogFilter(secrets: try LogSecrets.values(settings: settings, store: store, logs: logs), ids: ids)
+                let filter = LogFilter(secrets: try LogSecrets.values(settings: settings, store: store, logs: logs, inUse: inUse), ids: ids)
                 return (true, Self.logText(name, try LogReader(filter: filter).read(log.files, ask), ask))
             } catch let error as LogSecrets.Unreadable {
                 return (false, "No log can be given now: it couldn't be cleared of Visor's secrets, as one of them (\(error.name)) can't be read. Try again later.")

@@ -47,9 +47,10 @@ enum LogSecrets {
         return names
     }
 
-    /// Every secret kept now, by value; refused when one can't be read.
-    static func values(settings: ServerSettings, store: any SecretStore, logs: ServerLogs) throws(Unreadable) -> [String] {
-        var values: [String] = []
+    /// Every secret kept now, and those `inUse` (the server's `secretsInUse`),
+    /// by value; refused when one can't be read.
+    static func values(settings: ServerSettings, store: any SecretStore, logs: ServerLogs, inUse: [String] = []) throws(Unreadable) -> [String] {
+        var values = inUse.filter { !$0.isEmpty }
         func take(_ name: String, _ found: SecretLookup) throws(Unreadable) {
             switch found {
             case .found(let value): if !value.isEmpty { values.append(value) }
@@ -62,5 +63,19 @@ enum LogSecrets {
         // A header's plain value that looks like a secret all the same.
         for entry in settings.agentProxy?.entries ?? [] { values += entry.headers.values.filter { LogFilter.isDoubtful($0) } }
         return values
+    }
+}
+
+extension VisorServer {
+    /// The secrets this server holds in memory, kept nowhere: the tokens
+    /// clients are signed in with, whose form is a UUID's, as an id's; those
+    /// of the moves, exports and imports under way; its own runners'; and the
+    /// password, app key and front's token it goes by now. An agent's token is
+    /// a JWT, known by its shape.
+    var secretsInUse: [String] {
+        var secrets = tokens + adminHelloTokens + ownerHelloTokens + migrationsOut.keys + migrationsIn.keys + importsIn.keys
+        secrets += runnerTokens.ownTokens + pushDevices.map(\.token) + [password, appKey ?? ""]
+        if case .token(_, let value)? = front?.trust { secrets.append(value) }
+        return secrets
     }
 }

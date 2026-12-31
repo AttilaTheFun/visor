@@ -51,25 +51,36 @@ struct LogFilter: Sendable {
 
     /// Which of `lines` are left out whole for a PEM block they are in: from
     /// its first line to its last, or, for one with no end, to the next line
-    /// that begins with a time.
+    /// that begins with a time, so that one stray line doesn't hide the rest
+    /// of a log. A block that another line cut goes on after it: lines of
+    /// base64 alone, however short, are left out too until one says more.
     static func inPEM(_ lines: [ArraySlice<UInt8>]) -> [Bool] {
         let begin = Array("-----BEGIN ".utf8), end = Array("-----END ".utf8)
-        var held = [Bool](repeating: false, count: lines.count), inside = false
+        var held = [Bool](repeating: false, count: lines.count), inside = false, cut = false
         for (index, line) in lines.enumerated() {
-            if inside, LogTime.leading(line) != nil { inside = false }
+            let timed = LogTime.leading(line) != nil
+            if inside, timed { (inside, cut) = (false, true) }
             let first = find(begin, in: line), last = find(end, in: line)
             if last != nil, first == nil, !inside {
-                // It began before what was read.
+                // It began before what was read, or another line cut it.
                 var before = index - 1
                 while before >= 0, !held[before], LogTime.leading(lines[before]) == nil {
                     held[before] = true
                     before -= 1
                 }
             }
+            if cut, !timed, first == nil, last == nil {
+                if isBase64(line) { held[index] = true } else { cut = false }
+            }
             if first != nil || last != nil || inside { held[index] = true }
+            if first != nil || last != nil { cut = false }
             if let first { inside = last.map { $0 < first } ?? true } else if last != nil { inside = false }
         }
         return held
+    }
+
+    private static func isBase64(_ line: ArraySlice<UInt8>) -> Bool {
+        line.allSatisfy { isAlphanumeric($0) || "+/=".utf8.contains($0) || $0 == 0x0D }
     }
 
     // MARK: Bytes
