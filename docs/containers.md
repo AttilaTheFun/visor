@@ -1793,6 +1793,12 @@ Nimbus' admin key in place of the ordinary credential.
   the tools' names and Nimbus' status. Never the arguments (a secret's value
   goes as one), a header or the key. Settings › Admin Sessions shows them
   under "Nimbus as Admin".
+- **Other tool servers:** each tool an admin session calls on an MCP server
+  whose entry is for the admin container alone is a `toolCall` line of the
+  trail in the same way: the session, the server, the tools' names, and the
+  HTTP status, "the tool failed", or why the call never went. Never the
+  arguments, the answer or a token. Shown under "Tool Servers". A server that
+  other sessions reach too isn't recorded.
 
 ### The computer's apps (0.106)
 

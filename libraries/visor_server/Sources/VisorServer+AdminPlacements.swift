@@ -404,12 +404,22 @@ extension VisorServer {
     /// token said whose it is. `summary` is the call's line (the server, its
     /// tools, the status): never its arguments, a header or the key.
     public func adminNimbusCalled(session: String, summary: String) {
+        keepCall(.nimbusCall, session: session, summary: summary)
+        Self.log("admin: Nimbus as the admin: \(summary), by \(self.session(session)?.info.title ?? session) (\(session))")
+    }
+
+    /// The same for a tool called on a server that is for the admin container alone.
+    public func adminToolCalled(session: String, summary: String) {
+        keepCall(.toolCall, session: session, summary: summary)
+        Self.log("admin: a tool server's tool: \(summary), by \(self.session(session)?.info.title ?? session) (\(session))")
+    }
+
+    private func keepCall(_ event: AdminAuditEntry.Event, session: String, summary: String) {
         let title = self.session(session)?.info.title ?? session
-        adminPlacements.record(AdminAuditEntry(at: Date().timeIntervalSince1970, event: .nimbusCall,
+        adminPlacements.record(AdminAuditEntry(at: Date().timeIntervalSince1970, event: event,
                                                request: adminPlacements.active(for: session)?.id ?? "", session: session,
                                                title: title, by: "an admin session (\(title))",
                                                detail: summary))
-        Self.log("admin: Nimbus as the admin: \(summary), by \(title) (\(session))")
     }
 
     /// Whether the admin container's Nimbus calls carry the admin key: the

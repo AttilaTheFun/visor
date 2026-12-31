@@ -8,7 +8,8 @@
 // the guest's) in place of the endpoint's own Authorization, and each of its
 // tool calls is given to `called` once answered, for the admin trail: the
 // tool's name and the answer's status, never its arguments (a secret's value
-// goes as one). Without the key, the call goes on as any container agent's,
+// goes as one). So is each tool call to a server whose entry is for the admin
+// container alone (Endpoint.adminAlone), whatever key it goes with. Without the key, the call goes on as any container agent's,
 // with the endpoint's own credentials.
 
 import Foundation
@@ -44,8 +45,15 @@ public struct AdminMCPCall: Equatable, Sendable {
     public var tools: [String]
     /// The answer's HTTP status; 0 for none.
     public var status: Int
+    /// What the status doesn't say: why it never went, or that the tool failed. Words of agent-proxy's own, never the
+    /// server's answer.
+    public var note: String
+    /// Whether it went with the admin key (Nimbus's), rather than to a server for the admin container alone.
+    public var withAdminKey: Bool
 
-    public init(session: String, endpoint: String, tools: [String], status: Int) {
+    public init(session: String, endpoint: String, tools: [String], status: Int, note: String = "", withAdminKey: Bool = true) {
+        self.note = note
+        self.withAdminKey = withAdminKey
         self.session = session
         self.endpoint = endpoint
         self.tools = tools
@@ -53,7 +61,30 @@ public struct AdminMCPCall: Equatable, Sendable {
     }
 
     /// As the trail says it.
-    public var summary: String { "\(endpoint): \(tools.joined(separator: ", ")) → \(status)" }
+    public var summary: String {
+        let came = [status == 0 ? (note.isEmpty ? "no answer" : "") : String(status), note].filter { !$0.isEmpty }
+        return "\(endpoint): \(tools.joined(separator: ", ")) → \(came.joined(separator: ", "))"
+    }
+
+    /// The most of an answer looked at for a failure; a longer one isn't said to have failed.
+    static let mostHeard = 1 << 20
+
+    /// Whether an HTTP answer says a tool failed: a JSON-RPC error, or a result marked `isError`, as JSON or in an
+    /// event stream's `data:` lines. Nothing of it is kept.
+    static func failed(in answer: Data) -> Bool {
+        guard answer.count <= mostHeard, let end = answer.range(of: Data("\r\n\r\n".utf8)) else { return false }
+        let head = String(decoding: answer[..<end.lowerBound], as: UTF8.self).lowercased()
+        var body = Data(answer[end.upperBound...])
+        if head.contains("transfer-encoding: chunked") { body = NativeMCPProxy.dechunked(body) ?? Data() }
+        let messages = head.contains("text/event-stream")
+            ? String(decoding: body, as: UTF8.self).split(whereSeparator: \.isNewline).filter { $0.hasPrefix("data:") }.map { Data($0.dropFirst(5).utf8) }
+            : [body]
+        return messages.contains { message in
+            let parsed = try? JSONSerialization.jsonObject(with: message)
+            let all = (parsed as? [String: Any]).map { [$0] } ?? (parsed as? [Any])?.compactMap { $0 as? [String: Any] } ?? []
+            return all.contains { $0["error"] != nil || ($0["result"] as? [String: Any])?["isError"] as? Bool == true }
+        }
+    }
 
     /// The tools a JSON-RPC body (a message or a batch) calls: each
     /// `tools/call`'s name alone; "(unreadable)" for a body that can't be read.

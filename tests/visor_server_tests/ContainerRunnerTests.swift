@@ -3112,6 +3112,11 @@ extension ServerTests {
         #expect(entry.event == .nimbusCall && entry.session == "nm1" && entry.title == record.info.title)
         #expect(entry.detail == "nimbus: secret_set → 200" && entry.by == "an admin session (\(record.info.title))")
 
+        server.adminToolCalled(session: "nm1", summary: "apps: install → 200")
+        let tool = try #require(server.adminPlacements.recent(10).last)
+        #expect(tool.event == .toolCall && tool.session == "nm1" && tool.detail == "apps: install → 200")
+        #expect(tool.request == entry.request && AdminAuditEntry(json: tool.json) == tool)
+
         _ = server.moveOutOfAdmin("nm1", by: "a signed-in client")
         #expect(!server.passThroughIsAdmin(for: adminToken), "moved out: its admin agent's token no longer")
         wrapper.finish()

@@ -18,6 +18,10 @@ public struct AdminAuditEntry: Codable, Hashable, Sendable {
         /// admin key: its `session` the one whose token made it (exact), its
         /// `detail` the tools and the status, never their arguments.
         case nimbusCall
+        /// A tool call an admin session made to an MCP server that is for the
+        /// admin container alone: its `detail` the server, the tools and what
+        /// came of it, never what was sent or answered.
+        case toolCall
         /// An app of the computer's an admin session reopened, or was
         /// refused (mac_app): its `detail` says what came of it.
         case macApp
