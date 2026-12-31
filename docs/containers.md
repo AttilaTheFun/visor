@@ -508,6 +508,16 @@ for the release's), and Settings has a form for it in each container's section.
   `/etc/ssl/certs/ca-certificates.crt`, and the agents to be used on its PATH.
   Visor's own programs are shared in, not in the image.
 
+**Room on Visor's volume.** At the server's start and every hour Visor looks
+at what its volume has left (VolumeRoomWatch). Under a tenth, it says so once:
+a push and a line in the log, with what takes the most of it (each
+container's disk, the disks set aside, the copies no container starts from,
+the Sessions, Sources, Admin and Caches folders, and `tmp`, others' files
+there too), and a row in Settings while it lasts. It's said again only after
+more than 12 % was free in between. The sizes are what each takes at most:
+disks made from one another share blocks. The folders are measured when it
+runs low, then once a day while it stays so. Nothing is deleted.
+
 ### Sessions beside each other
 
 Every session's agent has a control group of its own in the container

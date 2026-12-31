@@ -66,6 +66,7 @@ struct ContainerSettingsSection: View {
 
     var body: some View {
         Section {
+            if !admin { VolumeRoomRow() }
             let readiness = readiness ?? Self.look(chosenImage, digest: chosenDigest, diskGiB: diskGiB).readiness
             Toggle(admin ? "Run approved sessions in an admin container" : "Run sessions in a container",
                    isOn: Binding(get: { readiness.isEnabled(setting: enabled) },
