@@ -397,18 +397,30 @@ runs on main aren't an agent's to start by default anywhere.
 **gate.json.** Three fields, all optional, so a gate.json written before
 them is still read. One that leaves `mainDispatch` out has no dispatch on
 main, and one that leaves `branchDispatch` out lists no branch's inputs. A
-gate.json replaces the standard rules wholesale. This lets agents run
-Visor's tests on branches of their own, and nothing on main:
+gate.json replaces the standard rules wholesale. This lets agents run one
+workflow of tests on branches of their own, and nothing on main:
 
 ```json
 "dispatchableWorkflows": [],
 "mainDispatch": {"workflows": {}},
 "branchDispatch": {
   "workflows": {
-    "AttilaTheFun/visor:.github/workflows/release.yml": {"run": ["verify"]}
+    "example/app:.github/workflows/tests.yml": {"suite": ["quick", "full"]}
   }
 }
 ```
+
+**Never list a workflow whose job on a branch holds a writing token**, under
+`branchDispatch` or `dispatchableWorkflows`. A run on a branch runs that
+branch's own scripts, which the agent wrote, with the job's token. With
+`contents: write` they can publish or delete a release or push a tag, and
+the gate never sees it, as the requests come from the job. Listing one
+input (`run: verify`) doesn't help: the input picks the steps, and the
+branch says what the steps' scripts do. So every job that a listed workflow
+can run on a branch has `contents: read`, and no other `write`. Visor's own
+release.yml has `contents: write` in its one job, so it isn't listed:
+whoever may publish starts it, on a branch too, once they have read the
+branch's head.
 
 - `dispatchableWorkflows`: dispatches on a branch of the agent's own, with
   any inputs within `dispatch`'s limits (`maxInputs`, `maxValueLength`), as
