@@ -1005,6 +1005,8 @@ public final class AgentServerConnection: Identifiable {
     /// the reader stops (two of the cache's pages): rows further up are let go of, and
     /// read again from the cache (or the server) if the reader scrolls back.
     static let keptAboveScreen = 400
+    /// The same below the last one on screen, for the rows the thread draws.
+    static let keptBelowScreen = 400
 
     public func transcript(for sessionID: String) -> SessionTranscript {
         if let existing = transcripts[sessionID] {
@@ -1174,6 +1176,8 @@ public final class AgentServerConnection: Identifiable {
         let left = max(0, (onScreen[sessionID] ?? 0) - 1)
         onScreen[sessionID] = left == 0 ? nil : left
         guard left == 0 else { return note("thread \(sessionID.prefix(8)): one screen of it gone, \(left) still showing it") }
+        // Shown again before its rows go, it opens at its end.
+        transcripts[sessionID]?.showEnd()
         releasing.removeValue(forKey: sessionID)?.cancel()
         releasing[sessionID] = Task { [weak self] in
             try? await Task.sleep(for: Self.releaseDelay)
