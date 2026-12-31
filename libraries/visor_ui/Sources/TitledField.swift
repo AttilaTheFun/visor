@@ -11,7 +11,7 @@ struct TitledField<Field: View>: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundColor(.secondary)
             field()
-                .textFieldStyle(.plain)
+                .boxedFieldOnMac()
         }
         .padding(.vertical, 2)
     }
