@@ -85,7 +85,7 @@ let system: [Target] = [
             path: "libraries/visor_mcp_bridge/Sources", swiftSettings: strict),
     .executableTarget(name: "VisorAgentHostMain", dependencies: ["VisorMCPBridge"],
                       path: "applications/visor_agent_host", exclude: ["BUILD.bazel"], swiftSettings: strict),
-    .target(name: "VisorServerPOSIX", dependencies: ["CVisorPOSIX", "VisorServer", "VisorSystem"],
+    .target(name: "VisorServerPOSIX", dependencies: ["CVisorPOSIX", "VisorAgentProxy", "VisorServer", "VisorSystem"],
             path: "libraries/visor_server_posix/Sources", swiftSettings: strict),
     .target(name: "VisorServerLinux",
             dependencies: ["ClaudeTranscript", "VisorServer", "VisorServerCLI", "VisorServerPOSIX", "VisorSystem"],

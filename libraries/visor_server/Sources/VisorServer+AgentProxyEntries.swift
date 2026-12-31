@@ -7,6 +7,9 @@
 //                                           object or null, mcp, containers,
 //                                           headers, withheldTools,
 //                                           containerHost: a string or null,
+//                                           sessions: their ids or null (the
+//                                           owner's to add to), elsewhereOnly
+//                                           (the owner's to take off),
 //                                           readOnly, paths, query); a new one made with its url; the
 //                                           entry as it is now
 //   DELETE /api/agent-proxy/entries/<name>  taken out
@@ -44,6 +47,7 @@ extension VisorServer {
             case .failure(let why):
                 return HTTPResponse(400, Envelope.error(why.message).encoded())
             case .success(let entry):
+                if !isOwner(call.request), let why = refusalToOthers(current, entry) { return HTTPResponse(403, Envelope.error(why).encoded()) }
                 if let why = (settings.agentProxy ?? AgentProxySettings()).clash(entry) {
                     return HTTPResponse(400, Envelope.error(why).encoded())
                 }
@@ -52,13 +56,18 @@ extension VisorServer {
                 if entry.mcp, proxy.mcp == nil { proxy.mcp = AgentProxySettings.MCP() }
                 if entry.isForThisComputer { Self.makePassThroughToken() }
                 settings.agentProxy = proxy
-                Self.log("agent-proxy: entry \(name) \(current == nil ? "added" : "changed"): \(entry.url)")
+                Self.log("agent-proxy: entry \(name) \(current == nil ? "added" : "changed"): \(Self.shownAddress(entry.url))")
                 containerSettingsChanged()
                 return .json(Self.encodedObject(entryJSON(entry)))
             }
         case ("DELETE", let name?):
             guard let without = settings.agentProxy?.removing(entry: name) else {
                 return HTTPResponse(404, Envelope.error("There's no entry \(name).").encoded())
+            }
+            // Made again it would be for every session.
+            if entries.contains(where: { $0.name == name && $0.sessions != nil }), !isOwner(call.request) {
+                return HTTPResponse(403, Envelope.error("\(name) is for named sessions, so it's the owner's to remove, in Visor's Settings. "
+                    + "Its sessions can be taken off its list: then nobody has it.").encoded())
             }
             settings.agentProxy = without
             Self.log("agent-proxy: entry \(name) taken out")
@@ -67,6 +76,25 @@ extension VisorServer {
         default:
             return HTTPResponse(404, "{\"error\":\"not found\"}")
         }
+    }
+
+    /// What of a change from `current` (nil: a new one) to `next` only the
+    /// owner may make, and why: a session let in that a list keeps out, by
+    /// the entry itself or by another at its server, and a mark taken off.
+    private func refusalToOthers(_ current: AgentProxySettings.Entry?, _ next: AgentProxySettings.Entry) -> String? {
+        if Self.opensToMore(current, next) { return "Which sessions \(next.name) is for is the owner's to set, in Visor's Settings." }
+        if current?.elsewhereOnly == true, !next.elsewhereOnly { return "Letting \(next.name) reach this computer itself is the owner's, in Visor's Settings." }
+        guard current?.url != next.url else { return nil }
+        if current?.sessions != nil { return "\(next.name) is for named sessions, so its address is the owner's to change, in Visor's Settings." }
+        let server = AgentProxySettings.Entry.server(at: next.url)
+        let listed = settings.agentProxy?.entries.first { $0.name != next.name && $0.sessions != nil && AgentProxySettings.Entry.server(at: $0.url) == server }
+        return listed.map { "\($0.name) is at that address, for named sessions: another entry there is the owner's to make, in Visor's Settings." }
+    }
+
+    /// Whether `next` lets in a session that `current`'s list doesn't.
+    static func opensToMore(_ current: AgentProxySettings.Entry?, _ next: AgentProxySettings.Entry) -> Bool {
+        guard let listed = current?.sessions else { return false }
+        return next.sessions.map { !Set($0).isSubset(of: listed) } ?? true
     }
 
     struct EntryRefusal: Error {
@@ -79,7 +107,7 @@ extension VisorServer {
         guard let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else {
             return .failure(EntryRefusal(message: "Send a JSON object of the fields to set: url, auth, mcp, containers, headers, withheldTools, containerHost, readOnly, paths, query."))
         }
-        let known: Set<String> = ["name", "url", "auth", "mcp", "containers", "headers", "withheldTools", "containerHost", "readOnly", "paths", "query", "guestURL",
+        let known: Set<String> = ["name", "url", "auth", "mcp", "containers", "headers", "withheldTools", "containerHost", "readOnly", "paths", "query", "sessions", "elsewhereOnly", "guestURL",
                                   "tokenKept", "without"]
         if let unknown = object.keys.sorted().first(where: { !known.contains($0) }) {
             return .failure(EntryRefusal(message: "\(unknown) isn't an entry's field."))
@@ -124,6 +152,10 @@ extension VisorServer {
             guard let paths = value as? [String] else { return .failure(EntryRefusal(message: "paths is a list of paths (/files).")) }
             entry.paths = paths
         }
+        if let value = object["elsewhereOnly"] {
+            guard let only = value as? Bool else { return .failure(EntryRefusal(message: "elsewhereOnly is true or false.")) }
+            entry.elsewhereOnly = only
+        }
         if let value = object["query"] {
             guard let query = value as? Bool else { return .failure(EntryRefusal(message: "query is true or false.")) }
             entry.query = query
@@ -148,6 +180,14 @@ extension VisorServer {
                 entry.containerHost = host
             }
         }
+        if let value = object["sessions"] {
+            if value is NSNull {
+                entry.sessions = nil
+            } else {
+                guard let sessions = value as? [String] else { return .failure(EntryRefusal(message: "sessions is a list of sessions' ids, or null for every one.")) }
+                entry.sessions = sessions
+            }
+        }
         if let problem = entry.problem { return .failure(EntryRefusal(message: problem)) }
         return .success(entry)
     }
@@ -157,7 +197,9 @@ extension VisorServer {
         var object: [String: Any] = ["name": entry.name, "url": entry.url, "mcp": entry.mcp, "containers": entry.containers,
                                      "headers": entry.headers, "withheldTools": entry.withheldTools,
                                      "containerHost": entry.containerHost.map { $0 as Any } ?? NSNull(),
-                                     "readOnly": entry.readOnly, "paths": entry.paths, "query": entry.query]
+                                     "readOnly": entry.readOnly, "paths": entry.paths, "query": entry.query,
+                                     "elsewhereOnly": entry.elsewhereOnly]
+        object["sessions"] = entry.sessions.map { $0 as Any } ?? NSNull()
         // Where containers reach one that's on this computer itself.
         if let here = entry.onThisComputer { object["guestURL"] = "http://\(entry.guestHost):\(here.port)" }
         if entry.mcp {

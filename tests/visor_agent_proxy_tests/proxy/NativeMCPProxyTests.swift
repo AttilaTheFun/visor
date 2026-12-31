@@ -586,4 +586,63 @@ final class NativeMCPProxyTests: XCTestCase {
         XCTAssertEqual(try ask(running.port, "/mcp/shared", token: "one-token").status, "200")
         XCTAssertTrue(endpoint.requests.withLock { $0.first }?.contains("Bearer admin-key") == true)
     }
+
+    /// An entry for named sessions: any other's call is refused, saying who
+    /// can add it, a native one's too; an empty list is nobody's.
+    func testAnEntryForNamedSessionsRefusesTheRest() throws {
+        let endpoint = try XCTUnwrap(FakeEndpoint())
+        defer { endpoint.stop() }
+        let url = "http://127.0.0.1:\(endpoint.port)/mcp"
+        let entries = [NativeMCPProxy.Endpoint(name: "named", url: url, sessions: ["s-1"]), NativeMCPProxy.Endpoint(name: "nobodys", url: url, sessions: [])]
+        var proxy: NativeMCPProxy?
+        for _ in 0..<20 where proxy == nil {
+            proxy = NativeMCPProxy(port: UInt16.random(in: 20000...45000), endpoints: { [] }, admits: { $0 == "one-token" }, secret: { _, _ in nil },
+                                   agentSession: { ["first.agent.token": "s-1", "second.agent.token": "s-2"][$0] },
+                                   agentServers: { _ in ["named", "nobodys"] }, entryEndpoints: { _ in entries })
+        }
+        let running = try XCTUnwrap(proxy, "no free port")
+        running.start()
+        defer { running.stop() }
+        XCTAssertEqual(try ask(running.port, "/mcp/named", token: "second.agent.token").status, "403")
+        XCTAssertEqual(try ask(running.port, "/mcp/named", token: "one-token").status, "403", "a native session isn't told apart here")
+        XCTAssertEqual(try ask(running.port, "/mcp/nobodys", token: "first.agent.token").status, "403")
+        XCTAssertTrue(endpoint.requests.withLock { $0.isEmpty }, "none reached it")
+        XCTAssertEqual(try ask(running.port, "/mcp/named", token: "first.agent.token").status, "200")
+    }
+
+    /// An endpoint marked as never on this computer is looked at as each call
+    /// connects, whatever its name led to before; one not marked is reached.
+    func testAnEndpointForElsewhereAloneNeverReachesThisComputer() throws {
+        let endpoint = try XCTUnwrap(FakeEndpoint())
+        defer { endpoint.stop() }
+        let own = ["127.0.0.1", "localhost", "[::1]", "[::ffff:127.0.0.1]"]
+        let marked = own.enumerated().map { NativeMCPProxy.Endpoint(name: "own\($0)", url: "http://\($1):\(endpoint.port)/mcp", elsewhereOnly: true) }
+        let proxy = try proxy(marked + [NativeMCPProxy.Endpoint(name: "let", url: "http://127.0.0.1:\(endpoint.port)/mcp")])
+        defer { proxy.stop() }
+        for name in marked.map(\.name) {
+            let refused = try ask(proxy.port, "/mcp/\(name)", token: "one-token")
+            XCTAssertEqual(refused.status, "502", name)
+            if !refused.body.contains("didn't resolve") { XCTAssertTrue(refused.body.contains("this computer itself"), refused.body) }
+        }
+        XCTAssertTrue(try ask(proxy.port, "/mcp/own0", token: "one-token").body.contains("this computer itself"))
+        XCTAssertTrue(endpoint.requests.withLock { $0.isEmpty }, "none reached it")
+        XCTAssertEqual(try ask(proxy.port, "/mcp/let", token: "one-token").status, "200")
+    }
+
+    /// What may be a key in an endpoint's address is in no answer and no line of the log.
+    func testAnAddressIsSaidWithoutWhatMayBeAKey() throws {
+        let closed = try XCTUnwrap(closedLoopbackPort())
+        let said = Locked<[String]>([])
+        let proxy = try proxy([NativeMCPProxy.Endpoint(name: "keyed", url: "http://user:hidden@127.0.0.1:\(closed.port)/mcp?key=hidden#hidden"),
+                               NativeMCPProxy.Endpoint(name: "odd", url: "ftp://odd.example/x?key=hidden")],
+                              log: { line in said.withLock { $0.append(line) } })
+        defer { proxy.stop() }
+        for name in ["keyed", "odd"] {
+            let answer = try ask(proxy.port, "/mcp/\(name)", token: "one-token")
+            XCTAssertEqual(answer.status, "502")
+            XCTAssertTrue(answer.body.contains(name == "keyed" ? "/mcp doesn't answer" : "odd.example/x is not") && !answer.body.contains("hidden"), answer.body)
+        }
+        let lines = said.withLock { $0 }
+        XCTAssertTrue(!lines.isEmpty && !lines.contains { $0.contains("hidden") }, "\(lines)")
+    }
 }

@@ -32,7 +32,8 @@ extension VisorServer {
             default: return .failure(EntryRefusal(message: "No token is kept for it."))
             }
         }
-        let connection = MCPConnection(url: entry.url, headers: headers)
+        // A marked one as its calls go: never to this computer itself.
+        let connection = MCPConnection(url: entry.url, headers: headers, fetch: entry.elsewhereOnly ? ServerPlatform.current.fetchElsewhere : nil)
         do {
             var names: [String] = []
             var cursor: String?
@@ -45,6 +46,8 @@ extension VisorServer {
             return .success(names.filter { !entry.withheldTools.contains($0) }.count)
         } catch MCPProxyError.http(let status, _) where status == 401 || status == 403 {
             return .failure(EntryRefusal(message: entry.auth == nil ? "It asks for a token." : "It refused the token."))
+        } catch MCPProxyError.unreachable(let why) where entry.elsewhereOnly {
+            return .failure(EntryRefusal(message: "It can't be reached: \(why)."))
         } catch MCPProxyError.unreachable {
             return .failure(EntryRefusal(message: "It doesn't answer. Is it running?"))
         } catch {

@@ -55,6 +55,13 @@ int agent_proxy_connect_tcp_egress_pinned(const char *host, unsigned short port,
 /// agent_proxy_connect_tcp_egress with nothing allowed beyond the internet.
 int agent_proxy_connect_tcp_public(const char *host, unsigned short port);
 
+/// The addresses `host` leads to, IPv4 and IPv6, one a line, into `out` (of
+/// `size`): how many, by the check agent_proxy_connect_tcp_egress makes with
+/// private addresses allowed. 0 when any is refused (this computer's own);
+/// link-local ones, never connected to, are passed over (a `.local` name has
+/// them beside its others). -1 when the name can't be resolved.
+int agent_proxy_elsewhere_addresses(const char *host, char *out, size_t size);
+
 /// 1 when this thread's last connection (any of the above) failed reaching
 /// a private address (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7)
 /// with EHOSTUNREACH, EPERM or ETIMEDOUT (its connects left unanswered): on

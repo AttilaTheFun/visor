@@ -22,11 +22,18 @@ extension VisorServer {
         switch call.request.method {
         case "GET":
             lookAtBoxes()
-            return .json(controls.json.encoded())
+            return .json(controlsShown(to: call.request).json.encoded())
         case "PUT":
             guard let fields = parseJSON(call.request.body) else { return HTTPResponse(400, Envelope.error("A JSON object is required").encoded()) }
+            // Asked before the change: a new password is no longer the one the call came with.
+            let owner = isOwner(call.request)
+            // What decides who the owner is, is the owner's: with one of these in it, nothing of a change is taken.
+            if let field = ["password", "authentication"].first(where: { fields.object?[$0] != nil }), !owner {
+                return HTTPResponse(403, Envelope.error("`\(field)` is the owner's to change, in Visor on that computer or signed in with its "
+                    + "password. Nothing was changed.").encoded())
+            }
             if let problem = apply(ServerControlsChange(json: fields)) { return HTTPResponse(400, Envelope.error(problem).encoded()) }
-            return .json(controls.json.encoded())
+            return .json(controlsShown(toOwner: owner).json.encoded())
         default:
             return HTTPResponse(404, "{\"error\":\"not found\"}")
         }
@@ -37,6 +44,23 @@ extension VisorServer {
         .json(JSONValue.object(["type": .string("sessionTable"), "text": .string(sessionTable())]).encoded())
     }
 
+    /// The controls as `request`'s caller is told them: the password, and the
+    /// connection codes that hold it, to the owner alone; anyone else, only
+    /// that one is set.
+    func controlsShown(to request: HTTPRequest) -> ServerControls { controlsShown(toOwner: isOwner(request)) }
+
+    private func controlsShown(toOwner owner: Bool) -> ServerControls {
+        var shown = controls
+        guard !owner else { return shown }
+        shown.password = ""
+        shown.codes = nil
+        return shown
+    }
+
+    /// What one who isn't the owner is told where a connection code would be.
+    static let codesAreTheOwners = "The password and the connection codes are shown in Visor on that computer, and to a device signed in "
+        + "with its password."
+
     /// The server as its owner's menu and Settings show it.
     public var controls: ServerControls {
         var controls = ServerControls()
@@ -45,6 +69,7 @@ extension VisorServer {
         controls.version = Self.version
         controls.port = Int(port)
         controls.password = password
+        controls.passwordSet = !password.isEmpty
         controls.listening = listening
         controls.lastError = lastError
         controls.updateNotice = updateNotice

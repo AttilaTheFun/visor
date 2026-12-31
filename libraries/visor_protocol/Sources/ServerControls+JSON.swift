@@ -94,7 +94,7 @@ extension ServerControls {
     public var json: JSONValue {
         var o: [String: JSONValue] = [
             "type": .string("settings"), "host": .string(host), "id": .string(id), "version": .string(version), "port": .number(Double(port)),
-            "password": .string(password), "listening": .bool(listening), "clientCount": .number(Double(clientCount)),
+            "password": .string(password), "passwordSet": .bool(passwordSet), "listening": .bool(listening), "clientCount": .number(Double(clientCount)),
             "servesTLS": .bool(servesTLS), "sshPaths": .array(sshPaths.map { .string($0) }), "settings": settings.json,
             "apnsKeyID": .string(apnsKeyID), "apnsTeamID": .string(apnsTeamID), "apnsConfigured": .bool(apnsConfigured),
             "pushDevices": .number(Double(pushDevices)), "hasAdminToken": .bool(hasAdminToken),
@@ -120,6 +120,7 @@ extension ServerControls {
         version = json["version"].string ?? ""
         port = json["port"].int ?? port
         password = json["password"].string ?? ""
+        passwordSet = json["passwordSet"].bool ?? !password.isEmpty
         listening = json["listening"].bool ?? false
         lastError = json["lastError"].string
         updateNotice = json["updateNotice"].string
