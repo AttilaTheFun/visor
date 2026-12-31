@@ -287,6 +287,7 @@ struct ServerSettingsPane: View {
         Section {
             Toggle("Let devices keep messages on disk", isOn: Binding(get: { controls.settings.clientsKeepMessages },
                                                                       set: { send(ServerControlsChange(clientsKeepMessages: $0)) }))
+                .accessibilityIdentifier("devices-keep-messages")
             Text(controls.settings.clientsKeepMessages
                  ? "A device keeps the sessions' messages it has seen, so a session opens as last seen and reads back offline."
                  : "A device holds only the pages it shows, in memory, and asks again for those it let go of; what it kept on disk goes the next time it signs in.")

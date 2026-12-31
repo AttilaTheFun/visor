@@ -44,11 +44,12 @@ struct VisorLaunch {
 
     /// The canned computer (VisorFixture), opened on `screen` ("" for the
     /// app's own first screen: Sessions), with `settings` too (the proof's
-    /// `fixture.orientation`).
-    static func fixture(_ screen: String = "", width: Width = .compact, settings: [String: String] = [:]) throws -> HeadlessApp {
+    /// `fixture.orientation`). `fresh: false`, headful alone: with the data
+    /// the launch before it kept, for what lasts over a relaunch.
+    static func fixture(_ screen: String = "", width: Width = .compact, settings: [String: String] = [:], fresh: Bool = true) throws -> HeadlessApp {
         var environment = settings.merging(["fixture": "snapshot"]) { $1 }
         if !screen.isEmpty { environment["fixture.screen"] = screen }
-        return try launch(environment, width: width)
+        return try launch(environment, width: width, fresh: fresh)
     }
 
     /// A client with no computer: the onboarding.
@@ -65,23 +66,31 @@ struct VisorLaunch {
     /// Whether the launcher is Android's, whose launch intent's extras take
     /// the settings by their own names.
     static var android: Bool {
-        (launcher.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "").hasPrefix("android")
+        launcherName.hasPrefix("android")
     }
+
+    /// Whether the launcher is the Mac's.
+    static var mac: Bool { launcherName.hasPrefix("macos") }
+
+    private static var launcherName: String { launcher.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "" }
 
     /// `settings` are the client's settings for this launch, by their own
     /// names (`fixture`, `fixture.screen`, `account`: VisorLaunchSettings):
     /// the headless client's environment as they are, and Android's launch
     /// intent's extras (VisorServices.kt). Another headful app gets them
     /// from its launcher as `visor.<key>`, the names a native app takes
-    /// from its environment (the iPhone's simulator's SIMCTL_CHILD_, the
-    /// Mac app's). A headful app starts fresh, with none of the data a
+    /// from its environment (the iPhone's simulator's SIMCTL_CHILD_) or,
+    /// the Mac app, its arguments: what it does before it is an app at all
+    /// (MacAppInstance.settle) knows a fixture by those alone. A headful app starts fresh, with none of the data a
     /// launch before it kept (the computer a test added), as the headless
     /// client always does: the launcher's ISOMER_FRESH.
-    private static func launch(_ settings: [String: String], width: Width) throws -> HeadlessApp {
+    private static func launch(_ settings: [String: String], width: Width, fresh: Bool = true) throws -> HeadlessApp {
         if let launcher {
             let start = ContinuousClock.now
             let environment = Dictionary(uniqueKeysWithValues: settings.map { (android ? $0.key : "visor." + $0.key, $0.value) })
-            let app = try HeadlessApp(launcher: launcher, environment: environment, fresh: true)
+            let app = try mac
+                ? HeadlessApp(launcher: launcher, arguments: environment.sorted { $0.key < $1.key }.flatMap { ["-" + $0.key, $0.value] }, fresh: fresh)
+                : HeadlessApp(launcher: launcher, environment: environment, fresh: fresh)
             print("[launch] \(settings["fixture.screen"] ?? settings["fixture"] ?? "empty"): attached in \(ContinuousClock.now - start)")
             return app
         }
