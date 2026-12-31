@@ -154,13 +154,18 @@ extension VisorServer {
 
     /// A token for the socket's login, for a client that `hello` let in;
     /// `byAdmin`, for one the admin token let in (or a token of these),
-    /// which goes when the admin token is rotated or reset.
-    func issueToken(byAdmin: Bool = false) -> String {
+    /// which goes when the admin token is rotated or reset; `byOwner`, for
+    /// one that counts as the owner (isOwner), and so does this token.
+    func issueToken(byAdmin: Bool = false, byOwner: Bool = false) -> String {
         let token = UUID().uuidString.lowercased()
         tokens.append(token)
         if byAdmin { adminHelloTokens.insert(token) }
+        if byOwner { ownerHelloTokens.insert(token) }
         if tokens.count > 512 {
-            for old in tokens.prefix(tokens.count - 512) { adminHelloTokens.remove(old) }
+            for old in tokens.prefix(tokens.count - 512) {
+                adminHelloTokens.remove(old)
+                ownerHelloTokens.remove(old)
+            }
             tokens.removeFirst(tokens.count - 512)
         }
         return token
@@ -192,6 +197,7 @@ extension VisorServer {
         passwordChanges += 1
         tokens = []
         adminHelloTokens = []
+        ownerHelloTokens = []
         let ended = connections.values.filter(\.signedInByPassword)
         for client in ended {
             // What it said just before isn't taken either.

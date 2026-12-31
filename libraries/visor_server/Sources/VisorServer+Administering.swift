@@ -64,13 +64,15 @@ extension VisorServer {
     }
 
     /// Whether a call that is let in is the owner's own: this computer's
-    /// Visor, a client signed in with the password, or one the front vouches
-    /// for. Never the admin token's (or a token it led to), another program
-    /// at the socket file, nor one let in for nothing.
+    /// Visor, a client signed in with the password or with a `hello` token
+    /// the owner's own sign-in led to, or one the front vouches for. Never
+    /// the admin token's, another program at the socket file, nor one let in
+    /// for nothing, whatever token it was given.
     func isOwner(_ request: HTTPRequest) -> Bool {
         if isOwnApp(request) { return true }
         guard !request.trusted, !isAgentToken(request.authorization), !isAdminBearer(request.authorization) else { return false }
-        if takesPassword(from: request.headers), let bearer = request.authorization, !bearer.isEmpty, admits(bearer) { return true }
+        if takesPassword(from: request.headers), let bearer = request.authorization, !bearer.isEmpty,
+           SecretToken.same(bearer, password) || SecretToken.any(Array(ownerHelloTokens), is: bearer) { return true }
         return front?.admits(request.headers) == true
     }
 }
