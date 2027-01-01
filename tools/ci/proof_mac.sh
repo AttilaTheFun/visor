@@ -3,7 +3,7 @@
 # desktop session whose shell may picture the screen): Visor.app (applications/visor_mac), built by the
 # step before and signed ad hoc there, opened on the screenshot
 # fixture in the light look, once for each of the fixture's screens (each
-# failing if the app is still busy once it should have settled), on a
+# failing if the app never comes to rest), on a
 # screen at least 1920 points wide (juicebox's is; a VM's own is 1024 by
 # 768, made wider by displayplacer: too narrow for the sidebar, the chat and the inspector together:
 # Visor's split view looped until AppKit stopped it, visor#240). Each
@@ -21,8 +21,8 @@
 # <out>/logs/ (the app's output for each screen) and <out>/device.txt (the
 # Mac, for the proof's summary).
 #
-#   VISOR_SNAPSHOT_SETTLE  seconds a screen is given (default 8; the
-#                          search's matches in messages, twice that more)
+#   VISOR_SNAPSHOT_LIMIT   seconds in which a screen must come to rest
+#                          (default 60; it is pictured as soon as it has)
 #   VISOR_PROOF_MAC_SCREENS  the screens, in place of all of them (a few,
 #                          by hand in a VM)
 #
@@ -49,7 +49,7 @@ out="$(cd "$2" && pwd)"
 SCREENS="${VISOR_PROOF_MAC_SCREENS:-sessions machines chat question goal inspector models search connect new-session commands settings container-waiting container-gave-up chat-320 inspector-320 turn-compacting turn-compacting-320 chat-dark}"
 # chat-dark is the chat in the dark look: the site's picture, which its build
 # takes from the published release's proof (.github/actions/site).
-SETTLE="${VISOR_SNAPSHOT_SETTLE:-8}"
+LIMIT="${VISOR_SNAPSHOT_LIMIT:-60}"
 [ -f "$apps/visor_mac.zip" ] || { echo "$me: no visor_mac.zip in $apps" >&2; exit 1; }
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -193,6 +193,45 @@ picture() {
     return 1
 }
 
+# The CPU time the app has used so far, in hundredths of a second.
+used() {
+    ps -o time= -p "$pid" 2> /dev/null | awk -F: 'NF { s = 0; for (i = 1; i <= NF; i++) s = s * 60 + $i; printf "%d", s * 100 + 0.5 }' || true
+}
+
+# Waits until the app is still, and fails if it never is: an app whose main
+# thread spins in layout or in SwiftUI's updates (a closed loop in the chat
+# column beside an inspector) fails its screen, pictured or not. How long a
+# start takes is the computer's business: a busy one takes 35 seconds over
+# what a quiet one does in 6, so it is asked each second. Still is 2 of them
+# in a row, its window up, with a tenth or less spent working.
+#
+#   at_rest <least seconds>
+at_rest() {
+    local least="$1" began=$SECONDS was now spent figures="" still=0 window=""
+    was="$(used)"
+    while :; do
+        sleep 1
+        now="$(used)"
+        if [ -z "$was" ] || [ -z "$now" ]; then
+            fault "ps gave no CPU time for the app (process $pid): whether it came to rest isn't known"
+            return 1
+        fi
+        spent=$((now - was))
+        was="$now"
+        figures="$figures $spent"
+        [ -n "$window" ] || window="$("$work/mac_windows" "$pid" number || true)"
+        if [ -n "$window" ] && [ "$spent" -le 10 ]; then still=$((still + 1)); else still=0; fi
+        if [ "$still" -ge 2 ] && [ $((SECONDS - began)) -ge "$least" ]; then
+            echo "$screen: at rest after $((SECONDS - began)) s (% CPU each second:$figures)"
+            return 0
+        fi
+        if [ $((SECONDS - began)) -ge "$LIMIT" ]; then
+            fault "the app never came to rest in $LIMIT s: % CPU in the last seconds $(echo "$figures" | awk '{ for (i = NF > 10 ? NF - 9 : 1; i <= NF; i++) printf "%s ", $i }')$([ -n "$window" ] || echo "(and no window)")"
+            return 1
+        fi
+    done
+}
+
 ditto -x -k "$apps/visor_mac.zip" "$work"
 app="$(find "$work" -maxdepth 1 -name '*.app' | sed -n 1p)"
 [ -n "$app" ] || { echo "$me: no app in visor_mac.zip" >&2; exit 1; }
@@ -278,21 +317,10 @@ for screen in $SCREENS; do
         echo "::endgroup::"
         continue
     fi
-    settle="$SETTLE"
-    [ "$screen" != search ] || settle=$((SETTLE * 3))
-    sleep "$settle"
-    # Settled means still: an app whose main thread spins in layout or in
-    # SwiftUI's updates (Logan's MacBook, 9 Nov 2026: a closed loop in the
-    # chat column beside an inspector) fails its screen, pictured or not.
-    cpu="$(ps -o %cpu= -p "$pid" 2> /dev/null | tr -d ' ' || true)"
-    if [ -z "$cpu" ]; then
-        fault "ps gave no CPU use for the app (process $pid): whether it settled isn't known"
-        status=1
-    elif [ "${cpu%%.*}" -ge 50 ]; then
-        fault "the app is busy at ${cpu}% CPU after ${settle} s, not settled"
-        status=1
-    fi
-    echo "$screen: $cpu% CPU once settled"
+    # The search's matches in messages come a while after the rest.
+    least=5
+    [ "$screen" != search ] || least=24
+    at_rest "$least" || status=1
     # The driver said nothing: it was off, so the CPU above is the app's own.
     if grep -q '^\[iso\] driver' "$out/logs/$screen.log" 2> /dev/null; then
         fault "Isomer's driver dialled out (ISO_DRIVER=none didn't reach the app)"
