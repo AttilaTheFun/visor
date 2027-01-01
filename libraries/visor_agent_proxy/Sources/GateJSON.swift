@@ -4,7 +4,7 @@ import Foundation
 /// GitHub can't read one body two ways. A key twice in one object
 /// (`{"draft":true,"draft":false}`), anything after the value, or a document
 /// deeper than 64 levels is no JSON here (docs/github-gate-rules.md, §3).
-indirect enum GateJSON: Equatable, Sendable {
+public indirect enum GateJSON: Equatable, Sendable {
     case object([String: GateJSON])
     case array([GateJSON])
     case string(String)

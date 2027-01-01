@@ -487,14 +487,37 @@ final class GateCheckerTests: XCTestCase {
 
     // MARK: Drafts, nodes and pushes
 
-    func testOnlyADraftIsEditedAndItsTagKept() async {
+    /// A draft only, and with the tag and commit it was proposed with: said the
+    /// same or left out, both go on as the draft's own; anything else is refused.
+    func testADraftsEditKeepsItsTagAndCommit() async {
+        let commit = String(repeating: "c", count: 40)
         let github = FakeGitHub(answers: [
-            "/repos/AttilaTheFun/shireworks/releases/8": (200, #"{"id":8,"tag_name":"v1.0","draft":false}"#),
-            "/repos/AttilaTheFun/shireworks/releases/9": (200, #"{"id":9,"tag_name":"v1.1","draft":true}"#),
+            "/repos/AttilaTheFun/shireworks/releases/8": (200, #"{"id":8,"tag_name":"v1.0","target_commitish":"main","draft":false}"#),
+            "/repos/AttilaTheFun/shireworks/releases/9": (200, "{\"id\":9,\"tag_name\":\"v1.1\",\"target_commitish\":\"\(commit)\",\"draft\":true}"),
+            "/repos/AttilaTheFun/shireworks/releases/10": (200, #"{"id":10,"tag_name":"v1.2","draft":true}"#),
         ])
         refused(await check(github, .releaseEdit(repository: repo, release: 8)), "is published")
-        let draft = await check(github, .releaseEdit(repository: repo, release: 9))
-        XCTAssertEqual(draft, .pass(.bodyFieldIfAbsent("tag_name", .string("v1.1"))))
+        let own: [String: GateJSON] = ["tag_name": .string("v1.1"), "target_commitish": .string(commit)]
+        for same in [own, [:], ["tag_name": .string("v1.1")], ["target_commitish": .string(commit)]] {
+            let edited = await check(github, .releaseEdit(repository: repo, release: 9, proposal: same))
+            XCTAssertEqual(edited, .pass(.bodyFields(own)), "\(same)")
+        }
+        for field in ["tag_name", "target_commitish"] {
+            for other in [GateJSON.string("v1.2"), .string("main"), .string("V1.1"), .string(" v1.1"), .string(""), .null, .bool(true), .number("1"),
+                          .array([own[field] ?? .null]), .object([:])] {
+                var proposal = own
+                proposal[field] = other
+                refused(await check(github, .releaseEdit(repository: repo, release: 9, proposal: proposal)),
+                        "a draft keeps the tag and commit it was proposed with: its \(field) stays")
+                refused(await check(github, .releaseEdit(repository: repo, release: 9, proposal: [field: other])), "its \(field) stays")
+            }
+        }
+        // A draft whose commit GitHub didn't say, or one unread: nothing goes on.
+        for unknown in [10, 11] {
+            guard case .fail = await check(github, .releaseEdit(repository: repo, release: unknown)) else {
+                return XCTFail("release \(unknown) edited unread")
+            }
+        }
     }
 
     func testAMutationsNodesAreInAllowedRepositories() async {

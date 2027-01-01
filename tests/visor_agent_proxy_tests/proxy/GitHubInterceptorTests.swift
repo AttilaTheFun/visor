@@ -104,6 +104,16 @@ private struct VisorWorkflows: GitHubReading {
     func graphQL(_ query: String, variables: [String: GateJSON]) async -> GitHubAnswer { GitHubAnswer(status: 404, json: nil) }
 }
 
+/// GitHub's API as a draft's edit reads it: release 9, a draft.
+private struct OneDraft: GitHubReading {
+    func get(_ path: String) async -> GitHubAnswer {
+        guard path == "/repos/AttilaTheFun/shireworks/releases/9" else { return GitHubAnswer(status: 404, json: nil) }
+        return GitHubAnswer(status: 200, json: .object(["draft": .bool(true), "tag_name": .string("v1.1"), "target_commitish": .string("c0ffee")]))
+    }
+
+    func graphQL(_ query: String, variables: [String: GateJSON]) async -> GitHubAnswer { GitHubAnswer(status: 404, json: nil) }
+}
+
 /// GitHub played over TLS: it answers each request with what it was sent,
 /// and keeps what it was sent.
 private final class EchoGitHub: Sendable {
@@ -462,6 +472,34 @@ final class GitHubInterceptorTests: XCTestCase {
         XCTAssertEqual(made.status, 403, made.body)
         XCTAssertTrue(made.body.contains("Refused: publishing a release is Logan's alone"), made.body)
         XCTAssertEqual(github.requests, [])
+    }
+
+    /// A draft's edit goes on with the draft's own tag and commit, whether it
+    /// named them or not; one that names others, one with no body and a draft
+    /// made are refused and never reach GitHub.
+    func testADraftsEditGoesOnWithItsOwnTagAndCommit() throws {
+        try launch(reader: { _ in OneDraft() })
+        let path = "/repos/AttilaTheFun/shireworks/releases/9"
+        let whole = #"{"body":"notes","tag_name":"v1.1","target_commitish":"c0ffee"}"#
+        for body in [whole, #"{"body":"notes"}"#, #"{"body":"notes","tag_name":"v1.1"}"#] {
+            let edit = try agent(.PATCH, path, body: json(body))
+            XCTAssertEqual(edit.status, 200, edit.body)
+        }
+        XCTAssertEqual(github.requests, Array(repeating: "PATCH \(path) Bearer ghs_fixedtoken", count: 3))
+        XCTAssertEqual(github.bodies.withLock { $0 }, Array(repeating: whole.utf8.count, count: 3))
+        let set = GitHubInterceptor.rewritten(Data(#"{"body":"notes"}"#.utf8), .bodyFields(["tag_name": .string("v1.1"), "target_commitish": .string("c0ffee")]))
+        XCTAssertEqual(set.flatMap(GateJSON.parse), GateJSON.parse(Data(whole.utf8)))
+
+        for other in [#"{"tag_name":"v1.2"}"#, #"{"body":"notes","target_commitish":"main"}"#, #"{"tag_name":null}"#, #"{"target_commitish":""}"#] {
+            let edit = try agent(.PATCH, path, body: json(other))
+            XCTAssertEqual(edit.status, 403, edit.body)
+            XCTAssertTrue(edit.body.contains("Refused: a draft keeps the tag and commit it was proposed with"), edit.body)
+        }
+        XCTAssertNotEqual(try agent(.PATCH, path).status, 200)
+        let made = try agent(.POST, "/repos/AttilaTheFun/shireworks/releases", body: json(#"{"tag_name":"v1.2","draft":true}"#))
+        XCTAssertEqual(made.status, 403, made.body)
+        XCTAssertTrue(made.body.contains("Refused: a release's draft is made by its release run; ask Manager"), made.body)
+        XCTAssertEqual(github.requests.count, 3, "nothing refused reached GitHub: \(github.requests)")
     }
 
     /// Logan (2026-11-14): deleting a ref is refused: REST's 403, GraphQL's

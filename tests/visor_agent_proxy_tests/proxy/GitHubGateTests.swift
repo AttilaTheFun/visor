@@ -360,9 +360,19 @@ final class GitHubGateTests: XCTestCase {
         XCTAssertEqual(branch, .check(.dispatch(repository: "AttilaTheFun/visor", workflow: 12, branch: "feature", inputs: ["anything": "at all"])))
     }
 
+    /// A draft is its release run's to make, which has its own token.
+    func testMakingADraftIsItsReleaseRuns() {
+        let creating = "a release's draft is made by its release run; ask Manager"
+        refused(rest("POST", "\(repo)/releases", #"{"tag_name":"v1.1","target_commitish":"main","name":"1.1","body":"","draft":true}"#), creating)
+        refused(rest("POST", "\(repo)/releases", #"{"tag_name":"v1","draft":true}"#), creating)
+    }
+
     func testReleasesAreDraftsOnly() {
-        passes(rest("POST", "\(repo)/releases", #"{"tag_name":"v1.1","target_commitish":"main","name":"1.1","body":"","draft":true}"#))
         refused(rest("POST", "\(repo)/releases", #"{"tag_name":"v1.1"}"#), "a draft only")
+        // What the edit says of the tag and the commit is the check's.
+        XCTAssertEqual(rest("PATCH", "\(repo)/releases/9", #"{"name":"n","body":"new","tag_name":"v1.1","target_commitish":null}"#),
+                       .check(.releaseEdit(repository: "AttilaTheFun/shireworks", release: 9,
+                                           proposal: ["tag_name": .string("v1.1"), "target_commitish": .null])))
         XCTAssertEqual(rest("PATCH", "\(repo)/releases/9", #"{"body":"new"}"#), .check(.releaseEdit(repository: "AttilaTheFun/shireworks", release: 9)))
         refused(rest("PATCH", "\(repo)/releases/9", #"{"body":"new","prerelease":true}"#), "never sends prerelease")
     }
@@ -415,8 +425,7 @@ final class GitHubGateTests: XCTestCase {
         refused(rest("POST", "\(repo)/releases", #"{"tag_name":"v1","draft":null}"#), publishing)
         refused(rest("PATCH", "\(repo)/releases/9", #"{"draft":false}"#), publishing)
         refused(rest("PATCH", "\(repo)/releases/9", #"{"body":"notes","draft":false,"make_latest":"true"}"#), publishing)
-        // A draft made, and a draft's edit that leaves it one: checked as ever.
-        passes(rest("POST", "\(repo)/releases", #"{"tag_name":"v1","draft":true}"#))
+        // A draft's edit that leaves it one: checked as ever.
         XCTAssertEqual(rest("PATCH", "\(repo)/releases/9", #"{"body":"notes"}"#), .check(.releaseEdit(repository: "AttilaTheFun/shireworks", release: 9)))
     }
 
@@ -586,6 +595,7 @@ final class GitHubGateTests: XCTestCase {
         let publishing = "publishing a release is Logan's alone"
         refused(rest("POST", "\(repo)/releases", #"{"tag_name":"v1","draft":false}"#), publishing)
         refused(rest("POST", "\(repo)/releases", #"{"tag_name":"v1"}"#), publishing)
+        refused(rest("POST", "\(repo)/releases", #"{"tag_name":"v1","draft":true}"#), "made by its release run")
         refused(rest("PATCH", "\(repo)/releases/9", #"{"draft":false}"#), publishing)
         refused(rest("PATCH", "\(repo)/releases/9", #"{"draft":false,"tag_name":"v1"}"#), publishing)
         refused(rest("PATCH", "\(repo)/releases/9", #"{"draft":"false"}"#), "never sends draft")

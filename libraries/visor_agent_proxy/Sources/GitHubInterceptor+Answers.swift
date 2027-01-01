@@ -67,8 +67,8 @@ extension GitHubInterceptor {
     static func rewritten(_ data: Data, _ rewrite: CheckOutcome.Rewrite) -> Data? {
         guard var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         switch rewrite {
-        case .bodyFieldIfAbsent(let field, let value):
-            if object[field] == nil || object[field] is NSNull { object[field] = value.foundation }
+        case .bodyFields(let fields):
+            for (field, value) in fields { object[field] = value.foundation }
         case .variableField(let variable, let field, let value):
             guard var variables = object["variables"] as? [String: Any], var input = variables[variable] as? [String: Any] else { return nil }
             input[field] = value.foundation

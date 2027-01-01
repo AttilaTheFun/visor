@@ -32,8 +32,8 @@ struct GateChecker: Sendable {
             return await cancel(repository, run)
         case .dispatch(let repository, let workflow, let branch, let inputs):
             return await dispatch(repository, workflow, branch: branch, inputs: inputs).outcome
-        case .releaseEdit(let repository, let release):
-            return await releaseEdit(repository, release)
+        case .releaseEdit(let repository, let release, let proposal):
+            return await releaseEdit(repository, release, proposal: proposal)
         case .graphQLNodes(let nodes):
             return await resolve(nodes)
         case .push(let repository, let branches):
@@ -61,16 +61,34 @@ struct GateChecker: Sendable {
 
     // MARK: A draft's edit, nodes, a push
 
-    /// [RL6], [RL7]: a draft only, and its tag sent again, since GitHub resets
-    /// a draft's tag when a PATCH leaves it out.
-    private func releaseEdit(_ repository: String, _ release: Int) async -> CheckOutcome {
+    /// What a draft was proposed with: its tag, and the commit Logan's Release
+    /// makes it on.
+    static let proposalFields: Set<String> = ["tag_name", "target_commitish"]
+
+    /// [RL6], [RL7]: a draft only, and it keeps the tag and commit it was
+    /// proposed with: what the request says of them is the draft's own, and
+    /// both are sent on, since GitHub resets a draft's tag when an edit leaves
+    /// it out.
+    private func releaseEdit(_ repository: String, _ release: Int, proposal: [String: GateJSON]) async -> CheckOutcome {
         let answer = await github.get("/repos/\(repository)/releases/\(release)")
         guard answer.ok else { return .fail("GitHub didn't give release \(release) of \(repository) (\(answer.status))") }
-        let tag = answer["tag_name"]?.string ?? ""
         guard answer["draft"]?.bool == true else {
+            let tag = answer["tag_name"]?.string ?? ""
             return .refuse("release \(release) (\(tag)) is published; the agent proxy edits drafts only")
         }
-        return .pass(tag.isEmpty ? nil : .bodyFieldIfAbsent("tag_name", .string(tag)))
+        var own: [String: GateJSON] = [:]
+        for field in Self.proposalFields.sorted() {
+            guard let value = answer[field]?.string, !value.isEmpty else {
+                return .fail("GitHub didn't give the \(field) of release \(release) of \(repository)")
+            }
+            // Byte for byte: String's == takes two spellings of a letter as one.
+            if let sent = proposal[field], !(sent.string?.utf8.elementsEqual(value.utf8) ?? false) {
+                return .refuse("a draft keeps the tag and commit it was proposed with: its \(field) stays \(value); "
+                    + "leave it out, and edit the name or the body")
+            }
+            own[field] = .string(value)
+        }
+        return .pass(.bodyFields(own))
     }
 
     /// [R2] for a mutation's nodes: each what it may be, in an allowed
