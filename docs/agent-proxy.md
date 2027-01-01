@@ -496,13 +496,17 @@ any release mutation by GraphQL), cancelling a run on the default branch or
 main, whatever its event (a proposal, main's verify, a push's populate), or
 a published release's `release` run, and deleting a ref or a release (`DELETE …/git/refs/…`,
 `DELETE …/releases/…` and its assets, `deleteRef`, `deleteRelease`, a push
-to the zero commit). An agent cancels a run only on a branch of its own,
-told as a push's own branch is (not protected, not the default, of
+to the zero commit). A release's draft is made by its release run, with the
+run's own token, never by an agent (`a release's draft is made by its release
+run; ask Manager`), and it keeps the tag and commit it was proposed with: an
+agent edits its name and its body, a `tag_name` or `target_commitish` other
+than the draft's own is refused, and the proxy sends both on. Logan's
+Release in Reviews publishes the draft. An agent cancels a run only on a
+branch of its own, told as a push's own branch is (not protected, not the default, of
 `ownBranchPrefixes` when gate.json lists any) and in the repository itself
 (not a fork's): the cancel reads the run and the repository's default
 branch first. Anything else is refused: `… is on main, <repo>'s default
-branch or main: an agent never cancels a run there, whatever its event`. The draft itself is CI's, with the run's token, and
-Logan's Release in Reviews publishes it.
+branch or main: an agent never cancels a run there, whatever its event`.
 
 ## How it runs
 

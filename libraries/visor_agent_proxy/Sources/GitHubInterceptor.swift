@@ -249,7 +249,7 @@ public final class GitHubInterceptor: GitHubIntercepting, Sendable {
     static func repository(of check: GateCheck) -> String? {
         switch check {
         case .merge(let repository, _, _, _), .updateBranch(let repository, _), .rerun(let repository, _, _), .cancel(let repository, _),
-             .dispatch(let repository, _, _, _), .releaseEdit(let repository, _), .push(let repository, _), .close(let repository, _):
+             .dispatch(let repository, _, _, _), .releaseEdit(let repository, _, _), .push(let repository, _), .close(let repository, _):
             return repository
         case .graphQLMerge, .graphQLUpdateBranch, .graphQLNodes, .graphQLClose:
             return nil

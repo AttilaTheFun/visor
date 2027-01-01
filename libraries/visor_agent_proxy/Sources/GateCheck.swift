@@ -26,8 +26,10 @@ public enum GateCheck: Equatable, Sendable {
     /// inputs: on the default branch, they are the workflow's in gate.json's
     /// `mainDispatch`.
     case dispatch(repository: String, workflow: Int, branch: String, inputs: [String: String] = [:])
-    /// `PATCH …/releases/{id}` ([RL6], [RL7]): a draft, its tag sent again.
-    case releaseEdit(repository: String, release: Int)
+    /// `PATCH …/releases/{id}` ([RL6], [RL7]): a draft, with the tag and the
+    /// commit it was proposed with; `proposal` is what the request says of
+    /// them (`proposalFields`), as it says it.
+    case releaseEdit(repository: String, release: Int, proposal: [String: GateJSON] = [:])
     /// A GraphQL mutation's nodes, each resolved to its repository, which
     /// must be allowed ([R2]): by id, with the kinds it may be.
     case graphQLNodes([GraphQLNode])

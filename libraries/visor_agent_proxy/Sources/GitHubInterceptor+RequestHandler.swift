@@ -242,16 +242,20 @@ extension GitHubInterceptor {
         /// body (set as a check said), then the rest as it comes.
         private func forward(_ context: ChannelHandlerContext, repository: String, token: String, rewrite: CheckOutcome.Rewrite?) {
             guard var head else { return }
-            self.token = token
-            self.repository = repository
             var held = body
-            if let rewrite, let given = body, let rewritten = GitHubInterceptor.rewritten(Data(given.readableBytesView), rewrite) {
+            if let rewrite {
+                // Never on without what the check set.
+                guard let given = body, let rewritten = GitHubInterceptor.rewritten(Data(given.readableBytesView), rewrite) else {
+                    return answer(context, refusal: "the request's body can't take the fields the agent proxy sets", failed: true)
+                }
                 var buffer = context.channel.allocator.buffer(capacity: rewritten.count)
                 buffer.writeBytes(rewritten)
                 held = buffer
                 head.headers.remove(name: "transfer-encoding")
                 head.headers.replaceOrAdd(name: "content-length", value: "\(rewritten.count)")
             }
+            self.token = token
+            self.repository = repository
             // Whatever authorization the client sent (a container's gh sends `token visor-agent-proxy`, its GH_TOKEN
             // placeholder) is taken off: only the proxy's token, or none, reaches GitHub.
             for name in ["authorization", "proxy-authorization", "proxy-connection"] + Self.methodOverrides { head.headers.remove(name: name) }

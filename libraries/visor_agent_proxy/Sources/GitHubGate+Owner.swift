@@ -9,7 +9,9 @@
 //   `POST /repos/*/merges`; GraphQL's `mergePullRequest`, `mergeBranch`,
 //   `enablePullRequestAutoMerge` and `enqueuePullRequest`.
 // - Publishing: a release made (POST) other than as a draft, or edited
-//   (PATCH) with `draft: false`.
+//   (PATCH) with `draft: false`. A draft is made by its release run, with
+//   the run's own token, and keeps the tag and commit it was proposed with:
+//   an agent edits its name and its notes (GateChecker.releaseEdit).
 // - Deleting refs: REST's `DELETE /repos/*/git/refs/*`; GraphQL's
 //   `deleteRef`; a push that updates a ref to the zero commit
 //   (GitPushCommands' commands, read before the pack goes on).
@@ -42,7 +44,9 @@ extension GitHubGate {
             "merging pull requests is Logan's alone, never an agent's (\(what)): leave the pull request open for him to merge"
         }
 
-        static let publishing = "publishing a release is Logan's alone, never an agent's: a release is made and edited as a draft only (draft: true)"
+        static let publishing = "publishing a release is Logan's alone, never an agent's: an agent edits a draft only"
+
+        static let creating = "a release's draft is made by its release run; ask Manager"
 
         static func deleting(_ what: String) -> String {
             "deleting a branch or any other ref is Logan's alone, never an agent's (\(what))"

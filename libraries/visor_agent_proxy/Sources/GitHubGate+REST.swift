@@ -5,10 +5,11 @@ import Foundation
 // templates (W1-W15), its body one JSON object of the template's fields with
 // their values' rules, and those that change state GitHub must be read for
 // first go on as a check. Merging, publishing a release and deleting a ref
-// are refused first, whatever else the request is (GitHubGate+Owner). An
-// issue's or a pull request's edit that closes it (`state: "closed"`) is a
-// check that it's the GitHub App's bot's own (Logan, 25 Nov 2026:
-// GateChecker+Close); one that reopens it is refused.
+// are refused first, whatever else the request is (GitHubGate+Owner); a
+// release's draft is made by its release run. An issue's or a pull request's
+// edit that closes it (`state: "closed"`) is a check that it's the GitHub
+// App's bot's own (Logan, 25 Nov 2026: GateChecker+Close); one that reopens
+// it is refused.
 
 extension GitHubGate {
     func decideREST(_ request: GateRequest, _ segments: [String]) -> GateDecision {
@@ -155,10 +156,10 @@ extension GitHubGate {
             case .replyToComment, .createIssue, .comment:
                 return .allow(repository: repository)
             case .draftRelease:
-                guard body["draft"] == .bool(true) else { return .refuse(Owner.publishing) }
-                return .allow(repository: repository)
+                return .refuse(body["draft"] == .bool(true) ? Owner.creating : Owner.publishing)
             case .editRelease:
-                return .check(.releaseEdit(repository: repository, release: number))
+                let proposal = body.filter { GateChecker.proposalFields.contains($0.key) }
+                return .check(.releaseEdit(repository: repository, release: number, proposal: proposal))
             case .updateBranch:
                 guard let sha = body["expected_head_sha"]?.string, GitRefName.isSHA(sha) else {
                     return .refuse("an update names the head it expects (expected_head_sha)")
