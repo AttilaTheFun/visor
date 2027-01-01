@@ -58,6 +58,11 @@ jobs:
       - name: Linux and Android
         if: steps.changes.outputs.code == 'true'
         run: tools/ci/container_build.sh
+      # The web client built, and a conversation in Chromium: what it shows stays there, in every frame. The headless
+      # client below can't show a fault of that kind (docs/isomer.md, thread_check.js).
+      - name: The web client's conversation
+        if: steps.changes.outputs.code == 'true'
+        run: tools/ci/container_blue_web.sh review --thread
       - name: Linux's tests
         if: steps.changes.outputs.code == 'true'
         run: bazel test --test_output=errors //tests:linux

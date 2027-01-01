@@ -67,6 +67,8 @@ jobs:
       RELEASE: ${{ (inputs.run == 'release' || inputs.run == 'prerelease') && 'true' || 'false' }}
       # Bazel's and SwiftPM's github.com fetches with this job's read-only token (tools/ci/git_auth.sh).
       VISOR_GIT_AUTH: "1"
+      # juicebox's drawing program waits for a macOS that starts slowly; without this, one slow start draws nothing.
+      MTLVK_IDLE_EXIT: "0"
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
@@ -150,25 +152,25 @@ jobs:
         run: tools/released_pins.sh
 
       # ---- Linux, the web, Android -------------------------------------------------------------------------------
+      # Its tests, and the end-to-end, storage, layout and composer checks in Chromium (Node and Chrome are the image's).
+      - name: Blue Visor's web client, checked
+        if: env.RELEASE != 'true' && env.SITE != 'true'
+        run: tools/ci/container_blue_web.sh review
+      # A release's web client: the same tests and checks, then packed as an asset of the release, which the site puts up (.github/actions/site).
+      - name: Blue Visor's web client, checked (a release's)
+        if: env.RELEASE == 'true'
+        run: tools/ci/container_blue_web.sh review --site "$PWD/.ci/web/Visor-Web-$VERSION.tar.gz"
       - name: Linux's tests
         if: env.SITE != 'true'
         run: bazel test --test_output=errors //tests:linux
       - name: The client's screens, headless
         if: env.SITE != 'true'
         run: bazel test --config=headless --test_output=errors //tests/feature_map_tests/...
-      # Its tests, and the end-to-end, storage, layout and composer checks in Chromium (Node and Chrome are the image's).
-      - name: Blue Visor's web client, checked
-        if: env.RELEASE != 'true' && env.SITE != 'true'
-        run: tools/ci/container_blue_web.sh review
       - name: The command-line server's tests (SwiftPM)
         if: env.SITE != 'true'
         run: |
           bazel shutdown || true
           tools/ci/linux_tests.sh
-      # A release's web client: the same tests and checks, then packed as an asset of the release, which the site puts up (.github/actions/site).
-      - name: Blue Visor's web client, checked (a release's)
-        if: env.RELEASE == 'true'
-        run: tools/ci/container_blue_web.sh review --site "$PWD/.ci/web/Visor-Web-$VERSION.tar.gz"
       # ---- The Mac's tests, and the iPhone's and the Mac's pictures (juicebox) -------------------------------------
       # Apple's macOS in this container (juicebox), which sees the checkout. Before Android, so that the simulator and
       # Waydroid never share the job's memory. Each goes on after another's failure, and ends at its own limit (the
