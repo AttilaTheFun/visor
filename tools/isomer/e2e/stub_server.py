@@ -44,6 +44,8 @@ SESSIONS = [
      "created": NOW - 3600, "updated": NOW - 90, "busy": False, "ended": False, "archived": False, "skipPermissions": False},
     {"id": "stub-pictures", "title": "Pictures", "agent": "claude", "cwd": "/Users/stub/pictures", "preview": "Screenshots in a row.",
      "created": NOW - 3000, "updated": NOW - 120, "busy": False, "ended": False, "archived": False, "skipPermissions": False},
+    {"id": "stub-late", "title": "Late pictures", "agent": "claude", "cwd": "/Users/stub/late", "preview": "Words, then screenshots.",
+     "created": NOW - 2400, "updated": NOW - 150, "busy": False, "ended": False, "archived": False, "skipPermissions": False},
 ]
 # "Long lines"' transcript: a code block whose lines are wider than a phone,
 # one of them a single word (a connection code), for the checks that its
@@ -72,7 +74,10 @@ PICTURES = [
     {"id": "pics-2", "role": "user", "text": "And the two that changed.",
      "images": [f"/Users/stub/shots/two-{i}.png" for i in range(1, 3)], "imageSizes": [SHOT] * 2},
 ]
-TRANSCRIPTS = {"stub-long": LONG_LINES, "stub-pictures": PICTURES}
+# "Late pictures"' transcript: words alone, and the pictures two seconds
+# after the client has those (thread_check.js).
+LATE_WORDS = [{"id": "late-1", "role": "user", "text": "Screenshots are on their way."}]
+TRANSCRIPTS = {"stub-long": LONG_LINES, "stub-pictures": PICTURES, "stub-late": LATE_WORDS}
 TRANSCRIPT_REVISION = 7
 CATALOGS = [{"agent": "claude", "available": True, "defaultModel": "opus", "models": [],
              "account": {"plan": "Stub", "subscription": True, "updated": NOW - 5_000_000_000,
@@ -158,9 +163,13 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if held:
             # The whole transcript, then (asked again at its revision) held
             # and answered with nothing new, as a server holds a poll.
-            if since == str(TRANSCRIPT_REVISION):
+            if held == "stub-late" and since == str(TRANSCRIPT_REVISION):
+                time.sleep(2)
+                return self.answer({"type": "transcript", "session": held, "revision": TRANSCRIPT_REVISION + 1,
+                                    "generation": 1, "entries": PICTURES, "after": ["late-1", "pics-1"]})
+            if since in (str(TRANSCRIPT_REVISION), str(TRANSCRIPT_REVISION + 1)):
                 time.sleep(HOLD)
-                return self.answer({"type": "transcript", "session": held, "revision": TRANSCRIPT_REVISION,
+                return self.answer({"type": "transcript", "session": held, "revision": int(since),
                                     "generation": 1, "entries": []})
             return self.answer({"type": "transcript", "session": held, "revision": TRANSCRIPT_REVISION,
                                 "generation": 1, "reset": True, "entries": TRANSCRIPTS[held]})

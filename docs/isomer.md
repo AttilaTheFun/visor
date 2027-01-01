@@ -154,6 +154,13 @@ checks read the UI dump as XML (`uiautomator dump --windows` where a popup
 must be seen): a button's `enabled` is on the clickable node above the words
 Compose puts in it. It expects a running emulator (local_ci.sh boots one).
 
+`tools/isomer/e2e/thread_check.js <site>` checks that what a conversation
+shows stays there, looked at in every frame: one opened with pictures, and
+one they come into. The headless client can't show a fault of that kind: on
+Linux every change builds the whole screen again, where the web and Android
+build only the views that changed. Alone, with the site's build:
+`bazel run //tools/ci:container_blue_web -- <review folder> --thread`.
+
 `tools/isomer/e2e/transcript_layout_check.js` and `composer_check.js`
 (headless Chrome, a 390-point window by device emulation) and their Android
 twins in tools/isomer/uitests check the transcript's code blocks and
