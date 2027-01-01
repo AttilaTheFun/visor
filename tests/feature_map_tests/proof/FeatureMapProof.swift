@@ -225,7 +225,7 @@ struct FeatureMapProof {
         if screen == "turn-compacting" {
             let shown = try app.screen(within: timeout) { Self.drawn(screen, on: $0) }
             #expect(Self.drawn(screen, on: shown), "\(screen): not its line yet: \(shown.summary)")
-            if Self.iPhone { try noteRow(app, of: Self.compactingLine) }
+            if Self.iPhone { try noteRow(app, of: Self.compactingLine, timeout: timeout) }
             return
         }
         guard let node = Self.node(screen) else {
@@ -328,14 +328,20 @@ struct FeatureMapProof {
     /// The compacting line, whole.
     static let compactingLine = "Compacting… 2 min 20 s (stopping starts it over)"
 
-    /// Where the row of `line` is, beside the pictures (`line.txt`: its top
-    /// and height in points), for proof_ios.sh to measure its words in the
-    /// picture: the driver's frame is the thread's whole row, as wide as the
-    /// screen whatever it says.
-    private func noteRow(_ app: HeadlessApp, of line: String) throws {
-        let text = try app.inspect(line).params["frame"]
-        let frame = try #require(Frame(text), "no frame of the line's row: \(text ?? "none")")
-        print("[proof] the line's row: \(frame)")
+    /// Where `line` is, beside the pictures (`line.txt`: its top and height
+    /// in points), for proof_ios.sh to measure its words in the picture.
+    /// Asked for by its place among the screen's texts: `inspect` finds an
+    /// element by its words, never a plain text.
+    private func noteRow(_ app: HeadlessApp, of line: String, timeout: Double) throws {
+        var found: Frame?
+        try app.screen(within: timeout) { shown in
+            guard let place = shown.texts.lastIndex(of: line),
+                  let text = try? app.inspect("text-\(place + 1)"), text.label == line else { return false }
+            found = Frame(text.params["frame"])
+            return found != nil
+        }
+        let frame = try #require(found, "no frame of \(line) in \(timeout) s")
+        print("[proof] the line: \(frame)")
         try "\(frame.y) \(frame.height)\n".write(to: HeadlessApp.proofFolder.appendingPathComponent("line.txt"), atomically: true, encoding: .utf8)
     }
 
