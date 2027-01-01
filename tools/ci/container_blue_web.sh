@@ -10,11 +10,13 @@
 # Without ffmpeg the end-to-end review keeps its screens and makes no
 # recording. Run with `bazel run //tools/ci:container_blue_web`.
 #
-#   bazel run //tools/ci:container_blue_web -- <review folder> [--build-only | --site <file>]
+#   bazel run //tools/ci:container_blue_web -- <review folder> [--build-only | --thread | --site <file>]
 #
 # --build-only builds the site and runs nothing, neither its tests nor
 # Chromium: CI's run until the Mac Studio (Logan, 5 Nov 2026: Visor is
 # iOS, macOS and Android for now; the web is kept building, not run).
+# --thread builds the site and runs one check, a short one: that what a
+# conversation shows stays there (tools/isomer/e2e/thread_check.js).
 # --site <file> runs everything, then packs the site as
 # tools/isomer/package_site.sh does (with a .nojekyll, no AppleDouble
 # files) to <file>, an absolute path: a release's asset, which the site
@@ -31,8 +33,9 @@ PACK=""
 case "${2:-}" in
     "") ;;
     --build-only) RUNS=0 ;;
+    --thread) RUNS=thread ;;
     --site) PACK="${3:?--site takes the path of the archive}" ;;
-    *) echo "usage: container_blue_web.sh <review folder> [--build-only | --site <file>]" >&2; exit 2 ;;
+    *) echo "usage: container_blue_web.sh <review folder> [--build-only | --thread | --site <file>]" >&2; exit 2 ;;
 esac
 PLAYWRIGHT="1.64.1"
 
@@ -48,7 +51,7 @@ root=$1 review=$2 playwright=$3 runs=$4 pack=$5
 cd "$root"
 failed=0
 step() { echo "::group::$1"; shift; "$@" || { echo "::error::failed: $*"; failed=1; }; echo "::endgroup::"; }
-if [ "$runs" -eq 0 ]; then
+if [ "$runs" = 0 ]; then
     step "Build" bazel build -c opt //applications/visor_web:visor_web_site
     exit $failed
 fi
@@ -73,9 +76,11 @@ printf "#!/bin/sh\nexec \"%s\" --no-sandbox \"\$@\"\n" "$chrome" > /tmp/ci-bin/c
 chmod 755 /tmp/ci-bin/chrome
 export CHROME=/tmp/ci-bin/chrome
 step "Build" bazel build -c opt //applications/visor_web:visor_web_site
-step "Test" bazel test -c opt --test_output=errors //applications/visor_web/...
+[ "$runs" = thread ] || step "Test" bazel test -c opt --test_output=errors //applications/visor_web/...
 # The site by its full path: the image makes no bazel-out link in the checkout.
 site="$(bazel info -c opt execution_root 2>/dev/null)/$(bazel cquery -c opt --output=files //applications/visor_web:visor_web_site 2>/dev/null)"
+step "Thread" node tools/isomer/e2e/thread_check.js "$site"
+[ "$runs" = thread ] && exit $failed
 step "End to end" python3 tools/isomer/e2e/run.py --review "$review" "$site"
 step "Page scripts" sh -c "cd applications/visor_web/page && node --test"
 step "Kept in the browser" node tools/isomer/e2e/privacy_check.js "$site"
